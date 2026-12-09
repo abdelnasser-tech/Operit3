@@ -273,6 +273,19 @@ jobs:
           corepack enable
           corepack prepare pnpm@12.23.0 --activate
           pnpm --version
+      # The Dart proxy clients are build outputs, not tracked files:
+      # operit-proxy-local's build.rs generates them, and the repo
+      # build script runs `cargo check` on that crate before flutter
+      # (common.py generate_dart_proxy_artifacts). `flutter test`
+      # does not run that step, so on a fresh checkout the tests fail
+      # to compile with `CoreProxyClients.g.dart: No such file or
+      # directory` (run 48257398709). Generate them here first.
+      - name: Generate Dart proxy artifacts
+        working-directory: core
+        run: |
+          cargo check --manifest-path crates/proxy/local/Cargo.toml --quiet
+          test -f ../apps/flutter/app/lib/core/proxy/generated/CoreProxyClients.g.dart
+          test -f ../apps/flutter/app/lib/core/proxy/generated/CoreProxyModels.g.dart
       - name: Flutter regression tests
         working-directory: apps/flutter/app
         run: |
