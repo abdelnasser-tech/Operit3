@@ -22,6 +22,7 @@ import '../../../../../../common/contributions/ChatModelSelection.dart';
 import '../../../../../../common/contributions/ToolPkgChatUiCatalog.dart';
 import '../../../../viewmodel/ChatViewModel.dart';
 import '../../../../../settings/model/ProviderLogo.dart';
+import '../../../../../settings/model/ModelFilter.dart';
 
 class AgentModelSelectorPopup extends StatefulWidget {
   const AgentModelSelectorPopup({
@@ -1073,6 +1074,116 @@ class _AgentModelSelectorData {
   final core_proxy.ModelThinkingSettings? thinkingSettings;
 }
 
+/// Families larger than this are not expanded inline in the picker. A family
+/// this big (OpenRouter's Other is 368) is opened as a flat virtualized list
+/// instead, so the picker never builds hundreds of rows at once.
+const int modelPickerFamilyCap = 50;
+
+/// Whether a family of [count] models must open as a flat list, not inline.
+bool modelFamilyNeedsFlatList(int count) => count > modelPickerFamilyCap;
+
+/// A request to show one provider's models as a flat virtualized list:
+/// one family, the saved list, or the whole provider.
+class FlatModelRequest {
+  const FlatModelRequest({
+    required this.providerId,
+    this.family,
+    this.savedOnly = false,
+  });
+
+  final String providerId;
+  final String? family;
+  final bool savedOnly;
+}
+
+/// One flat picker result: a model with its provider and summary.
+class PickerModelEntry {
+  const PickerModelEntry({
+    required this.provider,
+    required this.model,
+    required this.summary,
+    this.saved = false,
+  });
+
+  final core_proxy.ProviderProfile provider;
+  final core_proxy.ModelProfile model;
+  final core_proxy.ProviderModelSummary? summary;
+
+  /// Whether the model is covered by its provider's active saved filter.
+  final bool saved;
+}
+
+/// A lazily built flat list of picker models. Only rows near the viewport
+/// are built, so a 439-model provider scrolls smoothly. Used for search
+/// results and for giant families (Other, 368) that are not expanded inline.
+class ModelPickerFlatList extends StatelessWidget {
+  const ModelPickerFlatList({
+    super.key,
+    required this.entries,
+    required this.selectedProviderId,
+    required this.selectedModelId,
+    required this.onSelect,
+  });
+
+  final List<PickerModelEntry> entries;
+  final String selectedProviderId;
+  final String selectedModelId;
+  final void Function(
+    core_proxy.ProviderProfile provider,
+    core_proxy.ModelProfile model,
+  )
+  onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final colorScheme = Theme.of(context).colorScheme;
+    return ListView.builder(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      itemCount: entries.length,
+      cacheExtent: 250,
+      itemBuilder: (context, index) {
+        final entry = entries[index];
+        return Row(
+          children: <Widget>[
+            SizedBox(
+              width: 76,
+              child: Text(
+                entry.provider.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: textTheme.labelSmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                  fontWeight: entry.saved ? FontWeight.w600 : null,
+                ),
+              ),
+            ),
+            if (entry.saved)
+              Padding(
+                padding: const EdgeInsets.only(right: 2),
+                child: Icon(
+                  Icons.bookmark_rounded,
+                  size: 11,
+                  color: colorScheme.primary,
+                ),
+              ),
+            Expanded(
+              child: _ModelNameRow(
+                model: entry.model,
+                summary: entry.summary,
+                selected:
+                    entry.provider.id == selectedProviderId &&
+                    entry.model.id == selectedModelId,
+                onTap: () => onSelect(entry.provider, entry.model),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
 /// The chat model's thinking control: its levels on a slider, a note when there is
 /// nothing to move between, or nothing when requests cannot change how it thinks.
 class AgentThinkingLevelRow extends StatelessWidget {
@@ -1190,7 +1301,7 @@ Future<core_proxy.ModelThinkingSettings?> _setChatThinkingLevel(
   }
 }
 
-class _ModelSelectorItem extends StatelessWidget {
+class _ModelSelectorItem extends StatefulWidget {
   const _ModelSelectorItem({
     required this.clients,
     required this.popupContainerColor,
@@ -1239,57 +1350,422 @@ class _ModelSelectorItem extends StatelessWidget {
   final bool manageInHeader;
   final Animation<double>? transitionAnimation;
 
+
+  @override
+  State<_ModelSelectorItem> createState() => _ModelSelectorItemState();
+}
+
+/// Owns the picker's search, filter chips, saved-filter state, and the flat
+/// list shown for search results and giant families.
+class _ModelSelectorItemState extends State<_ModelSelectorItem> {
+  final _searchController = TextEditingController();
+  String _searchQuery = '';
+  final Set<ModelFilterCapability> _liveCapabilities =
+      <ModelFilterCapability>{};
+  bool _freeOnly = false;
+  int? _minContextTokens;
+  bool _savedOnly = false;
+
+  /// A giant family (or saved list) opened as a flat list instead of inline.
+  FlatModelRequest? _flatRequest;
+
+  /// Each provider's saved filters, loaded from the Core preference store.
+  Map<String, ProviderModelFilterSet> _filterSets =
+      <String, ProviderModelFilterSet>{};
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadFilterSets());
+  }
+
+  @override
+  void didUpdateWidget(covariant _ModelSelectorItem oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_sameProviderIds(oldWidget.providers, widget.providers)) {
+      unawaited(_loadFilterSets());
+    }
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  static bool _sameProviderIds(
+    List<core_proxy.ProviderProfile> left,
+    List<core_proxy.ProviderProfile> right,
+  ) {
+    if (left.length != right.length) {
+      return false;
+    }
+    for (var i = 0; i < left.length; i++) {
+      if (left[i].id != right[i].id) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// Loads every provider's saved filters so the picker can show saved lists
+  /// first and offer a Saved-only search.
+  Future<void> _loadFilterSets() async {
+    final store = ModelFilterStore.withClients(widget.clients);
+    final sets = <String, ProviderModelFilterSet>{};
+    for (final provider in widget.providers) {
+      sets[provider.id] = await store.load(provider.id);
+    }
+    if (mounted) {
+      setState(() => _filterSets = sets);
+    }
+  }
+
+  bool get _searching =>
+      _searchQuery.trim().isNotEmpty ||
+      _liveCapabilities.isNotEmpty ||
+      _freeOnly ||
+      _minContextTokens != null ||
+      _savedOnly;
+
+  bool get _anySavedFilter =>
+      _filterSets.values.any((set) => set.active != null);
+
+  /// The live filter from the chips, for matching models.
+  SavedModelFilter get _liveFilter => SavedModelFilter(
+    id: '',
+    name: '',
+    capabilities: _liveCapabilities,
+    freeOnly: _freeOnly,
+    minContextTokens: _minContextTokens,
+  );
+
+  /// The flat results for the current search, chips, or flat request:
+  /// matching models across all providers, saved models first.
+  List<PickerModelEntry> _flatEntries() {
+    const noCapabilities = core_proxy.ModelCapabilities(
+      directImage: false,
+      directAudio: false,
+      directVideo: false,
+      toolCall: false,
+    );
+    final entries = <PickerModelEntry>[];
+    for (final provider in widget.providers) {
+      final request = _flatRequest;
+      if (request != null && request.providerId != provider.id) {
+        continue;
+      }
+      final activeSaved = _filterSets[provider.id]?.active;
+      final summaryByKey = providerModelSummaryMap(
+        widget.summaries,
+        provider.id,
+      );
+      for (final model in provider.models) {
+        final summary = summaryByKey[model.id];
+        if (request != null) {
+          if (request.savedOnly) {
+            if (activeSaved == null ||
+                !_modelCoveredBySavedFilter(
+                  provider: provider,
+                  model: model,
+                  summary: summary,
+                  filter: activeSaved,
+                )) {
+              continue;
+            }
+          } else if (request.family != null) {
+            if ((_modelFamilyOf(model.id) ?? 'Other') != request.family) {
+              continue;
+            }
+          }
+        }
+        final saved = activeSaved != null &&
+            _modelCoveredBySavedFilter(
+              provider: provider,
+              model: model,
+              summary: summary,
+              filter: activeSaved,
+            );
+        if (_savedOnly && !saved) {
+          continue;
+        }
+        if (!modelMatchesSavedFilter(
+          modelId: model.id,
+          displayName: modelDisplayName(
+            model.id,
+            listedName: model.listed?.name,
+          ),
+          providerName: provider.name,
+          capabilities: summary?.capabilities ?? noCapabilities,
+          thinkingSupported: summary?.thinking.supported ?? false,
+          contextTokens: summary?.context.maxContextTokens,
+          contextLabel: _formatContextChip(summary?.context.maxContextTokens),
+          free: modelIsFree(model),
+          custom: model.custom,
+          query: _searchQuery,
+          filter: _liveFilter,
+        )) {
+          continue;
+        }
+        entries.add(
+          PickerModelEntry(
+            provider: provider,
+            model: model,
+            summary: summary,
+            saved: saved,
+          ),
+        );
+      }
+    }
+    entries.sort((a, b) => (b.saved ? 1 : 0) - (a.saved ? 1 : 0));
+    return entries;
+  }
+
+  /// Whether one model is covered by a provider's active saved filter.
+  bool _modelCoveredBySavedFilter({
+    required core_proxy.ProviderProfile provider,
+    required core_proxy.ModelProfile model,
+    required core_proxy.ProviderModelSummary? summary,
+    required SavedModelFilter filter,
+  }) {
+    const noCapabilities = core_proxy.ModelCapabilities(
+      directImage: false,
+      directAudio: false,
+      directVideo: false,
+      toolCall: false,
+    );
+    return modelMatchesSavedFilter(
+      modelId: model.id,
+      displayName: modelDisplayName(model.id, listedName: model.listed?.name),
+      providerName: provider.name,
+      capabilities: summary?.capabilities ?? noCapabilities,
+      thinkingSupported: summary?.thinking.supported ?? false,
+      contextTokens: summary?.context.maxContextTokens,
+      contextLabel: _formatContextChip(summary?.context.maxContextTokens),
+      free: modelIsFree(model),
+      custom: model.custom,
+      query: '',
+      filter: filter,
+    );
+  }
+
+  void _toggleFilterCapability(ModelFilterCapability capability) {
+    setState(() {
+      if (!_liveCapabilities.remove(capability)) {
+        _liveCapabilities.add(capability);
+      }
+    });
+  }
+
+  /// The flat virtualized results for the current search, chips, or flat
+  /// request, with a no-results state. Saved models sort first.
+  Widget _buildFlatResults() {
+    final entries = _flatEntries();
+    if (entries.isEmpty) {
+      return Padding(
+        key: const ValueKey<String>('picker-model-search-no-results'),
+        padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(
+              Icons.search_off_rounded,
+              size: 28,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'No matching models',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    return SizedBox(
+      height: 260,
+      child: ModelPickerFlatList(
+        entries: entries,
+        selectedProviderId: widget.currentBinding.providerId,
+        selectedModelId: widget.currentBinding.modelId,
+        onSelect: widget.onSelectModel,
+      ),
+    );
+  }
+
+  /// The search box and filter chips shown above the provider list.
+  Widget _buildSearchAndFilters() {
+    final colorScheme = Theme.of(context).colorScheme;
+    Widget chip(String label, bool selected, VoidCallback onSelected) {
+      return FilterChip(
+        label: Text(label),
+        selected: selected,
+        onSelected: (_) => onSelected(),
+        visualDensity: VisualDensity.compact,
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        TextField(
+          key: const ValueKey<String>('picker-model-search-field'),
+          controller: _searchController,
+          onChanged: (value) {
+            setState(() {
+              _searchQuery = value;
+              if (value.trim().isNotEmpty) {
+                _flatRequest = null;
+              }
+            });
+          },
+          decoration: InputDecoration(
+            hintText: 'Search models',
+            prefixIcon: const Icon(Icons.search_rounded),
+            suffixIcon: _searchQuery.isEmpty
+                ? null
+                : IconButton(
+                    key: const ValueKey<String>('picker-model-search-clear'),
+                    icon: const Icon(Icons.clear_rounded),
+                    tooltip: 'Clear search',
+                    onPressed: () {
+                      _searchController.clear();
+                      setState(() => _searchQuery = '');
+                    },
+                  ),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide(
+                color: colorScheme.outlineVariant.withValues(alpha: 0.18),
+              ),
+            ),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: 8,
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: <Widget>[
+              chip(
+                'Tools',
+                _liveCapabilities.contains(ModelFilterCapability.tools),
+                () => _toggleFilterCapability(ModelFilterCapability.tools),
+              ),
+              const SizedBox(width: 6),
+              chip(
+                'Vision',
+                _liveCapabilities.contains(ModelFilterCapability.image),
+                () => _toggleFilterCapability(ModelFilterCapability.image),
+              ),
+              const SizedBox(width: 6),
+              chip(
+                'Audio',
+                _liveCapabilities.contains(ModelFilterCapability.audio),
+                () => _toggleFilterCapability(ModelFilterCapability.audio),
+              ),
+              const SizedBox(width: 6),
+              chip(
+                'Video',
+                _liveCapabilities.contains(ModelFilterCapability.video),
+                () => _toggleFilterCapability(ModelFilterCapability.video),
+              ),
+              const SizedBox(width: 6),
+              chip(
+                'Thinking',
+                _liveCapabilities.contains(ModelFilterCapability.thinking),
+                () => _toggleFilterCapability(ModelFilterCapability.thinking),
+              ),
+              const SizedBox(width: 6),
+              chip('Free', _freeOnly, () {
+                setState(() => _freeOnly = !_freeOnly);
+              }),
+              const SizedBox(width: 6),
+              chip('128K+', _minContextTokens == 131072, () {
+                setState(
+                  () => _minContextTokens = _minContextTokens == 131072
+                      ? null
+                      : 131072,
+                );
+              }),
+              const SizedBox(width: 6),
+              chip('1M+', _minContextTokens == 1000000, () {
+                setState(
+                  () => _minContextTokens = _minContextTokens == 1000000
+                      ? null
+                      : 1000000,
+                );
+              }),
+              if (_anySavedFilter) ...<Widget>[
+                const SizedBox(width: 6),
+                chip('Saved only', _savedOnly, () {
+                  setState(() => _savedOnly = !_savedOnly);
+                }),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   /// Builds the model selector header and inline provider list.
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-    final currentProvider = providers
-        .where((provider) => provider.id == currentBinding.providerId)
+    final currentProvider = widget.providers
+        .where((provider) => provider.id == widget.currentBinding.providerId)
         .firstOrNull;
     final currentModel = currentProvider?.models
-        .where((model) => model.id == currentBinding.modelId)
+        .where((model) => model.id == widget.currentBinding.modelId)
         .firstOrNull;
     return Column(
       children: <Widget>[
-        if (manageInHeader && currentProvider != null && currentModel != null)
+        if (widget.manageInHeader && currentProvider != null && currentModel != null)
           _StaggeredReveal(
-            animation: transitionAnimation,
+            animation: widget.transitionAnimation,
             index: 1,
             child: _CurrentModelLine(
               provider: currentProvider,
               model: currentModel,
-              onManageClick: onManageClick,
+              onManageClick: widget.onManageClick,
             ),
           )
         else
           _SettingsHeaderRow(
-            icon: headerIcon,
-            title: headerTitle,
+            icon: widget.headerIcon,
+            title: widget.headerTitle,
             value: modelDisplayName(
-              currentBinding.modelId,
+              widget.currentBinding.modelId,
               listedName: listedNameInSummaries(
-                summaries,
-                providerId: currentBinding.providerId,
-                modelId: currentBinding.modelId,
+                widget.summaries,
+                providerId: widget.currentBinding.providerId,
+                modelId: widget.currentBinding.modelId,
               ),
             ),
-            expanded: expanded,
-            onTap: () => onExpandedChanged(!expanded),
-            onInfoClick: onInfoClick,
-            showChevron: showChevron,
-            showInfoButton: showInfoButton,
-            trailing: manageInHeader
-                ? _ManageIconButton(onPressed: onManageClick)
+            expanded: widget.expanded,
+            onTap: () => widget.onExpandedChanged(!widget.expanded),
+            onInfoClick: widget.onInfoClick,
+            showChevron: widget.showChevron,
+            showInfoButton: widget.showInfoButton,
+            trailing: widget.manageInHeader
+                ? _ManageIconButton(onPressed: widget.onManageClick)
                 : null,
           ),
         _SmoothExpandCollapse(
-          expanded: expanded,
+          expanded: widget.expanded,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(8, 2, 8, 6),
             child: Column(
               children: <Widget>[
-                if (providers.isEmpty)
+                if (widget.providers.isEmpty)
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 4),
                     child: Text(
@@ -1298,33 +1774,71 @@ class _ModelSelectorItem extends StatelessWidget {
                         color: colorScheme.onSurfaceVariant,
                       ),
                     ),
-                  ),
-                for (var i = 0; i < providers.length; i++)
-                  _StaggeredReveal(
-                    animation: transitionAnimation,
-                    index: 2 + i,
-                    child: AgentModelProviderRow(
-                      provider: providers[i],
-                      clients: clients,
-                      pluginPackageName: ProviderLogo.pluginPackageOf(
-                        providers[i].providerTypeId,
+                  )
+                else ...<Widget>[
+                  _buildSearchAndFilters(),
+                  const SizedBox(height: 4),
+                  if (_flatRequest != null)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: ActionChip(
+                        key: const ValueKey<String>(
+                          'picker-flat-back',
+                        ),
+                        avatar: const Icon(Icons.arrow_back_rounded, size: 16),
+                        label: Text(
+                          _flatRequest!.savedOnly
+                              ? 'Saved list'
+                              : _flatRequest!.family ?? 'All models',
+                        ),
+                        onPressed: () {
+                          setState(() => _flatRequest = null);
+                        },
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize:
+                            MaterialTapTargetSize.shrinkWrap,
                       ),
-                      summaries: summaries,
-                      selected:
-                          providers[i].id == currentBinding.providerId &&
-                          providers[i].models.any(
-                            (model) => model.id == currentBinding.modelId,
-                          ),
-                      selectedProviderId: currentBinding.providerId,
-                      selectedModelId: currentBinding.modelId,
-                      expanded: expandedProviderId == providers[i].id,
-                      expandedFamilyKey: expandedFamilyKey,
-                      onExpandedChanged: onExpandedProviderChanged,
-                      onFamilyExpandedChanged: onFamilyExpandedChanged,
-                      onSelectModel: onSelectModel,
                     ),
-                  ),
-                if (!manageInHeader) ...[
+                  if (_searching || _flatRequest != null)
+                    _buildFlatResults()
+                  else
+                    for (var i = 0; i < widget.providers.length; i++)
+                      _StaggeredReveal(
+                        animation: widget.transitionAnimation,
+                        index: 2 + i,
+                        child: AgentModelProviderRow(
+                          provider: widget.providers[i],
+                          clients: widget.clients,
+                          pluginPackageName: ProviderLogo.pluginPackageOf(
+                            widget.providers[i].providerTypeId,
+                          ),
+                          summaries: widget.summaries,
+                          selected:
+                              widget.providers[i].id ==
+                                  widget.currentBinding.providerId &&
+                              widget.providers[i].models.any(
+                                (model) =>
+                                    model.id == widget.currentBinding.modelId,
+                              ),
+                          selectedProviderId: widget.currentBinding.providerId,
+                          selectedModelId: widget.currentBinding.modelId,
+                          expanded:
+                              widget.expandedProviderId ==
+                              widget.providers[i].id,
+                          expandedFamilyKey: widget.expandedFamilyKey,
+                          onExpandedChanged: widget.onExpandedProviderChanged,
+                          onFamilyExpandedChanged:
+                              widget.onFamilyExpandedChanged,
+                          onSelectModel: widget.onSelectModel,
+                          savedFilter:
+                              _filterSets[widget.providers[i].id]?.active,
+                          onShowFlat: (request) {
+                            setState(() => _flatRequest = request);
+                          },
+                        ),
+                      ),
+                ],
+                if (!widget.manageInHeader) ...[
                   const SizedBox(height: 4),
                   Align(
                     alignment: Alignment.center,
@@ -1340,7 +1854,7 @@ class _ModelSelectorItem extends StatelessWidget {
                         ),
                         onTap: () {
                           HapticFeedback.lightImpact();
-                          onManageClick();
+                          widget.onManageClick();
                         },
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
@@ -1384,6 +1898,8 @@ class AgentModelProviderRow extends StatelessWidget {
     required this.onExpandedChanged,
     required this.onFamilyExpandedChanged,
     required this.onSelectModel,
+    this.savedFilter,
+    this.onShowFlat,
   });
 
   final core_proxy.ProviderProfile provider;
@@ -1407,6 +1923,51 @@ class AgentModelProviderRow extends StatelessWidget {
     core_proxy.ModelProfile model,
   )
   onSelectModel;
+
+  /// This provider's active saved filter, if one is saved in Settings.
+  final SavedModelFilter? savedFilter;
+
+  /// Opens one family (or the saved list) as a flat virtualized list instead
+  /// of expanding hundreds of rows inline.
+  final ValueChanged<FlatModelRequest>? onShowFlat;
+
+  /// The models covered by this provider's active saved filter, in order.
+  List<core_proxy.ModelProfile> get _savedModels {
+    final filter = savedFilter;
+    if (filter == null || filter.isEmpty) {
+      return const <core_proxy.ModelProfile>[];
+    }
+    const noCapabilities = core_proxy.ModelCapabilities(
+      directImage: false,
+      directAudio: false,
+      directVideo: false,
+      toolCall: false,
+    );
+    final summaryByKey = providerModelSummaryMap(summaries, provider.id);
+    return <core_proxy.ModelProfile>[
+      for (final model in provider.models)
+        if (modelMatchesSavedFilter(
+          modelId: model.id,
+          displayName: modelDisplayName(
+            model.id,
+            listedName: model.listed?.name,
+          ),
+          providerName: provider.name,
+          capabilities: summaryByKey[model.id]?.capabilities ?? noCapabilities,
+          thinkingSupported:
+              summaryByKey[model.id]?.thinking.supported ?? false,
+          contextTokens: summaryByKey[model.id]?.context.maxContextTokens,
+          contextLabel: _formatContextChip(
+            summaryByKey[model.id]?.context.maxContextTokens,
+          ),
+          free: modelIsFree(model),
+          custom: model.custom,
+          query: '',
+          filter: filter,
+        ))
+          model,
+    ];
+  }
 
   /// Builds one flat provider row plus its expandable family sections.
   @override
@@ -1480,6 +2041,22 @@ class AgentModelProviderRow extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 4),
+                    if (savedFilter != null && _savedModels.isNotEmpty) ...<Widget>[
+                      Icon(
+                        Icons.bookmark_rounded,
+                        size: 12,
+                        color: colorScheme.primary,
+                      ),
+                      const SizedBox(width: 2),
+                      Text(
+                        '${_savedModels.length} saved',
+                        style: textTheme.labelSmall!.copyWith(
+                          color: colorScheme.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                    ],
                     if (hasMultipleModels) ...<Widget>[
                       Text(
                         '${models.length}',
@@ -1539,7 +2116,10 @@ class AgentModelProviderRow extends StatelessWidget {
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: _familySections(context, anim),
+                children: <Widget>[
+                  ..._savedSection(context, anim),
+                  ..._familySections(context, anim),
+                ],
               ),
             ),
           ),
@@ -1557,6 +2137,62 @@ class AgentModelProviderRow extends StatelessWidget {
         .firstOrNull;
   }
 
+  /// The saved-list section shown first when this provider has an active
+  /// saved filter: the saved models, capped, with a Show all that opens them
+  /// as a flat list.
+  List<Widget> _savedSection(
+    BuildContext context,
+    Animation<double> expandAnimation,
+  ) {
+    final saved = _savedModels;
+    if (saved.isEmpty) {
+      return const <Widget>[];
+    }
+    final shown = saved.length > modelPickerFamilyCap
+        ? saved.sublist(0, modelPickerFamilyCap)
+        : saved;
+    return <Widget>[
+      Padding(
+        padding: const EdgeInsets.only(left: 10, top: 2, bottom: 2),
+        child: Text(
+          'Saved list · ${saved.length}',
+          style: Theme.of(context).textTheme.labelSmall?.copyWith(
+            color: Theme.of(context).colorScheme.primary,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.only(left: 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            for (var i = 0; i < shown.length; i++)
+              _StaggeredReveal(
+                animation: expandAnimation,
+                index: i,
+                child: _ModelNameRow(
+                  model: shown[i],
+                  summary: _summaryFor(shown[i]),
+                  selected:
+                      provider.id == selectedProviderId &&
+                      shown[i].id == selectedModelId,
+                  onTap: () => onSelectModel(provider, shown[i]),
+                ),
+              ),
+            if (saved.length > shown.length)
+              _ShowAllRow(
+                label: 'Show all ${saved.length} saved',
+                onTap: () => onShowFlat?.call(
+                  FlatModelRequest(providerId: provider.id, savedOnly: true),
+                ),
+              ),
+          ],
+        ),
+      ),
+    ];
+  }
+
   /// Builds the family (or direct model) sections for the expanded provider.
   List<Widget> _familySections(
     BuildContext context,
@@ -1565,6 +2201,19 @@ class AgentModelProviderRow extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final families = _modelFamilies(provider.models);
     if (families.length <= 1) {
+      // One giant ungrouped list is not expanded inline: it opens as a flat
+      // virtualized list instead, so the picker stays smooth.
+      if (modelFamilyNeedsFlatList(provider.models.length)) {
+        return <Widget>[
+          _ShowAllRow(
+            label:
+                '${provider.models.length} models - search or show all',
+            onTap: () => onShowFlat?.call(
+              FlatModelRequest(providerId: provider.id),
+            ),
+          ),
+        ];
+      }
       return <Widget>[
         Padding(
           padding: const EdgeInsets.only(left: 10),
@@ -1610,39 +2259,104 @@ class AgentModelProviderRow extends StatelessWidget {
         ),
         _SmoothExpandCollapse(
           expanded: expandedFamilyKey == '${provider.id}||${families[i].$1}',
-          builder: (context, familyAnim) => Container(
-            margin: const EdgeInsets.only(left: 14, top: 1, bottom: 2),
-            padding: const EdgeInsets.only(left: 8),
-            decoration: BoxDecoration(
-              border: Border(
-                left: BorderSide(
-                  color: colorScheme.primary.withValues(alpha: 0.22),
-                  width: 1.2,
+          builder: (context, familyAnim) {
+            // A giant family (Other, 368) is not expanded inline: a Show all
+            // row opens it as a flat virtualized list instead.
+            if (modelFamilyNeedsFlatList(families[i].$2.length)) {
+              return _ShowAllRow(
+                label:
+                    '${families[i].$2.length} models - search or show all',
+                onTap: () => onShowFlat?.call(
+                  FlatModelRequest(
+                    providerId: provider.id,
+                    family: families[i].$1,
+                  ),
+                ),
+              );
+            }
+            return Container(
+              margin: const EdgeInsets.only(left: 14, top: 1, bottom: 2),
+              padding: const EdgeInsets.only(left: 8),
+              decoration: BoxDecoration(
+                border: Border(
+                  left: BorderSide(
+                    color: colorScheme.primary.withValues(alpha: 0.22),
+                    width: 1.2,
+                  ),
                 ),
               ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                for (var j = 0; j < families[i].$2.length; j++)
-                  _StaggeredReveal(
-                    animation: familyAnim,
-                    index: j,
-                    child: _ModelNameRow(
-                      model: families[i].$2[j],
-                      summary: _summaryFor(families[i].$2[j]),
-                      selected:
-                          provider.id == selectedProviderId &&
-                          families[i].$2[j].id == selectedModelId,
-                      onTap: () => onSelectModel(provider, families[i].$2[j]),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  for (var j = 0; j < families[i].$2.length; j++)
+                    _StaggeredReveal(
+                      animation: familyAnim,
+                      index: j,
+                      child: _ModelNameRow(
+                        model: families[i].$2[j],
+                        summary: _summaryFor(families[i].$2[j]),
+                        selected:
+                            provider.id == selectedProviderId &&
+                            families[i].$2[j].id == selectedModelId,
+                        onTap: () =>
+                            onSelectModel(provider, families[i].$2[j]),
+                      ),
                     ),
-                  ),
-              ],
-            ),
-          ),
+                ],
+              ),
+            );
+          },
         ),
       ],
     ];
+  }
+}
+
+/// A row that opens a too-big model group as a flat virtualized list.
+class _ShowAllRow extends StatelessWidget {
+  const _ShowAllRow({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(left: 10, top: 2, bottom: 2),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(5),
+        onTap: () {
+          HapticFeedback.lightImpact();
+          onTap();
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          child: Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                'Show all',
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: colorScheme.primary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 

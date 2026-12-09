@@ -24,6 +24,9 @@ import 'CodexLoginDialog.dart';
 import 'ApiKeyPoolEditor.dart';
 import 'ModelConnectionTestCapabilities.dart';
 import 'ProviderLogo.dart';
+import 'ModelFilter.dart';
+
+export 'ModelFilter.dart';
 import 'ProviderPluginAuthDialog.dart';
 import 'ProviderTypePicker.dart';
 import '../tts/TtsSettingsPanel.dart';
@@ -3451,10 +3454,502 @@ class _ProviderDetailScreenState extends State<_ProviderDetailScreen>
   final GlobalKey<_DialogToastState> _toastKey = GlobalKey<_DialogToastState>();
   late final Future<void> _testsLoaded;
 
+  /// The model search box and its debounced query. The query only filters
+  /// the rows shown; it never re-fetches the provider's model list.
+  final _modelSearchController = TextEditingController();
+  String _modelSearchQuery = '';
+  Timer? _modelSearchTimer;
+
+  /// The live filter chips for this provider: capabilities, free only, and a
+  /// minimum context size. A filter is only a view; clearing it restores the
+  /// full model list. [_liveModelIds] pins an exact saved list when set.
+  Set<ModelFilterCapability> _liveCapabilities = <ModelFilterCapability>{};
+  bool _liveFreeOnly = false;
+  int? _liveMinContextTokens;
+  Set<String> _liveModelIds = <String>{};
+
+  /// The saved filters of this provider, loaded from the Core preference
+  /// store, and the id of the saved filter the live chips currently show.
+  late final ModelFilterStore _filterStore;
+  ProviderModelFilterSet _filterSet = const ProviderModelFilterSet();
+  String? _activeFilterId;
+
+  /// The live filter built from the chips, for matching models.
+  SavedModelFilter get _liveFilter => SavedModelFilter(
+    id: _activeFilterId ?? '',
+    name: '',
+    capabilities: _liveCapabilities,
+    freeOnly: _liveFreeOnly,
+    minContextTokens: _liveMinContextTokens,
+    modelIds: _liveModelIds,
+  );
+
+  bool get _liveFilterActive =>
+      _liveCapabilities.isNotEmpty ||
+      _liveFreeOnly ||
+      _liveMinContextTokens != null ||
+      _liveModelIds.isNotEmpty;
+
   @override
   void initState() {
     super.initState();
+    _filterStore = ModelFilterStore.withClients(widget.clients);
     _testsLoaded = _restoreTests();
+    unawaited(_loadSavedFilters());
+  }
+
+  /// Loads this provider's saved filters, applying the stored active one.
+  Future<void> _loadSavedFilters() async {
+    final set = await _filterStore.load(widget.providerId);
+    if (!mounted) {
+      return;
+    }
+    final active = set.active;
+    setState(() {
+      _filterSet = set;
+      _activeFilterId = active?.id;
+      if (active != null) {
+        _liveCapabilities = Set.of(active.capabilities);
+        _liveFreeOnly = active.freeOnly;
+        _liveMinContextTokens = active.minContextTokens;
+        _liveModelIds = Set.of(active.modelIds);
+        _modelSearchController.text = active.query;
+        _modelSearchQuery = active.query;
+      }
+    });
+  }
+
+  /// Toggles one capability chip. Changing a chip means the live filter no
+  /// longer matches the saved filter it came from, so it stops being active.
+  void _toggleFilterCapability(ModelFilterCapability capability) {
+    setState(() {
+      _activeFilterId = null;
+      if (!_liveCapabilities.remove(capability)) {
+        _liveCapabilities.add(capability);
+      }
+    });
+  }
+
+  /// Toggles the free-only chip.
+  void _toggleFreeOnly() {
+    setState(() {
+      _activeFilterId = null;
+      _liveFreeOnly = !_liveFreeOnly;
+    });
+  }
+
+  /// Sets the minimum context chip, or clears it when tapped again.
+  void _toggleMinContext(int tokens) {
+    setState(() {
+      _activeFilterId = null;
+      _liveMinContextTokens = _liveMinContextTokens == tokens ? null : tokens;
+    });
+  }
+
+  /// Clears every live filter and the active saved filter, restoring the
+  /// full model list for this provider. The search box is cleared too: an
+  /// applied saved filter puts its query there, so leaving it would keep
+  /// the list filtered after the filter itself is gone.
+  Future<void> _clearModelFilter() async {
+    setState(() {
+      _liveCapabilities = <ModelFilterCapability>{};
+      _liveFreeOnly = false;
+      _liveMinContextTokens = null;
+      _liveModelIds = <String>{};
+      _activeFilterId = null;
+      _modelSearchController.clear();
+      _modelSearchQuery = '';
+    });
+    final set = await _filterStore.setActive(widget.providerId, null);
+    if (mounted) {
+      setState(() => _filterSet = set);
+    }
+  }
+
+  /// Applies one saved filter: its values become the live chips and search.
+  Future<void> _applySavedFilter(SavedModelFilter filter) async {
+    setState(() {
+      _activeFilterId = filter.id;
+      _liveCapabilities = Set.of(filter.capabilities);
+      _liveFreeOnly = filter.freeOnly;
+      _liveMinContextTokens = filter.minContextTokens;
+      _liveModelIds = Set.of(filter.modelIds);
+      _modelSearchController.text = filter.query;
+      _modelSearchQuery = filter.query;
+    });
+    final set = await _filterStore.setActive(widget.providerId, filter.id);
+    if (mounted) {
+      setState(() => _filterSet = set);
+    }
+  }
+
+  /// Deletes one saved filter. Deleting the active one restores the full list.
+  Future<void> _deleteSavedFilter(SavedModelFilter filter) async {
+    final wasActive = _activeFilterId == filter.id;
+    final set = await _filterStore.deleteFilter(widget.providerId, filter.id);
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _filterSet = set;
+      if (wasActive) {
+        _activeFilterId = null;
+        _liveCapabilities = <ModelFilterCapability>{};
+        _liveFreeOnly = false;
+        _liveMinContextTokens = null;
+        _liveModelIds = <String>{};
+        _modelSearchController.clear();
+        _modelSearchQuery = '';
+      }
+    });
+  }
+
+  /// Saves the current live filter (or a picked model list) under a name the
+  /// user types, and makes it the active filter for this provider.
+  Future<void> _saveCurrentFilter({Set<String>? modelIds}) async {
+    final pinned = modelIds ?? _liveModelIds;
+    final defaultName = pinned.isNotEmpty
+        ? 'My list (${pinned.length} models)'
+        : _liveFilterActive
+        ? 'My filter'
+        : 'All models';
+    final name = await _FilterNameDialog.show(
+      context: context,
+      initialName: defaultName,
+    );
+    if (name == null || !mounted) {
+      return;
+    }
+    final filter = SavedModelFilter.create(
+      name: name,
+      query: _modelSearchQuery,
+      capabilities: Set.of(_liveCapabilities),
+      freeOnly: _liveFreeOnly,
+      minContextTokens: _liveMinContextTokens,
+      modelIds: Set.of(pinned),
+    );
+    await _filterStore.saveFilter(widget.providerId, filter);
+    final applied = await _filterStore.setActive(widget.providerId, filter.id);
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _filterSet = applied;
+      _activeFilterId = filter.id;
+      if (pinned.isNotEmpty) {
+        _liveModelIds = Set.of(pinned);
+      }
+    });
+  }
+
+  /// Saves the checked models as a named list for this provider, then leaves
+  /// selection mode with the new list applied.
+  Future<void> _saveCheckedList() async {
+    final checked = Set<String>.of(_checkedModelIds);
+    if (checked.isEmpty) {
+      return;
+    }
+    await _saveCurrentFilter(modelIds: checked);
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _selecting = false;
+      _checkedModelIds.clear();
+    });
+  }
+
+  /// Opens the saved-filters dialog for this provider: apply one, delete
+  /// one, or clear the active filter.
+  Future<void> _showSavedFilters() async {
+    final filter = await _SavedFiltersDialog.show(
+      context: context,
+      filters: _filterSet.saved,
+      activeId: _activeFilterId,
+    );
+    if (filter == null || !mounted) {
+      return;
+    }
+    if (filter is _SavedFiltersClear) {
+      await _clearModelFilter();
+    } else if (filter is _SavedFiltersDelete) {
+      await _deleteSavedFilter(filter.filter);
+      if (mounted && _filterSet.saved.isNotEmpty) {
+        await _showSavedFilters();
+      }
+    } else if (filter is _SavedFiltersApply) {
+      await _applySavedFilter(filter.filter);
+    }
+  }
+
+  @override
+  void dispose() {
+    _modelSearchTimer?.cancel();
+    _modelSearchController.dispose();
+    super.dispose();
+  }
+
+  /// Applies the search text after a short pause, so typing does not rebuild
+  /// the list on every keystroke.
+  void _onModelSearchChanged(String value) {
+    _modelSearchTimer?.cancel();
+    _modelSearchTimer = Timer(const Duration(milliseconds: 150), () {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _modelSearchQuery = value.trim();
+      });
+    });
+  }
+
+  /// Clears the search and restores the full model list.
+  void _clearModelSearch() {
+    _modelSearchTimer?.cancel();
+    _modelSearchController.clear();
+    setState(() {
+      _modelSearchQuery = '';
+    });
+  }
+
+  /// The rows to show for [provider]: filtered by the search query, in
+  /// provider order, with their summaries resolved in O(n) instead of one
+  /// linear scan per model.
+  List<ProviderModelListEntry> _visibleModelEntries(
+    core_proxy.ProviderProfile provider,
+  ) {
+    return filterProviderModelEntries(
+      models: provider.models,
+      summaryByKey: providerModelSummaryMap(_data.summaries, provider.id),
+      providerId: provider.id,
+      providerName: provider.name,
+      query: _modelSearchQuery,
+      filter: _liveFilter,
+    );
+  }
+
+  /// The search box above the model list, same style as the Settings search.
+  Widget _buildModelSearchField() {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 2),
+      child: TextField(
+        key: const ValueKey<String>('model-search-field'),
+        controller: _modelSearchController,
+        onChanged: _onModelSearchChanged,
+        decoration: InputDecoration(
+          hintText: 'Search models',
+          prefixIcon: const Icon(Icons.search_rounded),
+          suffixIcon: _modelSearchQuery.isEmpty
+              ? null
+              : IconButton(
+                  key: const ValueKey<String>('model-search-clear'),
+                  icon: const Icon(Icons.clear_rounded),
+                  tooltip: 'Clear search',
+                  onPressed: _clearModelSearch,
+                ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide(
+              color: colorScheme.outlineVariant.withValues(alpha: 0.18),
+            ),
+          ),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: 10,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The filter chips under the search box: capability tags, free only,
+  /// and minimum context size, plus Save and Saved for the saved filters.
+  /// The chips are the live filter; applying a saved filter fills them in.
+  Widget _buildModelFilterChips() {
+    final activeFilter = _filterSet.active;
+    Widget chip(String label, bool selected, VoidCallback onSelected) {
+      return FilterChip(
+        label: Text(label),
+        selected: selected,
+        onSelected: (_) => onSelected(),
+        visualDensity: VisualDensity.compact,
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 2),
+          child: Row(
+            children: <Widget>[
+              chip(
+                'Tools',
+                _liveCapabilities.contains(ModelFilterCapability.tools),
+                () => _toggleFilterCapability(ModelFilterCapability.tools),
+              ),
+              const SizedBox(width: 6),
+              chip(
+                'Image',
+                _liveCapabilities.contains(ModelFilterCapability.image),
+                () => _toggleFilterCapability(ModelFilterCapability.image),
+              ),
+              const SizedBox(width: 6),
+              chip(
+                'Audio',
+                _liveCapabilities.contains(ModelFilterCapability.audio),
+                () => _toggleFilterCapability(ModelFilterCapability.audio),
+              ),
+              const SizedBox(width: 6),
+              chip(
+                'Video',
+                _liveCapabilities.contains(ModelFilterCapability.video),
+                () => _toggleFilterCapability(ModelFilterCapability.video),
+              ),
+              const SizedBox(width: 6),
+              chip(
+                'Thinking',
+                _liveCapabilities.contains(ModelFilterCapability.thinking),
+                () => _toggleFilterCapability(ModelFilterCapability.thinking),
+              ),
+              const SizedBox(width: 6),
+              chip('Free', _liveFreeOnly, _toggleFreeOnly),
+              const SizedBox(width: 6),
+              chip(
+                '128K+',
+                _liveMinContextTokens == 131072,
+                () => _toggleMinContext(131072),
+              ),
+              const SizedBox(width: 6),
+              chip(
+                '1M+',
+                _liveMinContextTokens == 1000000,
+                () => _toggleMinContext(1000000),
+              ),
+              const SizedBox(width: 6),
+              _CapsuleActionButton(
+                label: 'Save',
+                icon: Icons.bookmark_add_outlined,
+                onTap: _liveFilterActive || _modelSearchQuery.isNotEmpty
+                    ? () => unawaited(_saveCurrentFilter())
+                    : null,
+              ),
+              const SizedBox(width: 6),
+              _CapsuleActionButton(
+                label: 'Saved${_filterSet.saved.isEmpty ? '' : ' (${_filterSet.saved.length})'}',
+                icon: Icons.bookmark_outline_rounded,
+                onTap: () => unawaited(_showSavedFilters()),
+              ),
+            ],
+          ),
+        ),
+        if (activeFilter != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Chip(
+                key: const ValueKey<String>('model-active-saved-filter'),
+                avatar: const Icon(Icons.bookmark_rounded, size: 16),
+                label: Text('Saved: ${activeFilter.name}'),
+                deleteIcon: const Icon(Icons.clear_rounded, size: 16),
+                onDeleted: () => unawaited(_clearModelFilter()),
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+            ),
+          )
+        else if (_liveModelIds.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Chip(
+                avatar: const Icon(Icons.list_rounded, size: 16),
+                label: Text('Saved list: ${_liveModelIds.length} models'),
+                deleteIcon: const Icon(Icons.clear_rounded, size: 16),
+                onDeleted: () => unawaited(_clearModelFilter()),
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// The model list: a lazily built list, so a provider with 439 models only
+  /// builds the rows near the viewport instead of every card up front.
+  Widget _buildModelList(core_proxy.ProviderProfile provider) {
+    final colorScheme = Theme.of(context).colorScheme;
+    if (provider.models.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 28),
+        child: Text(
+          AppLocalizations.of(context)!.settingsModelNoModels,
+          textAlign: TextAlign.center,
+          style: TextStyle(color: colorScheme.onSurfaceVariant),
+        ),
+      );
+    }
+    final entries = _visibleModelEntries(provider);
+    if (entries.isEmpty) {
+      return Padding(
+        key: const ValueKey<String>('model-search-no-results'),
+        padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(
+              Icons.search_off_rounded,
+              size: 32,
+              color: colorScheme.onSurfaceVariant,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'No matching models',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: colorScheme.onSurfaceVariant),
+            ),
+          ],
+        ),
+      );
+    }
+    return ProviderModelListView(
+      entries: entries,
+      itemBuilder: (context, entry) => _ProviderModelItem(
+        key: ValueKey('${provider.id}_${entry.model.id}'),
+        provider: provider,
+        model: entry.model,
+        summary: entry.summary,
+        active:
+            provider.id == _data.chatBinding.providerId &&
+            entry.model.id == _data.chatBinding.modelId,
+        onSelect: _selectChatModel,
+        isExpanded: !_selecting && _expandedModelId == entry.model.id,
+        onToggleSettings: () => _toggleModelSettings(entry.model.id),
+        clients: widget.clients,
+        test: _tests[_modelTestKey(provider.id, entry.model.id)],
+        revealToken:
+            _reveals[_modelTestKey(provider.id, entry.model.id)] ?? 0,
+        showTestStatus: _tests.isNotEmpty,
+        selecting: _selecting,
+        checked: _checkedModelIds.contains(entry.model.id),
+        onToggleChecked: () => _toggleChecked(entry.model.id),
+        onStartSelecting: () => _startSelecting(entry.model.id),
+        onDeleteModel: (p, m) async {
+          setState(() {
+            _expandedModelId = null;
+          });
+          await _deleteModel(p, m);
+        },
+        onTestModel: _testFromSettings,
+        onModelSettingsSaved: _refresh,
+        onModelSettingsFailed: _notifySaveFailure,
+      ),
+    );
   }
 
   Future<Map<String, _ModelTestResult>> _loadSavedTests() async {
@@ -3693,12 +4188,15 @@ class _ProviderDetailScreenState extends State<_ProviderDetailScreen>
     });
   }
 
-  void _toggleCheckAll(core_proxy.ProviderProfile provider) {
+  /// Checks or unchecks the models currently shown: when a search is active
+  /// that is only the matching rows, not the whole provider list.
+  void _toggleCheckAll(List<ProviderModelListEntry> visibleEntries) {
+    final visibleIds = visibleEntries.map((entry) => entry.model.id).toSet();
     setState(() {
-      if (_checkedModelIds.length == provider.models.length) {
-        _checkedModelIds.clear();
+      if (visibleIds.every(_checkedModelIds.contains)) {
+        _checkedModelIds.removeAll(visibleIds);
       } else {
-        _checkedModelIds.addAll(provider.models.map((model) => model.id));
+        _checkedModelIds.addAll(visibleIds);
       }
     });
   }
@@ -4167,53 +4665,19 @@ class _ProviderDetailScreenState extends State<_ProviderDetailScreen>
                         unawaited(_testModels(provider, provider.models)),
                     onStopTests: _stopTests,
                     onStartSelecting: _startSelecting,
-                    onToggleCheckAll: () => _toggleCheckAll(provider),
+                    onToggleCheckAll: () =>
+                        _toggleCheckAll(_visibleModelEntries(provider)),
                     onTestChecked: () => _testChecked(provider),
                     onDeleteChecked: () => unawaited(_deleteChecked(provider)),
                     onStopSelecting: _stopSelecting,
+                    onSaveCheckedList: () => unawaited(_saveCheckedList()),
                   ),
+                if (provider.models.isNotEmpty) ...<Widget>[
+                  _buildModelSearchField(),
+                  _buildModelFilterChips(),
+                ],
                 Expanded(
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
-                    children: <Widget>[
-                      if (provider.models.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 28),
-                          child: Text(
-                            l10n.settingsModelNoModels,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        )
-                      else
-                        _ProviderModelList(
-                          provider: provider,
-                          summaries: _data.summaries,
-                          chatBinding: _data.chatBinding,
-                          onSelectModel: _selectChatModel,
-                          expandedModelId: _expandedModelId,
-                          onToggleSettings: _toggleModelSettings,
-                          clients: widget.clients,
-                          tests: _tests,
-                          reveals: _reveals,
-                          selecting: _selecting,
-                          checkedModelIds: _checkedModelIds,
-                          onToggleChecked: _toggleChecked,
-                          onStartSelecting: _startSelecting,
-                          onDeleteModel: (p, m) async {
-                            setState(() {
-                              _expandedModelId = null;
-                            });
-                            await _deleteModel(p, m);
-                          },
-                          onTestModel: _testFromSettings,
-                          onModelSettingsSaved: _refresh,
-                          onModelSettingsFailed: _notifySaveFailure,
-                        ),
-                    ],
-                  ),
+                  child: _buildModelList(provider),
                 ),
               ],
             ),
@@ -4275,6 +4739,7 @@ class _ModelListToolbar extends StatelessWidget {
     required this.onTestChecked,
     required this.onDeleteChecked,
     required this.onStopSelecting,
+    this.onSaveCheckedList,
   });
 
   final Widget? addAction;
@@ -4293,6 +4758,7 @@ class _ModelListToolbar extends StatelessWidget {
   final VoidCallback onTestChecked;
   final VoidCallback onDeleteChecked;
   final VoidCallback onStopSelecting;
+  final VoidCallback? onSaveCheckedList;
 
   /// Builds the controls for the current toolbar mode.
   @override
@@ -4335,6 +4801,15 @@ class _ModelListToolbar extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 6),
+          if (onSaveCheckedList != null)
+            Flexible(
+              child: _CapsuleActionButton(
+                label: 'Save list',
+                icon: Icons.bookmark_add_outlined,
+                onTap: anyChecked ? onSaveCheckedList : null,
+              ),
+            ),
+          if (onSaveCheckedList != null) const SizedBox(width: 6),
           Flexible(
             child: _CapsuleActionButton(
               label: l10n.delete,
@@ -4615,6 +5090,198 @@ class _DeleteModelsConfirmDialog extends StatelessWidget {
   }
 }
 
+/// Asks for a name for a filter or model list being saved.
+class _FilterNameDialog extends StatefulWidget {
+  const _FilterNameDialog({required this.initialName});
+
+  final String initialName;
+
+  static Future<String?> show({
+    required BuildContext context,
+    required String initialName,
+  }) {
+    return showDialog<String>(
+      context: context,
+      builder: (context) => _FilterNameDialog(initialName: initialName),
+    );
+  }
+
+  @override
+  State<_FilterNameDialog> createState() => _FilterNameDialogState();
+}
+
+class _FilterNameDialogState extends State<_FilterNameDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialName,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Save filter'),
+      content: TextField(
+        key: const ValueKey<String>('model-filter-name-field'),
+        controller: _controller,
+        autofocus: true,
+        decoration: const InputDecoration(
+          hintText: 'Filter name',
+          border: OutlineInputBorder(),
+        ),
+        onSubmitted: (value) => Navigator.of(context).pop(value.trim()),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final name = _controller.text.trim();
+            Navigator.of(context).pop(name.isEmpty ? null : name);
+          },
+          child: const Text('Save'),
+        ),
+      ],
+    );
+  }
+}
+
+/// What the saved-filters dialog returned.
+sealed class _SavedFiltersResult {
+  const _SavedFiltersResult();
+}
+
+/// Apply one saved filter.
+class _SavedFiltersApply extends _SavedFiltersResult {
+  const _SavedFiltersApply(this.filter);
+
+  final SavedModelFilter filter;
+}
+
+/// Delete one saved filter.
+class _SavedFiltersDelete extends _SavedFiltersResult {
+  const _SavedFiltersDelete(this.filter);
+
+  final SavedModelFilter filter;
+}
+
+/// Clear the active filter and restore the full list.
+class _SavedFiltersClear extends _SavedFiltersResult {
+  const _SavedFiltersClear();
+}
+
+/// Lists a provider's saved filters: apply one, delete one, or clear the
+/// active filter. A filter is only a view; deleting it never deletes models.
+class _SavedFiltersDialog extends StatelessWidget {
+  const _SavedFiltersDialog({required this.filters, required this.activeId});
+
+  final List<SavedModelFilter> filters;
+  final String? activeId;
+
+  static Future<_SavedFiltersResult?> show({
+    required BuildContext context,
+    required List<SavedModelFilter> filters,
+    required String? activeId,
+  }) {
+    return showDialog<_SavedFiltersResult>(
+      context: context,
+      builder: (context) =>
+          _SavedFiltersDialog(filters: filters, activeId: activeId),
+    );
+  }
+
+  /// A one-line summary of what a filter matches.
+  String _summary(SavedModelFilter filter) {
+    final parts = <String>[];
+    if (filter.pinsModels) {
+      parts.add('${filter.modelIds.length} models');
+    }
+    if (filter.query.trim().isNotEmpty) {
+      parts.add('"${filter.query}"');
+    }
+    for (final capability in filter.capabilities) {
+      parts.add(capability.name);
+    }
+    if (filter.freeOnly) {
+      parts.add('free');
+    }
+    final minimum = filter.minContextTokens;
+    if (minimum != null) {
+      parts.add(minimum >= 1000000 ? '1M+ context' : '128K+ context');
+    }
+    return parts.isEmpty ? 'All models' : parts.join(' · ');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Saved filters'),
+      content: SizedBox(
+        width: 420,
+        child: filters.isEmpty
+            ? const Text(
+                'No saved filters for this provider yet. Set the chips or '
+                'the search, then tap Save.',
+              )
+            : ListView.separated(
+                shrinkWrap: true,
+                itemCount: filters.length,
+                separatorBuilder: (context, index) => const Divider(height: 1),
+                itemBuilder: (context, index) {
+                  final filter = filters[index];
+                  final active = filter.id == activeId;
+                  return ListTile(
+                    key: ValueKey('model-saved-filter-${filter.id}'),
+                    title: Text(
+                      filter.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      _summary(filter),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    leading: active
+                        ? const Icon(Icons.bookmark_rounded)
+                        : const Icon(Icons.bookmark_outline_rounded),
+                    trailing: IconButton(
+                      key: ValueKey('model-saved-filter-delete-${filter.id}'),
+                      icon: const Icon(Icons.delete_outline_rounded),
+                      tooltip: 'Delete saved filter',
+                      onPressed: () => Navigator.of(
+                        context,
+                      ).pop(_SavedFiltersDelete(filter)),
+                    ),
+                    onTap: () => Navigator.of(
+                      context,
+                    ).pop(_SavedFiltersApply(filter)),
+                  );
+                },
+              ),
+      ),
+      actions: <Widget>[
+        if (activeId != null)
+          TextButton(
+            onPressed: () =>
+                Navigator.of(context).pop(const _SavedFiltersClear()),
+            child: const Text('Clear active filter'),
+          ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Close'),
+        ),
+      ],
+    );
+  }
+}
+
 core_proxy.ModelProfile? _displayedModelForProvider(
   core_proxy.ProviderProfile provider,
   core_proxy.FunctionModelBinding chatBinding,
@@ -4653,96 +5320,80 @@ String? _formatContextLength(int? maxContextTokens) {
   return '${(maxContextTokens / 1000).round()}K';
 }
 
-class _ProviderModelList extends StatelessWidget {
-  const _ProviderModelList({
-    required this.provider,
-    required this.summaries,
-    required this.chatBinding,
-    required this.onSelectModel,
-    required this.expandedModelId,
-    required this.onToggleSettings,
-    required this.clients,
-    required this.tests,
-    required this.reveals,
-    required this.selecting,
-    required this.checkedModelIds,
-    required this.onToggleChecked,
-    required this.onStartSelecting,
-    required this.onDeleteModel,
-    required this.onTestModel,
-    required this.onModelSettingsSaved,
-    required this.onModelSettingsFailed,
+/// One model row in the provider list, with its summary already resolved.
+class ProviderModelListEntry {
+  const ProviderModelListEntry({required this.model, required this.summary});
+
+  final core_proxy.ModelProfile model;
+  final core_proxy.ProviderModelSummary summary;
+}
+
+/// The models to show for a provider, in provider order: only models with a
+/// summary, filtered by the search query. An empty query returns every model
+/// with a summary.
+List<ProviderModelListEntry> filterProviderModelEntries({
+  required List<core_proxy.ModelProfile> models,
+  required Map<String, core_proxy.ProviderModelSummary> summaryByKey,
+  required String providerId,
+  required String providerName,
+  required String query,
+  SavedModelFilter? filter,
+}) {
+  final entries = <ProviderModelListEntry>[];
+  for (final model in models) {
+    final summary = summaryByKey[model.id];
+    if (summary == null) {
+      continue;
+    }
+    if (!modelMatchesSavedFilter(
+      modelId: model.id,
+      displayName: modelDisplayName(model.id, listedName: model.listed?.name),
+      providerName: providerName,
+      capabilities: summary.capabilities,
+      thinkingSupported: summary.thinking.supported,
+      contextTokens: summary.context.maxContextTokens,
+      contextLabel: _formatContextLength(summary.context.maxContextTokens),
+      free: modelIsFree(model),
+      custom: model.custom,
+      query: query,
+      filter: filter,
+    )) {
+      continue;
+    }
+    entries.add(ProviderModelListEntry(model: model, summary: summary));
+  }
+  return entries;
+}
+
+/// A lazily built provider model list. Rows are built only when they enter
+/// the viewport, so opening a provider with 439 models no longer builds all
+/// 439 cards up front and scrolling no longer rebuilds off-screen rows.
+///
+/// Rows are not a fixed height, so no fixed `itemExtent` is used: a collapsed
+/// row is one or two lines of capability chips, and an expanded row shows its
+/// inline settings. A prototype item would force every row to one height and
+/// clip the expanded settings, so the builder measures rows as needed.
+/// Keep-alives stay on (the default) so an expanded row keeps its loaded
+/// settings instead of re-fetching them every time it scrolls back on screen.
+class ProviderModelListView extends StatelessWidget {
+  const ProviderModelListView({
+    super.key,
+    required this.entries,
+    required this.itemBuilder,
   });
 
-  final core_proxy.ProviderProfile provider;
-  final List<core_proxy.ProviderModelSummary> summaries;
-  final core_proxy.FunctionModelBinding chatBinding;
-  final void Function(String providerId, String modelId) onSelectModel;
-  final String? expandedModelId;
-  final void Function(String modelId) onToggleSettings;
-  final GeneratedCoreProxyClients clients;
-  final Map<String, _ModelTestResult> tests;
-  final Map<String, int> reveals;
-  final bool selecting;
-  final Set<String> checkedModelIds;
-  final void Function(String modelId) onToggleChecked;
-  final void Function(String modelId) onStartSelecting;
-  final Future<void> Function(
-    core_proxy.ProviderProfile provider,
-    core_proxy.ModelProfile model,
-  )
-  onDeleteModel;
-  final Future<core_proxy.ModelCapabilities?> Function(
-    core_proxy.ProviderProfile provider,
-    core_proxy.ModelProfile model,
-    core_proxy.ModelCapabilities capabilities,
-  )
-  onTestModel;
-  final VoidCallback onModelSettingsSaved;
-  final ValueChanged<Object> onModelSettingsFailed;
+  final List<ProviderModelListEntry> entries;
+  final Widget Function(BuildContext context, ProviderModelListEntry entry)
+  itemBuilder;
 
   @override
   Widget build(BuildContext context) {
-    final items = <Widget>[
-      for (final model in provider.models)
-        if (_summaryForModelOrNull(summaries, provider.id, model.id)
-            case final summary?)
-          _ProviderModelItem(
-            key: ValueKey('${provider.id}_${model.id}'),
-            provider: provider,
-            model: model,
-            summary: summary,
-            active:
-                provider.id == chatBinding.providerId &&
-                model.id == chatBinding.modelId,
-            onSelect: onSelectModel,
-            isExpanded: !selecting && expandedModelId == model.id,
-            onToggleSettings: () => onToggleSettings(model.id),
-            clients: clients,
-            test: tests[_modelTestKey(provider.id, model.id)],
-            revealToken: reveals[_modelTestKey(provider.id, model.id)] ?? 0,
-            showTestStatus: tests.isNotEmpty,
-            selecting: selecting,
-            checked: checkedModelIds.contains(model.id),
-            onToggleChecked: () => onToggleChecked(model.id),
-            onStartSelecting: () => onStartSelecting(model.id),
-            onDeleteModel: onDeleteModel,
-            onTestModel: onTestModel,
-            onModelSettingsSaved: onModelSettingsSaved,
-            onModelSettingsFailed: onModelSettingsFailed,
-          ),
-    ];
-    if (items.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        for (var index = 0; index < items.length; index++) ...<Widget>[
-          if (index > 0) const SizedBox(height: 8),
-          items[index],
-        ],
-      ],
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+      itemCount: entries.length,
+      cacheExtent: 250,
+      separatorBuilder: (context, index) => const SizedBox(height: 8),
+      itemBuilder: (context, index) => itemBuilder(context, entries[index]),
     );
   }
 }
