@@ -255,6 +255,12 @@ jobs:
         with:
           version: 4.0.10
           actions-cache-folder: emsdk-cache
+      # setup-emsdk puts only emsdk/ and upstream/emscripten on PATH.
+      # music_studio's build-wasm.mjs spawns bare `clang` and `wasm-ld`,
+      # which live in upstream/bin; without this the pack fails with
+      # `spawnSync wasm-ld ENOENT` (run 48251071212).
+      - name: Add Emscripten LLVM tools to PATH
+        run: echo "$EMSDK/upstream/bin" >> $GITHUB_PATH
       - name: Prepare repo venv python
         run: |
           mkdir -p .venv/bin
