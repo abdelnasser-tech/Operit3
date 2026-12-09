@@ -878,9 +878,18 @@ export async function toggleWorldBookEntry(id: string): Promise<WorldBookListEnt
 }
 
 export async function listWorldBookCharacterCards(): Promise<CharacterCardOption[]> {
-  const cards = await ToolPkg.callDependency<Record<string, never>, CharacterCardSummary[]>(
-    "com.operit.character_cards", "character.list", {}
-  );
+  // Characters is an optional dependency: World Book must work standalone
+  // for lorebooks even when character_cards is off, paused, or suspended
+  // (for example by Coding Suite). A missing or paused provider is not an
+  // error here, it just means no cards are available to bind.
+  let cards: CharacterCardSummary[];
+  try {
+    cards = await ToolPkg.callDependency<Record<string, never>, CharacterCardSummary[]>(
+      "com.operit.character_cards", "character.list", {}
+    );
+  } catch {
+    return [];
+  }
   if (!Array.isArray(cards)) throw new Error(currentWorldBookI18n().service.characterDirectoryInvalid);
   return cards
     .map((card) => ({

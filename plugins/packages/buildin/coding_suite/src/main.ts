@@ -36,7 +36,7 @@ export async function onCodingClock(): Promise<void> {
     await ToolPkg.ipc.call("coding.memory.tick", {}, { targetRuntime: "main" });
 }
 
-/** Registers a coding environment whose activation suspends the character dependency graph. */
+/** Registers a coding environment that runs alongside character cards. */
 export function registerToolPkg(): boolean {
     ToolPkg.registerSystemPromptComposeHook({ id: "coding-prompt", function: onCodingPrompt });
     ToolPkg.registerPromptFinalizeHook({ id: "coding-binding", function: onCodingBinding });

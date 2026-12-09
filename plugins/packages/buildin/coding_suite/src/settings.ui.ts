@@ -67,7 +67,7 @@ export default function Settings(ctx: ComposeDslContext): ComposeNode {
 
     const content: ComposeNode[] = [
         UI.Text({
-            text: "While Coding Suite is enabled, character cards, character memory, and plugins that depend on character cards are paused. They are restored to their previous settings when it is disabled.",
+            text: "Coding Suite runs alongside character cards, character memory, and plugins that depend on character cards. Both add instructions to the system prompt, so their instructions can overlap.",
             style: "bodyMedium",
             color: colors.onSurfaceVariant,
         }),

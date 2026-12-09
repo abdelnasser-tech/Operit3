@@ -34,7 +34,7 @@
       }
     }
   ],
-  "requires": [
+  "optional_requires": [
     {
       "id": "com.operit.character_cards",
       "min_version": "0.1.0"
