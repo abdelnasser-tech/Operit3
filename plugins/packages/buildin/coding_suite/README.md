@@ -5,12 +5,12 @@ It is installed as a built-in plugin but disabled by default so ordinary charact
 conversations keep their existing configuration. Activation applies to the current
 plugin installation scope, not just one conversation.
 
-Coding Suite runs alongside `com.operit.character_cards`: it no longer
-suspends character cards, so character cards, character memory, and plugins
-that depend on them (such as Chat Export and World Book) stay usable while
-Coding Suite is enabled. Both Coding Suite and character cards add
-instructions to the same system prompt, so their instructions can overlap.
-Disabling Coding Suite does not change any other plugin's enabled state.
+While enabled, its manifest `suspends` declaration excludes
+`com.operit.character_cards` from the executable plugin graph. Required dependents,
+such as Waifu Mode and Voice Call, are excluded transitively. Their hooks, public
+APIs, background clocks, UI contributions and subpackage tools are unavailable.
+Stored role data and requested enable settings are preserved. Disabling Coding
+Suite removes this exclusion; it does not enable previously disabled plugins.
 
 Open **Coding Suite** in the toolbox or plugin sidebar to edit its plain prompt,
 enable/disable background memory, inspect failures, or retry failed summaries.
