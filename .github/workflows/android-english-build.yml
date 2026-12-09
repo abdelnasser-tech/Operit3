@@ -300,7 +300,7 @@ jobs:
         run: |
           export PATH="$PWD/.fvm/flutter_sdk/bin:$PATH"
           flutter pub get
-          flutter test test/stale_ime_inset_guard_test.dart test/chat_message_lookup_requests_test.dart test/app_switch_keyboard_resume_test.dart test/back_press_outcome_test.dart test/settings_search_test.dart test/model_search_test.dart test/model_filter_test.dart test/message_copy_preview_test.dart test/message_context_menu_test.dart
+          flutter test test/stale_ime_inset_guard_test.dart test/chat_message_lookup_requests_test.dart test/app_switch_keyboard_resume_test.dart test/back_press_outcome_test.dart test/settings_search_test.dart test/model_search_test.dart test/model_filter_test.dart test/message_copy_preview_test.dart test/message_context_menu_test.dart test/skill_markdown_import_test.dart test/skill_import_dialog_test.dart
       - name: World Book node tests
         working-directory: plugins/packages/buildin/worldbook
         run: node --test tests-dist/worldbook.integration.test.js tests-dist/toolpkg_hook_runner.test.js tests-dist/worldbook_character_cards_optional.test.js
@@ -310,3 +310,6 @@ jobs:
       - name: ToolPkgParser v1-compat tests
         working-directory: core
         run: cargo test -p operit-plugin-sdk --lib api_compatibility
+      - name: Skill archive import tests
+        working-directory: core
+        run: cargo test -p operit-tools --test skill_archive_import
