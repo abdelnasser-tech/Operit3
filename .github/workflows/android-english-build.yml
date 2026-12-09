@@ -208,7 +208,13 @@ jobs:
   #   optional-requirements change.
   # The build hook (plugins/tools/sync_plugin_packages.py) needs cargo on
   # PATH, so the Rust toolchain step must come before flutter test.
-  # It also needs pnpm on PATH (see the corepack step below).
+  # It also needs pnpm on PATH (see the corepack step below), the
+  # repo-managed TypeScript 5.9.3 (the runner's global tsc is v6 and
+  # rejects the repo tsconfigs with TS5108/TS5011), a repo venv python
+  # at .venv/bin/python (character_cards build-wasm.mjs hardcodes it),
+  # and Emscripten (the same script rebuilds the USearch wasm on a
+  # fresh checkout). The Windows build job gets all of these from its
+  # own install steps; the ubuntu test job needs its own copies.
   # Do NOT add `needs: test` to build-android.
   test:
     runs-on: ubuntu-24.04
@@ -240,6 +246,20 @@ jobs:
       # Without this, the hook fails with `sh: pnpm: not found`
       # (run 48230583961). The Windows build job gets this from its
       # `corepack enable` step; the ubuntu test job needs its own.
+      - name: Install TypeScript compiler
+        run: |
+          npm install --prefix .ci-tools/typescript --no-audit --no-fund typescript@5.9.3
+          corepack enable
+      - name: Install Emscripten
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 4.0.10
+          actions-cache-folder: emsdk-cache
+      - name: Prepare repo venv python
+        run: |
+          mkdir -p .venv/bin
+          ln -sf "$(which python3)" .venv/bin/python
+          .venv/bin/python --version
       - name: Enable pnpm for nested pack scripts
         env:
           COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
