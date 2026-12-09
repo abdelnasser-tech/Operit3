@@ -184,3 +184,8 @@ function shouldUseEnglish(useEnglish?: boolean | string): boolean {
 export function resolvePlanModeI18n(useEnglish?: boolean | string): PlanModeI18n {
   return shouldUseEnglish(useEnglish) ? EN_US : ZH_CN;
 }
+
+/** Reports whether plan-mode copy should use English for the given choice. */
+export function isPlanModeEnglish(useEnglish?: boolean | string): boolean {
+  return shouldUseEnglish(useEnglish);
+}

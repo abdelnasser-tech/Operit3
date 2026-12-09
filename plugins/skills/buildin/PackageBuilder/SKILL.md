@@ -8,7 +8,7 @@ description: "Use the type definitions shipped with the current Operit app to lo
 
 This is the plugin development Skill shipped with the current Operit app. Types and documentation come from the built-in resources of the current version; no other versions are fetched from the cloud. The AI looks up plugin references as needed through VFS, reading the packages currently installed by the user.
 
-This kit is a built-in Skill, installed automatically and hidden from the AI by default. The user can enable it in plugin management; the "quickly create your plugin" entry point also explicitly enables this kit.
+This kit is a built-in Skill, installed automatically and visible to the AI by default, so the user can ask the agent to build a plugin without enabling it first. The user can hide it in plugin management; the "quickly create your plugin" entry point also explicitly enables this kit.
 
 Its display name is "Operit Plugin Development Kit"; the Skill identifier, directory name, and command parameters remain `PackageBuilder`.
 

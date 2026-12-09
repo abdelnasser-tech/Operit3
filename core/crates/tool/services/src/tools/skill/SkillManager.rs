@@ -377,8 +377,14 @@ impl SkillManager {
                     settings["bundled"] = serde_json::json!(true);
                     store.setSettings("skill", skillName, settings)
                 } else {
+                    // PackageBuilder stays visible to the AI by default even
+                    // though it is a built-in skill: it is the tool for
+                    // making new toolpkgs, and hiding it by default hides
+                    // that whole capability from users who never open the
+                    // skill catalog. Existing installs keep their stored
+                    // visibility (the record branch above preserves it).
                     store.registerDevice("skill", skillName, skillName,
-                    serde_json::json!({"visible": !builtin, "builtin": builtin, "bundled": true}))
+                    serde_json::json!({"visible": !builtin || skillName == QUICK_PLUGIN_CREATOR_SKILL_NAME, "builtin": builtin, "bundled": true}))
                 };
             if let Err(error) = published {
                 self.filesystem.deleteFile(&hostPath(&skillRoot), true)?;

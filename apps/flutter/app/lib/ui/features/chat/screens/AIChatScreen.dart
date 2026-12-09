@@ -36,6 +36,7 @@ import '../components/ChatFileDownloadDialog.dart';
 import '../components/ChatScrollNavigator.dart'
     show ChatMessageNavigationController;
 import '../components/ChatMessageLocatorHost.dart';
+import '../viewmodel/ChatMessageLookupRequests.dart';
 import '../components/ChatRuntimeScope.dart';
 import '../components/MessageEditorDialog.dart';
 import '../components/attachments/AttachmentViewerDialog.dart';
@@ -3356,6 +3357,19 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
     );
   }
 
+  /// Opens the in-chat message search for the current chat.
+  ///
+  /// The search itself already existed, but it was only reachable from the
+  /// sidebar conversation menu, so it looked missing. This puts a search
+  /// button on the chat screen itself, next to the other top-bar actions.
+  void _openMessageSearch() {
+    final chatId = _activeChatIdForMessageAction();
+    if (chatId == null) {
+      return;
+    }
+    ChatMessageLookupRequests.open(chatId);
+  }
+
   void _updateTopBarActions() {
     final controller = _topBarController;
     if (controller == null || !_isCurrentMainScreen) {
@@ -3363,6 +3377,12 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
     }
     controller.setActions((context) {
       return <Widget>[
+        IconButton(
+          key: const ValueKey('chat-search-messages-button'),
+          icon: const Icon(Icons.search),
+          tooltip: AppLocalizations.of(context)!.messageLocatorSearchMessages,
+          onPressed: _openMessageSearch,
+        ),
         ChatContextStatsTopBarButton(
           viewModel: _viewModel,
           currentChatId: _currentChatId,

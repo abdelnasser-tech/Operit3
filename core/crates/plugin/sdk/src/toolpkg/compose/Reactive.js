@@ -220,6 +220,25 @@ var OperitComposeReactive = function () {
     return entries[index];
   }
 
+  /// Allocates a stable per-render key for a legacy (unkeyed) hook call.
+  /// Old React-style hooks carry no key, so the key is derived from the
+  /// call's occurrence within the current execution unit, using the same
+  /// per-run counting as unit() and scope(): run() clears the counts when
+  /// the unit re-runs, so the key is stable across renders while call
+  /// order is stable, which React-style hooks already require. Distinct
+  /// kinds get distinct sites so effects, state, memos and refs never
+  /// share a counter.
+  function legacyHookKey(ctx, kind) {
+    var graph = graphs.get(ctx);
+    var task = graph.current;
+    if (!task) throw new Error('legacy hook requires an active composition');
+    if (!task.counts) task.counts = new Map();
+    var site = 'legacy:' + kind;
+    var occurrence = task.counts.get(site) || 0;
+    task.counts.set(site, occurrence + 1);
+    return task.key + '/' + site + ':' + occurrence;
+  }
+
   /// Marks source-producing memo units for module-replacement invalidation.
   function created(ctx) {
     var graph = graphs.get(ctx);
@@ -395,6 +414,7 @@ var OperitComposeReactive = function () {
     expressionProgram: expressionProgram,
     expressionDynamic: expressionDynamic,
     scope: scope,
+    legacyHookKey: legacyHookKey,
     created: created,
     memoValue: memoValue,
     memoItem: memoItem,

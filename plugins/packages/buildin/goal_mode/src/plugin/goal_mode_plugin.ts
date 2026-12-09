@@ -32,6 +32,20 @@ function appendPrompt(base: string, extra: string): string {
   return normalizedBase ? `${normalizedBase}\n\n${normalizedExtra}` : normalizedExtra;
 }
 
+/**
+ * Resolves the prompt language for a hook payload. An explicit flag wins;
+ * when the host omits it, fall back to the host locale instead of
+ * defaulting to Chinese, so an English user never gets a Chinese goal
+ * prompt from a missing flag.
+ */
+function resolveUseEnglish(useEnglish: ToolPkg.JsonValue | undefined): boolean {
+  if (typeof useEnglish === "boolean") {
+    return useEnglish;
+  }
+  const lang = getLang();
+  return typeof lang === "string" && lang.toLowerCase().startsWith("en");
+}
+
 /** Builds the model-visible supervision instruction for an active task goal. */
 function buildGoalPrompt(objective: string, useEnglish: boolean): string {
   if (useEnglish) {
@@ -359,7 +373,7 @@ export async function onChatInput(
   }
   const objective = (payload.text ?? "").trim();
   if (event.eventName === "submit_requested") {
-    const validation = buildGoalInputValidationResult(objective, payload.useEnglish === true);
+    const validation = buildGoalInputValidationResult(objective, resolveUseEnglish(payload.useEnglish));
     if (validation) {
       return validation;
     }
@@ -384,7 +398,7 @@ export async function onPromptFinalize(
   if (!goal || goal.status !== "active") {
     return null;
   }
-  const instruction = buildGoalPrompt(goal.objective, payload.useEnglish === true);
+  const instruction = buildGoalPrompt(goal.objective, resolveUseEnglish(payload.useEnglish));
   const history = payload.preparedHistory.slice();
   const systemIndex = history.findIndex((turn) => turn.kind === "SYSTEM");
   if (systemIndex < 0) {

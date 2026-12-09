@@ -190,3 +190,61 @@ jobs:
           path: tools/release/dist/operit2-app-android-arm64-v8a-*.apk
           if-no-files-found: error
           retention-days: 14
+
+  # Self bug-test job, added Dec 2026. Runs in parallel with the release
+  # build and is NOT a dependency of build-android, so a test failure never
+  # blocks the APK, but it is visible in the Actions tab.
+  # What it runs:
+  # - flutter test on the regression tests that guard the bugs users hit:
+  #   stale IME inset after app switch (Flutter #191156), chat search
+  #   wiring, back-press outcomes, and app-switch keyboard resume.
+  #   The full 333-test suite is not run here yet: it takes too long
+  #   behind the plugin-sync build hook on a hosted runner.
+  # - World Book node tests (node --test on tests-dist), 3/3 passing
+  #   since Dec 2026: fixture import, hook injection, and the ported
+  #   toolpkg_hook_runner CLI.
+  # - cargo test -p operit-util --lib as a Rust smoke test, plus the
+  #   operit-plugin-sdk api_compatibility tests covering the v1 toolpkg
+  #   optional-requirements change.
+  # The build hook (plugins/tools/sync_plugin_packages.py) needs cargo on
+  # PATH, so the Rust toolchain step must come before flutter test.
+  # Do NOT add `needs: test` to build-android.
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      RUST_TOOLCHAIN_VERSION: 1.95.0
+      FVM_VERSION: 4.3.0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 24}
+      - uses: dart-lang/setup-dart@v1
+        with: {sdk: 3.11.5}
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: "17"}
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN_VERSION }}
+      - run: |
+          dart pub global activate fvm $FVM_VERSION
+          echo "$HOME/.pub-cache/bin" >> $GITHUB_PATH
+      - working-directory: apps/flutter/app
+        run: |
+          fvm install --skip-pub-get
+          echo "$PWD/.fvm/flutter_sdk/bin" >> $GITHUB_PATH
+      - name: Flutter regression tests
+        working-directory: apps/flutter/app
+        run: |
+          export PATH="$PWD/.fvm/flutter_sdk/bin:$PATH"
+          flutter pub get
+          flutter test test/stale_ime_inset_guard_test.dart test/chat_message_lookup_requests_test.dart test/app_switch_keyboard_resume_test.dart test/back_press_outcome_test.dart
+      - name: World Book node tests
+        working-directory: plugins/packages/buildin/worldbook
+        run: node --test tests-dist/worldbook.integration.test.js tests-dist/toolpkg_hook_runner.test.js
+      - name: Rust smoke test
+        working-directory: core
+        run: cargo test -p operit-util --lib
+      - name: ToolPkgParser v1-compat tests
+        working-directory: core
+        run: cargo test -p operit-plugin-sdk --lib api_compatibility

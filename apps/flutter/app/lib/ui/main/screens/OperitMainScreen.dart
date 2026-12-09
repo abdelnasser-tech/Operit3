@@ -20,6 +20,7 @@ import '../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
 import '../../features/chat/components/NewChatIntro.dart';
 import '../../features/chat/viewmodel/ChatSelectionTransition.dart';
 import '../components/AppContent.dart';
+import '../components/StaleImeInsetGuard.dart';
 import '../components/DrawerConversationState.dart';
 import '../components/SidebarChatCreation.dart';
 import '../layout/NavigationLayoutMetrics.dart';
@@ -777,15 +778,20 @@ class _OperitMainScreenState extends State<OperitMainScreen>
   }
 
   /// App-switch recovery: when the user leaves Operit 3 for another app,
-  /// Android hides the keyboard, but Flutter can keep the chat input focused
-  /// with a stale keyboard inset, so the chat comes back as a blank screen
-  /// with the input still focused and the keyboard state wrong. On return
-  /// from the background, clear that stale focus and keyboard state, then
   /// rebuild so the messages paint again and reload the drawer
   /// conversations so the current chat is re-synced from the runtime.
   /// The draft text lives in the chat screen's own controller and is saved
-  /// as it is typed, so unfocusing here never loses typed text, and the
+  /// as it is typed, so rebuilding here never loses typed text, and the
   /// app is never exited and the chat is never cleared.
+  ///
+  /// This deliberately does NOT unfocus or send a TextInput.hide on
+  /// resume. That was the previous fix and it cannot work: on Android the
+  /// hide request finds the IME already hidden and is cancelled, and the
+  /// engine then re-dispatches a stale IME-visible inset snapshot
+  /// (Flutter issue #191156), which leaves viewInsets.bottom stuck at the
+  /// keyboard height and the chat blank. The stale inset is handled by
+  /// [StaleImeInsetGuard], which clamps viewInsets.bottom to 0 on resume
+  /// until a text field gains focus for a real IME show.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     switch (state) {
@@ -805,10 +811,6 @@ class _OperitMainScreenState extends State<OperitMainScreen>
           if (!mounted) {
             return;
           }
-          FocusScope.of(context).unfocus();
-          unawaited(
-            SystemChannels.textInput.invokeMethod<void>('TextInput.hide'),
-          );
           setState(() {});
           unawaited(_loadDrawerConversations());
         });
@@ -940,7 +942,8 @@ class _OperitMainScreenState extends State<OperitMainScreen>
                     _drawerOpenState,
                     _mainLayoutController,
                   ]),
-                  child: Scaffold(
+                  child: StaleImeInsetGuard(
+                    child: Scaffold(
                     body: useTabletLayout
                         ? TabletLayout(
                             content: content,
@@ -986,6 +989,7 @@ class _OperitMainScreenState extends State<OperitMainScreen>
                                   _activateConversationRoute,
                             ),
                           ),
+                    ),
                   ),
                   builder: (context, child) {
                     final phoneDrawerOpen =

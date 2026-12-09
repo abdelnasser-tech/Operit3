@@ -5,14 +5,17 @@ import path from "node:path";
 
 import { installMockRuntime, loadWorldBookModules } from "./support/mock_runtime.js";
 
-const importFixturePath = path.resolve(
-  process.cwd(),
-  "examples",
-  "worldbook",
-  "tests",
-  "fixtures",
-  "w_system_import_fixture.json"
-);
+// The fixture moved with the package: Operit 1 kept it under
+// examples/worldbook/tests/fixtures/, Operit 2 keeps it next to the tests
+// at plugins/packages/buildin/worldbook/tests/fixtures/. Resolve it
+// relative to this test file (tests-dist/ when compiled, tests/ when run
+// from source) instead of process.cwd(), so the test works from any cwd.
+const fixtureCandidates = [
+  path.resolve(__dirname, "..", "tests", "fixtures", "w_system_import_fixture.json"),
+  path.resolve(__dirname, "fixtures", "w_system_import_fixture.json")
+];
+const importFixturePath =
+  fixtureCandidates.find((p) => fs.existsSync(p)) ?? fixtureCandidates[0];
 
 test("imports worldbook fixture, initializes variables, applies JSONPatch, and injects rendered system prompt", async () => {
   const runtime = installMockRuntime({ rootDirName: "worldbook_integration_test" });
@@ -77,7 +80,11 @@ test("imports worldbook fixture, initializes variables, applies JSONPatch, and i
     eventPayload: {
       chatId: "chat_1",
       systemPrompt: "BASE_SYSTEM_PROMPT",
-      metadata: {}
+      // The fixture entries are scoped to card_1, so the hook event must
+      // carry the execution participant the way the real prompt pipeline
+      // does; without it resolveCurrentCharacterCardId returns "" and
+      // card-scoped entries never match, so the hook returns null.
+      metadata: { executionContext: { chatId: "chat_1", participantId: "card_1" } }
     }
   });
 

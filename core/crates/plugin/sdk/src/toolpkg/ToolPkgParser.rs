@@ -968,11 +968,11 @@ impl ToolPkgArchiveParser {
         }
         let apiVersion = requireSupportedToolPkgApiVersion(&manifest.apiVersion)?;
         let mut requires = normalizeRequirements("manifest.requires", &manifest.requires)?;
-        let optionalRequires = normalizeRequirements("manifest.optional_requires", &manifest.optionalRequires)?;
+        let mut optionalRequires = normalizeRequirements("manifest.optional_requires", &manifest.optionalRequires)?;
         if optionalRequires.iter().any(|optional| requires.iter().any(|required| required.id.eq_ignore_ascii_case(&optional.id))) {
             return Err("A dependency cannot appear in both requires and optional_requires".to_string());
         }
-        applyCompatibilityRequirements(apiVersion, &manifest.toolpkgId, &mut requires)?;
+        applyCompatibilityRequirements(apiVersion, &manifest.toolpkgId, &mut requires, &mut optionalRequires)?;
         let base = entry.rsplit_once('/').map(|(base, _)| base).unwrap_or("");
         let mut subpackagePackages = Vec::new();
         let mut subpackages = Vec::new();
@@ -1134,11 +1134,11 @@ impl ToolPkgArchiveParser {
         let apiVersion = requireSupportedToolPkgApiVersion(&manifest.apiVersion)?;
         let apiVersionText = apiVersion.to_string();
         let mut requires = normalizeRequirements("manifest.requires", &manifest.requires)?;
-        let optionalRequires = normalizeRequirements("manifest.optional_requires", &manifest.optionalRequires)?;
+        let mut optionalRequires = normalizeRequirements("manifest.optional_requires", &manifest.optionalRequires)?;
         if optionalRequires.iter().any(|optional| requires.iter().any(|required| required.id.eq_ignore_ascii_case(&optional.id))) {
             return Err("A dependency cannot appear in both requires and optional_requires".to_string());
         }
-        applyCompatibilityRequirements(apiVersion, &manifest.toolpkgId, &mut requires)?;
+        applyCompatibilityRequirements(apiVersion, &manifest.toolpkgId, &mut requires, &mut optionalRequires)?;
         validateProtectedEntryPolicy(
             &manifest,
             &manifestEntryName,
@@ -2734,12 +2734,49 @@ const V1_CHARACTER_PREREQUISITE: &str = "com.operit.character_cards";
 /// Identifies the role provider release exposing the domain APIs used by v1.
 const V1_CHARACTER_MIN_VERSION: &str = "0.1.0";
 
-/// Adds explicit compatibility providers without relaxing authored version bounds.
+/// Raises one compatibility minimum without relaxing authored version bounds.
+#[allow(non_snake_case)]
+fn raiseCompatibilityMinimum(
+    requirement: &mut ToolPkgManifestRequirement,
+    provider: &str,
+    minimum: ToolPkgApiVersion,
+) -> Result<(), String> {
+    let effectiveMinimum = match requirement.minVersion.as_deref() {
+        Some(value) => ToolPkgApiVersion::parse(value)?.max(minimum),
+        None => minimum,
+    };
+    if let Some(maximum) = requirement.maxVersion.as_deref() {
+        if ToolPkgApiVersion::parse(maximum)? < effectiveMinimum {
+            return Err(format!(
+                "v1 compatibility prerequisite {provider} version bounds conflict: >= {effectiveMinimum}, <= {maximum}"
+            ));
+        }
+    }
+    requirement.id = provider.to_string();
+    requirement.minVersion = Some(effectiveMinimum.to_string());
+    Ok(())
+}
+
+/// Adds compatibility providers without relaxing authored version bounds.
+///
+/// An authored hard requirement stays hard and only gets its minimum
+/// raised. A provider the author did not declare is added as an
+/// *optional* requirement instead of a hard one: a v1 package must load
+/// and run its own functionality even when Workflow or Characters is
+/// paused, disabled, or missing, because those providers were injected
+/// by the compatibility contract, not asked for by the author. Calls
+/// into them stay guarded at runtime by the cross-package call check,
+/// which only allows a provider declared in requires or
+/// optional_requires when both sides are enabled. Injecting them as
+/// hard requirements made every old v1 toolpkg fail to load with a
+/// dependency error the moment Characters was paused, which is exactly
+/// what broke the user's imported Chat Export toolpkg.
 #[allow(non_snake_case)]
 fn applyCompatibilityRequirements(
     apiVersion: ToolPkgApiVersion,
     packageId: &str,
     requirements: &mut Vec<ToolPkgManifestRequirement>,
+    optionalRequirements: &mut Vec<ToolPkgManifestRequirement>,
 ) -> Result<(), String> {
     if apiVersion.major != 1 {
         return Ok(());
@@ -2752,28 +2789,23 @@ fn applyCompatibilityRequirements(
             return Err(format!("The compatibility provider {provider} must not itself use the v1 contract"));
         }
         let minimum = ToolPkgApiVersion::parse(minimumVersion)?;
-        match requirements.iter_mut().find(|item| item.id.eq_ignore_ascii_case(provider)) {
-            Some(requirement) => {
-                let effectiveMinimum = match requirement.minVersion.as_deref() {
-                    Some(value) => ToolPkgApiVersion::parse(value)?.max(minimum),
-                    None => minimum,
-                };
-                if let Some(maximum) = requirement.maxVersion.as_deref() {
-                    if ToolPkgApiVersion::parse(maximum)? < effectiveMinimum {
-                        return Err(format!(
-                            "v1 compatibility prerequisite {provider} version bounds conflict: >= {effectiveMinimum}, <= {maximum}"
-                        ));
-                    }
-                }
-                requirement.id = provider.to_string();
-                requirement.minVersion = Some(effectiveMinimum.to_string());
-            }
-            None => requirements.push(ToolPkgManifestRequirement {
+        if let Some(requirement) = requirements
+            .iter_mut()
+            .find(|item| item.id.eq_ignore_ascii_case(provider))
+        {
+            raiseCompatibilityMinimum(requirement, provider, minimum)?;
+        } else if let Some(optional) = optionalRequirements
+            .iter_mut()
+            .find(|item| item.id.eq_ignore_ascii_case(provider))
+        {
+            raiseCompatibilityMinimum(optional, provider, minimum)?;
+        } else {
+            optionalRequirements.push(ToolPkgManifestRequirement {
                 id: provider.to_string(),
-                description: "Required by the ToolPkg v1 compatibility contract".to_string(),
+                description: "Optional under the ToolPkg v1 compatibility contract: the package loads without this provider, and calls into it are guarded at runtime.".to_string(),
                 minVersion: Some(minimumVersion.to_string()),
                 maxVersion: None,
-            }),
+            });
         }
     }
     Ok(())
@@ -3275,14 +3307,20 @@ mod api_compatibility_tests {
             let catalog = ToolPkgArchiveParser::readToolPkgCatalog(&archive, ToolPkgSourceType::EXTERNAL, "compat_fixture.toolpkg", false).unwrap();
             assert_eq!(catalog.subpackagePackages[0].api_version, version);
             let requirements = &loaded.containerRuntime.requires;
+            let optionalRequirements = &loaded.containerRuntime.optionalRequires;
             if version.starts_with("2.") {
                 assert!(requirements.is_empty());
+                assert!(optionalRequirements.is_empty());
             } else {
-                assert_eq!(requirements.len(), 2);
-                assert_eq!(requirements[0].id, V1_WORKFLOW_PREREQUISITE);
-                assert_eq!(requirements[0].minVersion.as_deref(), Some(V1_WORKFLOW_MIN_VERSION));
-                assert_eq!(requirements[1].id, V1_CHARACTER_PREREQUISITE);
-                assert_eq!(requirements[1].minVersion.as_deref(), Some(V1_CHARACTER_MIN_VERSION));
+                // v1 compatibility providers are optional, never hard:
+                // the package must load even when Workflow or Characters
+                // is paused, disabled, or missing.
+                assert!(requirements.is_empty());
+                assert_eq!(optionalRequirements.len(), 2);
+                assert_eq!(optionalRequirements[0].id, V1_WORKFLOW_PREREQUISITE);
+                assert_eq!(optionalRequirements[0].minVersion.as_deref(), Some(V1_WORKFLOW_MIN_VERSION));
+                assert_eq!(optionalRequirements[1].id, V1_CHARACTER_PREREQUISITE);
+                assert_eq!(optionalRequirements[1].minVersion.as_deref(), Some(V1_CHARACTER_MIN_VERSION));
             }
         }
     }
@@ -3298,20 +3336,24 @@ mod api_compatibility_tests {
                 minVersion: declared.map(str::to_string),
                 maxVersion: Some("0.4.0".to_string()),
             }];
-            applyCompatibilityRequirements(version, "consumer", &mut requirements).unwrap();
-            applyCompatibilityRequirements(version, "consumer", &mut requirements).unwrap();
-            assert_eq!(requirements.len(), 2);
+            let mut optionalRequirements = Vec::new();
+            applyCompatibilityRequirements(version, "consumer", &mut requirements, &mut optionalRequirements).unwrap();
+            applyCompatibilityRequirements(version, "consumer", &mut requirements, &mut optionalRequirements).unwrap();
+            assert_eq!(requirements.len(), 1);
             assert_eq!(requirements[0].minVersion.as_deref(), Some(effective));
             assert_eq!(requirements[0].maxVersion.as_deref(), Some("0.4.0"));
             assert_eq!(requirements[0].description, "Author requirement");
+            assert_eq!(optionalRequirements.len(), 1);
+            assert_eq!(optionalRequirements[0].id, V1_CHARACTER_PREREQUISITE);
+            assert_eq!(optionalRequirements[0].minVersion.as_deref(), Some(V1_CHARACTER_MIN_VERSION));
         }
         let mut requirements = vec![ToolPkgManifestRequirement {
             id: V1_WORKFLOW_PREREQUISITE.to_string(),
             maxVersion: Some("0.1.0".to_string()),
             ..Default::default()
         }];
-        assert!(applyCompatibilityRequirements(version, "consumer", &mut requirements).is_err());
-        assert!(applyCompatibilityRequirements(version, V1_WORKFLOW_PREREQUISITE, &mut Vec::new()).is_err());
+        assert!(applyCompatibilityRequirements(version, "consumer", &mut requirements, &mut Vec::new()).is_err());
+        assert!(applyCompatibilityRequirements(version, V1_WORKFLOW_PREREQUISITE, &mut Vec::new(), &mut Vec::new()).is_err());
     }
 
     /// Preserves role-provider bounds, canonicalizes its identity, and rejects incompatible requirements.
@@ -3325,21 +3367,25 @@ mod api_compatibility_tests {
                 minVersion: declared.map(str::to_string),
                 maxVersion: Some("0.4.0".to_string()),
             }];
-            applyCompatibilityRequirements(version, "consumer", &mut requirements).unwrap();
-            applyCompatibilityRequirements(version, "consumer", &mut requirements).unwrap();
-            assert_eq!(requirements.len(), 2);
+            let mut optionalRequirements = Vec::new();
+            applyCompatibilityRequirements(version, "consumer", &mut requirements, &mut optionalRequirements).unwrap();
+            applyCompatibilityRequirements(version, "consumer", &mut requirements, &mut optionalRequirements).unwrap();
+            assert_eq!(requirements.len(), 1);
             assert_eq!(requirements[0].id, V1_CHARACTER_PREREQUISITE);
             assert_eq!(requirements[0].minVersion.as_deref(), Some(effective));
             assert_eq!(requirements[0].maxVersion.as_deref(), Some("0.4.0"));
             assert_eq!(requirements[0].description, "Author role requirement");
+            assert_eq!(optionalRequirements.len(), 1);
+            assert_eq!(optionalRequirements[0].id, V1_WORKFLOW_PREREQUISITE);
+            assert_eq!(optionalRequirements[0].minVersion.as_deref(), Some(V1_WORKFLOW_MIN_VERSION));
         }
         let mut requirements = vec![ToolPkgManifestRequirement {
             id: V1_CHARACTER_PREREQUISITE.to_string(),
             maxVersion: Some("0.0.1".to_string()),
             ..Default::default()
         }];
-        assert!(applyCompatibilityRequirements(version, "consumer", &mut requirements).is_err());
-        assert!(applyCompatibilityRequirements(version, V1_CHARACTER_PREREQUISITE, &mut Vec::new()).is_err());
+        assert!(applyCompatibilityRequirements(version, "consumer", &mut requirements, &mut Vec::new()).is_err());
+        assert!(applyCompatibilityRequirements(version, V1_CHARACTER_PREREQUISITE, &mut Vec::new(), &mut Vec::new()).is_err());
     }
 
     /// Loads declarative theme and agreement references without invoking a JavaScript registration callback.

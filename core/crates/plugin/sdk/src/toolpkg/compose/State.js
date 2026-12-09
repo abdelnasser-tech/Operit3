@@ -55,10 +55,38 @@ var OperitComposeState = function () {
     return {
       api: {
         /// Registers cancellable work with composition-owned dependency and disposal tracking.
+        /// Legacy React-style calls useEffect(setup, deps) carry no key.
+        /// Without this overload the deps array lands in the setup slot
+        /// and the first render throws "setup is not a function", which
+        /// is what old Operit 1 toolpkgs hit. A missing deps argument
+        /// means run once, not on every render: re-running an unknown
+        /// setup on every render risks a loop if the setup writes state,
+        /// and one-shot setup is what old screens use.
         useEffect: function (key, setup, dependencies) {
+          if (arguments.length <= 2 && typeof key === 'function') {
+            dependencies = Array.isArray(setup) ? setup : [];
+            var legacySetup = key;
+            key = OperitComposeReactive.legacyHookKey(runtime.ctx, 'effect');
+            // Old effects often return nothing; the keyed contract
+            // requires a cleanup function, so normalise this path only.
+            setup = function () {
+              var result = legacySetup();
+              return typeof result === 'function' ? result : function () {};
+            };
+          }
           OperitComposeReactive.effect(runtime.ctx, key, setup, dependencies);
         },
+        /// Legacy React-style call useState(initialValue) carries no key.
+        /// The only keyed one-argument call in the runtime is the state()
+        /// binding read (Reactive.js), which always names a key already
+        /// in the store, so a one-argument call naming a stored key is
+        /// still treated as that read.
         useState: function (key, initialValue) {
+          if (arguments.length === 1 && !(typeof key === 'string' &&
+              Object.prototype.hasOwnProperty.call(runtime.stateStore, key))) {
+            initialValue = key;
+            key = OperitComposeReactive.legacyHookKey(runtime.ctx, 'state');
+          }
           var stateKey = String(key || '').trim();
           if (!stateKey) {
             throw new Error('useState key is required');
@@ -72,7 +100,12 @@ var OperitComposeState = function () {
             notifyStateChanged();
           }];
         },
+        /// Legacy React-style call useMutable(initialValue), no key.
         useMutable: function (key, initialValue) {
+          if (arguments.length === 1) {
+            initialValue = key;
+            key = OperitComposeReactive.legacyHookKey(runtime.ctx, 'mutable');
+          }
           var stateKey = String(key || '').trim();
           if (!stateKey) {
             throw new Error('useMutable key is required');
@@ -84,7 +117,12 @@ var OperitComposeState = function () {
             runtime.memoStore[stateKey] = nextValue;
           }];
         },
+        /// Legacy React-style call useRef(initialValue), no key.
         useRef: function (key, initialValue) {
+          if (arguments.length === 1) {
+            initialValue = key;
+            key = OperitComposeReactive.legacyHookKey(runtime.ctx, 'ref');
+          }
           var stateKey = String(key || '').trim();
           if (!stateKey) {
             throw new Error('useRef key is required');
@@ -96,7 +134,13 @@ var OperitComposeState = function () {
           }
           return runtime.memoStore[stateKey];
         },
+        /// Legacy React-style call useMemo(factory, deps), no key.
         useMemo: function (key, factory, deps) {
+          if (arguments.length === 2 && typeof key === 'function') {
+            deps = factory;
+            factory = key;
+            key = OperitComposeReactive.legacyHookKey(runtime.ctx, 'memo');
+          }
           var memoKey = 'memo:' + String(key || '');
           var current = runtime.memoStore[memoKey];
           var values = Array.isArray(deps) ? deps : [];
