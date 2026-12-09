@@ -19,6 +19,18 @@ const fixtureCandidates = [
     node_path_1.default.resolve(__dirname, "fixtures", "w_system_import_fixture.json")
 ];
 const importFixturePath = fixtureCandidates.find((p) => node_fs_1.default.existsSync(p)) ?? fixtureCandidates[0];
+// The hook runner and the package source are resolved relative to this
+// test file, not process.cwd(): the CI step runs node --test from the
+// worldbook package directory, while a local run may use the repo root,
+// and a bare relative path would resolve under the wrong directory.
+// Compiled tests run from tests-dist/ (5 levels below the repo root);
+// source-layout runs from tests/ (4 levels).
+const runnerCandidates = [
+    node_path_1.default.resolve(__dirname, "..", "..", "..", "..", "..", "tools", "toolpkg", "toolpkg_hook_runner.js"),
+    node_path_1.default.resolve(__dirname, "..", "..", "..", "..", "tools", "toolpkg", "toolpkg_hook_runner.js")
+];
+const runnerPath = runnerCandidates.find((p) => node_fs_1.default.existsSync(p)) ?? runnerCandidates[0];
+const worldBookSourcePath = node_path_1.default.resolve(__dirname, "..");
 (0, node_test_1.test)("toolpkg_hook_runner invokes worldbook system prompt hook with prepared storage", async () => {
     const runtime = (0, mock_runtime_js_1.installMockRuntime)({ rootDirName: "worldbook_hook_runner_test" });
     const { storage, service, variables } = (0, mock_runtime_js_1.loadWorldBookModules)();
@@ -77,9 +89,9 @@ const importFixturePath = fixtureCandidates.find((p) => node_fs_1.default.exists
         metadata: {}
     }, null, 2), "utf8");
     const outputText = (0, node_child_process_1.execFileSync)(process.execPath, [
-        "tools/toolpkg/toolpkg_hook_runner.js",
+        runnerPath,
         "--source",
-        "plugins/packages/buildin/worldbook",
+        worldBookSourcePath,
         "--kind",
         "system_prompt",
         "--event",
