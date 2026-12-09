@@ -573,9 +573,9 @@ impl SkillManager {
         let skillMdCandidates = findSkillFiles(self.filesystem.as_ref(), &searchRoot);
         if skillMdCandidates.is_empty() {
             return if normalizedSubDir.is_some() {
-                "No SKILL.md found in the selected import path".to_string()
+                "No SKILL.md or skill file found in the selected import path".to_string()
             } else {
-                "No SKILL.md found in the imported zip".to_string()
+                "No SKILL.md or skill file found in the imported zip".to_string()
             };
         }
 
@@ -628,12 +628,25 @@ impl SkillManager {
         installedNames: &BTreeSet<String>,
     ) -> Result<String, String> {
         let selectedSkillDir = selectedSkillFile.parent().ok_or("Invalid SKILL.md path")?;
+        // A file named SKILL.md / skill.md is a skill package directory.
+        // Any other .md file is a single-file skill: only that file is
+        // installed, renamed to SKILL.md, so its parent directory (which
+        // may be the import temp root, or shared with other skills) is
+        // never moved.
+        let isSkillMdFile = selectedSkillFile
+            .file_name()
+            .map(|name| name.eq_ignore_ascii_case("SKILL.md"))
+            .unwrap_or(false);
 
         let (metaName, metaDesc) = parseSkillMetadata(self.filesystem.as_ref(), selectedSkillFile)
             .map_err(|error| format!("Failed to import skill: {}", error))?;
 
         let baseName = if !metaName.trim().is_empty() {
             metaName.trim().to_string()
+        } else if !isSkillMdFile {
+            // No name in the file: fall back to the file name itself,
+            // e.g. "Deep Research.md" becomes "deep-research".
+            sanitizeSkillFileStem(selectedSkillFile)
         } else if selectedSkillDir == tmpDir {
             match archiveLabel.file_stem() {
                 Some(value) => value.to_string_lossy().replace('\\', "/"),
@@ -676,9 +689,22 @@ impl SkillManager {
         if finalDirInfo.exists {
             return Err(format!("Skill '{}' already exists", finalDirName));
         }
-        self.filesystem
-            .moveFile(&hostPath(selectedSkillDir), &finalDirPath)
-            .map_err(|error| format!("Failed to import skill: {error}"))?;
+        if isSkillMdFile {
+            self.filesystem
+                .moveFile(&hostPath(selectedSkillDir), &finalDirPath)
+                .map_err(|error| format!("Failed to import skill: {error}"))?;
+        } else {
+            self.filesystem
+                .makeDirectory(&finalDirPath, true)
+                .map_err(|error| format!("Failed to import skill: {error}"))?;
+            self.filesystem
+                .copyFile(
+                    &hostPath(selectedSkillFile),
+                    &hostPath(&finalDir.join("SKILL.md")),
+                    false,
+                )
+                .map_err(|error| format!("Failed to import skill: {error}"))?;
+        }
         if let Err(error) = self.extensionStore().registerDevice(
             "skill",
             &finalDirName,
@@ -912,10 +938,57 @@ fn findSkillFilesInner(filesystem: &VisualFileSystem, root: &Path, result: &mut 
     let Ok(children) = filesystem.listFiles(&hostPath(root)) else {
         return;
     };
+    // Fallback: any other .md file in this directory counts as a skill
+    // too, so a ZIP holding only "Deep Research.md" imports instead of
+    // failing with "No SKILL.md found". The file name is the skill name
+    // fallback when the file carries no name in its frontmatter. A
+    // SKILL.md in the same directory always wins, because
+    // directSkillFile above returns before this scan runs.
+    for child in &children {
+        if child.isDirectory {
+            continue;
+        }
+        let isMarkdown = child
+            .name
+            .rsplit('.')
+            .next()
+            .map(|extension| extension.eq_ignore_ascii_case("md"))
+            .unwrap_or(false);
+        if !isMarkdown || child.name.eq_ignore_ascii_case("SKILL.md") {
+            continue;
+        }
+        result.push(root.join(&child.name));
+    }
     for child in children {
         if child.isDirectory && child.name != "__MACOSX" {
             findSkillFilesInner(filesystem, &root.join(&child.name), result);
         }
+    }
+}
+
+/// Turns a single-file skill's file name into a skill id, e.g.
+/// "Deep Research.md" becomes "deep-research".
+fn sanitizeSkillFileStem(path: &Path) -> String {
+    let stem = path
+        .file_stem()
+        .map(|value| value.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mut sanitized = String::new();
+    let mut lastWasDash = false;
+    for ch in stem.trim().to_lowercase().chars() {
+        if ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_') {
+            sanitized.push(ch);
+            lastWasDash = false;
+        } else if !lastWasDash {
+            sanitized.push('-');
+            lastWasDash = true;
+        }
+    }
+    let sanitized = sanitized.trim_matches(|ch| ch == '-' || ch == '.');
+    if sanitized.is_empty() {
+        "skill".to_string()
+    } else {
+        sanitized.to_string()
     }
 }
 

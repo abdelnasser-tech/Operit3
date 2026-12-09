@@ -253,10 +253,88 @@ fn reports_conflicts_and_invalid_names_while_importing_other_skills() {
 fn returns_an_error_when_no_skills_are_found() {
     let fixture = Fixture::new();
     assert_eq!(
-        fixture.import(&[("README.md", "No skills here")], None),
-        "No SKILL.md found in the imported zip"
+        fixture.import(&[("notes.txt", "No skills here")], None),
+        "No SKILL.md or skill file found in the imported zip"
     );
     assert!(fixture.manager.getAvailableSkills().is_empty());
+}
+
+#[test]
+fn imports_a_zip_holding_only_a_named_markdown_file() {
+    // Exact case from the user: Deep_Research.zip holds a single
+    // "Deep Research.md" with frontmatter name deep-research.
+    let fixture = Fixture::new();
+    let content = "---\nname: deep-research\ndescription: Deep research. Collaborative research plan, autonomous parallel browsing, reasoning loop, self-critique passes, and a cited multi-section report.\nmetadata:\n  author: Kyrope\n  version: \"2.0\"\n---\n\n# Deep Research Protocol\n\nThis replicates Google Gemini's Deep Research feature.";
+    let result = fixture.import(&[("Deep Research.md", content)], None);
+    assert_eq!(
+        result,
+        "Imported skill: deep-research - Deep research. Collaborative research plan, autonomous parallel browsing, reasoning loop, self-critique passes, and a cited multi-section report."
+    );
+    assert!(fixture.manager.getAvailableSkills().contains_key("deep-research"));
+    assert_eq!(
+        std::fs::read_to_string(fixture.installed_file("deep-research/SKILL.md")).unwrap(),
+        content
+    );
+}
+
+#[test]
+fn imports_a_plain_markdown_file_using_its_file_name() {
+    // A bare .md file with no frontmatter at all still imports, using
+    // its file name as the skill name.
+    let fixture = Fixture::new();
+    let result = fixture.import(&[("README.md", "No skills here")], None);
+    assert_eq!(result, "Imported skill: readme");
+    assert!(fixture.manager.getAvailableSkills().contains_key("readme"));
+}
+
+#[test]
+fn imports_a_named_markdown_file_from_a_nested_folder() {
+    let fixture = Fixture::new();
+    let result = fixture.import(
+        &[(
+            "notes/Deep Research.md",
+            "---\nname: deep-research\ndescription: Nested research skill\n---\n# Research",
+        )],
+        None,
+    );
+    assert_eq!(result, "Imported skill: deep-research - Nested research skill");
+    assert!(fixture.manager.getAvailableSkills().contains_key("deep-research"));
+}
+
+#[test]
+fn uses_the_file_name_when_a_markdown_file_has_no_skill_name() {
+    let fixture = Fixture::new();
+    let result = fixture.import(
+        &[(
+            "My Notes.md",
+            "---\ndescription: Notes without a name\n---\n# Notes",
+        )],
+        None,
+    );
+    assert_eq!(result, "Imported skill: my-notes - Notes without a name");
+    assert!(fixture.manager.getAvailableSkills().contains_key("my-notes"));
+}
+
+#[test]
+fn imports_every_named_markdown_file_in_one_zip() {
+    let fixture = Fixture::new();
+    let result = fixture.import(
+        &[
+            (
+                "Alpha.md",
+                "---\nname: alpha\ndescription: First\n---\n# Alpha",
+            ),
+            (
+                "Beta.md",
+                "---\nname: beta\ndescription: Second\n---\n# Beta",
+            ),
+        ],
+        None,
+    );
+    assert!(result.starts_with("Imported 2 skills; failed: 0"), "{result}");
+    let skills = fixture.manager.getAvailableSkills();
+    assert!(skills.contains_key("alpha"));
+    assert!(skills.contains_key("beta"));
 }
 
 #[test]

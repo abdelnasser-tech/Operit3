@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
@@ -92,6 +93,40 @@ void main() {
     expect(find.textContaining(bridge.message), findsOneWidget);
     expect(find.textContaining('An existing skill is broken'), findsNothing);
   });
+
+  testWidgets('.md import fills the fields from the file and imports it', (
+    tester,
+  ) async {
+    const mdContent =
+        '---\nname: deep-research\ndescription: Deep research. Collaborative research plan.\n---\n\n# Deep Research Protocol\n\nDo research in four phases.';
+    final bridge = _SkillImportBridge(['deep-research'])
+      ..message = 'Imported skill: deep-research - Deep research. Collaborative research plan.';
+    final result = await _importMarkdown(tester, bridge, mdContent);
+
+    expect(result?.message, bridge.message);
+    expect(bridge.scopedSkills, {'deep-research': 'space'});
+    expect(bridge.directSkillId, 'deep-research');
+    expect(bridge.directContent, startsWith('# Deep Research Protocol'));
+    expect(bridge.directContent, isNot(contains('name: deep-research')));
+    expect(find.byType(SkillImportDialog), findsNothing);
+  });
+
+  testWidgets('an empty .md file shows an error and does not import', (
+    tester,
+  ) async {
+    final bridge = _SkillImportBridge(['deep-research']);
+    final result = await _importMarkdown(
+      tester,
+      bridge,
+      '  \n',
+      proceedToImport: false,
+    );
+
+    expect(result, isNull);
+    expect(bridge.imported, isFalse);
+    expect(find.byType(SkillImportDialog), findsOneWidget);
+    expect(find.text('The .md file is empty.'), findsOneWidget);
+  });
 }
 
 Future<SkillImportResult?> _importZip(
@@ -146,12 +181,84 @@ class _ZipSelector extends FileSelectorPlatform {
   }) async => XFile('/tmp/skills.zip');
 }
 
+Future<SkillImportResult?> _importMarkdown(
+  WidgetTester tester,
+  _SkillImportBridge bridge,
+  String mdContent, {
+  bool proceedToImport = true,
+}) async {
+  // The picked file is served from memory, not a temp file on disk:
+  // real dart:io awaits (createTemp, writeAsString) never complete inside
+  // a testWidgets body on this VM, the isolate waits forever for the
+  // completion event, so the file-backed picker path is untestable here.
+  // XFile.fromData exercises the same dialog code: readAsString and name.
+  final originalSelector = FileSelectorPlatform.instance;
+  FileSelectorPlatform.instance = _MarkdownSelector(mdContent);
+  addTearDown(() => FileSelectorPlatform.instance = originalSelector);
+  SkillImportResult? result;
+  await tester.pumpWidget(
+    MaterialApp(
+      locale: const Locale('zh'),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: Scaffold(
+        body: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async {
+              result = await showDialog<SkillImportResult>(
+                context: context,
+                builder: (_) => SkillImportDialog(
+                  clients: GeneratedCoreProxyClients(bridge),
+                ),
+              );
+            },
+            child: const Text('Open import'),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.tap(find.text('Open import'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('.md'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Select .md file'));
+  await tester.pumpAndSettle();
+  if (!proceedToImport) return result;
+  // The Skill ID field is filled in from the file.
+  expect(find.text('deep-research'), findsOneWidget);
+  await tester.tap(find.text('导入'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('设备空间'));
+  await tester.pumpAndSettle();
+  return result;
+}
+
+class _MarkdownSelector extends FileSelectorPlatform {
+  _MarkdownSelector(this.content);
+
+  final String content;
+
+  @override
+  Future<XFile?> openFile({
+    List<XTypeGroup>? acceptedTypeGroups,
+    String? initialDirectory,
+    String? confirmButtonText,
+  }) async => XFile.fromData(
+    Uint8List.fromList(utf8.encode(content)),
+    name: 'Deep Research.md',
+    path: '/tmp/Deep Research.md',
+  );
+}
+
 class _SkillImportBridge extends OperitRuntimeBridge {
   _SkillImportBridge(this.newSkills);
 
   final List<String> newSkills;
   final Map<String, String> scopedSkills = {};
   bool imported = false;
+  String? directSkillId;
+  String? directContent;
   String message = 'Imported 2 skills; failed: 0';
   Map<String, String> loadErrors = {};
 
@@ -174,6 +281,12 @@ class _SkillImportBridge extends OperitRuntimeBridge {
         result = loadErrors;
       case 'importSkillFromZip':
         expect((request.args as Map)['zipFile'], '/tmp/skills.zip');
+        imported = true;
+        result = message;
+      case 'importSkillFromDirectInput':
+        final args = request.args as Map;
+        directSkillId = args['skillId'] as String?;
+        directContent = args['content'] as String?;
         imported = true;
         result = message;
       case 'setExtensionScope':
