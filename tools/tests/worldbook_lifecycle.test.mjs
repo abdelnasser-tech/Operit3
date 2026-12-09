@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import test from 'node:test';
 
-const dist = fileURLToPath(new URL('../../plugins/packages/external/worldbook/dist/', import.meta.url));
+const dist = fileURLToPath(new URL('../../plugins/packages/buildin/worldbook/dist/', import.meta.url));
 
 /** Loads production CommonJS modules in one retained plugin owner with counted host calls. */
 function runtime({ failOpen = false } = {}) {

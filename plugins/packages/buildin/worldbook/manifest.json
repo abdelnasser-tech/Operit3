@@ -5,8 +5,8 @@
   "api_version": "2.0.0",
   "main": "dist/main.js",
   "author": [
-    "黒羽 燕",
-    "冰蓝天影"
+    "Hei Yu Yan",
+    "Bing Lan Tian Ying"
   ],
   "display_name": {
     "zh": "世界书",
@@ -18,12 +18,12 @@
     "en": "World Book / Lorebook with keyword matching, prompt injection, and variable templates.",
     "default": "World Book / Lorebook plugin for prompt injection"
   },
-  "enabled_by_default": false,
+  "enabled_by_default": true,
   "subpackages": [
     {
       "id": "worldbook_tools",
       "entry": "dist/packages/worldbook_tools.js",
-      "enabled_by_default": false,
+      "enabled_by_default": true,
       "display_name": {
         "zh": "世界书工具",
         "en": "World Book Tools"

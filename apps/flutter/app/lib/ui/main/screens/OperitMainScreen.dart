@@ -74,6 +74,50 @@ bool shouldResetKeyboardOnResume({
   required AppLifecycleState state,
 }) => wasBackgrounded && state == AppLifecycleState.resumed;
 
+/// What a single back press does. Focus is deliberately not an input here:
+/// a merely-focused input with no visible keyboard is stale focus (for
+/// example after an app switch, or on a screen like Market/Packages that
+/// has no keyboard), and it must never swallow the press. Only a visible
+/// keyboard closes on its own; every other state falls through to a
+/// visible action in the same press, so the user never has to press twice
+/// to see anything happen.
+enum BackPressOutcome {
+  closeKeyboard,
+  closeDrawer,
+  layoutBack,
+  routerBack,
+  resetToChat,
+  exitPrompt,
+}
+
+/// Pure back-press decision, in priority order: visible keyboard first,
+/// then drawer, then the current page's layout back action, then router
+/// pop, then reset to the chat screen, then the exit prompt.
+BackPressOutcome decideBackPressOutcome({
+  required bool keyboardVisible,
+  required bool drawerOpen,
+  required bool hasLayoutBackAction,
+  required bool canPop,
+  required bool isChatScreen,
+}) {
+  if (keyboardVisible) {
+    return BackPressOutcome.closeKeyboard;
+  }
+  if (drawerOpen) {
+    return BackPressOutcome.closeDrawer;
+  }
+  if (hasLayoutBackAction) {
+    return BackPressOutcome.layoutBack;
+  }
+  if (canPop) {
+    return BackPressOutcome.routerBack;
+  }
+  if (!isChatScreen) {
+    return BackPressOutcome.resetToChat;
+  }
+  return BackPressOutcome.exitPrompt;
+}
+
 class _OperitMainScreenState extends State<OperitMainScreen>
     with WidgetsBindingObserver {
   static const int _backPressedIntervalMs = 2000;
@@ -795,35 +839,40 @@ class _OperitMainScreenState extends State<OperitMainScreen>
   }
 
   /// Dismisses visible shell surfaces before navigating or confirming exit.
+  /// Every press does something visible on the first try. A visible
+  /// keyboard closes and nothing else happens. A merely-focused input with
+  /// no visible keyboard is stale focus: it is cleared silently and the
+  /// same press continues to the drawer, layout, router, reset-to-chat,
+  /// or exit prompt, instead of being swallowed with no visible effect.
   void _handleSystemBack(OperitScreen currentScreen) {
-    // Keyboard first: a back press while typing must close the keyboard and
-    // unfocus the input, and do nothing else. Without this the press falls
-    // through to the exit prompt and the app is one press from closing.
     final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
     final primaryFocus = FocusManager.instance.primaryFocus;
-    if (keyboardVisible || (primaryFocus != null && primaryFocus.hasFocus)) {
+    final hasStaleFocus = primaryFocus != null && primaryFocus.hasFocus;
+    if (hasStaleFocus) {
       FocusScope.of(context).unfocus();
-      unawaited(
-        SystemChannels.textInput.invokeMethod<void>('TextInput.hide'),
-      );
-      return;
     }
-    if (_drawerOpenState.value) {
-      _drawerOpenState.value = false;
-      return;
+    switch (decideBackPressOutcome(
+      keyboardVisible: keyboardVisible,
+      drawerOpen: _drawerOpenState.value,
+      hasLayoutBackAction: _mainLayoutController.hasBackAction,
+      canPop: _routerState.canPop,
+      isChatScreen: currentScreen is AiChatScreenRoute,
+    )) {
+      case BackPressOutcome.closeKeyboard:
+        unawaited(
+          SystemChannels.textInput.invokeMethod<void>('TextInput.hide'),
+        );
+      case BackPressOutcome.closeDrawer:
+        _drawerOpenState.value = false;
+      case BackPressOutcome.layoutBack:
+        _mainLayoutController.handleBack();
+      case BackPressOutcome.routerBack:
+        _goBack();
+      case BackPressOutcome.resetToChat:
+        _resetToConversationFromBack();
+      case BackPressOutcome.exitPrompt:
+        _handleExitBackPress();
     }
-    if (_mainLayoutController.handleBack()) {
-      return;
-    }
-    if (_routerState.canPop) {
-      _goBack();
-      return;
-    }
-    if (currentScreen is! AiChatScreenRoute) {
-      _resetToConversationFromBack();
-      return;
-    }
-    _handleExitBackPress();
   }
 
   @override

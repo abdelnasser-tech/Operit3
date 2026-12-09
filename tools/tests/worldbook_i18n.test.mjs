@@ -17,9 +17,9 @@ function runtime() {
     } },
   };
   return {
-    service: loadModule('../../external/worldbook/src/shared/worldbook_service.ts', globals),
-    tools: loadModule('../../external/worldbook/src/packages/worldbook_tools.ts', globals),
-    i18n: loadModule('../../external/worldbook/src/i18n/index.ts', globals),
+    service: loadModule('../../buildin/worldbook/src/shared/worldbook_service.ts', globals),
+    tools: loadModule('../../buildin/worldbook/src/packages/worldbook_tools.ts', globals),
+    i18n: loadModule('../../buildin/worldbook/src/i18n/index.ts', globals),
     files, results, setLanguage(value) { language = value; },
   };
 }
