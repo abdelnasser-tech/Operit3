@@ -114,4 +114,88 @@ void main() {
       600 - inputHeight,
     );
   });
+
+  testWidgets(
+      'stale inset arriving after resume is still clamped, not just on resume',
+      (tester) async {
+    // The upstream trace: on resume the platform first reports
+    // ime:null, a transient viewInsets.bottom == 0, and only then
+    // re-dispatches the stale IME-visible snapshot. A guard that
+    // checks exactly once on resume would see the 0 and never clamp.
+    tester.view.physicalSize = const Size(800, 600);
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.viewInsets = const FakeViewPadding(bottom: 0);
+    addTearDown(tester.view.reset);
+
+    await pumpGuard(tester);
+    final inputHeight = tester.getSize(find.byType(TextField)).height;
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    await tester.pump();
+
+    // Stale snapshot lands late, with no lifecycle event.
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+
+    // The black keyboard-sized area is gone: body paints full height.
+    expect(
+      tester.getSize(find.byKey(_bodyKey)).height,
+      600 - inputHeight,
+    );
+  });
+
+  testWidgets(
+      'clamped layout keeps the nav-bar padding, content does not flow below it',
+      (tester) async {
+    // User correction Dec 9, 2026: the chat is not black, the bottom
+    // area where the keyboard should be is. And the first guard made
+    // content flow below the nav bar during keyboard-drop shenanigans,
+    // because copyWith(viewInsets: bottom 0) left padding.bottom at
+    // the value computed with the stale inset, which is 0. Clamping
+    // must restore padding.bottom to viewPadding.bottom (nav bar).
+    const bottomKey = Key('nav-bar-bottom-box');
+    tester.view.physicalSize = const Size(800, 600);
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.viewPadding = const FakeViewPadding(bottom: 48);
+    tester.view.padding = const FakeViewPadding(bottom: 0);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StaleImeInsetGuard(
+          child: SafeArea(
+            child: Column(
+              children: [
+                Expanded(
+                  child: Container(key: _bodyKey),
+                ),
+                Container(key: bottomKey, height: 20),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+
+    // Bottom box ends at the nav bar, not at the screen edge (600)
+    // and not at the keyboard top (300). The 48px nav-bar area below
+    // it is system padding, not a black keyboard-sized void.
+    expect(tester.getRect(find.byKey(bottomKey)).bottom, 600 - 48);
+    expect(tester.getRect(find.byKey(bottomKey)).top, 600 - 48 - 20);
+  });
 }
