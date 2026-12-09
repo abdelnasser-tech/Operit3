@@ -104,6 +104,70 @@ void main() {
     },
   );
 
+  test(
+    'xml copy strips provider meta but preserves tool markup, mirroring '
+    'Operit 1 cleanMessageContentForXmlCopy',
+    () {
+      const content =
+          '<meta provider="openai:responses_output_item">payload</meta>'
+          '<tool name="run"><param name="command">pwd</param></tool>'
+          '<tool_result name="run"><content>ok</content></tool_result>';
+      expect(
+        cleanMessageContentForXmlCopy(content),
+        '<tool name="run"><param name="command">pwd</param></tool>'
+        '<tool_result name="run"><content>ok</content></tool_result>',
+      );
+    },
+  );
+
+  test('xml copy strips gemini thought signatures and responses reasoning '
+      'but keeps other meta tags', () {
+    const content =
+        '<meta provider="gemini:thought_signature">sig</meta>'
+        'Hello <meta provider="openai:responses_reasoning">secret</meta>'
+        '<meta provider="other">keep</meta><metadata>also keep</metadata>';
+    expect(
+      cleanMessageContentForXmlCopy(content),
+      'Hello <meta provider="other">keep</meta><metadata>also keep</metadata>',
+    );
+  });
+
+  test('xml copy preserves think, status, search, emotion and attachment '
+      'markup that plain copy strips', () {
+    const content =
+        '<think>private reasoning</think>'
+        '<status type="working">Running</status>'
+        '<search>query</search>'
+        '<emotion>happy</emotion>'
+        '<attachment id="1" filename="a.txt" type="file">data</attachment>'
+        '<tool name="read_file"><param name="path">README.md</param></tool>'
+        'Visible text';
+    expect(cleanMessageContentForXmlCopy(content), content);
+    expect(cleanMessageContent(content), 'Visible text');
+  });
+
+  test('xml copy strips self-closing and unterminated provider meta tags '
+      'regardless of quoting, case, or attribute order', () {
+    expect(
+      cleanMessageContentForXmlCopy(
+        'A<meta provider=\'openai:responses_reasoning\' />B',
+      ),
+      'AB',
+    );
+    expect(
+      cleanMessageContentForXmlCopy(
+        'A<META data-x="1" PROVIDER="GEMINI:THOUGHT_SIGNATURE">sig</META>B',
+      ),
+      'AB',
+    );
+    expect(
+      cleanMessageContentForXmlCopy(
+        'Visible <meta provider=openai:responses_output_item>payload',
+      ),
+      'Visible',
+    );
+  });
+
   testWidgets('hidden user menu omits source actions and plugin lookup', (
     tester,
   ) async {

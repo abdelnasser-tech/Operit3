@@ -10,7 +10,7 @@ import '../../../common/markdown/MarkdownLatexBlock.dart';
 import '../../../common/markdown/MarkdownNodeGrouper.dart';
 import '../../../common/markdown/StreamMarkdownRendererState.dart';
 
-enum MessageCopyFormat { plainText, markdownSource }
+enum MessageCopyFormat { plainText, markdownSource, xmlSource }
 
 typedef MarkdownCopySplitter =
     Future<List<core_proxy.MarkdownStreamEvent>> Function(String content);
@@ -20,10 +20,17 @@ class MessageCopyPreviewSheet extends StatefulWidget {
   const MessageCopyPreviewSheet({
     super.key,
     required this.markdownText,
+    required this.xmlText,
     this.splitMarkdownContent,
   });
 
   final String markdownText;
+
+  /// Raw message content with only provider protocol meta tags stripped,
+  /// as in Operit 1: structured markup (tool, tool_result, think, status,
+  /// search, emotion, attachment) is kept verbatim, unlike the plain-text
+  /// conversion.
+  final String xmlText;
   final MarkdownCopySplitter? splitMarkdownContent;
 
   /// Creates the state for the message copy preview sheet.
@@ -71,9 +78,11 @@ class _MessageCopyPreviewSheetState extends State<MessageCopyPreviewSheet> {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final mediaQuery = MediaQuery.of(context);
-    final copyText = _format == MessageCopyFormat.markdownSource
-        ? widget.markdownText
-        : _plainText;
+    final copyText = switch (_format) {
+      MessageCopyFormat.plainText => _plainText,
+      MessageCopyFormat.markdownSource => widget.markdownText,
+      MessageCopyFormat.xmlSource => widget.xmlText,
+    };
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
@@ -92,6 +101,10 @@ class _MessageCopyPreviewSheetState extends State<MessageCopyPreviewSheet> {
                 ButtonSegment<MessageCopyFormat>(
                   value: MessageCopyFormat.markdownSource,
                   label: Text(l10n.chatMarkdownSource),
+                ),
+                ButtonSegment<MessageCopyFormat>(
+                  value: MessageCopyFormat.xmlSource,
+                  label: Text(l10n.chatXmlSource),
                 ),
               ],
               selected: <MessageCopyFormat>{_format},
@@ -139,9 +152,11 @@ class _MessageCopyPreviewSheetState extends State<MessageCopyPreviewSheet> {
                     : () => _copyText(context, copyText),
                 icon: const Icon(Icons.content_copy, size: 18),
                 label: Text(
-                  _format == MessageCopyFormat.plainText
-                      ? l10n.chatCopyPlainText
-                      : l10n.chatCopyMarkdown,
+                  switch (_format) {
+                    MessageCopyFormat.plainText => l10n.chatCopyPlainText,
+                    MessageCopyFormat.markdownSource => l10n.chatCopyMarkdown,
+                    MessageCopyFormat.xmlSource => l10n.chatCopyXmlSource,
+                  },
                 ),
               ),
             ),

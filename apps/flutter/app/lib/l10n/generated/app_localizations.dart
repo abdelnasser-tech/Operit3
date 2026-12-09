@@ -11915,6 +11915,12 @@ abstract class AppLocalizations {
   /// **'Markdown source'**
   String get chatMarkdownSource;
 
+  /// No description provided for @chatXmlSource.
+  ///
+  /// In en, this message translates to:
+  /// **'XML source'**
+  String get chatXmlSource;
+
   /// No description provided for @chatCopyPlainText.
   ///
   /// In en, this message translates to:
@@ -11926,6 +11932,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Copy Markdown source'**
   String get chatCopyMarkdown;
+
+  /// No description provided for @chatCopyXmlSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy XML source'**
+  String get chatCopyXmlSource;
 
   /// No description provided for @chatMessageCopied.
   ///

@@ -395,6 +395,9 @@ class _MessageContextMenuState extends State<MessageContextMenu> {
           useSafeArea: true,
           builder: (context) => MessageCopyPreviewSheet(
             markdownText: cleanMessageContent(widget.message.copySourceText),
+            xmlText: cleanMessageContentForXmlCopy(
+              widget.message.copySourceText,
+            ),
             splitMarkdownContent: widget.splitMarkdownContent,
           ),
         );
@@ -754,6 +757,49 @@ String buildMessagesCopyText(Iterable<ChatUiMessage> messages) {
       .where((message) => !message.isHiddenUserPlaceholder)
       .map((message) => cleanMessageContent(message.copySourceText))
       .join('\n\n');
+}
+
+/// Matches one <meta> element: self-closing, paired, or unterminated.
+final _xmlCopyMetaTag = RegExp(
+  r'<meta\b[^>]*?(?:/>|>[\s\S]*?(?:</meta\s*>|$))',
+  caseSensitive: false,
+  dotAll: true,
+);
+
+/// Matches the provider attribute inside a <meta> opening tag.
+final _xmlCopyMetaProvider = RegExp(
+  r'''\bprovider\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'/>]+))''',
+  caseSensitive: false,
+);
+
+/// Keeps raw message markup for XML copy, stripping only provider protocol
+/// meta tags. Mirrors Operit 1 cleanMessageContentForXmlCopy: the content
+/// is returned verbatim (no message wrapper, no conversion), with only the
+/// Gemini thought-signature and OpenAI Responses reasoning/output-item
+/// payloads removed. Everything else is preserved: tool, tool_result,
+/// think, status, search, emotion, attachment, other meta tags.
+/// Must NOT reuse cleanMessageContent, which strips that markup too.
+String cleanMessageContentForXmlCopy(String content) {
+  const providerProtocolProviders = <String>{
+    'gemini:thought_signature',
+    'openai:responses_reasoning',
+    'openai:responses_output_item',
+  };
+  final cleaned = content.replaceAllMapped(_xmlCopyMetaTag, (match) {
+    final tag = match.group(0)!;
+    final providerMatch = _xmlCopyMetaProvider.firstMatch(tag);
+    final provider = providerMatch == null
+        ? null
+        : (providerMatch.group(1) ??
+                providerMatch.group(2) ??
+                providerMatch.group(3) ??
+                '')
+            .toLowerCase();
+    return provider != null && providerProtocolProviders.contains(provider)
+        ? ''
+        : tag;
+  });
+  return cleaned.trim();
 }
 
 /// Removes internal chat markup from a message copied by the user.

@@ -6828,10 +6828,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chatMarkdownSource => 'Markdown source';
 
   @override
+  String get chatXmlSource => 'XML source';
+
+  @override
   String get chatCopyPlainText => 'Copy plain text';
 
   @override
   String get chatCopyMarkdown => 'Copy Markdown source';
+
+  @override
+  String get chatCopyXmlSource => 'Copy XML source';
 
   @override
   String get chatMessageCopied => 'Message copied to clipboard';

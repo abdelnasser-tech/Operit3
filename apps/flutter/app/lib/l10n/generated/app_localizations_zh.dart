@@ -6497,10 +6497,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get chatMarkdownSource => 'Markdown 源码';
 
   @override
+  String get chatXmlSource => 'XML 源码';
+
+  @override
   String get chatCopyPlainText => '复制纯文本';
 
   @override
   String get chatCopyMarkdown => '复制 Markdown 源码';
+
+  @override
+  String get chatCopyXmlSource => '复制 XML 源码';
 
   @override
   String get chatMessageCopied => '消息已复制到剪贴板';
