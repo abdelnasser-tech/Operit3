@@ -7,7 +7,7 @@ import '../../../../l10n/generated/app_localizations.dart';
 import '../../../theme/OperitGlassSurface.dart';
 import '../models/SettingsModels.dart';
 
-class SettingsCategoryList extends StatelessWidget {
+class SettingsCategoryList extends StatefulWidget {
   const SettingsCategoryList({
     super.key,
     required this.selectedCategory,
@@ -17,87 +17,190 @@ class SettingsCategoryList extends StatelessWidget {
   final SettingsCategory? selectedCategory;
   final ValueChanged<SettingsCategory> onCategorySelected;
 
+  @override
+  State<SettingsCategoryList> createState() => _SettingsCategoryListState();
+}
+
+class _SettingsCategoryListState extends State<SettingsCategoryList> {
+  final TextEditingController _searchController = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _clearSearch() {
+    _searchController.clear();
+    setState(() {
+      _query = '';
+    });
+  }
+
   /// Shares one control blur across the non-overlapping category tiles.
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final groups = <_SettingsCategoryGroup>[
-      _SettingsCategoryGroup(
-        title: l10n.settingsCategoryGroupAssistant,
-        categories: const <SettingsCategory>[
-          SettingsCategory.model,
-          SettingsCategory.localModels,
-          SettingsCategory.usage,
-        ],
-      ),
-      _SettingsCategoryGroup(
-        title: l10n.settingsCategoryGroupWorkspace,
-        categories: const <SettingsCategory>[
-          SettingsCategory.tools,
-          SettingsCategory.workspace,
-        ],
-      ),
-      _SettingsCategoryGroup(
-        title: l10n.settingsCategoryGroupExperience,
-        categories: const <SettingsCategory>[
-          SettingsCategory.globalBehavior,
-          SettingsCategory.appearance,
-        ],
-      ),
-      _SettingsCategoryGroup(
-        title: l10n.settingsCategoryGroupSystem,
-        categories: const <SettingsCategory>[
-          SettingsCategory.data,
-          SettingsCategory.about,
-        ],
-      ),
-    ];
     final theme = Theme.of(context);
+    final searching = _query.trim().isNotEmpty;
     return ThemeGlassSurfaceGroup(
       child: ListView(
         padding: const EdgeInsets.fromLTRB(10, 10, 10, 16),
         children: <Widget>[
-          SettingsCategoryTile(
-            spec: SettingsCategorySpec.of(SettingsCategory.accessLinks, l10n),
-            selected: selectedCategory == SettingsCategory.accessLinks,
-            onTap: () => onCategorySelected(SettingsCategory.accessLinks),
-            prominent: true,
-          ),
-          for (final groupEntry in groups.asMap().entries) ...<Widget>[
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                8,
-                groupEntry.key == 0 ? 2 : 12,
-                8,
-                6,
-              ),
-              child: Text(
-                groupEntry.value.title,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.6,
-                ),
-              ),
-            ),
-            for (final category in groupEntry.value.categories)
-              SettingsCategoryTile(
-                spec: SettingsCategorySpec.of(category, l10n),
-                selected: selectedCategory == category,
-                onTap: () => onCategorySelected(category),
-              ),
-          ],
+          _buildSearchField(context),
+          const SizedBox(height: 4),
+          if (!searching) ..._buildGroupedList(context, l10n, theme),
+          if (searching) ..._buildSearchResults(context, l10n, theme),
         ],
       ),
     );
   }
-}
 
-class _SettingsCategoryGroup {
-  const _SettingsCategoryGroup({required this.title, required this.categories});
+  Widget _buildSearchField(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: TextField(
+        key: const ValueKey<String>('settings-search-field'),
+        controller: _searchController,
+        onChanged: (value) {
+          setState(() {
+            _query = value;
+          });
+        },
+        decoration: InputDecoration(
+          hintText: 'Search settings',
+          prefixIcon: const Icon(Icons.search_rounded),
+          suffixIcon: _query.isEmpty
+              ? null
+              : IconButton(
+                  key: const ValueKey<String>('settings-search-clear'),
+                  icon: const Icon(Icons.clear_rounded),
+                  tooltip: 'Clear search',
+                  onPressed: _clearSearch,
+                ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide(
+              color: colorScheme.outlineVariant.withValues(alpha: 0.18),
+            ),
+          ),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: 10,
+          ),
+        ),
+      ),
+    );
+  }
 
-  final String title;
-  final List<SettingsCategory> categories;
+  List<Widget> _buildGroupedList(
+    BuildContext context,
+    AppLocalizations l10n,
+    ThemeData theme,
+  ) {
+    final groups = settingsListGroups(l10n);
+    return <Widget>[
+      for (final (groupIndex, (groupTitle, categories)) in groups.indexed) ...<Widget>[
+        if (groupTitle.isEmpty)
+          for (final category in categories)
+            SettingsCategoryTile(
+              spec: SettingsCategorySpec.of(category, l10n),
+              selected: widget.selectedCategory == category,
+              onTap: () => widget.onCategorySelected(category),
+              prominent: true,
+            )
+        else ...<Widget>[
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              8,
+              groupIndex == 1 ? 2 : 12,
+              8,
+              6,
+            ),
+            child: Text(
+              groupTitle,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.6,
+              ),
+            ),
+          ),
+          for (final category in categories)
+            SettingsCategoryTile(
+              spec: SettingsCategorySpec.of(category, l10n),
+              selected: widget.selectedCategory == category,
+              onTap: () => widget.onCategorySelected(category),
+            ),
+        ],
+      ],
+    ];
+  }
+
+  List<Widget> _buildSearchResults(
+    BuildContext context,
+    AppLocalizations l10n,
+    ThemeData theme,
+  ) {
+    final matches = searchSettingsCategories(_query, l10n);
+    if (matches.isEmpty) {
+      return <Widget>[
+        Padding(
+          key: const ValueKey<String>('settings-search-no-results'),
+          padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 16),
+          child: Column(
+            children: <Widget>[
+              Icon(
+                Icons.search_off_rounded,
+                size: 32,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'No matching settings',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ];
+    }
+    // Grouped by section, in display order; a section header is shown only
+    // when the section changes.
+    final widgets = <Widget>[];
+    var lastGroup = Object();
+    for (final match in matches) {
+      if (match.groupTitle.isNotEmpty && match.groupTitle != lastGroup) {
+        widgets.add(
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 12, 8, 6),
+            child: Text(
+              match.groupTitle,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.6,
+              ),
+            ),
+          ),
+        );
+        lastGroup = match.groupTitle;
+      }
+      widgets.add(
+        SettingsCategoryTile(
+          spec: SettingsCategorySpec.of(match.category, l10n),
+          selected: widget.selectedCategory == match.category,
+          onTap: () => widget.onCategorySelected(match.category),
+          prominent: match.category == SettingsCategory.accessLinks,
+        ),
+      );
+    }
+    return widgets;
+  }
 }
 
 class SettingsCategoryTile extends StatelessWidget {

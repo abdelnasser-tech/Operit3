@@ -4,7 +4,81 @@ import 'package:flutter/material.dart';
 
 import '../../../../l10n/generated/app_localizations.dart';
 
-/// Defines host-owned settings; plugin editors register their own navigation.
+/// One settings entry that matched a search query, with its section label.
+class SettingsSearchMatch {
+  const SettingsSearchMatch({required this.groupTitle, required this.category});
+
+  final String groupTitle;
+  final SettingsCategory category;
+}
+
+/// The settings entries shown in the Settings list, in display order, grouped
+/// by section. Profile and Speech are not top-level list entries, so they are
+/// not searchable from the list.
+List<(String, List<SettingsCategory>)> settingsListGroups(
+  AppLocalizations l10n,
+) {
+  return <(String, List<SettingsCategory>)>[
+    (
+      '',
+      const <SettingsCategory>[SettingsCategory.accessLinks],
+    ),
+    (
+      l10n.settingsCategoryGroupAssistant,
+      const <SettingsCategory>[
+        SettingsCategory.model,
+        SettingsCategory.localModels,
+        SettingsCategory.usage,
+      ],
+    ),
+    (
+      l10n.settingsCategoryGroupWorkspace,
+      const <SettingsCategory>[
+        SettingsCategory.tools,
+        SettingsCategory.workspace,
+      ],
+    ),
+    (
+      l10n.settingsCategoryGroupExperience,
+      const <SettingsCategory>[
+        SettingsCategory.globalBehavior,
+        SettingsCategory.appearance,
+      ],
+    ),
+    (
+      l10n.settingsCategoryGroupSystem,
+      const <SettingsCategory>[
+        SettingsCategory.data,
+        SettingsCategory.about,
+      ],
+    ),
+  ];
+}
+
+/// Filters the settings list by title, subtitle, or description,
+/// case-insensitive. An empty query returns every entry, in display order.
+/// Matching is against the English titles and subtitles.
+List<SettingsSearchMatch> searchSettingsCategories(
+  String query,
+  AppLocalizations l10n,
+) {
+  final needle = query.trim().toLowerCase();
+  final matches = <SettingsSearchMatch>[];
+  for (final (groupTitle, categories) in settingsListGroups(l10n)) {
+    for (final category in categories) {
+      final spec = SettingsCategorySpec.of(category, l10n);
+      final haystack =
+          '${spec.title} ${spec.subtitle} ${spec.description}'.toLowerCase();
+      if (needle.isEmpty || haystack.contains(needle)) {
+        matches.add(
+          SettingsSearchMatch(groupTitle: groupTitle, category: category),
+        );
+      }
+    }
+  }
+  return matches;
+}
+
 enum SettingsCategory {
   profile,
   model,

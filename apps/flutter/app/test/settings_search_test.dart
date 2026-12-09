@@ -1,0 +1,135 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:operit2/data/preferences/UserPreferencesManager.dart';
+import 'package:operit2/ui/features/settings/components/SettingsCategoryList.dart';
+import 'package:operit2/ui/features/settings/models/SettingsModels.dart';
+import 'package:operit2/ui/theme/OperitTheme.dart';
+
+/// Verifies the Settings search field filters entries and opens them.
+void main() {
+  testWidgets('typing token finds Token Usage Report only', (tester) async {
+    SettingsCategory? selected;
+    await _pumpList(
+      tester,
+      onCategorySelected: (category) => selected = category,
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('settings-search-field')),
+      'token',
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Token Usage Report'), findsOneWidget);
+    expect(find.text('Models & AI'), findsNothing);
+    expect(find.text('Appearance & Interaction'), findsNothing);
+    expect(
+      find.byKey(const ValueKey<String>('settings-search-no-results')),
+      findsNothing,
+    );
+
+    await tester.tap(find.text('Token Usage Report'));
+    expect(selected, SettingsCategory.usage);
+  });
+
+  testWidgets('typing theme finds Appearance and Interaction', (tester) async {
+    await _pumpList(tester);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('settings-search-field')),
+      'THEME',
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Appearance & Interaction'), findsOneWidget);
+    expect(find.text('Token Usage Report'), findsNothing);
+  });
+
+  testWidgets('typing a nonsense string shows no matching settings', (
+    tester,
+  ) async {
+    await _pumpList(tester);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('settings-search-field')),
+      'zzzzqqq',
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Token Usage Report'), findsNothing);
+    expect(find.text('Models & AI'), findsNothing);
+    expect(find.text('No matching settings'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('settings-search-no-results')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('clearing the search restores the full grouped list', (
+    tester,
+  ) async {
+    await _pumpList(tester);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('settings-search-field')),
+      'token',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Models & AI'), findsNothing);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('settings-search-clear')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Token Usage Report'), findsOneWidget);
+    expect(find.text('Models & AI'), findsOneWidget);
+    expect(find.text('Appearance & Interaction'), findsOneWidget);
+    expect(find.text('Device Space'), findsOneWidget);
+    expect(find.text('AI & Creation'), findsOneWidget);
+    expect(find.text('No matching settings'), findsNothing);
+  });
+
+  testWidgets('search also matches subtitles', (tester) async {
+    await _pumpList(tester);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('settings-search-field')),
+      'backup, restore',
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Data & Backup'), findsOneWidget);
+    expect(find.text('Models & AI'), findsNothing);
+  });
+}
+
+Future<void> _pumpList(
+  WidgetTester tester, {
+  ValueChanged<SettingsCategory>? onCategorySelected,
+}) async {
+  tester.view.physicalSize = const Size(390, 900);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  await tester.pumpWidget(
+    OperitTheme(
+      initialThemePreferenceSnapshot:
+          UserPreferencesManager.defaultThemePreferenceSnapshot,
+      initialThemeIsReady: false,
+      unconfiguredChildEnabled: true,
+      hostInteractionHostsEnabled: false,
+      child: Scaffold(
+        body: SettingsCategoryList(
+          selectedCategory: null,
+          onCategorySelected: onCategorySelected ?? (_) {},
+        ),
+      ),
+    ),
+  );
+}
