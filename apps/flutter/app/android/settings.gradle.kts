@@ -11,12 +11,17 @@ pluginManagement {
     includeBuild("$flutterSdkPath/packages/flutter_tools/gradle")
 
     repositories {
-        maven { url = uri("https://maven.aliyun.com/repository/google") }
-        maven { url = uri("https://maven.aliyun.com/repository/gradle-plugin") }
-        maven { url = uri("https://maven.aliyun.com/repository/public") }
+        // Official repos first: the Aliyun mirrors below are flaky (intermittent
+        // HTTP 502s, e.g. Dec 9 2026 run 48209451838) and Gradle treats a repo
+        // server error as fatal for that artifact instead of falling through
+        // to the next repo, so a flapping mirror fails the whole build.
+        // Aliyun stays as a fallback after the official repos.
         google()
         mavenCentral()
         gradlePluginPortal()
+        maven { url = uri("https://maven.aliyun.com/repository/google") }
+        maven { url = uri("https://maven.aliyun.com/repository/gradle-plugin") }
+        maven { url = uri("https://maven.aliyun.com/repository/public") }
     }
 }
 
