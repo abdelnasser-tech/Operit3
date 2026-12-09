@@ -208,6 +208,7 @@ jobs:
   #   optional-requirements change.
   # The build hook (plugins/tools/sync_plugin_packages.py) needs cargo on
   # PATH, so the Rust toolchain step must come before flutter test.
+  # It also needs pnpm on PATH (see the corepack step below).
   # Do NOT add `needs: test` to build-android.
   test:
     runs-on: ubuntu-24.04
@@ -233,6 +234,19 @@ jobs:
         run: |
           fvm install --skip-pub-get
           echo "$PWD/.fvm/flutter_sdk/bin" >> $GITHUB_PATH
+      # The build hook's pack:toolpkg scripts call bare `pnpm`
+      # (docs_editor: `pnpm run check`, workflow: `pnpm run build:web`),
+      # so pnpm must be on PATH before flutter test runs the hook.
+      # Without this, the hook fails with `sh: pnpm: not found`
+      # (run 48230583961). The Windows build job gets this from its
+      # `corepack enable` step; the ubuntu test job needs its own.
+      - name: Enable pnpm for nested pack scripts
+        env:
+          COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+        run: |
+          corepack enable
+          corepack prepare pnpm@12.23.0 --activate
+          pnpm --version
       - name: Flutter regression tests
         working-directory: apps/flutter/app
         run: |
