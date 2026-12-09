@@ -280,6 +280,15 @@ jobs:
       # does not run that step, so on a fresh checkout the tests fail
       # to compile with `CoreProxyClients.g.dart: No such file or
       # directory` (run 48257398709). Generate them here first.
+      # operit-runtime's build.rs asserts the bundled models.dev catalog
+      # exists (core/crates/runtime/application/assets/models_dev/
+      # catalog.json.gz). It is a generated, gitignored file: the repo's
+      # own build scripts prepare it before every cargo invocation
+      # (common.py prepare_build_catalog), but a bare `cargo check` does
+      # not. Without this the proxy check below panics in build.rs:50
+      # (run 48267774226).
+      - name: Prepare models.dev catalog
+        run: .venv/bin/python tools/build_scripts/models_dev_bundle.py
       - name: Generate Dart proxy artifacts
         working-directory: core
         run: |
