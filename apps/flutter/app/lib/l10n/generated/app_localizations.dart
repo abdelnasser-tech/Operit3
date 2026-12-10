@@ -2578,24 +2578,6 @@ abstract class AppLocalizations {
   /// **'Create and manage persona cards that describe how the assistant should talk.'**
   String get settingsCategoryPersonaCardDescription;
 
-  /// No description provided for @settingsCategoryCustomEmojiTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Custom Emoji'**
-  String get settingsCategoryCustomEmojiTitle;
-
-  /// No description provided for @settingsCategoryCustomEmojiSubtitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Your own emoji'**
-  String get settingsCategoryCustomEmojiSubtitle;
-
-  /// No description provided for @settingsCategoryCustomEmojiDescription.
-  ///
-  /// In en, this message translates to:
-  /// **'Add and manage custom emoji by name and image path.'**
-  String get settingsCategoryCustomEmojiDescription;
-
   /// No description provided for @settingsCategoryGitHubAccountTitle.
   ///
   /// In en, this message translates to:

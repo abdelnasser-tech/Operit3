@@ -1370,16 +1370,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Create and manage persona cards that describe how the assistant should talk.';
 
   @override
-  String get settingsCategoryCustomEmojiTitle => 'Custom Emoji';
-
-  @override
-  String get settingsCategoryCustomEmojiSubtitle => 'Your own emoji';
-
-  @override
-  String get settingsCategoryCustomEmojiDescription =>
-      'Add and manage custom emoji by name and image path.';
-
-  @override
   String get settingsCategoryGitHubAccountTitle => 'GitHub Account';
 
   @override

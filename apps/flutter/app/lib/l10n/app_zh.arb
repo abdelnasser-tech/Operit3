@@ -587,9 +587,8 @@
   "settingsCategoryPersonaCardTitle": "人设卡",
   "settingsCategoryPersonaCardSubtitle": "助手人设",
   "settingsCategoryPersonaCardDescription": "创建和管理描述助手说话方式的人设卡。",
-  "settingsCategoryCustomEmojiTitle": "自定义表情",
-  "settingsCategoryCustomEmojiSubtitle": "自己的表情",
-  "settingsCategoryCustomEmojiDescription": "按名称和图片路径添加和管理自定义表情。",
+
+
   "settingsCategoryGitHubAccountTitle": "GitHub 账号",
   "settingsCategoryGitHubAccountSubtitle": "登录、发布",
   "settingsCategoryGitHubAccountDescription": "查看已登录的 GitHub 账号、登录和退出登录。发布和创作者中心需要它。",

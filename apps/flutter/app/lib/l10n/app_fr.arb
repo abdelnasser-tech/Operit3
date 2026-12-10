@@ -601,9 +601,8 @@
   "settingsCategoryPersonaCardTitle": "Carte de persona",
   "settingsCategoryPersonaCardSubtitle": "Persona de l'assistant",
   "settingsCategoryPersonaCardDescription": "Créez et gérez des cartes de persona qui décrivent comment l'assistant doit parler.",
-  "settingsCategoryCustomEmojiTitle": "Emoji personnalisés",
-  "settingsCategoryCustomEmojiSubtitle": "Vos propres emoji",
-  "settingsCategoryCustomEmojiDescription": "Ajoutez et gérez des emoji personnalisés par nom et chemin d'image.",
+
+
   "settingsCategoryGitHubAccountTitle": "Compte GitHub",
   "settingsCategoryGitHubAccountSubtitle": "Connexion, publication",
   "settingsCategoryGitHubAccountDescription": "Consultez le compte GitHub connecté, connectez-vous et déconnectez-vous. La publication et le centre créateur en ont besoin.",

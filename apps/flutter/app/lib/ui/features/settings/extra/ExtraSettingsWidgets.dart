@@ -6,7 +6,7 @@ import '../../../theme/OperitGlassSurface.dart';
 import '../components/SettingsControlStyles.dart';
 
 /// Shared building blocks for the extra Operit 1 settings screens (Tag
-/// Market, Persona Card, Custom Emoji, GitHub Account), in the same card
+/// Market, Persona Card, GitHub Account), in the same card
 /// style as the Global Behavior panel.
 class ExtraSettingsSectionCard extends StatelessWidget {
   const ExtraSettingsSectionCard({

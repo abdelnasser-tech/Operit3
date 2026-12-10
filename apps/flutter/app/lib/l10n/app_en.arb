@@ -602,9 +602,8 @@
   "settingsCategoryPersonaCardTitle": "Persona Card",
   "settingsCategoryPersonaCardSubtitle": "Assistant persona",
   "settingsCategoryPersonaCardDescription": "Create and manage persona cards that describe how the assistant should talk.",
-  "settingsCategoryCustomEmojiTitle": "Custom Emoji",
-  "settingsCategoryCustomEmojiSubtitle": "Your own emoji",
-  "settingsCategoryCustomEmojiDescription": "Add and manage custom emoji by name and image path.",
+
+
   "settingsCategoryGitHubAccountTitle": "GitHub Account",
   "settingsCategoryGitHubAccountSubtitle": "Sign in, publishing",
   "settingsCategoryGitHubAccountDescription": "See the signed-in GitHub account, sign in, and sign out. Publishing and the creator center need it.",

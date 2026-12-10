@@ -1323,15 +1323,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsCategoryPersonaCardDescription => '创建和管理描述助手说话方式的人设卡。';
 
   @override
-  String get settingsCategoryCustomEmojiTitle => '自定义表情';
-
-  @override
-  String get settingsCategoryCustomEmojiSubtitle => '自己的表情';
-
-  @override
-  String get settingsCategoryCustomEmojiDescription => '按名称和图片路径添加和管理自定义表情。';
-
-  @override
   String get settingsCategoryGitHubAccountTitle => 'GitHub 账号';
 
   @override
