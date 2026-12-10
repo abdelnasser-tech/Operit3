@@ -2472,6 +2472,53 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsModelCustomParameters => '自定义参数 JSON';
 
   @override
+  String get settingsModelParameters => '模型参数';
+
+  @override
+  String get settingsModelParametersDescription =>
+      '每次请求都会发送的采样和输出设置。开启后才会发送；关闭则由服务方决定。';
+
+  @override
+  String get settingsModelStopSequences => '停止序列';
+
+  @override
+  String get settingsModelStopSequencesDescription =>
+      '出现其中任意序列时停止生成。多个序列用逗号分隔，最多 4 个。';
+
+  @override
+  String get settingsModelStopSequencesHint => '例如 END, ###';
+
+  @override
+  String get settingsModelSeed => '随机种子';
+
+  @override
+  String get settingsModelSeedDescription => '固定采样种子，用于复现结果。0 表示不指定固定种子。';
+
+  @override
+  String get settingsModelCustomParametersDescription =>
+      '以 JSON 列表形式提供的额外服务方参数，每项需要 apiName 和值。';
+
+  @override
+  String get settingsModelParametersReset => '重置参数';
+
+  @override
+  String get settingsModelParametersInvalidNumber => '请输入范围内的有效数字';
+
+  @override
+  String get settingsModelParametersInvalidJson =>
+      '自定义参数必须是包含 apiName 和值的 JSON 对象列表';
+
+  @override
+  String get settingsModelChatParameters => '此对话的模型参数';
+
+  @override
+  String get settingsModelChatParametersDescription =>
+      '覆盖仅对当前对话生效。清空后，对话恢复使用模型设置。';
+
+  @override
+  String get settingsModelChatParametersUseDefaults => '使用模型默认值';
+
+  @override
   String get settingsModelToolCall => '工具调用';
 
   @override

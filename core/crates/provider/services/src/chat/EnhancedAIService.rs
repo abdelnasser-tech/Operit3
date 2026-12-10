@@ -40,6 +40,7 @@ use operit_model::ModelConfigData::ResolvedModelConfig;
 use operit_model::ModelParameter::{
     ModelParameter, ParameterCategory, ParameterValueType,
 };
+use operit_model::StandardModelParameters::StandardModelParameters;
 use operit_model::PromptFunctionType::PromptFunctionType;
 use operit_model::PromptTurn::{PromptTurn, PromptTurnKind};
 use operit_model::ToolPrompt::{ToolParameterSchema, ToolPrompt};
@@ -1779,6 +1780,19 @@ impl EnhancedAIService {
                 profile.modelBinding.providerId.clone(),
                 profile.modelBinding.modelId.clone(),
             )?;
+        // A chat's saved parameter overrides layer over the model-level
+        // parameters; a read failure degrades to the model-level values
+        // instead of blocking the send.
+        let modelParameters = match self
+            .provider_runtime_context
+            .support()
+            .modelParametersForChat(options.chatId.as_deref())
+        {
+            Ok(Some(overrides)) => {
+                StandardModelParameters::merge_parameters(&modelParameters, &overrides)
+            }
+            Ok(None) | Err(_) => modelParameters,
+        };
         let introPrompt = profile.introPrompt.clone();
         let aiName = profile.name.clone();
         let userPreferencesText = profile.userPreferencesText.clone();

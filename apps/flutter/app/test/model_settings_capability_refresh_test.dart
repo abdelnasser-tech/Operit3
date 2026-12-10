@@ -1092,6 +1092,47 @@ void main() {
   });
 
   testWidgets(
+    'model parameters save from the inline model settings',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1000, 1600);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final bridge = _ModelSettingsBridge();
+      final panelKey = GlobalKey<ModelSettingsPanelState>();
+      await _pumpModelSettings(tester, bridge, panelKey);
+      final l10n = AppLocalizations.of(panelKey.currentContext!)!;
+      await tester.tap(find.text('Test Provider'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Test Model').last);
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.settingsModelParameters), findsOneWidget);
+      expect(find.text(l10n.settingsModelTemperature), findsOneWidget);
+      // The temperature switch turns the parameter on and saves the list.
+      final row = find.byKey(
+        const ValueKey<String>('model-parameter-temperature'),
+      );
+      await tester.ensureVisible(row);
+      await tester.tap(
+        find.descendant(of: row, matching: find.byType(Switch)),
+      );
+      await tester.pumpAndSettle();
+      final saved = bridge.savedParameters;
+      expect(saved, isNotNull);
+      final temperature = saved!.firstWhere(
+        (entry) => entry['id'] == 'temperature',
+      );
+      expect(temperature['isEnabled'], isTrue);
+      expect(temperature['currentValue'], 1.0);
+      expect(
+        saved.map((entry) => entry['id']),
+        containsAll(['max_tokens', 'top_p', 'top_k', 'stop', 'seed']),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'inline capability saves refresh the outer function model snapshot',
     (tester) async {
       tester.view.devicePixelRatio = 1;
@@ -1401,6 +1442,7 @@ class _ModelSettingsBridge extends OperitRuntimeBridge {
   Completer<void>? connectionTestGate;
   Completer<void>? availableModelsGate;
   List<Map<String, Object?>> savedConnectionTests = [];
+  List<Map<String, Object?>>? savedParameters;
   core.ModelCapabilities capabilities = const core.ModelCapabilities(
     directImage: false,
     directAudio: false,
@@ -1700,6 +1742,12 @@ class _ModelSettingsBridge extends OperitRuntimeBridge {
           });
         }
         result = config.toJson();
+      case 'updateParametersForModel':
+        savedParameters = [
+          for (final entry in (request.args as Map)['parameters'] as List)
+            Map<String, Object?>.from(entry as Map),
+        ];
+        result = null;
       case 'updateCapabilitiesForModel':
         capabilities = core.ModelCapabilities.fromJson(
           (request.args as Map)['capabilities'] as Map<String, Object?>,

@@ -1,5 +1,6 @@
 use operit_host_api::HostManager::HostManager;
 use operit_model::ModelConfigData::{ModelProfile, ProviderProfile};
+use operit_model::StandardModelParameters::StandardModelParameters;
 use operit_runtime::data::preferences::ModelConfigManager::ModelConfigManager;
 use serde_json::{json, Value};
 
@@ -101,6 +102,9 @@ pub(super) fn run_model_options_command(
                     .map_err(|error| error.to_string())?;
             }
             parameter.isEnabled = enabled;
+            // Clamp the edited value into its definition range.
+            model.parameters =
+                StandardModelParameters::normalize_parameters(&model.parameters);
         }
         _ => {}
     }
@@ -180,7 +184,12 @@ fn set_profile_section(
     };
     let mut document = serde_json::to_value(model).map_err(|error| error.to_string())?;
     document[key] = value;
-    serde_json::from_value(document).map_err(|error| error.to_string())
+    let mut model: ModelProfile =
+        serde_json::from_value(document).map_err(|error| error.to_string())?;
+    if field == "parameters" {
+        model.parameters = StandardModelParameters::normalize_parameters(&model.parameters);
+    }
+    Ok(model)
 }
 
 /// Edits provider connection controls without replacing models, credentials or key health unintentionally.

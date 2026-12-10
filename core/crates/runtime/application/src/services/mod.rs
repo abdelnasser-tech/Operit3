@@ -3,6 +3,8 @@ pub mod OwnerBrowserHosts;
 pub(crate) mod PublishingTerminalHost;
 #[path = "ChatModelBindingService.rs"]
 pub(crate) mod ChatModelBindingService;
+#[path = "ChatModelParametersService.rs"]
+pub(crate) mod ChatModelParametersService;
 #[path = "ExtensionRuntimeService.rs"]
 pub mod ExtensionRuntimeService;
 #[path = "PreparedChatDeliveryService.rs"]

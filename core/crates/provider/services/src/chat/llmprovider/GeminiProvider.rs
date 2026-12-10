@@ -24,6 +24,7 @@ use operit_model::ModelConfigData::{
     BuiltinToolExclusivity, BuiltinToolRequestFormat, ModelBuiltinTool,
 };
 use operit_model::ModelParameter::{ModelParameter, ParameterCategory};
+use operit_model::StandardModelParameters::StandardModelParameters;
 use operit_model::PromptTurn::{PromptTurn, PromptTurnKind};
 use operit_model::ToolPrompt::ToolPrompt;
 use operit_util::stream::RevisableTextStream::{
@@ -672,7 +673,12 @@ impl GeminiProvider {
         generation_config: &mut Map<String, Value>,
         parameters: &[ModelParameter<Value>],
     ) -> Result<(), AiServiceError> {
-        for parameter in parameters {
+        // Normalized first so a stale stored value outside its definition range
+        // can never reach the provider request. Only fields the Gemini
+        // generationConfig accepts are sent: the penalties have no Gemini
+        // equivalent and would be rejected, so they are skipped instead.
+        let parameters = StandardModelParameters::normalize_parameters(parameters);
+        for parameter in &parameters {
             if !parameter.isEnabled {
                 continue;
             }
@@ -692,6 +698,21 @@ impl GeminiProvider {
                         "maxOutputTokens".to_string(),
                         parameter.currentValue.clone(),
                     );
+                }
+                "stop" => {
+                    generation_config.insert(
+                        "stopSequences".to_string(),
+                        parameter.currentValue.clone(),
+                    );
+                }
+                "seed" => {
+                    generation_config
+                        .insert("seed".to_string(), parameter.currentValue.clone());
+                }
+                "frequency_penalty" | "presence_penalty" | "repetition_penalty"
+                    if !parameter.isCustom =>
+                {
+                    continue;
                 }
                 api_name => {
                     if parameter.category == ParameterCategory::OTHER {

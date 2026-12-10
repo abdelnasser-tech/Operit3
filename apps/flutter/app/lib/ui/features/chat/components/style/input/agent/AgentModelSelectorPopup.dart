@@ -23,6 +23,7 @@ import '../../../../../../common/contributions/ToolPkgChatUiCatalog.dart';
 import '../../../../viewmodel/ChatViewModel.dart';
 import '../../../../../settings/model/ProviderLogo.dart';
 import '../../../../../settings/model/ModelFilter.dart';
+import '../../../../../settings/model/ModelParameters.dart';
 
 class AgentModelSelectorPopup extends StatefulWidget {
   const AgentModelSelectorPopup({
@@ -238,6 +239,20 @@ class _AgentModelSelectorPopupState extends State<AgentModelSelectorPopup> {
                             settings: settings,
                             onChanged: (level) =>
                                 _setThinkingLevel(data, level),
+                          ),
+                        ),
+                      if (widget.currentChatId != null)
+                        _StaggeredReveal(
+                          animation: transition,
+                          index: 1,
+                          child: _ChatModelParametersRow(
+                            onTap: () => unawaited(
+                              showChatModelParametersSheet(
+                                context: context,
+                                clients: _clients,
+                                chatId: widget.currentChatId!,
+                              ),
+                            ),
                           ),
                         ),
                       if (!data.selection.canSelectGlobal)
@@ -483,6 +498,16 @@ class _AgentModelMenuSectionState extends State<AgentModelMenuSection> {
                   settings: settings,
                   onChanged: (level) => _setThinkingLevel(data, level),
                 ),
+              if (widget.currentChatId != null)
+                _ChatModelParametersRow(
+                  onTap: () => unawaited(
+                    showChatModelParametersSheet(
+                      context: context,
+                      clients: _clients,
+                      chatId: widget.currentChatId!,
+                    ),
+                  ),
+                ),
             ],
           );
         }
@@ -566,6 +591,16 @@ class _AgentModelMenuSectionState extends State<AgentModelMenuSection> {
                             settings: settings,
                             onChanged: (level) =>
                                 _setThinkingLevel(data, level),
+                          ),
+                        if (widget.currentChatId != null)
+                          _ChatModelParametersRow(
+                            onTap: () => unawaited(
+                              showChatModelParametersSheet(
+                                context: context,
+                                clients: _clients,
+                                chatId: widget.currentChatId!,
+                              ),
+                            ),
                           ),
                       ],
                     ),
@@ -1231,6 +1266,45 @@ String _levelStopLabel(core_proxy.ThinkingLevelOption option) {
   final name = thinkingLevelName(option.level);
   final budget = option.budgetTokens;
   return budget == null ? name : '$name ${thinkingBudgetText(budget)}';
+}
+
+/// Opens the per-chat model-parameter overrides for the current chat.
+class _ChatModelParametersRow extends StatelessWidget {
+  const _ChatModelParametersRow({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final l10n = AppLocalizations.of(context)!;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: SizedBox(
+        height: 40,
+        child: InkWell(
+          onTap: onTap,
+          child: Row(
+            children: <Widget>[
+              Icon(Icons.tune, size: 16, color: colorScheme.primary),
+              const SizedBox(width: 4),
+              Text(
+                l10n.settingsModelChatParameters,
+                style: textTheme.bodySmall,
+              ),
+              const Spacer(),
+              Icon(
+                Icons.chevron_right,
+                size: 16,
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// A thinking row with a fixed value instead of a slider.

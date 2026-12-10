@@ -21,6 +21,7 @@ use crate::services::core::MessageProcessingDelegate::{
 };
 use crate::services::core::TokenStatisticsDelegate::TokenStatisticsDelegate;
 use crate::services::ChatModelBindingService::ChatModelBindingService;
+use crate::services::ChatModelParametersService::ChatModelParametersService;
 use crate::services::ProviderRuntimeSupportService::{ChatConfigurationApi, MODEL_CONFIGURATION_OWNER};
 use crate::services::RuntimeHostInteractionService::{
     chatToolPermissionRequestsFlow, respondChatToolPermission,
@@ -47,6 +48,7 @@ use operit_model::ChatTurnOptions::ChatTurnOptions;
 use operit_model::ContextWindowBreakdown::ContextWindowBreakdown;
 use operit_plugin_sdk::js_sdk::results::{JsOptional, MessageSendOutcome, MessageSendResultData};
 use operit_model::FunctionType::FunctionType;
+use operit_model::ModelParameter::ModelParameter;
 use operit_model::InputProcessingState::InputProcessingState;
 use operit_model::MessagePart::MessagePart;
 use operit_model::MessagePartCodec::MessagePartCodec;
@@ -1349,6 +1351,39 @@ impl ChatServiceCore {
             &self.modelConfigManager(),
             &chatId,
             binding,
+        )
+    }
+
+    /// Returns this conversation's saved model-parameter overrides, empty when
+    /// the chat inherits the model-level parameters.
+    #[operit_route_macros::operit_core_route(binding = chatId)]
+    pub fn chatModelParameters(
+        &self,
+        chatId: String,
+    ) -> Result<Vec<ModelParameter<serde_json::Value>>, String> {
+        self.chatHistoryDelegate.requireChatExists(&chatId)?;
+        Ok(ChatModelParametersService::read(
+            &self.chatHistoryDelegate.chatHistoryManager,
+            &chatId,
+        )?
+        .unwrap_or_default())
+    }
+
+    /// Saves this conversation's model-parameter overrides. Entries that match
+    /// the model-level parameters are not kept, so the chat keeps following
+    /// later model changes; an empty list clears the override.
+    #[operit_route_macros::operit_core_route(binding = chatId)]
+    pub fn setChatModelParameters(
+        &self,
+        chatId: String,
+        parameters: Vec<ModelParameter<serde_json::Value>>,
+    ) -> Result<(), String> {
+        self.chatHistoryDelegate.requireChatExists(&chatId)?;
+        ChatModelParametersService::write(
+            &self.chatHistoryDelegate.chatHistoryManager,
+            &self.modelConfigManager(),
+            &chatId,
+            parameters,
         )
     }
 

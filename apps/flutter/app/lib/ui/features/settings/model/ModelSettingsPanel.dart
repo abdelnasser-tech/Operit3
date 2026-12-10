@@ -23,6 +23,7 @@ import '../components/SettingsControlStyles.dart';
 import 'CodexLoginDialog.dart';
 import 'ApiKeyPoolEditor.dart';
 import 'ModelConnectionTestCapabilities.dart';
+import 'ModelParameters.dart';
 import 'ProviderLogo.dart';
 import 'ModelFilter.dart';
 
@@ -6430,6 +6431,9 @@ class _ModelInlineSettingsFormState extends State<_ModelInlineSettingsForm> {
   late List<core_proxy.ModelBuiltinTool> _builtinTools;
   late core_proxy.ModelThinkingSettings _thinking;
 
+  /// The model's parameters merged with the standard defaults, edited in place.
+  late List<ModelParameterData> _parameters;
+
   /// The level just picked, shown while it saves.
   core_proxy.ThinkingLevel? _pendingLevel;
   int _thinkingChanges = 0;
@@ -6454,6 +6458,9 @@ class _ModelInlineSettingsFormState extends State<_ModelInlineSettingsForm> {
     _claude1hPromptCache = config.request.enableClaude1HPromptCache;
     _builtinTools = config.builtinTools;
     _thinking = widget.initialThinking;
+    _parameters = ModelParameterData.mergeWithDefaults(
+      parseModelParameterList(config.parameters),
+    );
     _savedContext = _contextLengthInputText(config.context.maxContextTokens);
     _contextController = TextEditingController(text: _savedContext);
     final summary = config.summary;
@@ -6550,6 +6557,32 @@ class _ModelInlineSettingsFormState extends State<_ModelInlineSettingsForm> {
           ),
       undo: () => _applyCapabilities(before),
     );
+  }
+
+  /// Saves model-parameter changes; a failed save puts the previous list back.
+  void _changeParameters(List<ModelParameterData> updated) {
+    final before = _parameters;
+    setState(() {
+      _parameters = updated;
+    });
+    _persist(
+      () => widget.clients.preferencesModelConfigManager
+          .updateParametersForModel(
+            providerId: widget.provider.id,
+            modelId: widget.model.id,
+            parameters: updated
+                .map((parameter) => parameter.toJson())
+                .toList(),
+          ),
+      undo: () {
+        _parameters = before;
+      },
+    );
+  }
+
+  /// Returns every parameter to its disabled default.
+  void _resetParameters() {
+    _changeParameters(ModelParameterData.defaults());
   }
 
   void _setClaudeCache(bool enabled) {
@@ -6800,29 +6833,46 @@ class _ModelInlineSettingsFormState extends State<_ModelInlineSettingsForm> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final wide = constraints.maxWidth >= _wideLayoutWidth;
-        final rows = <(String, Widget)>[
-          (l10n.settingsModelCapabilities, _capabilityChips(l10n)),
-          if (_builtinTools.isNotEmpty)
-            (l10n.settingsModelBuiltinTools, _builtinToolChips(l10n)),
-          (
-            l10n.settingsModelThinking,
-            _ModelThinkingControl(
-              settings: _thinking,
-              selected: _pendingLevel ?? _thinking.current,
-              expand: !wide,
-              onSelect: _setThinkingLevel,
-              onDescribe: () => unawaited(_describeThinking()),
-            ),
-          ),
-        ];
-        final actions = _actions(l10n);
-        return wide
-            ? _wideLayout(context, l10n, rows, actions)
-            : _narrowLayout(l10n, rows, actions);
-      },
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final wide = constraints.maxWidth >= _wideLayoutWidth;
+            final rows = <(String, Widget)>[
+              (l10n.settingsModelCapabilities, _capabilityChips(l10n)),
+              if (_builtinTools.isNotEmpty)
+                (l10n.settingsModelBuiltinTools, _builtinToolChips(l10n)),
+              (
+                l10n.settingsModelThinking,
+                _ModelThinkingControl(
+                  settings: _thinking,
+                  selected: _pendingLevel ?? _thinking.current,
+                  expand: !wide,
+                  onSelect: _setThinkingLevel,
+                  onDescribe: () => unawaited(_describeThinking()),
+                ),
+              ),
+            ];
+            final actions = _actions(l10n);
+            return wide
+                ? _wideLayout(context, l10n, rows, actions)
+                : _narrowLayout(l10n, rows, actions);
+          },
+        ),
+        // The parameters editor stays out of the LayoutBuilder: its
+        // sliders carry an overlay portal that cannot mount during the
+        // layout callback the LayoutBuilder runs when the form opens.
+        const SizedBox(height: 12),
+        _SettingsRowLabel(l10n.settingsModelParameters),
+        const SizedBox(height: 6),
+        ModelParametersEditor(
+          parameters: _parameters,
+          onChanged: _changeParameters,
+          onReset: _resetParameters,
+        ),
+      ],
     );
   }
 

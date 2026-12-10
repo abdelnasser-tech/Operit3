@@ -491,3 +491,135 @@ async fn cancelled_and_successful_requests_do_not_report_terminal_failure() {
         assert_eq!(ensure_response_completed(&output), Ok(()));
     }
 }
+
+/// Builds one enabled model parameter for request-body tests.
+fn model_parameter(
+    id: &str,
+    api_name: &str,
+    value: serde_json::Value,
+) -> operit_model::ModelParameter::ModelParameter<serde_json::Value> {
+    use operit_model::ModelParameter::{ParameterCategory, ParameterValueType};
+    let (value_type, default) = match &value {
+        serde_json::Value::Number(number) if number.is_i64() => {
+            (ParameterValueType::INT, json!(0))
+        }
+        serde_json::Value::Number(_) => (ParameterValueType::FLOAT, json!(0.0)),
+        serde_json::Value::String(_) => (ParameterValueType::STRING, json!("")),
+        serde_json::Value::Bool(_) => (ParameterValueType::BOOLEAN, json!(false)),
+        _ => (ParameterValueType::OBJECT, json!(null)),
+    };
+    operit_model::ModelParameter::ModelParameter {
+        id: id.to_string(),
+        name: id.to_string(),
+        apiName: api_name.to_string(),
+        description: String::new(),
+        defaultValue: default,
+        currentValue: value,
+        isEnabled: true,
+        valueType: value_type,
+        minValue: None,
+        maxValue: None,
+        category: ParameterCategory::OTHER,
+        isCustom: false,
+    }
+}
+
+fn enabled_parameters() -> Vec<operit_model::ModelParameter::ModelParameter<serde_json::Value>> {
+    vec![
+        model_parameter("temperature", "temperature", json!(0.2)),
+        model_parameter("top_p", "top_p", json!(0.9)),
+        model_parameter("top_k", "top_k", json!(40)),
+        model_parameter("max_tokens", "max_tokens", json!(100)),
+        model_parameter("frequency_penalty", "frequency_penalty", json!(0.5)),
+        model_parameter("presence_penalty", "presence_penalty", json!(-0.5)),
+        model_parameter("repetition_penalty", "repetition_penalty", json!(1.5)),
+        model_parameter("stop", "stop", json!(["END"])),
+        model_parameter("seed", "seed", json!(42)),
+    ]
+}
+
+/// Enabled model parameters reach the OpenAI-compatible request body.
+/// `top_k` and `repetition_penalty` have no Chat Completions equivalent,
+/// so they are skipped instead of sent and rejected.
+#[test]
+fn enabled_model_parameters_reach_the_request_body() {
+    let provider = testProvider();
+    let mut request = sendRequest(vec![PromptTurn::new(
+        PromptTurnKind::USER,
+        "hello",
+    )]);
+    request.model_parameters = enabled_parameters();
+    let body = provider.create_request_body(&request).unwrap();
+    assert_eq!(body["temperature"], json!(0.2));
+    assert_eq!(body["top_p"], json!(0.9));
+    assert!(body.get("top_k").is_none());
+    assert_eq!(body["max_tokens"], json!(100));
+    assert_eq!(body["frequency_penalty"], json!(0.5));
+    assert_eq!(body["presence_penalty"], json!(-0.5));
+    assert!(body.get("repetition_penalty").is_none());
+    assert_eq!(body["stop"], json!(["END"]));
+    assert_eq!(body["seed"], json!(42));
+}
+
+/// Disabled parameters are not sent, and a custom object parameter passes through.
+#[test]
+fn disabled_parameters_are_not_sent_and_custom_parameters_pass_through() {
+    let provider = testProvider();
+    let mut request = sendRequest(vec![PromptTurn::new(
+        PromptTurnKind::USER,
+        "hello",
+    )]);
+    let mut parameters = enabled_parameters();
+    parameters[0].isEnabled = false;
+    let mut custom = model_parameter("logit_bias", "logit_bias", json!({"123": -5}));
+    custom.isCustom = true;
+    parameters.push(custom);
+    request.model_parameters = parameters;
+    let body = provider.create_request_body(&request).unwrap();
+    assert!(body.get("temperature").is_none());
+    assert_eq!(body["top_p"], json!(0.9));
+    assert_eq!(body["logit_bias"], json!({"123": -5}));
+}
+
+/// Out-of-range values are clamped into their definition ranges before sending.
+/// `top_k` is skipped for Chat Completions even when out of range.
+#[test]
+fn out_of_range_parameters_are_clamped_before_sending() {
+    let provider = testProvider();
+    let mut request = sendRequest(vec![PromptTurn::new(
+        PromptTurnKind::USER,
+        "hello",
+    )]);
+    request.model_parameters = vec![
+        model_parameter("temperature", "temperature", json!(5.0)),
+        model_parameter("top_p", "top_p", json!(-1.0)),
+        model_parameter("max_tokens", "max_tokens", json!(0)),
+        model_parameter("top_k", "top_k", json!(250)),
+        model_parameter("seed", "seed", json!(-7)),
+    ];
+    let body = provider.create_request_body(&request).unwrap();
+    assert_eq!(body["temperature"], json!(2.0));
+    assert_eq!(body["top_p"], json!(0.0));
+    assert_eq!(body["max_tokens"], json!(1));
+    assert!(body.get("top_k").is_none());
+    assert_eq!(body["seed"], json!(0));
+}
+
+/// The Responses API renames max_tokens to max_output_tokens when the
+/// chat-style body is converted, and still receives the other parameters.
+#[test]
+fn responses_api_receives_parameters_with_renamed_max_tokens() {
+    use crate::chat::llmprovider::OpenAIResponsesProvider::OpenAIResponsesPayloadAdapter;
+    let provider = testProvider();
+    let mut request = sendRequest(vec![PromptTurn::new(
+        PromptTurnKind::USER,
+        "hello",
+    )]);
+    request.model_parameters = enabled_parameters();
+    let chat_body = provider.create_request_body(&request).unwrap();
+    let body = OpenAIResponsesPayloadAdapter::to_responses_request(chat_body);
+    assert_eq!(body["temperature"], json!(0.2));
+    assert_eq!(body["top_p"], json!(0.9));
+    assert_eq!(body["max_output_tokens"], json!(100));
+    assert!(body.get("max_tokens").is_none());
+}

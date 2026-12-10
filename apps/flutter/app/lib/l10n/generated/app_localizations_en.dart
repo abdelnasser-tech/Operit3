@@ -2570,6 +2570,55 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsModelCustomParameters => 'Custom parameters JSON';
 
   @override
+  String get settingsModelParameters => 'Model parameters';
+
+  @override
+  String get settingsModelParametersDescription =>
+      'Sampling and output settings sent with each request. Turn a setting on to send it; when it is off, the provider decides.';
+
+  @override
+  String get settingsModelStopSequences => 'Stop sequences';
+
+  @override
+  String get settingsModelStopSequencesDescription =>
+      'Stop generating when any of these appears. Separate sequences with commas, up to 4.';
+
+  @override
+  String get settingsModelStopSequencesHint => 'e.g. END, ###';
+
+  @override
+  String get settingsModelSeed => 'Seed';
+
+  @override
+  String get settingsModelSeedDescription =>
+      'Fixed seed for reproducible sampling. 0 means no fixed seed is requested.';
+
+  @override
+  String get settingsModelCustomParametersDescription =>
+      'Extra provider parameters as a JSON list. Each entry needs an apiName and a value.';
+
+  @override
+  String get settingsModelParametersReset => 'Reset parameters';
+
+  @override
+  String get settingsModelParametersInvalidNumber =>
+      'Enter a valid number in range';
+
+  @override
+  String get settingsModelParametersInvalidJson =>
+      'Custom parameters must be a JSON list of objects with an apiName and a value';
+
+  @override
+  String get settingsModelChatParameters => 'Model parameters for this chat';
+
+  @override
+  String get settingsModelChatParametersDescription =>
+      'Overrides apply only to this chat. Clearing them returns the chat to the model settings.';
+
+  @override
+  String get settingsModelChatParametersUseDefaults => 'Use model defaults';
+
+  @override
   String get settingsModelToolCall => 'Tool calling';
 
   @override

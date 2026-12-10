@@ -2615,6 +2615,57 @@ class AppLocalizationsFr extends AppLocalizations {
   String get settingsModelCustomParameters => 'Paramètres personnalisés JSON';
 
   @override
+  String get settingsModelParameters => 'Paramètres du modèle';
+
+  @override
+  String get settingsModelParametersDescription =>
+      'Paramètres d’échantillonnage et de sortie envoyés à chaque requête. Activez un réglage pour l’envoyer ; désactivé, le fournisseur décide.';
+
+  @override
+  String get settingsModelStopSequences => 'Séquences d’arrêt';
+
+  @override
+  String get settingsModelStopSequencesDescription =>
+      'Arrête la génération dès qu’une de ces séquences apparaît. Séparez-les par des virgules, 4 maximum.';
+
+  @override
+  String get settingsModelStopSequencesHint => 'p. ex. END, ###';
+
+  @override
+  String get settingsModelSeed => 'Graine';
+
+  @override
+  String get settingsModelSeedDescription =>
+      'Graine fixe pour un échantillonnage reproductible. 0 signifie qu’aucune graine fixe n’est demandée.';
+
+  @override
+  String get settingsModelCustomParametersDescription =>
+      'Paramètres supplémentaires du fournisseur, en liste JSON. Chaque entrée doit avoir un apiName et une valeur.';
+
+  @override
+  String get settingsModelParametersReset => 'Réinitialiser les paramètres';
+
+  @override
+  String get settingsModelParametersInvalidNumber =>
+      'Saisissez un nombre valide dans la plage';
+
+  @override
+  String get settingsModelParametersInvalidJson =>
+      'Les paramètres personnalisés doivent être une liste JSON d’objets avec un apiName et une valeur';
+
+  @override
+  String get settingsModelChatParameters =>
+      'Paramètres du modèle pour cette conversation';
+
+  @override
+  String get settingsModelChatParametersDescription =>
+      'Les remplacements ne s’appliquent qu’à cette conversation. Les effacer ramène la conversation aux réglages du modèle.';
+
+  @override
+  String get settingsModelChatParametersUseDefaults =>
+      'Utiliser les réglages du modèle';
+
+  @override
   String get settingsModelToolCall => 'Appel d\'outils';
 
   @override

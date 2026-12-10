@@ -4664,6 +4664,90 @@ abstract class AppLocalizations {
   /// **'Custom parameters JSON'**
   String get settingsModelCustomParameters;
 
+  /// No description provided for @settingsModelParameters.
+  ///
+  /// In en, this message translates to:
+  /// **'Model parameters'**
+  String get settingsModelParameters;
+
+  /// No description provided for @settingsModelParametersDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Sampling and output settings sent with each request. Turn a setting on to send it; when it is off, the provider decides.'**
+  String get settingsModelParametersDescription;
+
+  /// No description provided for @settingsModelStopSequences.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop sequences'**
+  String get settingsModelStopSequences;
+
+  /// No description provided for @settingsModelStopSequencesDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop generating when any of these appears. Separate sequences with commas, up to 4.'**
+  String get settingsModelStopSequencesDescription;
+
+  /// No description provided for @settingsModelStopSequencesHint.
+  ///
+  /// In en, this message translates to:
+  /// **'e.g. END, ###'**
+  String get settingsModelStopSequencesHint;
+
+  /// No description provided for @settingsModelSeed.
+  ///
+  /// In en, this message translates to:
+  /// **'Seed'**
+  String get settingsModelSeed;
+
+  /// No description provided for @settingsModelSeedDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Fixed seed for reproducible sampling. 0 means no fixed seed is requested.'**
+  String get settingsModelSeedDescription;
+
+  /// No description provided for @settingsModelCustomParametersDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Extra provider parameters as a JSON list. Each entry needs an apiName and a value.'**
+  String get settingsModelCustomParametersDescription;
+
+  /// No description provided for @settingsModelParametersReset.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset parameters'**
+  String get settingsModelParametersReset;
+
+  /// No description provided for @settingsModelParametersInvalidNumber.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid number in range'**
+  String get settingsModelParametersInvalidNumber;
+
+  /// No description provided for @settingsModelParametersInvalidJson.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom parameters must be a JSON list of objects with an apiName and a value'**
+  String get settingsModelParametersInvalidJson;
+
+  /// No description provided for @settingsModelChatParameters.
+  ///
+  /// In en, this message translates to:
+  /// **'Model parameters for this chat'**
+  String get settingsModelChatParameters;
+
+  /// No description provided for @settingsModelChatParametersDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Overrides apply only to this chat. Clearing them returns the chat to the model settings.'**
+  String get settingsModelChatParametersDescription;
+
+  /// No description provided for @settingsModelChatParametersUseDefaults.
+  ///
+  /// In en, this message translates to:
+  /// **'Use model defaults'**
+  String get settingsModelChatParametersUseDefaults;
+
   /// No description provided for @settingsModelToolCall.
   ///
   /// In en, this message translates to:

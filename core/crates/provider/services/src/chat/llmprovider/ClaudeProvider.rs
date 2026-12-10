@@ -565,16 +565,28 @@ impl ClaudeProvider {
         json_object: &mut Map<String, Value>,
         parameters: &[operit_model::ModelParameter::ModelParameter<Value>],
     ) {
-        for parameter in parameters {
+        // Normalized first so a stale stored value outside its definition range
+        // can never reach the provider request. The Messages API has no
+        // penalties or seed, so those standard parameters are skipped instead
+        // of sent and rejected; `stop` is renamed to `stop_sequences`.
+        let parameters =
+            operit_model::StandardModelParameters::StandardModelParameters::normalize_parameters(
+                parameters,
+            );
+        for parameter in &parameters {
             if !parameter.isEnabled {
                 continue;
             }
-            let api_name = if parameter.apiName == "max_tokens" {
-                "max_tokens"
-            } else {
-                parameter.apiName.as_str()
+            let api_name = match parameter.apiName.as_str() {
+                "stop" => "stop_sequences".to_string(),
+                "frequency_penalty" | "presence_penalty" | "repetition_penalty" | "seed"
+                    if !parameter.isCustom =>
+                {
+                    continue;
+                }
+                api_name => api_name.to_string(),
             };
-            json_object.insert(api_name.to_string(), parameter.currentValue.clone());
+            json_object.insert(api_name, parameter.currentValue.clone());
         }
     }
 

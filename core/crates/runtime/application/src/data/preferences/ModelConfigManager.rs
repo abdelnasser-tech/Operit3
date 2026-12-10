@@ -44,6 +44,7 @@ use operit_model::ModelConfigData::{
     ResolvedModelConfig,
 };
 use operit_model::ModelParameter::ModelParameter;
+use operit_model::StandardModelParameters::StandardModelParameters;
 use operit_model::ModelThinking::{
     ModelThinkingSettings, ModelThinkingSpec, ThinkingLevel, ThinkingLevelOption,
 };
@@ -1105,17 +1106,22 @@ impl ModelConfigManager {
         self.resolveFromProfiles(&provider, &model)
     }
 
-    /// Reads model parameters for one provider/model pair.
+    /// Reads model parameters for one provider/model pair, filling every standard
+    /// parameter that was never stored with its disabled default, so the settings
+    /// screen always shows the full set with its defaults and ranges.
     pub fn getModelParametersForModel(
         &self,
         providerId: &str,
         modelId: &str,
     ) -> Result<Vec<ModelParameter<serde_json::Value>>, ModelConfigError> {
         let (_, model) = self.findModel(providerId, modelId)?;
-        Ok(model.parameters)
+        Ok(StandardModelParameters::ensure_standard_parameters(
+            &model.parameters,
+        ))
     }
 
-    /// Updates model parameters for one provider/model pair.
+    /// Updates model parameters for one provider/model pair, clamping values into
+    /// their definition ranges first so an out-of-range value can never be stored.
     pub fn updateParametersForModel(
         &self,
         providerId: &str,
@@ -1123,7 +1129,7 @@ impl ModelConfigManager {
         parameters: Vec<ModelParameter<serde_json::Value>>,
     ) -> Result<(), ModelConfigError> {
         let mut model = self.getModelProfile(providerId, modelId)?;
-        model.parameters = parameters;
+        model.parameters = StandardModelParameters::normalize_parameters(&parameters);
         self.updateModelProfile(providerId, model)?;
         Ok(())
     }
@@ -1628,7 +1634,9 @@ impl ModelConfigManager {
             capabilities,
             builtinTools,
             request,
-            parameters: model.parameters.clone(),
+            // Normalized so a stale stored value outside its definition range
+            // can never reach a provider request.
+            parameters: StandardModelParameters::normalize_parameters(&model.parameters),
             thinking: resolved.thinking.spec,
             thinkingLevel,
             summary: model.summary.clone(),

@@ -22,6 +22,7 @@ use crate::data::preferences::ModelConfigManager::{ModelConfigError, ModelConfig
 use crate::data::preferences::TtsConfigManager::TtsConfigManager;
 use crate::plugins::toolpkg::ToolPkgAiProviderRegistry::ToolPkgAiProviderRegistry;
 use crate::services::ChatModelBindingService::ChatModelBindingService;
+use crate::services::ChatModelParametersService::ChatModelParametersService;
 use crate::services::ToolPkgProviderAuthService::ToolPkgProviderAuthService;
 use operit_store::repository::ChatHistoryManager::ChatHistoryManager;
 use operit_store::RuntimeStorePaths::RuntimeStorePaths;
@@ -717,6 +718,25 @@ impl ProviderRuntimeSupport for RuntimeProviderSupport {
             }
         }
         self.modelBindingForFunction(functionType)
+    }
+
+    /// Returns a chat's saved model-parameter overrides, if it has any.
+    /// A missing or unparsable override reads as none, so it can never block a send.
+    fn modelParametersForChat(
+        &self,
+        chatId: Option<&str>,
+    ) -> Result<Option<Vec<operit_model::ModelParameter::ModelParameter<serde_json::Value>>>, String>
+    {
+        let Some(chatId) = chatId else {
+            return Ok(None);
+        };
+        let history = ChatHistoryManager::getInstanceWithStorage(
+            self.chatStorageHost(),
+            self.chatSqliteHost(),
+            operit_store::RuntimeStorePaths::RuntimeStorePaths::default(),
+        )
+        .map_err(|error| error.to_string())?;
+        ChatModelParametersService::read(&history, chatId)
     }
 
     /// Returns the resolved model config for a provider/model pair.

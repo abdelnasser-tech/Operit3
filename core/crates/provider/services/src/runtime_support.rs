@@ -11,6 +11,7 @@ pub type JsonObject = serde_json::Map<String, Value>;
 
 use operit_model::FunctionType::FunctionType;
 use operit_model::ModelConfigData::{ModelCapabilities, ProviderProfile, ResolvedModelConfig};
+use operit_model::ModelParameter::ModelParameter;
 use operit_model::PromptFunctionType::PromptFunctionType;
 
 /// Future returned by provider runtime continuation boundaries.
@@ -338,6 +339,15 @@ pub trait ProviderRuntimeSupport: Send + Sync {
         chatId: Option<&str>,
         functionType: FunctionType,
     ) -> Result<ProviderFunctionModelBinding, String>;
+
+    /// Returns a chat's saved model-parameter overrides, if it has any. The
+    /// default is none: hosts without a chat record keep model-level parameters.
+    fn modelParametersForChat(
+        &self,
+        _chatId: Option<&str>,
+    ) -> Result<Option<Vec<ModelParameter<Value>>>, String> {
+        Ok(None)
+    }
 
     /// Returns the resolved model config for a provider/model pair.
     fn resolvedModelConfig(

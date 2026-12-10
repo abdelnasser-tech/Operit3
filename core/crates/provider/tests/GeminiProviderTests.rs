@@ -182,3 +182,115 @@ fn tool_results_keep_literal_content_tags() {
         assert_eq!(contents[1]["parts"][0]["functionResponse"]["response"]["result"], payload);
     }
 }
+
+/// Builds one enabled model parameter for request-body tests.
+fn model_parameter(
+    id: &str,
+    api_name: &str,
+    value: serde_json::Value,
+) -> operit_model::ModelParameter::ModelParameter<serde_json::Value> {
+    use operit_model::ModelParameter::{ParameterCategory, ParameterValueType};
+    use serde_json::json;
+    let (value_type, default) = match &value {
+        serde_json::Value::Number(number) if number.is_i64() => {
+            (ParameterValueType::INT, json!(0))
+        }
+        serde_json::Value::Number(_) => (ParameterValueType::FLOAT, json!(0.0)),
+        serde_json::Value::String(_) => (ParameterValueType::STRING, json!("")),
+        serde_json::Value::Bool(_) => (ParameterValueType::BOOLEAN, json!(false)),
+        _ => (ParameterValueType::OBJECT, json!(null)),
+    };
+    operit_model::ModelParameter::ModelParameter {
+        id: id.to_string(),
+        name: id.to_string(),
+        apiName: api_name.to_string(),
+        description: String::new(),
+        defaultValue: default,
+        currentValue: value,
+        isEnabled: true,
+        valueType: value_type,
+        minValue: None,
+        maxValue: None,
+        category: ParameterCategory::OTHER,
+        isCustom: false,
+    }
+}
+
+fn gemini_request(
+    parameters: Vec<operit_model::ModelParameter::ModelParameter<serde_json::Value>>,
+) -> crate::chat::llmprovider::AIService::SendMessageRequest {
+    use crate::chat::llmprovider::ThinkingDialect::RequestThinking;
+    crate::chat::llmprovider::AIService::SendMessageRequest {
+        chat_history: vec![PromptTurn::new(PromptTurnKind::USER, "hello")],
+        model_parameters: parameters,
+        thinking: RequestThinking::default(),
+        stream: false,
+        available_tools: Vec::new(),
+        preserve_think_in_history: false,
+        enable_retry: false,
+        on_non_fatal_error: None,
+        on_tool_invocation: None,
+    }
+}
+
+/// Enabled model parameters reach Gemini's generationConfig with Gemini names.
+#[test]
+fn enabled_model_parameters_reach_gemini_generation_config() {
+    use serde_json::json;
+    let mut provider = test_provider();
+    let request = gemini_request(vec![
+        model_parameter("temperature", "temperature", json!(0.2)),
+        model_parameter("top_p", "top_p", json!(0.9)),
+        model_parameter("top_k", "top_k", json!(40)),
+        model_parameter("max_tokens", "max_tokens", json!(100)),
+        model_parameter("stop", "stop", json!(["END"])),
+        model_parameter("seed", "seed", json!(42)),
+    ]);
+    let body = provider.create_request_body(&request).unwrap();
+    let config = &body["generationConfig"];
+    assert_eq!(config["temperature"], json!(0.2));
+    assert_eq!(config["topP"], json!(0.9));
+    assert_eq!(config["topK"], json!(40));
+    assert_eq!(config["maxOutputTokens"], json!(100));
+    assert_eq!(config["stopSequences"], json!(["END"]));
+    assert_eq!(config["seed"], json!(42));
+}
+
+/// Penalties have no Gemini equivalent, so they are skipped instead of sent
+/// and rejected; disabled parameters are not sent either.
+#[test]
+fn unsupported_and_disabled_parameters_are_not_sent_to_gemini() {
+    use serde_json::json;
+    let mut provider = test_provider();
+    let mut temperature = model_parameter("temperature", "temperature", json!(0.2));
+    temperature.isEnabled = false;
+    let request = gemini_request(vec![
+        temperature,
+        model_parameter("frequency_penalty", "frequency_penalty", json!(0.5)),
+        model_parameter("presence_penalty", "presence_penalty", json!(0.5)),
+        model_parameter("repetition_penalty", "repetition_penalty", json!(1.5)),
+        model_parameter("top_p", "top_p", json!(0.9)),
+    ]);
+    let body = provider.create_request_body(&request).unwrap();
+    let config = &body["generationConfig"];
+    assert!(config.get("temperature").is_none());
+    assert!(config.get("frequency_penalty").is_none());
+    assert!(config.get("presence_penalty").is_none());
+    assert!(config.get("repetition_penalty").is_none());
+    assert_eq!(config["topP"], json!(0.9));
+}
+
+/// Out-of-range values are clamped into their definition ranges before sending.
+#[test]
+fn out_of_range_parameters_are_clamped_before_sending_to_gemini() {
+    use serde_json::json;
+    let mut provider = test_provider();
+    let request = gemini_request(vec![
+        model_parameter("temperature", "temperature", json!(5.0)),
+        model_parameter("top_k", "top_k", json!(250)),
+    ]);
+    let body = provider.create_request_body(&request).unwrap();
+    let config = &body["generationConfig"];
+    assert_eq!(config["temperature"], json!(2.0));
+    assert_eq!(config["topK"], json!(100));
+}

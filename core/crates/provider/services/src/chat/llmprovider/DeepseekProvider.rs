@@ -23,6 +23,7 @@ use crate::runtime_support::ProviderRuntimeContext;
 use operit_model::ModelConfigData::{BuiltinToolRequestFormat, ModelBuiltinTool};
 use operit_model::ModelParameter::ModelParameter;
 use operit_model::ModelParameter::ParameterValueType;
+use operit_model::StandardModelParameters::StandardModelParameters;
 use operit_model::PromptTurn::{PromptTurn, PromptTurnKind};
 use operit_model::ToolPrompt::ToolPrompt;
 use operit_util::stream::RevisableTextStream::{
@@ -727,9 +728,25 @@ impl DeepseekProvider {
         json_object: &mut Map<String, Value>,
         parameters: &[ModelParameter<Value>],
     ) {
-        for parameter in parameters {
-            if parameter.isEnabled {
-                let value = match parameter.valueType {
+        // Normalized first so a stale stored value outside its definition range
+        // can never reach the provider request.
+        let parameters = StandardModelParameters::normalize_parameters(parameters);
+        for parameter in &parameters {
+            if !parameter.isEnabled {
+                continue;
+            }
+            // The DeepSeek Chat API has no top_k or repetition_penalty;
+            // sending them gets the request rejected. A custom parameter
+            // with one of these names still passes through untouched.
+            if !parameter.isCustom
+                && matches!(
+                    parameter.apiName.as_str(),
+                    "top_k" | "repetition_penalty"
+                )
+            {
+                continue;
+            }
+            let value = match parameter.valueType {
                     ParameterValueType::INT => {
                         let Some(number) = parameter.currentValue.as_i64() else {
                             continue;
@@ -770,7 +787,6 @@ impl DeepseekProvider {
                     }
                 };
                 json_object.insert(parameter.apiName.clone(), value);
-            }
         }
     }
 

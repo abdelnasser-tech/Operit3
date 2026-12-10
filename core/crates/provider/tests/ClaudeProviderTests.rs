@@ -298,3 +298,82 @@ fn tool_results_keep_literal_content_tags() {
         assert_eq!(messages[1]["content"][0]["content"][0]["text"], payload);
     }
 }
+
+/// Builds one enabled model parameter for request-body tests.
+fn model_parameter(
+    id: &str,
+    api_name: &str,
+    value: Value,
+) -> operit_model::ModelParameter::ModelParameter<Value> {
+    use operit_model::ModelParameter::{ParameterCategory, ParameterValueType};
+    let (value_type, default) = match &value {
+        Value::Number(number) if number.is_i64() => {
+            (ParameterValueType::INT, json!(0))
+        }
+        Value::Number(_) => (ParameterValueType::FLOAT, json!(0.0)),
+        Value::String(_) => (ParameterValueType::STRING, json!("")),
+        Value::Bool(_) => (ParameterValueType::BOOLEAN, json!(false)),
+        _ => (ParameterValueType::OBJECT, json!(null)),
+    };
+    operit_model::ModelParameter::ModelParameter {
+        id: id.to_string(),
+        name: id.to_string(),
+        apiName: api_name.to_string(),
+        description: String::new(),
+        defaultValue: default,
+        currentValue: value,
+        isEnabled: true,
+        valueType: value_type,
+        minValue: None,
+        maxValue: None,
+        category: ParameterCategory::OTHER,
+        isCustom: false,
+    }
+}
+
+/// Enabled model parameters reach the Claude request body, with `stop`
+/// renamed to the `stop_sequences` the Messages API accepts.
+#[test]
+fn enabled_model_parameters_reach_the_claude_request_body() {
+    let mut request = send_request(vec![PromptTurn::new(
+        PromptTurnKind::USER,
+        "hello",
+    )]);
+    request.model_parameters = vec![
+        model_parameter("temperature", "temperature", json!(0.2)),
+        model_parameter("top_p", "top_p", json!(0.9)),
+        model_parameter("top_k", "top_k", json!(40)),
+        model_parameter("max_tokens", "max_tokens", json!(100)),
+        model_parameter("stop", "stop", json!(["END"])),
+    ];
+    let body = test_provider().create_request_body(&request).unwrap();
+    assert_eq!(body["temperature"], json!(0.2));
+    assert_eq!(body["top_p"], json!(0.9));
+    assert_eq!(body["top_k"], json!(40));
+    assert_eq!(body["max_tokens"], json!(100));
+    assert_eq!(body["stop_sequences"], json!(["END"]));
+    assert!(body.get("stop").is_none());
+}
+
+/// Penalties and seed have no Messages API equivalent, so they are skipped
+/// instead of sent and rejected.
+#[test]
+fn unsupported_parameters_are_not_sent_to_claude() {
+    let mut request = send_request(vec![PromptTurn::new(
+        PromptTurnKind::USER,
+        "hello",
+    )]);
+    request.model_parameters = vec![
+        model_parameter("frequency_penalty", "frequency_penalty", json!(0.5)),
+        model_parameter("presence_penalty", "presence_penalty", json!(0.5)),
+        model_parameter("repetition_penalty", "repetition_penalty", json!(1.5)),
+        model_parameter("seed", "seed", json!(42)),
+        model_parameter("temperature", "temperature", json!(0.2)),
+    ];
+    let body = test_provider().create_request_body(&request).unwrap();
+    assert!(body.get("frequency_penalty").is_none());
+    assert!(body.get("presence_penalty").is_none());
+    assert!(body.get("repetition_penalty").is_none());
+    assert!(body.get("seed").is_none());
+    assert_eq!(body["temperature"], json!(0.2));
+}
