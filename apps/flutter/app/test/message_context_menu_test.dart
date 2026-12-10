@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -206,6 +207,72 @@ void main() {
     });
   }
 
+  testWidgets('toggles pin before refreshing', (tester) async {
+    final actions = <String>[];
+    await _openMenu(
+      tester,
+      selectedVariantIndex: 0,
+      variantCount: 1,
+      onTogglePin: (timestamp, pinned) async =>
+          actions.add('$timestamp:$pinned'),
+      onRefresh: () async => actions.add('refresh'),
+    );
+    await tester.tap(find.text('置顶消息'));
+    await tester.pumpAndSettle();
+    expect(actions, ['123:true', 'refresh']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('unpins a pinned message before refreshing', (tester) async {
+    final actions = <String>[];
+    await _openMenu(
+      tester,
+      selectedVariantIndex: 0,
+      variantCount: 1,
+      isPinned: true,
+      onTogglePin: (timestamp, pinned) async =>
+          actions.add('$timestamp:$pinned'),
+      onRefresh: () async => actions.add('refresh'),
+    );
+    await tester.tap(find.text('取消置顶'));
+    await tester.pumpAndSettle();
+    expect(actions, ['123:false', 'refresh']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('quotes a message into the composer callback', (tester) async {
+    final quoted = <ChatMessage>[];
+    await _openMenu(
+      tester,
+      selectedVariantIndex: 0,
+      variantCount: 1,
+      onQuoteMessage: quoted.add,
+    );
+    await tester.tap(find.text('引用消息'));
+    await tester.pumpAndSettle();
+    expect(quoted, hasLength(1));
+    expect(quoted.single.timestamp, 123);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('pin and quote are disabled without callbacks', (tester) async {
+    await _openMenu(tester, selectedVariantIndex: 0, variantCount: 1);
+    for (final label in ['置顶消息', '引用消息']) {
+      final item = tester.widget<PopupMenuItem<dynamic>>(
+        find
+            .ancestor(
+              of: find.text(label),
+              matching: find.byWidgetPredicate(
+                (widget) => widget is PopupMenuItem,
+              ),
+            )
+            .first,
+      );
+      expect(item.enabled, isFalse, reason: label);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
   for (final selectedVariantIndex in <int>[0, 1, 2]) {
     testWidgets(
       'AI memory edit forwards selected revision $selectedVariantIndex to the message editor',
@@ -307,7 +374,10 @@ Future<void> _openMenu(
   String sender = 'ai',
   ChatMessageDisplayMode displayMode = ChatMessageDisplayMode.normal,
   bool isFavorite = false,
+  bool isPinned = false,
   MessageFavoriteAction? onToggleFavorite,
+  MessageFavoriteAction? onTogglePin,
+  ValueChanged<ChatMessage>? onQuoteMessage,
   _MessageMenuBridge? bridge,
   MessageVariantAction? onDeleteMessageVariant,
   MessageSelectionAction? onSelectMessageToEdit,
@@ -360,6 +430,9 @@ Future<void> _openMenu(
                 packageManager: clients.application.packageManager(),
                 onToggleFavoriteMessage:
                     onToggleFavorite ?? (timestamp, isFavorite) async {},
+                isPinned: isPinned,
+                onTogglePinMessage: onTogglePin,
+                onQuoteMessage: onQuoteMessage,
                 onDeleteMessageVariant: onDeleteMessageVariant,
                 onSelectMessageToEdit: onSelectMessageToEdit,
                 onRegenerateMessage: onRegenerateMessage,
@@ -401,15 +474,23 @@ Future<void> _openMenu(
     ),
     findsOneWidget,
   );
-  final firstItem = tester.getRect(
-    find.byWidgetPredicate((widget) => widget is PopupMenuItem).first,
-  );
+  final menuItems =
+      find.byWidgetPredicate((widget) => widget is PopupMenuItem);
+  final firstItem = tester.getRect(menuItems.first);
+  final lastItem = tester.getRect(menuItems.last);
   if (anchor.dx < 400) {
     expect(firstItem.left, closeTo(anchor.dx, 0.1));
   } else {
     expect(firstItem.right, closeTo(anchor.dx + 1, 0.1));
   }
-  expect(firstItem.top, closeTo(anchor.dy + 8, 0.1));
+  // The menu opens 8px below the anchor, unless it would run off the
+  // 1200px-tall test surface, in which case Flutter shifts it up to fit.
+  // The item rects exclude the menu's 8px top and bottom padding.
+  final menuHeight = lastItem.bottom - firstItem.top + 16;
+  expect(
+    firstItem.top,
+    closeTo(math.min(anchor.dy + 8, 1200 - menuHeight), 0.1),
+  );
 }
 
 /// Supplies an empty extension menu through the actual Core bridge codec.

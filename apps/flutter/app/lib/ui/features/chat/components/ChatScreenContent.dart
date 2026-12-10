@@ -63,6 +63,9 @@ class ChatScreenContent extends StatelessWidget {
     required this.onLoadNewerDisplayWindow,
     required this.onShowLatestDisplayWindow,
     required this.onToggleFavoriteMessage,
+    this.pinnedMessageTimestamps = const <int>{},
+    this.onTogglePinMessage,
+    this.onQuoteMessage,
     required this.onDeleteMessage,
     required this.onDeleteMessagesFrom,
     required this.onDeleteMessageVariant,
@@ -148,6 +151,9 @@ class ChatScreenContent extends StatelessWidget {
   final Future<void> Function() onLoadNewerDisplayWindow;
   final Future<void> Function() onShowLatestDisplayWindow;
   final ToggleFavoriteMessage onToggleFavoriteMessage;
+  final Set<int> pinnedMessageTimestamps;
+  final ToggleFavoriteMessage? onTogglePinMessage;
+  final ValueChanged<ChatUiMessage>? onQuoteMessage;
   final MessageTimestampAction onDeleteMessage;
   final MessageTimestampBoolAction onDeleteMessagesFrom;
   final MessageVariantAction onDeleteMessageVariant;
@@ -516,6 +522,9 @@ class ChatScreenContent extends StatelessWidget {
       onLoadNewerDisplayWindow: onLoadNewerDisplayWindow,
       onShowLatestDisplayWindow: onShowLatestDisplayWindow,
       onToggleFavoriteMessage: onToggleFavoriteMessage,
+      pinnedMessageTimestamps: pinnedMessageTimestamps,
+      onTogglePinMessage: onTogglePinMessage,
+      onQuoteMessage: onQuoteMessage,
       onDeleteMessage: onDeleteMessage,
       onDeleteMessagesFrom: onDeleteMessagesFrom,
       onDeleteMessageVariant: onDeleteMessageVariant,

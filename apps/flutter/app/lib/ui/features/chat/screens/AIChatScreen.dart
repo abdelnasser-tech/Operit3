@@ -32,6 +32,7 @@ import '../../../main/components/TopBarTitleText.dart';
 import '../../../main/components/SidebarChatCreation.dart';
 import '../PendingChatDraftHandler.dart';
 import '../components/ChatScreenContent.dart';
+import '../components/ChatMessageActions.dart';
 import '../components/ChatFileDownloadDialog.dart';
 import '../components/ChatScrollNavigator.dart'
     show ChatMessageNavigationController;
@@ -364,6 +365,9 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
   StreamSubscription<List<core_proxy.Workspace>>? _workspacesSubscription;
   String? _toastMessage;
   ChatUiMessage? _replyToMessage;
+  Set<int> _pinnedMessageTimestamps = const <int>{};
+  late final PinnedMessageStore _pinnedMessageStore =
+      PinnedMessageStore.withClients(_viewModel.clients);
   bool _isMultiSelectMode = false;
   Set<int> _selectedMessageTimestamps = const <int>{};
   bool _autoScrollToBottom = true;
@@ -2515,6 +2519,8 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
       _saveCurrentInputDraft();
       _currentChatId = state.currentChatId;
       _fileSyncPromptedChats.remove(state.currentChatId);
+      _pinnedMessageTimestamps = const <int>{};
+      unawaited(_loadPinnedMessages(state.currentChatId));
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) unawaited(_checkChatFileDownload());
       });
@@ -2892,6 +2898,67 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
 
   Future<void> _setMessageFavorite(int timestamp, bool isFavorite) async {
     await _viewModel.setMessageFavorite(timestamp, isFavorite);
+  }
+
+  /// Loads the pinned messages for one chat into the transcript state.
+  Future<void> _loadPinnedMessages(String? chatId) async {
+    if (chatId == null || chatId.trim().isEmpty) {
+      return;
+    }
+    try {
+      final pinned = await _pinnedMessageStore.load(chatId);
+      if (!mounted || _currentChatId != chatId) {
+        return;
+      }
+      _mutateChatContentData(() {
+        _pinnedMessageTimestamps = pinned;
+      });
+    } catch (error, stackTrace) {
+      debugPrint('Failed to load pinned messages: $error\n$stackTrace');
+    }
+  }
+
+  /// Pins or unpins one message and persists the change for this chat.
+  Future<void> _togglePinMessage(int timestamp, bool pinned) async {
+    final chatId = _currentChatId;
+    if (chatId == null || chatId.trim().isEmpty) {
+      return;
+    }
+    final updated = await _pinnedMessageStore.togglePin(
+      chatId,
+      timestamp,
+      pinned,
+    );
+    if (!mounted || _currentChatId != chatId) {
+      return;
+    }
+    _mutateChatContentData(() {
+      _pinnedMessageTimestamps = updated;
+    });
+  }
+
+  /// Inserts a message as a blockquote into the composer, ready to reply
+  /// to. Unlike a reply, the quote is plain text in the input: the user
+  /// can edit or delete it before sending.
+  void _quoteMessage(ChatUiMessage message) {
+    final quote = formatQuoteForComposer(message);
+    if (quote.isEmpty) {
+      return;
+    }
+    final current = _messageController.value;
+    final selection = current.selection;
+    final insertAt = selection.isValid ? selection.start : current.text.length;
+    final before = current.text.substring(0, insertAt);
+    final after = current.text.substring(insertAt);
+    final separator = before.isEmpty || before.endsWith('\n') ? '' : '\n';
+    final inserted = '$before$separator$quote$after';
+    _messageController.value = TextEditingValue(
+      text: inserted,
+      selection: TextSelection.collapsed(
+        offset: before.length + separator.length + quote.length,
+      ),
+    );
+    _inputFocusNode.requestFocus();
   }
 
   /// Returns the active chat identifier for a message action.
@@ -3578,6 +3645,9 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
           onLoadNewerDisplayWindow: _loadNewerDisplayWindow,
           onShowLatestDisplayWindow: _showLatestDisplayWindow,
           onToggleFavoriteMessage: _setMessageFavorite,
+          pinnedMessageTimestamps: _pinnedMessageTimestamps,
+          onTogglePinMessage: _togglePinMessage,
+          onQuoteMessage: _quoteMessage,
           onDeleteMessage: _deleteMessage,
           onDeleteMessagesFrom: _deleteMessagesFrom,
           onDeleteMessageVariant: _deleteMessageVariant,
@@ -3701,6 +3771,8 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
           navigation: _messageNavigation,
           loadEntries: _loadMessageLocatorEntries,
           onToggleFavorite: _setMessageFavorite,
+          pinnedMessageTimestamps: _pinnedMessageTimestamps,
+          onTogglePin: _togglePinMessage,
           acceptsSidebarRequests: !widget.embedded && _isCurrentMainScreen,
           child: content,
         );

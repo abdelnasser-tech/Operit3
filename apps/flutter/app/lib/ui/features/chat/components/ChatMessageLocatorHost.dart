@@ -17,6 +17,8 @@ class ChatMessageLocatorHost extends StatefulWidget {
     required this.navigation,
     required this.loadEntries,
     required this.onToggleFavorite,
+    this.pinnedMessageTimestamps = const <int>{},
+    this.onTogglePin,
     required this.child,
     this.acceptsSidebarRequests = true,
   });
@@ -25,6 +27,8 @@ class ChatMessageLocatorHost extends StatefulWidget {
   final ChatMessageNavigationController navigation;
   final LoadMessageLocatorEntries loadEntries;
   final ToggleFavoriteMessage onToggleFavorite;
+  final Set<int> pinnedMessageTimestamps;
+  final ToggleFavoriteMessage? onTogglePin;
   final Widget child;
   final bool acceptsSidebarRequests;
 
@@ -115,6 +119,13 @@ class _ChatMessageLocatorHostState extends State<ChatMessageLocatorHost> {
           if (!mounted || widget.currentChatId != chatId) return;
           await widget.onToggleFavorite(timestamp, favorite);
         },
+        pinnedMessageTimestamps: widget.pinnedMessageTimestamps,
+        onTogglePin: widget.onTogglePin == null
+            ? null
+            : (timestamp, pinned) async {
+                if (!mounted || widget.currentChatId != chatId) return;
+                await widget.onTogglePin!(timestamp, pinned);
+              },
         onClose: () => Navigator.of(context).pop(),
         onSelected: (timestamp) => Navigator.of(context).pop(timestamp),
       );

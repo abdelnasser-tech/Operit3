@@ -6,7 +6,10 @@ import 'package:flutter/material.dart';
 
 import '../../../../l10n/generated/app_localizations.dart';
 import '../viewmodel/ChatViewModel.dart';
+import 'ChatMessageActions.dart';
 import 'ChatMessageLocatorContent.dart';
+
+enum _LocatorFilter { all, favorites, pinned }
 
 /// Searches persisted history independently of the transcript's display window.
 class ChatMessageLocatorPanel extends StatefulWidget {
@@ -19,6 +22,9 @@ class ChatMessageLocatorPanel extends StatefulWidget {
     this.activeTimestamp,
     this.autofocus = false,
     this.initialFavoritesOnly = false,
+    this.pinnedMessageTimestamps = const <int>{},
+    this.onTogglePin,
+    this.initialPinnedOnly = false,
   });
 
   final Future<List<ChatMessageLocatorPreview>> Function(String query)
@@ -29,6 +35,9 @@ class ChatMessageLocatorPanel extends StatefulWidget {
   final int? activeTimestamp;
   final bool autofocus;
   final bool initialFavoritesOnly;
+  final Set<int> pinnedMessageTimestamps;
+  final Future<void> Function(int timestamp, bool pinned)? onTogglePin;
+  final bool initialPinnedOnly;
 
   @override
   State<ChatMessageLocatorPanel> createState() =>
@@ -39,18 +48,25 @@ class _ChatMessageLocatorPanelState extends State<ChatMessageLocatorPanel> {
   final _search = TextEditingController();
   final _favoriteOverrides = <int, bool>{};
   final _savingFavorites = <int>{};
+  final _pinOverrides = <int, bool>{};
+  final _savingPins = <int>{};
   List<ChatMessageLocatorPreview> _entries = const [];
   Timer? _debounce;
   int _generation = 0;
-  bool _favoritesOnly = false;
+  _LocatorFilter _filterMode = _LocatorFilter.all;
   bool _loading = true;
   bool _loadFailed = false;
   bool _favoriteFailed = false;
+  bool _pinFailed = false;
 
   @override
   void initState() {
     super.initState();
-    _favoritesOnly = widget.initialFavoritesOnly;
+    _filterMode = widget.initialPinnedOnly
+        ? _LocatorFilter.pinned
+        : widget.initialFavoritesOnly
+        ? _LocatorFilter.favorites
+        : _LocatorFilter.all;
     _loadEntries();
   }
 
@@ -63,6 +79,70 @@ class _ChatMessageLocatorPanelState extends State<ChatMessageLocatorPanel> {
 
   bool _isFavorite(ChatMessageLocatorPreview entry) =>
       _favoriteOverrides[entry.timestamp] ?? entry.isFavorite;
+
+  bool _isPinned(ChatMessageLocatorPreview entry) =>
+      _pinOverrides[entry.timestamp] ??
+      widget.pinnedMessageTimestamps.contains(entry.timestamp);
+
+  /// Picks a date and jumps to the first message on or after it.
+  ///
+  /// The search is cleared first so the jump scans the whole history,
+  /// not just the current search results.
+  Future<void> _jumpToDate() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: now,
+      firstDate: DateTime(2000),
+      lastDate: now,
+    );
+    if (picked == null || !mounted) {
+      return;
+    }
+    if (_search.text.isNotEmpty) {
+      _search.clear();
+    }
+    await _loadEntries();
+    if (!mounted) {
+      return;
+    }
+    final target = firstTimestampOnOrAfterDate(_entries, picked);
+    if (target == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            AppLocalizations.of(context)!.messageLocatorJumpToDateNoMessage,
+          ),
+        ),
+      );
+      return;
+    }
+    widget.onSelected(target);
+  }
+
+  Future<void> _togglePin(ChatMessageLocatorPreview entry) async {
+    final onTogglePin = widget.onTogglePin;
+    if (onTogglePin == null) {
+      return;
+    }
+    final timestamp = entry.timestamp;
+    if (_savingPins.contains(timestamp)) return;
+    final pinned = !_isPinned(entry);
+    setState(() {
+      _savingPins.add(timestamp);
+      _pinFailed = false;
+    });
+    try {
+      await onTogglePin(timestamp, pinned);
+      if (!mounted) return;
+      setState(() => _pinOverrides[timestamp] = pinned);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _pinFailed = true);
+    } finally {
+      if (mounted) setState(() => _savingPins.remove(timestamp));
+    }
+  }
 
   void _queryChanged(String _) {
     _debounce?.cancel();
@@ -123,9 +203,15 @@ class _ChatMessageLocatorPanelState extends State<ChatMessageLocatorPanel> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final l10n = AppLocalizations.of(context)!;
-    final entries = _favoritesOnly
-        ? _entries.where(_isFavorite).toList(growable: false)
-        : _entries;
+    final entries = switch (_filterMode) {
+      _LocatorFilter.favorites => _entries
+          .where(_isFavorite)
+          .toList(growable: false),
+      _LocatorFilter.pinned => _entries
+          .where(_isPinned)
+          .toList(growable: false),
+      _LocatorFilter.all => _entries,
+    };
     return LayoutBuilder(
       builder: (context, constraints) {
         final panel = Material(
@@ -210,9 +296,41 @@ class _ChatMessageLocatorPanelState extends State<ChatMessageLocatorPanel> {
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
                 child: Row(
                   children: [
-                    _filter(l10n.messageLocatorAll, false),
-                    const SizedBox(width: 6),
-                    _filter(l10n.messageLocatorFavorites, true),
+                    Expanded(
+                      flex: 3,
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            _filter(
+                              l10n.messageLocatorAll,
+                              _LocatorFilter.all,
+                            ),
+                            const SizedBox(width: 6),
+                            _filter(
+                              l10n.messageLocatorFavorites,
+                              _LocatorFilter.favorites,
+                              icon: Icons.star_rounded,
+                            ),
+                            const SizedBox(width: 6),
+                            _filter(
+                              l10n.messageLocatorPinned,
+                              _LocatorFilter.pinned,
+                              icon: Icons.push_pin_rounded,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      key: const ValueKey('message-locator-jump-to-date'),
+                      tooltip: l10n.messageLocatorJumpToDate,
+                      onPressed: _jumpToDate,
+                      icon: const Icon(
+                        Icons.calendar_month_rounded,
+                        size: 19,
+                      ),
+                    ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -235,6 +353,16 @@ class _ChatMessageLocatorPanelState extends State<ChatMessageLocatorPanel> {
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
                   child: Text(
                     l10n.messageLocatorFavoriteFailed,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.error,
+                    ),
+                  ),
+                ),
+              if (_pinFailed)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                  child: Text(
+                    l10n.messageLocatorPinFailed,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colors.error,
                     ),
@@ -265,11 +393,17 @@ class _ChatMessageLocatorPanelState extends State<ChatMessageLocatorPanel> {
                       )
                     : entries.isEmpty
                     ? _empty(
-                        _favoritesOnly
+                        _filterMode == _LocatorFilter.favorites
                             ? Icons.star_outline_rounded
+                            : _filterMode == _LocatorFilter.pinned
+                            ? Icons.push_pin_outlined
                             : Icons.search_off_rounded,
-                        _favoritesOnly && _search.text.trim().isEmpty
+                        _filterMode == _LocatorFilter.favorites &&
+                                _search.text.trim().isEmpty
                             ? l10n.messageLocatorNoFavorites
+                            : _filterMode == _LocatorFilter.pinned &&
+                                _search.text.trim().isEmpty
+                            ? l10n.messageLocatorNoPinned
                             : l10n.messageLocatorNoMatches,
                       )
                     : ListView.separated(
@@ -294,23 +428,23 @@ class _ChatMessageLocatorPanelState extends State<ChatMessageLocatorPanel> {
     );
   }
 
-  Widget _filter(String label, bool favorites) {
+  Widget _filter(String label, _LocatorFilter filter, {IconData? icon}) {
     final colors = Theme.of(context).colorScheme;
-    final selected = _favoritesOnly == favorites;
+    final selected = _filterMode == filter;
     return ChoiceChip(
       label: Text(label),
-      avatar: favorites
-          ? Icon(
-              Icons.star_rounded,
+      avatar: icon == null
+          ? null
+          : Icon(
+              icon,
               size: 15,
               color: selected
                   ? colors.onSecondaryContainer
                   : colors.onSurfaceVariant,
-            )
-          : null,
+            ),
       selected: selected,
       showCheckmark: false,
-      onSelected: (_) => setState(() => _favoritesOnly = favorites),
+      onSelected: (_) => setState(() => _filterMode = filter),
       side: BorderSide.none,
       backgroundColor: Colors.transparent,
       visualDensity: VisualDensity.compact,
@@ -359,6 +493,8 @@ class _ChatMessageLocatorPanelState extends State<ChatMessageLocatorPanel> {
         : entry.displayName.trim();
     final favorite = _isFavorite(entry);
     final saving = _savingFavorites.contains(entry.timestamp);
+    final pinned = _isPinned(entry);
+    final pinSaving = _savingPins.contains(entry.timestamp);
     final active = entry.timestamp == widget.activeTimestamp;
     final time = DateTime.fromMillisecondsSinceEpoch(entry.timestamp);
     final localizations = MaterialLocalizations.of(context);
@@ -433,6 +569,29 @@ class _ChatMessageLocatorPanelState extends State<ChatMessageLocatorPanel> {
                 ),
               ),
             ),
+            if (widget.onTogglePin != null)
+              IconButton(
+                key: ValueKey('message-locator-pin-${entry.timestamp}'),
+                tooltip: pinned
+                    ? l10n.chatUnpinMessage
+                    : l10n.chatPinMessage,
+                onPressed: pinSaving ? null : () => _togglePin(entry),
+                icon: pinSaving
+                    ? const SizedBox(
+                        width: 15,
+                        height: 15,
+                        child: CircularProgressIndicator(strokeWidth: 1.5),
+                      )
+                    : Icon(
+                        pinned
+                            ? Icons.push_pin_rounded
+                            : Icons.push_pin_outlined,
+                        size: 19,
+                        color: pinned
+                            ? colors.primary
+                            : colors.onSurfaceVariant.withValues(alpha: 0.6),
+                      ),
+              ),
             IconButton(
               key: ValueKey('message-locator-favorite-${entry.timestamp}'),
               tooltip: favorite

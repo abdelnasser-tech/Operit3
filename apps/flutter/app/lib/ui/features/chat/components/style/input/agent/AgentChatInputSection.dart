@@ -23,6 +23,7 @@ import '../../../../voice_input/ChatVoiceInputCard.dart';
 import '../../../../voice_input/ChatVoiceInputSession.dart';
 import '../../../../viewmodel/ChatViewModel.dart';
 import '../../../ChatLayoutMetrics.dart';
+import '../../../FullscreenInputDialog.dart';
 import '../common/ChatAttachmentImagePreview.dart';
 import '../common/ChatAttachmentMenuPopup.dart';
 import '../common/ChatComposerSendActionMenu.dart';
@@ -1121,6 +1122,15 @@ class _InputBody extends StatelessWidget {
                 }
               },
             ),
+          _IconTapTarget(
+            icon: Icons.open_in_full_rounded,
+            color: colorScheme.onSurfaceVariant,
+            tooltip: l10n.fullscreenInput,
+            onTap: () async {
+              await showFullscreenInputDialog(context, controller);
+              focusNode.requestFocus();
+            },
+          ),
           _ActionButton(
             key: const ValueKey<String>('chat.send'),
             imageAsset: showMissingHost

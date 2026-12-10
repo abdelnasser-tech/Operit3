@@ -38,6 +38,9 @@ class MessageContextMenu extends StatefulWidget {
     required this.clients,
     required this.packageManager,
     required this.onToggleFavoriteMessage,
+    this.isPinned = false,
+    this.onTogglePinMessage,
+    this.onQuoteMessage,
     this.splitMarkdownContent,
     required this.child,
     this.onDeleteMessage,
@@ -61,6 +64,9 @@ class MessageContextMenu extends StatefulWidget {
   final GeneratedCoreProxyClients clients;
   final GeneratedApplicationPackageManagerCoreProxy packageManager;
   final MessageFavoriteAction onToggleFavoriteMessage;
+  final bool isPinned;
+  final MessageFavoriteAction? onTogglePinMessage;
+  final ValueChanged<ChatUiMessage>? onQuoteMessage;
   final MarkdownCopySplitter? splitMarkdownContent;
   final MessageTimestampAction? onDeleteMessage;
   final MessageTimestampBoolAction? onDeleteMessagesFrom;
@@ -242,6 +248,26 @@ class _MessageContextMenuState extends State<MessageContextMenu> {
         label: message.isFavorite
             ? l10n.messageLocatorRemoveFavorite
             : l10n.messageLocatorAddFavorite,
+      ),
+    );
+    items.add(
+      _menuItem(
+        value: _MessageMenuAction.pin,
+        icon: widget.isPinned
+            ? Icons.push_pin_rounded
+            : Icons.push_pin_outlined,
+        label: widget.isPinned
+            ? l10n.chatUnpinMessage
+            : l10n.chatPinMessage,
+        enabled: widget.onTogglePinMessage != null,
+      ),
+    );
+    items.add(
+      _menuItem(
+        value: _MessageMenuAction.quote,
+        icon: Icons.format_quote_rounded,
+        label: l10n.chatQuoteMessage,
+        enabled: widget.onQuoteMessage != null,
       ),
     );
     if (message.sender == 'user') {
@@ -426,6 +452,34 @@ class _MessageContextMenuState extends State<MessageContextMenu> {
             );
           }
         }
+        break;
+      case _MessageMenuAction.pin:
+        try {
+          await widget.onTogglePinMessage?.call(
+            widget.message.timestamp,
+            !widget.isPinned,
+          );
+          await widget.onRefresh?.call();
+        } catch (error, stackTrace) {
+          ClientLogger.e(
+            'Failed to update message pin',
+            tag: 'MessageContextMenu',
+            error: error,
+            stackTrace: stackTrace,
+          );
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  AppLocalizations.of(context)!.messageLocatorPinFailed,
+                ),
+              ),
+            );
+          }
+        }
+        break;
+      case _MessageMenuAction.quote:
+        widget.onQuoteMessage?.call(widget.message);
         break;
       case _MessageMenuAction.editAndResend:
       case _MessageMenuAction.modifyMemory:
@@ -711,6 +765,8 @@ class _MessageContextMenuState extends State<MessageContextMenu> {
 enum _MessageMenuAction {
   copy,
   favorite,
+  pin,
+  quote,
   editAndResend,
   modifyMemory,
   rollback,

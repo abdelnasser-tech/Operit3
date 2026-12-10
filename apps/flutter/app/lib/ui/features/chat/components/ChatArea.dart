@@ -61,6 +61,9 @@ class ChatArea extends StatefulWidget {
     required this.onLoadNewerDisplayWindow,
     required this.onShowLatestDisplayWindow,
     required this.onToggleFavoriteMessage,
+    this.pinnedMessageTimestamps = const <int>{},
+    this.onTogglePinMessage,
+    this.onQuoteMessage,
     required this.onDeleteMessage,
     required this.onDeleteMessagesFrom,
     required this.onDeleteMessageVariant,
@@ -103,6 +106,9 @@ class ChatArea extends StatefulWidget {
   final Future<void> Function() onLoadNewerDisplayWindow;
   final Future<void> Function() onShowLatestDisplayWindow;
   final ToggleFavoriteMessage onToggleFavoriteMessage;
+  final Set<int> pinnedMessageTimestamps;
+  final ToggleFavoriteMessage? onTogglePinMessage;
+  final ValueChanged<ChatUiMessage>? onQuoteMessage;
   final MessageTimestampAction onDeleteMessage;
   final MessageTimestampBoolAction onDeleteMessagesFrom;
   final MessageVariantAction onDeleteMessageVariant;
@@ -1199,6 +1205,8 @@ class _ChatAreaState extends State<ChatArea>
             cached.depthAnchor == widget.messages.lastOrNull?.timestamp) &&
         cached.selected == selected &&
         cached.selectionMode == selectionMode &&
+        cached.isPinned ==
+            widget.pinnedMessageTimestamps.contains(message.timestamp) &&
         cached.isStreaming == isStreaming &&
         cached.onIdentityTap == widget.onIdentityTap &&
         cached.chatId == widget.currentChatId &&
@@ -1284,6 +1292,11 @@ class _ChatAreaState extends State<ChatArea>
               clients: widget.clients,
               packageManager: widget.packageManager,
               onToggleFavoriteMessage: widget.onToggleFavoriteMessage,
+              isPinned: widget.pinnedMessageTimestamps.contains(
+                message.timestamp,
+              ),
+              onTogglePinMessage: widget.onTogglePinMessage,
+              onQuoteMessage: widget.onQuoteMessage,
               onDeleteMessage: widget.onDeleteMessage,
               onDeleteMessagesFrom: widget.onDeleteMessagesFrom,
               onDeleteMessageVariant: widget.onDeleteMessageVariant,
@@ -1307,6 +1320,7 @@ class _ChatAreaState extends State<ChatArea>
       message: message,
       selected: selected,
       selectionMode: selectionMode,
+      isPinned: widget.pinnedMessageTimestamps.contains(message.timestamp),
       isStreaming: isStreaming,
       identityAvatarUri: widget.identityAvatarUri,
       onIdentityTap: widget.onIdentityTap,
@@ -1687,6 +1701,7 @@ class _CachedMessageRow {
     required this.message,
     required this.selected,
     required this.selectionMode,
+    required this.isPinned,
     required this.isStreaming,
     required this.identityAvatarUri,
     this.onIdentityTap,
@@ -1701,6 +1716,7 @@ class _CachedMessageRow {
   final ChatUiMessage message;
   final bool selected;
   final bool selectionMode;
+  final bool isPinned;
   final bool isStreaming;
   final String? identityAvatarUri;
   final VoidCallback? onIdentityTap;
