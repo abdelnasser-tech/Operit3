@@ -34,6 +34,7 @@ class ScreenRouteRegistry {
   const ScreenRouteRegistry._();
 
   static const OperitScreen aiChat = AiChatScreenRoute();
+  static const OperitScreen browser = BrowserScreenRoute();
   static const OperitScreen packageManager = PackageManagerScreenRoute();
   static const OperitScreen market = MarketScreenRoute();
   static const OperitScreen settings = SettingsScreenRoute();
@@ -41,6 +42,7 @@ class ScreenRouteRegistry {
   static final List<_HostScreenDefinition> _hostEntryDefinitions =
       <_HostScreenDefinition>[
         const _HostScreenDefinition(screen: aiChat),
+        const _HostScreenDefinition(screen: browser),
         _HostScreenDefinition(
           screen: packageManager,
           factory: _buildPackageManagerScreen,
@@ -84,6 +86,14 @@ class ScreenRouteRegistry {
         title: l10n.aiChat,
         icon: Icons.chat_bubble_outline,
         order: 10,
+      ),
+      NavigationEntrySpec(
+        entryId: 'main.browser',
+        routeId: routeIdOf(browser),
+        surface: NavigationSurface.mainSidebarAi,
+        title: l10n.browser,
+        icon: Icons.public,
+        order: 15,
       ),
       NavigationEntrySpec(
         entryId: 'main.package_manager',

@@ -20,6 +20,7 @@ class WorkspaceBrowserTabState extends ChangeNotifier {
     this.preferredUserAgent,
     this.requestHeaders = const <String, String>{},
     this.owner,
+    this.isPrivate = false,
   }) : _controller = controller,
        url = initialUrl,
        addressText = initialUrl;
@@ -31,6 +32,12 @@ class WorkspaceBrowserTabState extends ChangeNotifier {
   final String? localFilePath;
   String? preferredUserAgent;
   Map<String, String> requestHeaders;
+
+  /// Whether this tab is private: it writes no history, saves no
+  /// bookmarks, and its cookies and site data are cleared on close.
+  /// Cookies still share the app-wide WebView store while the tab is
+  /// open, so full per-tab isolation needs host work.
+  final bool isPrivate;
   WorkspaceBrowserSurfaceDescriptor? surfaceDescriptor;
   bool surfaceStreamReady = false;
   final _surfaceViewers =

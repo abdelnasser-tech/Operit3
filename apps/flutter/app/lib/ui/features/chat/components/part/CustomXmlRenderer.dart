@@ -3,7 +3,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:xml/xml.dart' as xml;
 
 import '../../../../../core/bridge/ProxyCoreRuntimeBridge.dart';
@@ -19,6 +18,7 @@ import '../../../../common/markdown/StreamMarkdownRenderer.dart';
 import '../../../../common/markdown/Utf16Text.dart';
 import '../../../../common/markdown/XmlRenderPluginRegistry.dart';
 import '../../../../../util/ChatMarkupRegex.dart';
+import '../../../browser/BrowserNavigation.dart';
 import '../../../packages/screens/ToolPkgUiLauncherScreen.dart';
 import '../ChatRuntimeScope.dart';
 import 'ChatActivityDisclosure.dart';
@@ -1808,10 +1808,10 @@ String _faviconUrlForSearchSource(String url) {
   return 'https://www.google.com/s2/favicons?sz=64&domain=$host';
 }
 
-/// Opens a search source URL from the detail dialog.
+/// Opens a search source URL from the detail dialog in the internal browser.
 Future<void> _openSearchSource(String url) async {
   try {
-    await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    openBrowser(url: url);
   } catch (error, stackTrace) {
     ClientLogger.w(
       'Cannot open search source: $url',

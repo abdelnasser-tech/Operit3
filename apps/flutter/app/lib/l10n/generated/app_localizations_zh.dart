@@ -1159,6 +1159,33 @@ class AppLocalizationsZh extends AppLocalizations {
       '无法打开此链接。可能未安装对应应用、链接无效，或系统拒绝了打开请求。';
 
   @override
+  String get browserFindInPage => '在页面中查找';
+
+  @override
+  String get browserSendPageToChat => '将页面发送到聊天';
+
+  @override
+  String get browserNewPrivateTab => '新建无痕标签页';
+
+  @override
+  String get browserPrivateTab => '无痕标签页';
+
+  @override
+  String get browserMinimizeBrowser => '最小化浏览器';
+
+  @override
+  String get browserPreviousMatch => '上一个匹配';
+
+  @override
+  String get browserNextMatch => '下一个匹配';
+
+  @override
+  String get browserCloseFind => '关闭查找';
+
+  @override
+  String get browserContentBlocking => '内容拦截';
+
+  @override
   String get open => '打开';
 
   @override

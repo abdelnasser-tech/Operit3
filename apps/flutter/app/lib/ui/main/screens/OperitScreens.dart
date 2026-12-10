@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../../core/bridge/ProxyCoreRuntimeBridge.dart';
 import '../../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
+import '../../features/browser/BrowserScreen.dart';
 import '../../features/chat/screens/AIChatScreen.dart';
 import '../../features/packages/components/PackageTab.dart';
 import '../../features/packages/market/MarketStatsSupport.dart';
@@ -75,6 +76,24 @@ class AiChatScreenRoute extends OperitScreen {
   @override
   Widget build(BuildContext context) {
     return AIChatScreen();
+  }
+}
+
+/// The standalone browser. It hosts the same browser the chat workspace
+/// uses, and it stays cached while minimized so its tabs survive
+/// navigation away from it.
+class BrowserScreenRoute extends OperitScreen {
+  const BrowserScreenRoute()
+    : super(routeTypeName: 'Browser', title: 'Browser', keepAlive: true);
+
+  @override
+  String? stableScreenKey() {
+    return 'Browser';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return const BrowserScreen();
   }
 }
 

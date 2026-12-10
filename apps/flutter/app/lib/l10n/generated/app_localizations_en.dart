@@ -1210,6 +1210,33 @@ class AppLocalizationsEn extends AppLocalizations {
       'Unable to open the link. No compatible application is installed, the link is invalid, or the system rejected the request.';
 
   @override
+  String get browserFindInPage => 'Find in page';
+
+  @override
+  String get browserSendPageToChat => 'Send page to chat';
+
+  @override
+  String get browserNewPrivateTab => 'New private tab';
+
+  @override
+  String get browserPrivateTab => 'Private tab';
+
+  @override
+  String get browserMinimizeBrowser => 'Minimize browser';
+
+  @override
+  String get browserPreviousMatch => 'Previous match';
+
+  @override
+  String get browserNextMatch => 'Next match';
+
+  @override
+  String get browserCloseFind => 'Close find';
+
+  @override
+  String get browserContentBlocking => 'Content blocking';
+
+  @override
   String get open => 'Open';
 
   @override

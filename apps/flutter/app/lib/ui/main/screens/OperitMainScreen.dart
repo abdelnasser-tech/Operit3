@@ -33,6 +33,7 @@ import '../navigation/AppNavigationModels.dart';
 import '../navigation/AppRouteCatalog.dart';
 import '../navigation/ToolPkgCatalogChangeBus.dart';
 import 'OperitScreens.dart';
+import '../../features/browser/BrowserMinimizedBar.dart';
 import '../../features/packages/screens/ToolPkgUiLauncherScreen.dart';
 
 /// Decides whether startup already has a conversation to show.
@@ -926,6 +927,15 @@ class _OperitMainScreenState extends State<OperitMainScreen>
               },
               onAppBarEntrySelected: _navigateToNavigationEntry,
             ),
+            // The minimized browser bar sits above every screen except the
+            // browser itself, so a minimized session is one tap away.
+            if (currentScreen is! BrowserScreenRoute)
+              const Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: BrowserMinimizedBar(),
+              ),
           ],
         );
 

@@ -1227,6 +1227,33 @@ class AppLocalizationsFr extends AppLocalizations {
       'Impossible d\'ouvrir le lien. Aucune application compatible n\'est installée, le lien est invalide ou le système a rejeté la demande.';
 
   @override
+  String get browserFindInPage => 'Rechercher dans la page';
+
+  @override
+  String get browserSendPageToChat => 'Envoyer la page au chat';
+
+  @override
+  String get browserNewPrivateTab => 'Nouvel onglet privé';
+
+  @override
+  String get browserPrivateTab => 'Onglet privé';
+
+  @override
+  String get browserMinimizeBrowser => 'Réduire le navigateur';
+
+  @override
+  String get browserPreviousMatch => 'Occurrence précédente';
+
+  @override
+  String get browserNextMatch => 'Occurrence suivante';
+
+  @override
+  String get browserCloseFind => 'Fermer la recherche';
+
+  @override
+  String get browserContentBlocking => 'Blocage de contenu';
+
+  @override
   String get open => 'Ouvrir';
 
   @override
