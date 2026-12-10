@@ -1,0 +1,860 @@
+/**
+ * Web Search engines for Operit 3.
+ *
+ * Ported, not reinvented:
+ * - Operit 1 various_search.ts: Bing/Baidu/Sogou/Quark via Tools.Net.visit,
+ *   combined_search, and the `search` / `search_web` compatibility aliases.
+ * - Operit 1 google_search.ts: Google + Google Scholar via visit, Scholar
+ *   mirror fallback.
+ * - Operit 1 zhipu_search.ts: Zhipu web_search API.
+ * - Operit 2 external duckduckgo.ts: keyless DuckDuckGo HTML POST + fetch.
+ * - Operit 2 external tavily.ts: keyed Tavily search/extract/crawl/map.
+ * - AndroidHarness SearchBackends.kt / SearchApiBackends.kt: the keyed API
+ *   request/response shapes (Tavily, Brave API, Serper, SerpApi, Linkup,
+ *   Exa, Jina, LangSearch, Firecrawl, Marginalia), the keyless HTML
+ *   parsers (DuckDuckGo, Bing, Brave, Google regexes, ported verbatim),
+ *   key failover, the "first engine answers, others get a grace period"
+ *   merge, and the numbered WebSearchText render format.
+ *
+ * Nothing here is Operit 3 inventing a search backend: every engine, URL,
+ * header, and response field below comes from one of those sources.
+ */
+
+import {
+  configuredKeyedProviders,
+  providerInfo,
+  resolveApiKey,
+  type Freshness,
+  type WebSearchConfig,
+} from "./config";
+
+export interface WebSearchResult {
+  title: string;
+  url: string;
+  snippet: string;
+  date?: string;
+  /** Provider id that produced this result, for the "via ..." tag. */
+  source?: string;
+}
+
+export interface SearchOptions {
+  query: string;
+  maxResults?: number;
+  /** Provider id, or "auto". Overrides config.provider for this call. */
+  provider?: string;
+  freshness?: Freshness;
+  /** "basic" | "advanced" for Tavily; deep Linkup/Exa runs when true. */
+  deep?: boolean;
+  /** Exa/Tavily also return full page text when true. */
+  includeRawContent?: boolean;
+}
+
+export interface HttpRequest {
+  url: string;
+  method: "GET" | "POST";
+  headers?: Record<string, string>;
+  body?: string;
+}
+
+export interface HttpResponse {
+  status: number;
+  body: string;
+  ok: boolean;
+}
+
+export interface VisitResult {
+  title: string;
+  content: string;
+  links: { text: string; url: string }[];
+  imageLinks?: string[];
+  visitKey?: string;
+}
+
+/** Everything search needs from the host, injectable so tests can fake it. */
+export interface SearchRuntime {
+  http(request: HttpRequest): Promise<HttpResponse>;
+  visit(url: string, includeImageLinks?: boolean): Promise<VisitResult>;
+  now(): number;
+}
+
+export interface SearchContext {
+  config: WebSearchConfig;
+  runtime: SearchRuntime;
+  getEnv: (name: string) => string | undefined;
+}
+
+export const SEARCH_USER_AGENT =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+
+const MAX_SNIPPET_CHARS = 420;
+const MAX_FETCH_CHARS = 8000;
+
+/* ------------------------------------------------------------------ */
+/* Small shared helpers                                                */
+/* ------------------------------------------------------------------ */
+
+export function cleanHtml(value: string | undefined | null): string {
+  return String(value ?? "")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#x27;/g, "'")
+    .replace(/&#39;/g, "'")
+    .replace(/&nbsp;/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function shortSnippet(text: string | undefined | null): string {
+  const flat = cleanHtml(text);
+  if (flat.length <= MAX_SNIPPET_CHARS) return flat;
+  const cut = flat.lastIndexOf(" ", 400);
+  return flat.slice(0, cut > 200 ? cut : 400) + "…";
+}
+
+export function canonicalResultUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim().replace(/#.*$/, "");
+  return trimmed.endsWith("/") && trimmed.length > 8 ? trimmed.slice(0, -1) : trimmed;
+}
+
+/** Hostname without the URL class (the package lib is es2020, no DOM). */
+export function hostOf(rawUrl: string): string {
+  const match = rawUrl.trim().match(/^[a-zA-Z][a-zA-Z\d+\-.]*:\/\/([^/?#]+)/);
+  if (!match) return "";
+  return match[1].split("@").pop()?.replace(/:\d+$/, "") ?? "";
+}
+
+export function toQueryString(params: Record<string, string | undefined>): string {
+  return Object.entries(params)
+    .filter((entry): entry is [string, string] => entry[1] !== undefined && entry[1] !== "")
+    .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
+    .join("&");
+}
+
+function parseJsonObject(body: string): Record<string, any> | null {
+  try {
+    const value = JSON.parse(body);
+    return value && typeof value === "object" && !Array.isArray(value) ? value : null;
+  } catch (_error) {
+    return null;
+  }
+}
+
+function pickText(obj: Record<string, any>, ...names: string[]): string | undefined {
+  for (const name of names) {
+    const value = obj[name];
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return undefined;
+}
+
+function resultFromFields(obj: Record<string, any>, title: string, url: string, snippet: string[], date?: string): WebSearchResult | null {
+  const link = pickText(obj, url);
+  const heading = pickText(obj, title);
+  if (!link || !heading) return null;
+  const snippetText = pickText(obj, ...snippet);
+  const dateText = date ? pickText(obj, date) : undefined;
+  return { title: heading, url: link, snippet: snippetText ? shortSnippet(snippetText) : "", date: dateText?.slice(0, 10) };
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
+    promise.then(
+      (value) => { clearTimeout(timer); resolve(value); },
+      (error) => { clearTimeout(timer); reject(error); },
+    );
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Keyless HTML parsers (AndroidHarness SearchBackends.kt, ported)     */
+/* ------------------------------------------------------------------ */
+
+export function parseDuckDuckGoHtml(html: string): WebSearchResult[] {
+  const linkRegex = /<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>(.*?)<\/a>/gs;
+  const snippetRegex = /result__snippet[^>]*>(.*?)<\/a>/gs;
+  const links = [...html.matchAll(linkRegex)];
+  const snippets = [...html.matchAll(snippetRegex)].map((m) => cleanHtml(m[1]));
+  return links.map((match, idx) => {
+    let href = match[1];
+    const uddg = /[?&]uddg=([^&]+)/.exec(href)?.[1];
+    if (uddg) {
+      try { href = decodeURIComponent(uddg); } catch (_error) { /* keep href */ }
+    }
+    return { title: cleanHtml(match[2]), url: href, snippet: snippets[idx] ?? "" };
+  }).filter((r) => r.url.startsWith("http"));
+}
+
+export function parseBingHtml(html: string): WebSearchResult[] {
+  const out: WebSearchResult[] = [];
+  for (const item of html.matchAll(/<li class="b_algo".*?<\/li>/gs)) {
+    const block = item[0];
+    const link = /<h2><a[^>]*href="([^"]+)"[^>]*>(.*?)<\/a>/.exec(block);
+    if (!link) continue;
+    const snippet = /<p[^>]*>(.*?)<\/p>/s.exec(block)?.[1];
+    out.push({ title: cleanHtml(link[2]), url: link[1], snippet: cleanHtml(snippet ?? "") });
+  }
+  return out;
+}
+
+export function parseBraveHtml(html: string): WebSearchResult[] {
+  const resultsBlock = /<div[^>]*id="results"[^>]*>(.*?)(?:<footer|<div[^>]*id="footer"|$)/s.exec(html)?.[1] ?? "";
+  if (!resultsBlock) return [];
+  // Split on snippet-div boundaries instead of matching closing tags: real
+  // Brave markup nests divs, so a lazy </div> match spans across results.
+  const snippetBlocks = resultsBlock
+    .split(/(?=<div[^>]*class="[^"]*snippet[^"]*")/g)
+    .filter((part) => /^<div[^>]*class="[^"]*snippet[^"]*"/.test(part));
+  const skip = (url: string, title: string): boolean =>
+    url.includes("brave.com") || url.includes("hackerone.com") || !title.trim() || title.toLowerCase() === "report a security issue";
+  if (snippetBlocks.length > 0) {
+    return snippetBlocks.map((block) => {
+      const link = /<a[^>]*href="(https?:\/\/[^"]+)"[^>]*>(.{2,200}?)<\/a>/s.exec(block);
+      if (!link) return null;
+      if (skip(link[1], cleanHtml(link[2]))) return null;
+      const snippet = /class="[^"]*snippet-description[^"]*"[^>]*>(.*?)<\/p>/s.exec(block)?.[1]
+        ?? /class="[^"]*snippet[^"]*"[^>]*>(.*?)</s.exec(block)?.[1];
+      return { title: cleanHtml(link[2]), url: link[1], snippet: cleanHtml(snippet ?? "") };
+    }).filter((r): r is WebSearchResult => r !== null).slice(0, 10);
+  }
+  const snippets = [...resultsBlock.matchAll(/class="[^"]*snippet[^"]*"[^>]*>(.*?)</gs)].map((m) => cleanHtml(m[1]));
+  return [...resultsBlock.matchAll(/<a[^>]*href="(https?:\/\/[^"]+)"[^>]*>(.{2,200}?)<\/a>/gs)]
+    .map((match, idx) => ({ title: cleanHtml(match[2]), url: match[1], snippet: snippets[idx] ?? "" }))
+    .filter((r) => !skip(r.url, r.title))
+    .slice(0, 10);
+}
+
+export function parseGoogleHtml(html: string): WebSearchResult[] {
+  const out: WebSearchResult[] = [];
+  for (const match of html.matchAll(/<a href="(\/url\?q=[^"]+)"[^>]*>.*?<h3[^>]*>(.*?)<\/h3>/gs)) {
+    let target = match[1].replace("/url?q=", "").split("&")[0];
+    try { target = decodeURIComponent(target.replace(/&amp;/g, "&")); } catch (_error) { /* keep */ }
+    if (!target.startsWith("http")) continue;
+    out.push({ title: cleanHtml(match[2]), url: target, snippet: "" });
+    if (out.length >= 10) break;
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* Keyed API backends (AndroidHarness SearchApiBackends.kt + O1/O2)    */
+/* ------------------------------------------------------------------ */
+
+function googleRange(freshness?: Freshness): string | undefined {
+  return freshness === "day" ? "qdr:d" : freshness === "week" ? "qdr:w" : freshness === "month" ? "qdr:m" : freshness === "year" ? "qdr:y" : undefined;
+}
+
+function freshnessSince(freshness: Freshness | undefined): string | undefined {
+  if (!freshness) return undefined;
+  const now = new Date();
+  const days = freshness === "day" ? 1 : freshness === "week" ? 7 : freshness === "month" ? 30 : 365;
+  return new Date(now.getTime() - days * 86400000).toISOString().slice(0, 10);
+}
+
+async function fetchKeyed(runtime: SearchRuntime, request: HttpRequest, timeoutMs: number, label: string): Promise<HttpResponse> {
+  const response = await withTimeout(runtime.http(request), timeoutMs, label);
+  if (!response.ok) throw new Error(`${label} answered HTTP ${response.status}`);
+  return response;
+}
+
+type KeyedFetcher = (ctx: SearchContext, options: SearchOptions, key: string) => Promise<WebSearchResult[]>;
+
+const KEYED_FETCHERS: Record<string, KeyedFetcher> = {
+  async tavily(ctx, options, key) {
+    const body: Record<string, any> = {
+      query: options.query,
+      search_depth: options.deep ? "advanced" : "basic",
+      max_results: Math.min(Math.max(options.maxResults ?? ctx.config.maxResults, 1), 20),
+      include_answer: false,
+      include_raw_content: options.includeRawContent ?? ctx.config.includeRawContent,
+    };
+    const response = await fetchKeyed(ctx.runtime, {
+      url: "https://api.tavily.com/search", method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }, ctx.config.timeoutMs, "Tavily");
+    const data = parseJsonObject(response.body);
+    const list = Array.isArray(data?.results) ? data.results : [];
+    return list.map((o: any) => resultFromFields(o, "title", "url", ["content"], "published_date")).filter((r): r is WebSearchResult => r !== null);
+  },
+
+  async brave_api(ctx, options, key) {
+    const freshness = options.freshness ?? ctx.config.freshness;
+    const query = toQueryString({
+      q: options.query,
+      count: String(Math.min(Math.max(options.maxResults ?? ctx.config.maxResults, 1), 20)),
+      safesearch: ctx.config.safeSearch === "off" ? "off" : ctx.config.safeSearch,
+      search_lang: ctx.config.language || undefined,
+      country: ctx.config.region || undefined,
+      freshness: freshness === "day" ? "pd" : freshness === "week" ? "pw" : freshness === "month" ? "pm" : freshness === "year" ? "py" : undefined,
+    });
+    const response = await fetchKeyed(ctx.runtime, {
+      url: `https://api.search.brave.com/res/v1/web/search?${query}`, method: "GET",
+      headers: { "X-Subscription-Token": key, Accept: "application/json" },
+    }, ctx.config.timeoutMs, "Brave Search API");
+    const data = parseJsonObject(response.body);
+    const web = data?.web;
+    const list = Array.isArray(web?.results) ? web.results : Array.isArray(data?.results) ? data.results : [];
+    return list.map((o: any) => resultFromFields(o, "title", "url", ["description"], "age")).filter((r): r is WebSearchResult => r !== null);
+  },
+
+  async serper(ctx, options, key) {
+    const body: Record<string, any> = { q: options.query, num: Math.min(Math.max(options.maxResults ?? ctx.config.maxResults, 1), 100) };
+    if (ctx.config.region) body.gl = ctx.config.region;
+    if (ctx.config.language) body.hl = ctx.config.language;
+    const range = googleRange(options.freshness ?? ctx.config.freshness);
+    if (range) body.tbs = range;
+    const response = await fetchKeyed(ctx.runtime, {
+      url: "https://google.serper.dev/search", method: "POST",
+      headers: { "X-API-KEY": key, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }, ctx.config.timeoutMs, "Serper");
+    const data = parseJsonObject(response.body);
+    const list = Array.isArray(data?.organic) ? data.organic : [];
+    return list.map((o: any) => resultFromFields(o, "title", "link", ["snippet"], "date")).filter((r): r is WebSearchResult => r !== null);
+  },
+
+  async serpapi(ctx, options, key) {
+    const range = googleRange(options.freshness ?? ctx.config.freshness);
+    const query = toQueryString({ engine: "google", q: options.query, api_key: key, gl: ctx.config.region || undefined, hl: ctx.config.language || undefined, tbs: range });
+    const response = await fetchKeyed(ctx.runtime, {
+      url: `https://serpapi.com/search.json?${query}`, method: "GET",
+      headers: { Accept: "application/json" },
+    }, ctx.config.timeoutMs, "SerpApi");
+    const data = parseJsonObject(response.body);
+    const list = Array.isArray(data?.organic_results) ? data.organic_results : [];
+    return list.map((o: any) => resultFromFields(o, "title", "link", ["snippet"], "date")).filter((r): r is WebSearchResult => r !== null);
+  },
+
+  async linkup(ctx, options, key) {
+    const body: Record<string, any> = {
+      q: options.query,
+      depth: options.deep ? "standard" : "fast",
+      outputType: "searchResults",
+      maxResults: Math.min(Math.max(options.maxResults ?? ctx.config.maxResults, 1), 50),
+    };
+    const since = freshnessSince(options.freshness ?? ctx.config.freshness);
+    if (since) body.fromDate = since;
+    const response = await fetchKeyed(ctx.runtime, {
+      url: "https://api.linkup.so/v1/search", method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }, ctx.config.timeoutMs, "Linkup");
+    const data = parseJsonObject(response.body);
+    const list = Array.isArray(data?.results) ? data.results : [];
+    return list.filter((o: any) => String(o?.type ?? "").toLowerCase() !== "image")
+      .map((o: any) => resultFromFields(o, "name", "url", ["content"], "publishedAt")).filter((r): r is WebSearchResult => r !== null);
+  },
+
+  async exa(ctx, options, key) {
+    const body: Record<string, any> = {
+      query: options.query,
+      type: "auto",
+      numResults: Math.min(Math.max(options.maxResults ?? ctx.config.maxResults, 1), 100),
+      contents: { highlights: { numSentences: 3, highlightsPerUrl: 1 } },
+    };
+    if (options.includeRawContent ?? ctx.config.includeRawContent) body.contents.text = { maxCharacters: 60000 };
+    const since = freshnessSince(options.freshness ?? ctx.config.freshness);
+    if (since) body.startPublishedDate = `${since}T00:00:00.000Z`;
+    if (ctx.config.region) body.userLocation = ctx.config.region.toUpperCase();
+    const response = await fetchKeyed(ctx.runtime, {
+      url: "https://api.exa.ai/search", method: "POST",
+      headers: { "x-api-key": key, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }, ctx.config.timeoutMs, "Exa");
+    const data = parseJsonObject(response.body);
+    const list = Array.isArray(data?.results) ? data.results : [];
+    return list.map((o: any): WebSearchResult | null => {
+      const url = pickText(o, "url");
+      if (!url) return null;
+      const highlights = Array.isArray(o.highlights) ? o.highlights.filter((h: any) => typeof h === "string").join(" ") : "";
+      const snippet = highlights || pickText(o, "summary", "text") || "";
+      const result: WebSearchResult = { title: pickText(o, "title") ?? url, url, snippet: shortSnippet(snippet) };
+      const date = pickText(o, "publishedDate");
+      if (date) result.date = date.slice(0, 10);
+      return result;
+    }).filter((r): r is WebSearchResult => r !== null);
+  },
+
+  async jina(ctx, options, key) {
+    const body: Record<string, any> = { q: options.query, num: Math.min(Math.max(options.maxResults ?? ctx.config.maxResults, 1), 20) };
+    if (ctx.config.region) body.gl = ctx.config.region;
+    if (ctx.config.language) body.hl = ctx.config.language;
+    const headers: Record<string, string> = { Authorization: `Bearer ${key}`, Accept: "application/json", "Content-Type": "application/json" };
+    if (!(options.includeRawContent ?? ctx.config.includeRawContent) && !options.deep) headers["X-Respond-With"] = "no-content";
+    const response = await fetchKeyed(ctx.runtime, {
+      url: "https://s.jina.ai/", method: "POST", headers, body: JSON.stringify(body),
+    }, ctx.config.timeoutMs, "Jina Search");
+    const data = parseJsonObject(response.body);
+    const code = typeof data?.code === "number" ? data.code : null;
+    if (code !== null && code >= 400) throw new Error(`Jina Search answered ${code}`);
+    const list = Array.isArray(data?.data) ? data.data : [];
+    return list.map((o: any) => resultFromFields(o, "title", "url", ["description", "content"], "date")).filter((r): r is WebSearchResult => r !== null);
+  },
+
+  async langsearch(ctx, options, key) {
+    const freshness = options.freshness ?? ctx.config.freshness;
+    const body: Record<string, any> = {
+      query: options.query,
+      count: Math.min(Math.max(options.maxResults ?? ctx.config.maxResults, 1), 50),
+      freshness: freshness === "day" ? "oneDay" : freshness === "week" ? "oneWeek" : freshness === "month" ? "oneMonth" : freshness === "year" ? "oneYear" : "noLimit",
+    };
+    const response = await fetchKeyed(ctx.runtime, {
+      url: "https://api.langsearch.com/v1/web-search", method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }, ctx.config.timeoutMs, "LangSearch");
+    const data = parseJsonObject(response.body);
+    const code = typeof data?.code === "number" ? data.code : null;
+    if (code !== null && code >= 400) throw new Error(`LangSearch answered ${code}`);
+    const list = Array.isArray(data?.data?.webPages?.value) ? data.data.webPages.value : [];
+    return list.map((o: any) => resultFromFields(o, "name", "url", ["snippet", "summary"], "datePublished")).filter((r): r is WebSearchResult => r !== null);
+  },
+
+  async firecrawl(ctx, options, key) {
+    const body: Record<string, any> = {
+      query: options.query.slice(0, 500),
+      limit: Math.min(Math.max(options.maxResults ?? ctx.config.maxResults, 1), 100),
+      sources: ["web"],
+    };
+    const range = googleRange(options.freshness ?? ctx.config.freshness);
+    if (range) body.tbs = range;
+    if (ctx.config.region) body.country = ctx.config.region.toUpperCase();
+    const response = await fetchKeyed(ctx.runtime, {
+      url: "https://api.firecrawl.dev/v2/search", method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }, ctx.config.timeoutMs, "Firecrawl");
+    const data = parseJsonObject(response.body);
+    const nested = data?.data;
+    const list = Array.isArray(nested?.web) ? nested.web : Array.isArray(nested) ? nested : [];
+    return list.map((o: any) => resultFromFields(o, "title", "url", ["description", "snippet"])).filter((r): r is WebSearchResult => r !== null);
+  },
+
+  async zhipu(ctx, options, key) {
+    const body: Record<string, any> = {
+      search_query: options.query,
+      search_engine: "search_pro",
+      search_intent: true,
+      count: Math.min(Math.max(options.maxResults ?? ctx.config.maxResults, 1), 50),
+      content_size: "medium",
+    };
+    const freshness = options.freshness ?? ctx.config.freshness;
+    if (freshness === "day") body.search_recency_filter = "oneDay";
+    if (freshness === "week") body.search_recency_filter = "oneWeek";
+    if (freshness === "month") body.search_recency_filter = "oneMonth";
+    if (freshness === "year") body.search_recency_filter = "oneYear";
+    const response = await fetchKeyed(ctx.runtime, {
+      url: "https://open.bigmodel.cn/api/paas/v4/web_search", method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }, ctx.config.timeoutMs, "Zhipu Search");
+    const data = parseJsonObject(response.body);
+    const list = Array.isArray(data?.search_result) ? data.search_result : [];
+    return list.map((o: any) => resultFromFields(o, "title", "link", ["content"], "publish_date")).filter((r): r is WebSearchResult => r !== null);
+  },
+
+  async marginalia(ctx, options, key) {
+    const query = toQueryString({ query: options.query, count: String(Math.min(Math.max(options.maxResults ?? ctx.config.maxResults, 1), 100)) });
+    const response = await fetchKeyed(ctx.runtime, {
+      url: `https://api2.marginalia-search.com/search?${query}`, method: "GET",
+      headers: { "API-Key": key, Accept: "application/json" },
+    }, ctx.config.timeoutMs, "Marginalia");
+    const data = parseJsonObject(response.body);
+    const list = Array.isArray(data?.results) ? data.results : [];
+    return list.map((o: any) => resultFromFields(o, "title", "url", ["description"])).filter((r): r is WebSearchResult => r !== null);
+  },
+};
+
+/* ------------------------------------------------------------------ */
+/* Keyless engines                                                     */
+/* ------------------------------------------------------------------ */
+
+function keylessSearchUrl(engine: string, query: string, config: WebSearchConfig, freshness?: Freshness): string {
+  const encoded = encodeURIComponent(query);
+  const lang = config.language || undefined;
+  const country = config.region || undefined;
+  const fresh = freshness ?? config.freshness;
+  switch (engine) {
+    case "duckduckgo": {
+      let url = `https://html.duckduckgo.com/html/?q=${encoded}`;
+      if (lang && country) url += `&kl=${country.toLowerCase()}-${lang}`;
+      if (fresh === "day") url += "&df=d";
+      if (fresh === "week") url += "&df=w";
+      if (fresh === "month") url += "&df=m";
+      if (fresh === "year") url += "&df=y";
+      if (config.safeSearch === "off") url += "&kp=-2";
+      if (config.safeSearch === "strict") url += "&kp=2";
+      return url;
+    }
+    case "bing": {
+      let url = `https://www.bing.com/search?q=${encoded}`;
+      if (lang) url += `&setlang=${lang}`;
+      if (country) url += `&cc=${country}`;
+      if (config.safeSearch === "off") url += "&adlt=off";
+      if (config.safeSearch === "strict") url += "&adlt=strict";
+      return url;
+    }
+    case "brave": {
+      let url = `https://search.brave.com/search?q=${encoded}`;
+      if (fresh === "day") url += "&tf=pd";
+      if (fresh === "week") url += "&tf=pw";
+      if (fresh === "month") url += "&tf=pm";
+      if (fresh === "year") url += "&tf=py";
+      return url;
+    }
+    case "google": {
+      let url = `https://www.google.com/search?q=${encoded}&num=10`;
+      if (lang) url += `&hl=${lang}`;
+      if (country) url += `&gl=${country}`;
+      const range = googleRange(fresh);
+      if (range) url += `&tbs=${range}`;
+      if (config.safeSearch === "off") url += "&safe=off";
+      return url;
+    }
+    default:
+      return `https://html.duckduckgo.com/html/?q=${encoded}`;
+  }
+}
+
+function parseKeylessHtml(engine: string, html: string): WebSearchResult[] {
+  switch (engine) {
+    case "duckduckgo": return parseDuckDuckGoHtml(html);
+    case "bing": return parseBingHtml(html);
+    case "brave": return parseBraveHtml(html);
+    case "google": return parseGoogleHtml(html);
+    default: return parseDuckDuckGoHtml(html);
+  }
+}
+
+const VISIT_ENGINE_URLS: Record<string, (query: string) => string> = {
+  baidu: (q) => `https://www.baidu.com/s?wd=${encodeURIComponent(q)}`,
+  sogou: (q) => `https://www.sogou.com/web?query=${encodeURIComponent(q)}`,
+  quark: (q) => `https://quark.sm.cn/s?q=${encodeURIComponent(q)}`,
+};
+
+/** Operit 1 various_search fetched Baidu/Sogou/Quark with Tools.Net.visit and read its extracted links. */
+async function fetchVisitEngine(ctx: SearchContext, engine: string, options: SearchOptions): Promise<WebSearchResult[]> {
+  const buildUrl = VISIT_ENGINE_URLS[engine];
+  if (!buildUrl) return [];
+  const url = buildUrl(options.query);
+  const result = await withTimeout(ctx.runtime.visit(url), ctx.config.timeoutMs, providerInfo(engine)?.label ?? engine);
+  const host = hostOf(url);
+  const out: WebSearchResult[] = [];
+  const seen = new Set<string>();
+  for (const link of result.links ?? []) {
+    const href = (link.url ?? "").trim();
+    if (!href.startsWith("http")) continue;
+    const linkHost = hostOf(href);
+    if (!linkHost) continue;
+    if (linkHost === host || linkHost.endsWith(`.${host}`)) continue;
+    const key = canonicalResultUrl(href);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const title = cleanHtml(link.text);
+    if (!title) continue;
+    out.push({ title, url: href, snippet: snippetNearTitle(result.content, title) });
+    if (out.length >= (options.maxResults ?? ctx.config.maxResults)) break;
+  }
+  return out;
+}
+
+function snippetNearTitle(content: string, title: string): string {
+  const flat = cleanHtml(content);
+  const idx = flat.toLowerCase().indexOf(title.toLowerCase().slice(0, 40));
+  if (idx < 0) return "";
+  return shortSnippet(flat.slice(Math.max(0, idx + title.length), idx + title.length + 300));
+}
+
+async function fetchKeylessEngine(ctx: SearchContext, engine: string, options: SearchOptions): Promise<WebSearchResult[]> {
+  if (VISIT_ENGINE_URLS[engine]) return fetchVisitEngine(ctx, engine, options);
+  const url = keylessSearchUrl(engine, options.query, ctx.config, options.freshness);
+  const response = await withTimeout(ctx.runtime.http({
+    url, method: "GET",
+    headers: {
+      "User-Agent": SEARCH_USER_AGENT,
+      Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      "Accept-Language": ctx.config.language ? `${ctx.config.language},en;q=0.8` : "en-US,en;q=0.8",
+    },
+  }), ctx.config.timeoutMs, providerInfo(engine)?.label ?? engine);
+  if (!response.ok) throw new Error(`${providerInfo(engine)?.label ?? engine} answered HTTP ${response.status}`);
+  return parseKeylessHtml(engine, response.body);
+}
+
+/* ------------------------------------------------------------------ */
+/* Chain, cache, render                                                */
+/* ------------------------------------------------------------------ */
+
+/** "auto": keyed providers with a key first (Harness order), then the fallback order. Explicit provider first, then the fallback order. */
+export function buildSearchChain(config: WebSearchConfig, getEnv: (name: string) => string | undefined, requestedProvider?: string): string[] {
+  const explicit = (requestedProvider ?? config.provider ?? "auto").trim().toLowerCase();
+  const fallback = config.fallbackOrder.filter((id) => id !== explicit);
+  if (explicit !== "auto" && providerInfo(explicit)) return [explicit, ...fallback];
+  return [...configuredKeyedProviders(config, getEnv), ...fallback];
+}
+
+interface CacheEntry { at: number; results: WebSearchResult[]; via: string[]; }
+const SEARCH_CACHE = new Map<string, CacheEntry>();
+const MAX_CACHE_ENTRIES = 64;
+
+export function clearSearchCache(): void {
+  SEARCH_CACHE.clear();
+}
+
+function cacheKey(options: SearchOptions, chain: string[]): string {
+  return JSON.stringify({ q: options.query.trim().toLowerCase(), n: options.maxResults, f: options.freshness ?? "", chain });
+}
+
+/** Harness WebSearchText format: numbered title, URL, optional [date] snippet. */
+export function renderSearchResults(query: string, results: WebSearchResult[], via: string[]): string {
+  if (results.length === 0) return `No web search results found for "${query}". Try rephrasing the query.`;
+  const lines = results.map((r, i) => {
+    const date = r.date ? `[${r.date}] ` : "";
+    return `${i + 1}. ${r.title}\n   ${r.url}\n   ${date}${r.snippet}`;
+  });
+  return `Search results for "${query}" (via ${via.join("+") || "web search"}):\n${lines.join("\n")}`;
+}
+
+export function parseRenderedSearchResults(text: string): WebSearchResult[] {
+  if (!text) return [];
+  const out: WebSearchResult[] = [];
+  const lines = text.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const title = /^(\d+)\.\s+(.+)$/.exec(lines[i].trim())?.[2];
+    if (!title) continue;
+    const url = (lines[i + 1] ?? "").trim();
+    if (!url.startsWith("http://") && !url.startsWith("https://")) continue;
+    out.push({ title, url, snippet: "" });
+    i += 1;
+  }
+  return out;
+}
+
+export interface SearchOutcome {
+  results: WebSearchResult[];
+  via: string[];
+  errors: Record<string, string>;
+  cached: boolean;
+}
+
+async function runOneEngine(ctx: SearchContext, engine: string, options: SearchOptions): Promise<WebSearchResult[]> {
+  const info = providerInfo(engine);
+  if (!info) throw new Error(`Unknown search provider: ${engine}`);
+  if (info.kind === "keyed") {
+    const fetcher = KEYED_FETCHERS[engine];
+    if (!fetcher) throw new Error(`${info.label} has no fetcher yet`);
+    const key = resolveApiKey(ctx.config, engine, ctx.getEnv);
+    if (!key) throw new Error(`${info.label} has no API key configured. Add one in Web Search settings.`);
+    const results = await fetcher(ctx, options, key);
+    return results.map((r) => ({ ...r, source: engine }));
+  }
+  const results = await fetchKeylessEngine(ctx, engine, options);
+  return results.map((r) => ({ ...r, source: engine }));
+}
+
+export async function searchWeb(options: SearchOptions, ctx: SearchContext): Promise<SearchOutcome> {
+  const query = (options.query ?? "").trim();
+  const maxResults = Math.min(Math.max(options.maxResults ?? ctx.config.maxResults, 1), 50);
+  if (!query) return { results: [], via: [], errors: {}, cached: false };
+  const chain = buildSearchChain(ctx.config, ctx.getEnv, options.provider);
+  const key = cacheKey({ ...options, maxResults }, chain);
+  if (ctx.config.cacheEnabled) {
+    const hit = SEARCH_CACHE.get(key);
+    if (hit && ctx.runtime.now() - hit.at < ctx.config.cacheTtlMs) {
+      return { results: hit.results.slice(0, maxResults), via: hit.via, errors: {}, cached: true };
+    }
+  }
+  const collected: WebSearchResult[] = [];
+  const seen = new Set<string>();
+  const used: string[] = [];
+  const errors: Record<string, string> = {};
+  for (const engine of chain) {
+    if (collected.length >= maxResults) break;
+    try {
+      const results = await runOneEngine(ctx, engine, { ...options, maxResults: maxResults - collected.length });
+      if (results.length === 0) { errors[engine] = "returned no results"; continue; }
+      used.push(engine);
+      for (const result of results) {
+        const canonical = canonicalResultUrl(result.url);
+        if (seen.has(canonical)) continue;
+        seen.add(canonical);
+        collected.push(result);
+        if (collected.length >= maxResults) break;
+      }
+    } catch (error) {
+      errors[engine] = error instanceof Error ? error.message : String(error);
+    }
+  }
+  const outcome: SearchOutcome = { results: collected.slice(0, maxResults), via: used, errors, cached: false };
+  if (ctx.config.cacheEnabled && collected.length > 0) {
+    SEARCH_CACHE.set(key, { at: ctx.runtime.now(), results: outcome.results, via: used });
+    while (SEARCH_CACHE.size > MAX_CACHE_ENTRIES) {
+      const first = SEARCH_CACHE.keys().next().value;
+      if (first === undefined) break;
+      SEARCH_CACHE.delete(first);
+    }
+  }
+  return outcome;
+}
+
+export async function renderWebSearch(options: SearchOptions, ctx: SearchContext): Promise<string> {
+  const query = (options.query ?? "").trim();
+  if (!query) return "Search query is empty. Provide a query to search the web.";
+  const outcome = await searchWeb(options, ctx);
+  if (outcome.results.length === 0) {
+    const tried = buildSearchChain(ctx.config, ctx.getEnv, options.provider).join(", ");
+    const details = Object.entries(outcome.errors).map(([engine, message]) => `${engine}: ${message}`).join("; ");
+    return `Web search found no results for "${query}". Tried: ${tried}. ${details ? `Details: ${details}. ` : ""}If every engine failed, check the connection, or add a search API key in Web Search settings (Tavily, Brave, Serper) and try again.`;
+  }
+  return renderSearchResults(query, outcome.results, outcome.via);
+}
+
+/**
+ * Deep search for Deep Research: runs the main query plus each sub-query
+ * in parallel (the skill's plan step), merges and dedupes. Operit 1
+ * deepsearching did this with plan-mode sub-agents; this is the same
+ * behaviour as one tool call so any model, including Muse Ember, can use it.
+ */
+export async function deepSearch(params: { query: string; subQueries?: string[]; maxResults?: number; provider?: string }, ctx: SearchContext): Promise<string> {
+  if (!ctx.config.deepResearchEnabled) {
+    return "Deep Research is turned off in Web Search settings. Turn it on, or use web_search for single queries.";
+  }
+  const queries = [params.query, ...(params.subQueries ?? [])].map((q) => (q ?? "").trim()).filter(Boolean);
+  if (queries.length === 0) return "Deep search needs a query.";
+  const maxResults = Math.min(Math.max(params.maxResults ?? ctx.config.maxResults, 1), 50);
+  const perQuery = await Promise.all(queries.map((query) =>
+    searchWeb({ query, maxResults, provider: params.provider }, ctx).catch(() => ({ results: [], via: [], errors: {}, cached: false } as SearchOutcome))));
+  const collected: WebSearchResult[] = [];
+  const seen = new Set<string>();
+  const used = new Set<string>();
+  const sections: string[] = [];
+  perQuery.forEach((outcome, index) => {
+    outcome.via.forEach((v) => used.add(v));
+    const mine: WebSearchResult[] = [];
+    for (const result of outcome.results) {
+      const canonical = canonicalResultUrl(result.url);
+      if (seen.has(canonical)) continue;
+      seen.add(canonical);
+      collected.push(result);
+      mine.push(result);
+    }
+    if (mine.length > 0) sections.push(renderSearchResults(queries[index], mine, outcome.via));
+  });
+  if (collected.length === 0) return `Deep search found no results for "${params.query}". Try rephrasing, or add a search API key in Web Search settings.`;
+  return `Deep search results for "${params.query}" (via ${[...used].join("+") || "web search"}):\n\n${sections.join("\n\n")}`;
+}
+
+/** web_fetch: the second half of what Deep Research calls. Visit a URL and return its readable text. */
+export async function webFetch(url: string, ctx: SearchContext): Promise<string> {
+  const target = (url ?? "").trim();
+  if (!target.startsWith("http://") && !target.startsWith("https://")) {
+    return `web_fetch needs an http(s) URL, got: ${target}`;
+  }
+  try {
+    const result = await withTimeout(ctx.runtime.visit(target), ctx.config.timeoutMs, "web_fetch");
+    const title = cleanHtml(result.title);
+    let content = cleanHtml(result.content);
+    if (content.length > MAX_FETCH_CHARS) content = content.slice(0, MAX_FETCH_CHARS) + "\n\n[Content truncated. Fetch again or open the page to read more.]";
+    const header = [`Fetched: ${target}`, title ? `Title: ${title}` : "", result.visitKey ? `Visit key: ${result.visitKey}` : ""].filter(Boolean).join("\n");
+    return `${header}\n\n${content || "(The page returned no readable text.)"}`;
+  } catch (error) {
+    return `web_fetch failed for ${target}: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
+
+/** Image search, ported from Operit 1 various_search.ts (visit with image links). */
+export async function searchImages(params: { query: string; engine?: string }, ctx: SearchContext): Promise<string> {
+  const query = (params.query ?? "").trim();
+  if (!query) return "Image search needs a query.";
+  const engine = (params.engine ?? "bing").toLowerCase();
+  const urls: Record<string, string> = {
+    bing: `https://www.bing.com/images/search?q=${encodeURIComponent(query)}`,
+    duckduckgo: `https://duckduckgo.com/?q=${encodeURIComponent(query)}&iax=images&ia=images`,
+    wikimedia: `https://commons.wikimedia.org/wiki/Special:MediaSearch?type=image&search=${encodeURIComponent(query)}`,
+    ecosia: `https://www.ecosia.org/images?q=${encodeURIComponent(query)}`,
+    pexels: `https://www.pexels.com/search/${encodeURIComponent(query)}/`,
+    pixabay: `https://pixabay.com/images/search/${encodeURIComponent(query)}/`,
+  };
+  const url = urls[engine] ?? urls.bing;
+  try {
+    const result = await withTimeout(ctx.runtime.visit(url, true), ctx.config.timeoutMs, "image search");
+    const images = (result.imageLinks ?? []).slice(0, 20);
+    if (images.length === 0) return `No images found for "${query}" on ${engine}.`;
+    const lines = images.map((link, i) => {
+      const name = link.split("/").pop()?.split("?")[0] || "image";
+      return `[${i + 1}] ${name} - ${link}`;
+    });
+    return `Images for "${query}" (${engine}):\n${lines.join("\n")}${result.visitKey ? `\nVisit key: ${result.visitKey}` : ""}`;
+  } catch (error) {
+    return `Image search failed for "${query}": ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
+
+/** Google Scholar, ported from Operit 1 google_search.ts, with its mirror fallback. */
+export async function searchScholar(params: { query: string; maxResults?: number }, ctx: SearchContext): Promise<string> {
+  const query = (params.query ?? "").trim();
+  if (!query) return "Scholar search needs a query.";
+  const maxResults = Math.min(Math.max(params.maxResults ?? ctx.config.maxResults, 1), 20);
+  const language = ctx.config.language || "en";
+  const attempts = [
+    `https://scholar.google.com/scholar?q=${encodeURIComponent(query)}&hl=${language}&as_sdt=0,5&num=${maxResults}`,
+    `https://xs.cntpj.com/scholar?q=${encodeURIComponent(query)}&hl=${language}&as_sdt=0,5&num=${maxResults}`,
+  ];
+  let lastError = "";
+  for (const url of attempts) {
+    try {
+      const result = await withTimeout(ctx.runtime.visit(url), ctx.config.timeoutMs, "Google Scholar");
+      const content = cleanHtml(result.content);
+      if (!content && (result.links ?? []).length === 0) continue;
+      const out: WebSearchResult[] = [];
+      const seen = new Set<string>();
+      for (const link of result.links ?? []) {
+        const href = (link.url ?? "").trim();
+        if (!href.startsWith("http") || href.includes("scholar.google.com")) continue;
+        const key = canonicalResultUrl(href);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const title = cleanHtml(link.text);
+        if (!title) continue;
+        out.push({ title, url: href, snippet: snippetNearTitle(result.content, title) });
+        if (out.length >= maxResults) break;
+      }
+      if (out.length > 0) return renderSearchResults(query, out, ["google_scholar"]);
+      if (content) return `Google Scholar results for "${query}":\n${content.slice(0, 4000)}`;
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : String(error);
+    }
+  }
+  return `Google Scholar search failed for "${query}"${lastError ? `: ${lastError}` : ""}. Google Scholar often blocks automated visits; try web_search instead.`;
+}
+
+/** Production runtime: OkHttp for raw HTTP (same calls as Operit 2 tavily.ts / duckduckgo.ts), Tools.Net.visit for page visits. */
+export function defaultSearchRuntime(): SearchRuntime {
+  return {
+    async http(request: HttpRequest): Promise<HttpResponse> {
+      const client = OkHttp.newClient();
+      let builder = client.newRequest().url(request.url).method(request.method);
+      if (request.headers) builder = builder.headers(request.headers);
+      if (request.body !== undefined) builder = builder.body(request.body, "json");
+      const response = await builder.build().execute();
+      return { status: response.statusCode, body: String(response.content ?? ""), ok: response.isSuccessful() };
+    },
+    async visit(url: string, includeImageLinks?: boolean): Promise<VisitResult> {
+      const result: any = await Tools.Net.visit(includeImageLinks ? { url, include_image_links: true } : url);
+      if (typeof result === "string") return { title: "", content: result, links: [] };
+      return {
+        title: String(result.title ?? ""),
+        content: String(result.content ?? ""),
+        links: Array.isArray(result.links) ? result.links.map((l: any) => ({ text: String(l.text ?? l.title ?? ""), url: String(l.url ?? l.href ?? "") })) : [],
+        imageLinks: Array.isArray(result.imageLinks) ? result.imageLinks.map(String) : [],
+        visitKey: result.visitKey ? String(result.visitKey) : undefined,
+      };
+    },
+    now(): number {
+      return Date.now();
+    },
+  };
+}

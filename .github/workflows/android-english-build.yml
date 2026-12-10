@@ -203,6 +203,9 @@ jobs:
   # - World Book node tests (node --test on tests-dist), 3/3 passing
   #   since Dec 2026: fixture import, hook injection, and the ported
   #   toolpkg_hook_runner CLI.
+  # - Web Search node tests (node --test on tests-dist), 19/19 passing:
+  #   keyless HTML parsers, keyed API parsing, fallback, timeout, cache,
+  #   config round-trip, deep_search, and web_fetch.
   # - cargo test -p operit-util --lib as a Rust smoke test, plus the
   #   operit-plugin-sdk api_compatibility tests covering the v1 toolpkg
   #   optional-requirements change.
@@ -304,6 +307,9 @@ jobs:
       - name: World Book node tests
         working-directory: plugins/packages/buildin/worldbook
         run: node --test tests-dist/worldbook.integration.test.js tests-dist/toolpkg_hook_runner.test.js tests-dist/worldbook_character_cards_optional.test.js tests-dist/worldbook_manager_toggle.test.js
+      - name: Web Search node tests
+        working-directory: plugins/packages/buildin/web_search
+        run: node --test tests-dist/tests/web_search.test.js
       - name: Rust smoke test
         working-directory: core
         run: cargo test -p operit-util --lib

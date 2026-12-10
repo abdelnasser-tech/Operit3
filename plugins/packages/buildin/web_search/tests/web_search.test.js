@@ -1,0 +1,241 @@
+"use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+const node_test_1 = require("node:test");
+const strict_1 = __importDefault(require("node:assert/strict"));
+const node_fs_1 = __importDefault(require("node:fs"));
+const node_path_1 = __importDefault(require("node:path"));
+const search_js_1 = require("../../dist/search.js");
+const config_js_1 = require("../../dist/config.js");
+const fake_runtime_js_1 = require("./support/fake_runtime.js");
+const DDG_HTML = `
+<div class="results">
+<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Ffirst&amp;rut=abc">First Title</a>
+<a class="result__snippet" href="#">first snippet here</a>
+<a class="result__a" href="https://example.org/second">Second Title</a>
+<a class="result__snippet" href="#">second snippet here</a>
+</div>`;
+const BING_HTML = `
+<li class="b_algo"><h2><a href="https://bing.example.com/one">Bing One</a></h2><p>bing snippet one</p></li>
+<li class="b_algo"><h2><a href="https://bing.example.com/two">Bing Two</a></h2><p>bing snippet two</p></li>`;
+const BRAVE_HTML = `
+<div id="results">
+<div class="snippet"><a href="https://brave.example.com/a">Brave A</a><p class="snippet-description">brave snippet a</p></div>
+<div class="snippet"><a href="https://brave.example.com/b">Brave B</a><p class="snippet-description">brave snippet b</p></div>
+</div><footer></footer>`;
+const GOOGLE_HTML = `
+<a href="/url?q=https://google.example.com/x&amp;sa=U"><h3>Google X</h3></a>
+<a href="/url?q=https://google.example.com/y&amp;sa=U"><h3>Google Y</h3></a>`;
+const TAVILY_BODY = JSON.stringify({
+    results: [
+        { title: "Tavily One", url: "https://tavily.example.com/1", content: "tavily snippet one", published_date: "2026-12-01" },
+        { title: "Tavily Two", url: "https://tavily.example.com/2", content: "tavily snippet two", published_date: "2026-12-02" },
+    ],
+});
+const SERPER_BODY = JSON.stringify({
+    organic: [
+        { title: "Serper One", link: "https://serper.example.com/1", snippet: "serper snippet", date: "Dec 1, 2026" },
+    ],
+});
+(0, node_test_1.test)("DuckDuckGo HTML parser decodes redirect links and pairs snippets", () => {
+    const results = (0, search_js_1.parseDuckDuckGoHtml)(DDG_HTML);
+    strict_1.default.equal(results.length, 2);
+    strict_1.default.equal(results[0].url, "https://example.com/first");
+    strict_1.default.equal(results[0].title, "First Title");
+    strict_1.default.equal(results[0].snippet, "first snippet here");
+    strict_1.default.equal(results[1].url, "https://example.org/second");
+});
+(0, node_test_1.test)("Bing, Brave, and Google HTML parsers return title, URL, snippet", () => {
+    const bing = (0, search_js_1.parseBingHtml)(BING_HTML);
+    strict_1.default.equal(bing.length, 2);
+    strict_1.default.equal(bing[0].title, "Bing One");
+    strict_1.default.equal(bing[0].snippet, "bing snippet one");
+    const brave = (0, search_js_1.parseBraveHtml)(BRAVE_HTML);
+    strict_1.default.equal(brave.length, 2);
+    strict_1.default.equal(brave[0].url, "https://brave.example.com/a");
+    strict_1.default.equal(brave[0].snippet, "brave snippet a");
+    const google = (0, search_js_1.parseGoogleHtml)(GOOGLE_HTML);
+    strict_1.default.equal(google.length, 2);
+    strict_1.default.equal(google[0].url, "https://google.example.com/x");
+    strict_1.default.equal(google[0].title, "Google X");
+});
+(0, node_test_1.test)("rendered results round-trip through the parser", () => {
+    const results = [
+        { title: "Alpha", url: "https://alpha.example.com", snippet: "alpha snip", date: "2026-12-01" },
+        { title: "Beta", url: "https://beta.example.com", snippet: "beta snip" },
+    ];
+    const text = (0, search_js_1.renderSearchResults)("test query", results, ["tavily"]);
+    strict_1.default.match(text, /1\. Alpha/);
+    strict_1.default.match(text, /\[2026-12-01\] alpha snip/);
+    strict_1.default.match(text, /via tavily/);
+    const parsed = (0, search_js_1.parseRenderedSearchResults)(text);
+    strict_1.default.equal(parsed.length, 2);
+    strict_1.default.equal(parsed[1].url, "https://beta.example.com");
+    strict_1.default.equal((0, search_js_1.renderSearchResults)("q", [], ["x"]), 'No web search results found for "q". Try rephrasing the query.');
+});
+(0, node_test_1.test)("auto chain uses a keyed provider first when its key is set", async () => {
+    (0, search_js_1.clearSearchCache)();
+    const { ctx, runtime } = (0, fake_runtime_js_1.fakeContext)({}, undefined, { TAVILY_API_KEY: "tvly-test" });
+    runtime.onHttpUrl("api.tavily.com/search", TAVILY_BODY);
+    runtime.onHttpUrl("html.duckduckgo.com", DDG_HTML);
+    const outcome = await (0, search_js_1.searchWeb)({ query: "hello world" }, ctx);
+    strict_1.default.equal(outcome.results.length, 2);
+    strict_1.default.deepEqual(outcome.via, ["tavily"]);
+    strict_1.default.equal(outcome.results[0].title, "Tavily One");
+    strict_1.default.equal(outcome.results[0].date, "2026-12-01");
+    strict_1.default.equal(runtime.requests.filter((r) => r.url.includes("duckduckgo")).length, 0);
+});
+(0, node_test_1.test)("auto chain falls back to DuckDuckGo when no key is configured", async () => {
+    (0, search_js_1.clearSearchCache)();
+    const { ctx, runtime } = (0, fake_runtime_js_1.fakeContext)({ provider: "auto" });
+    runtime.onHttpUrl("html.duckduckgo.com", DDG_HTML);
+    const outcome = await (0, search_js_1.searchWeb)({ query: "hello world" }, ctx);
+    strict_1.default.equal(outcome.results.length, 2);
+    strict_1.default.deepEqual(outcome.via, ["duckduckgo"]);
+    strict_1.default.equal(runtime.requests.length, 1);
+});
+(0, node_test_1.test)("a failed keyed provider falls back to the next engine and records the error", async () => {
+    (0, search_js_1.clearSearchCache)();
+    const { ctx, runtime } = (0, fake_runtime_js_1.fakeContext)({}, undefined, { TAVILY_API_KEY: "tvly-bad" });
+    runtime.onHttpUrl("api.tavily.com/search", JSON.stringify({ error: "invalid key" }), 401);
+    runtime.onHttpUrl("html.duckduckgo.com", DDG_HTML);
+    const outcome = await (0, search_js_1.searchWeb)({ query: "hello world" }, ctx);
+    strict_1.default.equal(outcome.results.length, 2);
+    strict_1.default.deepEqual(outcome.via, ["duckduckgo"]);
+    strict_1.default.match(outcome.errors.tavily, /401/);
+});
+(0, node_test_1.test)("a timed-out engine falls back instead of hanging the search", async () => {
+    (0, search_js_1.clearSearchCache)();
+    const { ctx, runtime } = (0, fake_runtime_js_1.fakeContext)({ timeoutMs: 50 }, undefined, { TAVILY_API_KEY: "tvly-test" });
+    runtime.onHttp((r) => r.url.includes("api.tavily.com"), () => new Promise(() => { }));
+    runtime.onHttpUrl("html.duckduckgo.com", DDG_HTML);
+    const outcome = await (0, search_js_1.searchWeb)({ query: "hello world" }, ctx);
+    strict_1.default.equal(outcome.results.length, 2);
+    strict_1.default.deepEqual(outcome.via, ["duckduckgo"]);
+    strict_1.default.match(outcome.errors.tavily, /timed out/);
+});
+(0, node_test_1.test)("empty results from every engine return a friendly message, not a crash", async () => {
+    (0, search_js_1.clearSearchCache)();
+    const { ctx, runtime } = (0, fake_runtime_js_1.fakeContext)({ provider: "duckduckgo" });
+    runtime.onHttpUrl("html.duckduckgo.com", "<html><body>nothing here</body></html>");
+    runtime.onHttpUrl("bing.com/search", "<html></html>");
+    runtime.onHttpUrl("search.brave.com", "<html></html>");
+    runtime.onHttpUrl("google.com/search", "<html></html>");
+    const text = await (0, search_js_1.renderWebSearch)({ query: "zzzqqq" }, ctx);
+    strict_1.default.match(text, /found no results/);
+    strict_1.default.match(text, /duckduckgo/);
+});
+(0, node_test_1.test)("cache serves the second identical search without a new request", async () => {
+    (0, search_js_1.clearSearchCache)();
+    const { ctx, runtime } = (0, fake_runtime_js_1.fakeContext)({ provider: "duckduckgo", cacheEnabled: true, cacheTtlMs: 600000 });
+    runtime.onHttpUrl("html.duckduckgo.com", DDG_HTML);
+    const first = await (0, search_js_1.searchWeb)({ query: "cached query" }, ctx);
+    strict_1.default.equal(first.cached, false);
+    strict_1.default.equal(runtime.requests.length, 1);
+    const second = await (0, search_js_1.searchWeb)({ query: "cached query" }, ctx);
+    strict_1.default.equal(second.cached, true);
+    strict_1.default.equal(second.results.length, 2);
+    strict_1.default.equal(runtime.requests.length, 1);
+});
+(0, node_test_1.test)("cache expiry re-searches after the TTL", async () => {
+    (0, search_js_1.clearSearchCache)();
+    const { ctx, runtime } = (0, fake_runtime_js_1.fakeContext)({ provider: "duckduckgo", cacheEnabled: true, cacheTtlMs: 1000 });
+    runtime.onHttpUrl("html.duckduckgo.com", DDG_HTML);
+    await (0, search_js_1.searchWeb)({ query: "ttl query" }, ctx);
+    runtime.clock += 2000;
+    const second = await (0, search_js_1.searchWeb)({ query: "ttl query" }, ctx);
+    strict_1.default.equal(second.cached, false);
+    strict_1.default.equal(runtime.requests.length, 2);
+});
+(0, node_test_1.test)("Serper parses Google-style organic results", async () => {
+    (0, search_js_1.clearSearchCache)();
+    const { ctx, runtime } = (0, fake_runtime_js_1.fakeContext)({ provider: "serper" }, undefined, { SERPER_API_KEY: "serper-test" });
+    runtime.onHttpUrl("google.serper.dev/search", SERPER_BODY);
+    const outcome = await (0, search_js_1.searchWeb)({ query: "serper test" }, ctx);
+    strict_1.default.equal(outcome.results.length, 1);
+    strict_1.default.equal(outcome.results[0].url, "https://serper.example.com/1");
+    strict_1.default.equal(outcome.via[0], "serper");
+});
+(0, node_test_1.test)("explicit provider order is honoured and dedupes by URL", async () => {
+    (0, search_js_1.clearSearchCache)();
+    const { ctx, runtime } = (0, fake_runtime_js_1.fakeContext)({ provider: "duckduckgo" });
+    runtime.onHttpUrl("html.duckduckgo.com", DDG_HTML);
+    runtime.onHttpUrl("bing.com/search", BING_HTML.replaceAll("bing.example.com", "example.com"));
+    const outcome = await (0, search_js_1.searchWeb)({ query: "dup test", maxResults: 10 }, ctx);
+    const urls = outcome.results.map((r) => r.url);
+    strict_1.default.equal(new Set(urls).size, urls.length);
+});
+(0, node_test_1.test)("buildSearchChain puts configured keyed providers before keyless fallback", () => {
+    const config = (0, config_js_1.defaultWebSearchConfig)();
+    strict_1.default.deepEqual((0, search_js_1.buildSearchChain)(config, () => undefined, "auto"), ["duckduckgo", "bing", "brave", "google"]);
+    strict_1.default.deepEqual((0, search_js_1.buildSearchChain)(config, (name) => (name === "SERPER_API_KEY" ? "k" : undefined), "auto"), ["serper", "duckduckgo", "bing", "brave", "google"]);
+    strict_1.default.deepEqual((0, search_js_1.buildSearchChain)(config, () => undefined, "bing"), ["bing", "duckduckgo", "brave", "google"]);
+});
+(0, node_test_1.test)("config normalizes out-of-range values and unknown providers", () => {
+    const config = (0, config_js_1.normalizeWebSearchConfig)({ provider: "nope", maxResults: 999, timeoutMs: 5, safeSearch: "weird", fallbackOrder: ["duckduckgo", "nope"], keys: { tavily: "  tvly-x ", nope: "y" } });
+    strict_1.default.equal(config.provider, "auto");
+    strict_1.default.equal(config.maxResults, 50);
+    strict_1.default.equal(config.timeoutMs, 1000);
+    strict_1.default.equal(config.safeSearch, "moderate");
+    strict_1.default.deepEqual(config.fallbackOrder, ["duckduckgo"]);
+    strict_1.default.deepEqual(config.keys, { tavily: "tvly-x" });
+});
+(0, node_test_1.test)("API keys resolve from settings first, then env vars, Marginalia falls back to public", () => {
+    const config = (0, config_js_1.defaultWebSearchConfig)();
+    config.keys.tavily = "from-settings";
+    strict_1.default.equal((0, config_js_1.resolveApiKey)(config, "tavily", () => "from-env"), "from-settings");
+    strict_1.default.equal((0, config_js_1.resolveApiKey)(config, "tavily", () => undefined), "from-settings");
+    const empty = (0, config_js_1.defaultWebSearchConfig)();
+    strict_1.default.equal((0, config_js_1.resolveApiKey)(empty, "tavily", (name) => (name === "TAVILY_API_KEY" ? "from-env" : undefined)), "from-env");
+    strict_1.default.equal((0, config_js_1.resolveApiKey)(empty, "marginalia", () => undefined), "public");
+    strict_1.default.equal((0, config_js_1.resolveApiKey)(empty, "tavily", () => undefined), "");
+});
+(0, node_test_1.test)("config survives a save/load round-trip through the plugin config dir", async () => {
+    const dir = (0, fake_runtime_js_1.tempDir)();
+    const deps = (0, fake_runtime_js_1.makeFileDeps)(dir);
+    const config = (0, config_js_1.defaultWebSearchConfig)();
+    config.provider = "tavily";
+    config.keys.tavily = "tvly-roundtrip";
+    config.maxResults = 5;
+    await (0, config_js_1.saveWebSearchConfig)(deps, config);
+    const loaded = await (0, config_js_1.loadWebSearchConfig)(deps);
+    strict_1.default.equal(loaded.provider, "tavily");
+    strict_1.default.equal(loaded.keys.tavily, "tvly-roundtrip");
+    strict_1.default.equal(loaded.maxResults, 5);
+    strict_1.default.ok(node_fs_1.default.existsSync(node_path_1.default.join(dir, "web_search_config.json")));
+    const missing = await (0, config_js_1.loadWebSearchConfig)((0, fake_runtime_js_1.makeFileDeps)((0, fake_runtime_js_1.tempDir)()));
+    strict_1.default.equal(missing.provider, "auto");
+    node_fs_1.default.rmSync(dir, { recursive: true, force: true });
+});
+(0, node_test_1.test)("deep_search merges sub-queries and dedupes", async () => {
+    (0, search_js_1.clearSearchCache)();
+    const { ctx, runtime } = (0, fake_runtime_js_1.fakeContext)({ provider: "duckduckgo" });
+    runtime.onHttpUrl("html.duckduckgo.com", DDG_HTML);
+    const text = await (0, search_js_1.deepSearch)({ query: "main", subQueries: ["sub one", "sub two"] }, ctx);
+    strict_1.default.match(text, /Deep search results for "main"/);
+    strict_1.default.match(text, /First Title/);
+    const count = (text.match(/First Title/g) ?? []).length;
+    strict_1.default.equal(count, 1);
+});
+(0, node_test_1.test)("deep_search refuses when Deep Research is turned off", async () => {
+    const { ctx } = (0, fake_runtime_js_1.fakeContext)({ deepResearchEnabled: false });
+    const text = await (0, search_js_1.deepSearch)({ query: "main" }, ctx);
+    strict_1.default.match(text, /turned off/);
+});
+(0, node_test_1.test)("web_fetch returns page text and visit key", async () => {
+    const runtime = new fake_runtime_js_1.FakeRuntime();
+    runtime.visitHandler = async () => ({
+        title: "Page Title",
+        content: "Hello page content.",
+        links: [],
+        visitKey: "visit-123",
+    });
+    const { ctx } = (0, fake_runtime_js_1.fakeContext)({}, runtime);
+    const text = await (0, search_js_1.webFetch)("https://example.com/page", ctx);
+    strict_1.default.match(text, /Page Title/);
+    strict_1.default.match(text, /Hello page content/);
+    strict_1.default.match(text, /visit-123/);
+    strict_1.default.match(await (0, search_js_1.webFetch)("ftp://example.com", ctx), /needs an http/);
+});

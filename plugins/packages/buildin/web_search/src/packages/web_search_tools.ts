@@ -1,0 +1,238 @@
+/* METADATA
+{
+    "api_version": "2.0.0",
+    "name": "web_search_tools",
+    "display_name": {
+        "zh": "网络搜索工具",
+        "en": "Web Search Tools"
+    },
+    "description": {
+        "zh": "web_search、combined_search、按引擎搜索、图片搜索、web_fetch 与 deep_search。已配置 API Key 时用 Tavily / Brave / Serper 等付费搜索 API，未配置时用 DuckDuckGo 等免 Key 引擎兜底。",
+        "en": "web_search, combined_search, per-engine search, image search, web_fetch, and deep_search. Keyed search APIs (Tavily, Brave, Serper, and more) when the user configures a key in Web Search settings; keyless DuckDuckGo / Bing / Brave / Google engines as fallback when no key is set."
+    },
+    "category": "Search",
+    "tools": [
+        {
+            "name": "web_search",
+            "description": { "zh": "搜索网络并返回带标题、链接、摘要和日期的结果。Deep Research 和所有模型都调用这个工具。已配置 API Key 时用付费搜索 API，未配置时用免 Key 引擎。", "en": "Search the web and return results with title, URL, snippet, and date when available. This is the tool Deep Research and every model calls. Uses a keyed search API when the user configured a key in Web Search settings, otherwise keyless engines. Use it whenever the user asks to search, look something up, or check current information." },
+            "parameters": [
+                { "name": "query", "description": { "zh": "搜索查询", "en": "Search query." }, "type": "string", "required": true },
+                { "name": "max_results", "description": { "zh": "返回结果数（默认按设置，最大 50）", "en": "Number of results to return (default from settings, max 50)." }, "type": "number", "required": false },
+                { "name": "provider", "description": { "zh": "搜索引擎：auto 或 tavily / brave_api / serper / serpapi / linkup / exa / jina / langsearch / firecrawl / zhipu / marginalia / duckduckgo / bing / brave / google / baidu / sogou / quark", "en": "Search provider: auto, or tavily / brave_api / serper / serpapi / linkup / exa / jina / langsearch / firecrawl / zhipu / marginalia / duckduckgo / bing / brave / google / baidu / sogou / quark." }, "type": "string", "required": false },
+                { "name": "freshness", "description": { "zh": "时间范围：day / week / month / year", "en": "Recency filter: day / week / month / year." }, "type": "string", "required": false }
+            ]
+        },
+        {
+            "name": "search",
+            "description": { "zh": "兼容工具名：等同于 web_search。", "en": "Compatibility alias: equivalent to web_search." },
+            "parameters": [
+                { "name": "query", "description": { "zh": "搜索查询", "en": "Search query." }, "type": "string", "required": true },
+                { "name": "max_results", "description": { "zh": "返回结果数", "en": "Number of results to return." }, "type": "number", "required": false },
+                { "name": "provider", "description": { "zh": "搜索引擎", "en": "Search provider." }, "type": "string", "required": false },
+                { "name": "freshness", "description": { "zh": "时间范围", "en": "Recency filter." }, "type": "string", "required": false }
+            ]
+        },
+        {
+            "name": "combined_search",
+            "description": { "zh": "在多个平台同时执行搜索（Operit 1 various_search 的 combined_search）。", "en": "Run searches across multiple platforms at once (Operit 1 various_search combined_search)." },
+            "parameters": [
+                { "name": "query", "description": { "zh": "搜索查询", "en": "Search query." }, "type": "string", "required": true },
+                { "name": "platforms", "description": { "zh": "平台列表，用逗号分隔，例如 bing,baidu,sogou,quark", "en": "Comma-separated platform list, e.g. bing,baidu,sogou,quark." }, "type": "string", "required": false },
+                { "name": "max_results", "description": { "zh": "返回结果数", "en": "Number of results to return." }, "type": "number", "required": false }
+            ]
+        },
+        {
+            "name": "search_duckduckgo",
+            "description": { "zh": "使用 DuckDuckGo 搜索（免 Key）。", "en": "Search using DuckDuckGo (no key needed)." },
+            "parameters": [
+                { "name": "query", "description": { "zh": "搜索查询", "en": "Search query." }, "type": "string", "required": true },
+                { "name": "max_results", "description": { "zh": "返回结果数", "en": "Number of results to return." }, "type": "number", "required": false }
+            ]
+        },
+        {
+            "name": "search_bing",
+            "description": { "zh": "使用必应搜索（免 Key，Operit 1 various_search）。", "en": "Search using Bing (no key needed, Operit 1 various_search)." },
+            "parameters": [
+                { "name": "query", "description": { "zh": "搜索查询", "en": "Search query." }, "type": "string", "required": true },
+                { "name": "max_results", "description": { "zh": "返回结果数", "en": "Number of results to return." }, "type": "number", "required": false }
+            ]
+        },
+        {
+            "name": "search_baidu",
+            "description": { "zh": "使用百度搜索（免 Key，Operit 1 various_search）。", "en": "Search using Baidu (no key needed, Operit 1 various_search)." },
+            "parameters": [
+                { "name": "query", "description": { "zh": "搜索查询", "en": "Search query." }, "type": "string", "required": true },
+                { "name": "max_results", "description": { "zh": "返回结果数", "en": "Number of results to return." }, "type": "number", "required": false }
+            ]
+        },
+        {
+            "name": "search_sogou",
+            "description": { "zh": "使用搜狗搜索（免 Key，Operit 1 various_search）。", "en": "Search using Sogou (no key needed, Operit 1 various_search)." },
+            "parameters": [
+                { "name": "query", "description": { "zh": "搜索查询", "en": "Search query." }, "type": "string", "required": true },
+                { "name": "max_results", "description": { "zh": "返回结果数", "en": "Number of results to return." }, "type": "number", "required": false }
+            ]
+        },
+        {
+            "name": "search_quark",
+            "description": { "zh": "使用夸克搜索（免 Key，Operit 1 various_search）。", "en": "Search using Quark (no key needed, Operit 1 various_search)." },
+            "parameters": [
+                { "name": "query", "description": { "zh": "搜索查询", "en": "Search query." }, "type": "string", "required": true },
+                { "name": "max_results", "description": { "zh": "返回结果数", "en": "Number of results to return." }, "type": "number", "required": false }
+            ]
+        },
+        {
+            "name": "search_brave",
+            "description": { "zh": "使用 Brave 搜索（免 Key HTML 版；配置了 Brave API Key 时 web_search 会用 API 版）。", "en": "Search using Brave (keyless HTML version; web_search uses the Brave API version when a Brave key is configured)." },
+            "parameters": [
+                { "name": "query", "description": { "zh": "搜索查询", "en": "Search query." }, "type": "string", "required": true },
+                { "name": "max_results", "description": { "zh": "返回结果数", "en": "Number of results to return." }, "type": "number", "required": false }
+            ]
+        },
+        {
+            "name": "search_google",
+            "description": { "zh": "使用 Google 搜索（免 Key，Operit 1 google_search）。", "en": "Search using Google (no key needed, Operit 1 google_search)." },
+            "parameters": [
+                { "name": "query", "description": { "zh": "搜索查询", "en": "Search query." }, "type": "string", "required": true },
+                { "name": "max_results", "description": { "zh": "返回结果数", "en": "Number of results to return." }, "type": "number", "required": false }
+            ]
+        },
+        {
+            "name": "search_scholar",
+            "description": { "zh": "Google Scholar 学术搜索，失败时自动用镜像站（Operit 1 google_search）。", "en": "Google Scholar academic search, with mirror fallback (Operit 1 google_search)." },
+            "parameters": [
+                { "name": "query", "description": { "zh": "搜索查询", "en": "Search query." }, "type": "string", "required": true },
+                { "name": "max_results", "description": { "zh": "返回结果数", "en": "Number of results to return." }, "type": "number", "required": false }
+            ]
+        },
+        {
+            "name": "search_images",
+            "description": { "zh": "图片搜索（Operit 1 various_search：Bing、DuckDuckGo、Wikimedia、Ecosia、Pexels、Pixabay）。", "en": "Image search (Operit 1 various_search: Bing, DuckDuckGo, Wikimedia, Ecosia, Pexels, Pixabay)." },
+            "parameters": [
+                { "name": "query", "description": { "zh": "搜索关键词", "en": "Search keywords." }, "type": "string", "required": true },
+                { "name": "engine", "description": { "zh": "图片引擎：bing / duckduckgo / wikimedia / ecosia / pexels / pixabay", "en": "Image engine: bing / duckduckgo / wikimedia / ecosia / pexels / pixabay." }, "type": "string", "required": false }
+            ]
+        },
+        {
+            "name": "web_fetch",
+            "description": { "zh": "读取一个网页的正文。Deep Research 用它深入阅读搜索结果。", "en": "Read the readable text of a webpage URL. Deep Research uses it to deep-read search results." },
+            "parameters": [
+                { "name": "url", "description": { "zh": "要读取的网页 URL", "en": "Webpage URL to read." }, "type": "string", "required": true }
+            ]
+        },
+        {
+            "name": "deep_search",
+            "description": { "zh": "深度搜索：对主查询和每个子查询并行搜索并合并去重，用于 Deep Research 的研究计划。", "en": "Deep search: searches the main query and each sub-query in parallel, then merges and dedupes. Use for a Deep Research plan step." },
+            "parameters": [
+                { "name": "query", "description": { "zh": "主查询", "en": "Main query." }, "type": "string", "required": true },
+                { "name": "sub_queries", "description": { "zh": "子查询列表", "en": "Sub-query list." }, "type": "array", "required": false },
+                { "name": "max_results", "description": { "zh": "返回结果数", "en": "Number of results to return." }, "type": "number", "required": false },
+                { "name": "provider", "description": { "zh": "搜索引擎", "en": "Search provider." }, "type": "string", "required": false }
+            ]
+        },
+        {
+            "name": "web_search_status",
+            "description": { "zh": "查看网络搜索的当前配置：默认搜索引擎、已配置 API Key 的服务商（只显示是否配置，不显示 Key）、缓存状态。", "en": "Show the current web search setup: default provider, which providers have an API key configured (yes/no only, never the key itself), and cache state." },
+            "parameters": []
+        }
+    ]
+}*/
+
+import { loadWebSearchConfig, configuredKeyedProviders, providerInfo, type WebSearchConfig } from "../config";
+import { defaultSearchRuntime, deepSearch, renderWebSearch, searchImages, searchScholar, searchWeb, webFetch, type SearchContext } from "../search";
+
+async function context(): Promise<SearchContext> {
+  const config: WebSearchConfig = await loadWebSearchConfig({
+    configDir: ToolPkg.getConfigDir(),
+    files: Tools.Files,
+  });
+  return { config, runtime: defaultSearchRuntime(), getEnv: (name: string) => getEnv(name) };
+}
+
+async function wrap<TParams>(handler: (params: TParams) => Promise<unknown>, params: TParams): Promise<void> {
+  try {
+    complete(await handler(params));
+  } catch (error) {
+    complete({ success: false, message: error instanceof Error ? error.message : String(error) });
+  }
+}
+
+interface SearchParams {
+  query: string;
+  max_results?: number;
+  provider?: string;
+  freshness?: "day" | "week" | "month" | "year";
+}
+
+async function webSearch(params: SearchParams): Promise<unknown> {
+  const ctx = await context();
+  const text = await renderWebSearch({ query: params.query, maxResults: params.max_results, provider: params.provider, freshness: params.freshness }, ctx);
+  return { success: true, results: text };
+}
+
+async function combinedSearch(params: { query: string; platforms?: string; max_results?: number }): Promise<unknown> {
+  const ctx = await context();
+  const platforms = (params.platforms ?? "bing,baidu,sogou,quark").split(",").map((p) => p.trim().toLowerCase()).filter(Boolean);
+  const sections: string[] = [];
+  for (const platform of platforms) {
+    sections.push(await renderWebSearch({ query: params.query, maxResults: params.max_results, provider: platform }, ctx));
+  }
+  return { success: true, results: sections.join("\n\n") };
+}
+
+async function engineSearch(engine: string, params: SearchParams): Promise<unknown> {
+  const ctx = await context();
+  const text = await renderWebSearch({ query: params.query, maxResults: params.max_results, provider: engine, freshness: params.freshness }, ctx);
+  return { success: true, results: text };
+}
+
+async function imageSearch(params: { query: string; engine?: string }): Promise<unknown> {
+  const ctx = await context();
+  return { success: true, results: await searchImages(params, ctx) };
+}
+
+async function fetchPage(params: { url: string }): Promise<unknown> {
+  const ctx = await context();
+  return { success: true, results: await webFetch(params.url, ctx) };
+}
+
+async function deepSearchTool(params: { query: string; sub_queries?: string[]; max_results?: number; provider?: string }): Promise<unknown> {
+  const ctx = await context();
+  return { success: true, results: await deepSearch({ query: params.query, subQueries: params.sub_queries, maxResults: params.max_results, provider: params.provider }, ctx) };
+}
+
+async function scholarSearch(params: { query: string; max_results?: number }): Promise<unknown> {
+  const ctx = await context();
+  return { success: true, results: await searchScholar(params, ctx) };
+}
+
+async function status(): Promise<unknown> {
+  const ctx = await context();
+  const keyed = configuredKeyedProviders(ctx.config, ctx.getEnv);
+  const providerLabel = ctx.config.provider === "auto" ? "auto" : providerInfo(ctx.config.provider)?.label ?? ctx.config.provider;
+  const lines = [
+    `Web search provider: ${providerLabel}`,
+    `Keyed providers with a key configured: ${keyed.length > 0 ? keyed.map((id) => providerInfo(id)?.label ?? id).join(", ") : "none (keyless engines will be used)"}`,
+    `Keyless fallback order: ${ctx.config.fallbackOrder.join(", ")}`,
+    `Default results: ${ctx.config.maxResults}, timeout: ${ctx.config.timeoutMs}ms, safe search: ${ctx.config.safeSearch}, region: ${ctx.config.region || "default"}, language: ${ctx.config.language || "default"}`,
+    `Cache: ${ctx.config.cacheEnabled ? `on (${Math.round(ctx.config.cacheTtlMs / 60000)} min)` : "off"}, Deep Research: ${ctx.config.deepResearchEnabled ? "on" : "off"}`,
+    "Add an API key in Web Search settings (Tavily, Brave, Serper, and more) to use the keyed providers.",
+  ];
+  return { success: true, results: lines.join("\n") };
+}
+
+exports.web_search = (params: SearchParams) => wrap(webSearch, params);
+exports.search = (params: SearchParams) => wrap(webSearch, params);
+exports.combined_search = (params: { query: string; platforms?: string; max_results?: number }) => wrap(combinedSearch, params);
+exports.search_duckduckgo = (params: SearchParams) => wrap((p: SearchParams) => engineSearch("duckduckgo", p), params);
+exports.search_bing = (params: SearchParams) => wrap((p: SearchParams) => engineSearch("bing", p), params);
+exports.search_baidu = (params: SearchParams) => wrap((p: SearchParams) => engineSearch("baidu", p), params);
+exports.search_sogou = (params: SearchParams) => wrap((p: SearchParams) => engineSearch("sogou", p), params);
+exports.search_quark = (params: SearchParams) => wrap((p: SearchParams) => engineSearch("quark", p), params);
+exports.search_brave = (params: SearchParams) => wrap((p: SearchParams) => engineSearch("brave", p), params);
+exports.search_google = (params: SearchParams) => wrap((p: SearchParams) => engineSearch("google", p), params);
+exports.search_scholar = (params: { query: string; max_results?: number }) => wrap(scholarSearch, params);
+exports.search_images = (params: { query: string; engine?: string }) => wrap(imageSearch, params);
+exports.web_fetch = (params: { url: string }) => wrap(fetchPage, params);
+exports.deep_search = (params: { query: string; sub_queries?: string[]; max_results?: number; provider?: string }) => wrap(deepSearchTool, params);
+exports.web_search_status = () => wrap(status, undefined as never);
