@@ -215,6 +215,9 @@ jobs:
   #   keyless + DeepL keyed with fallback, Markdown/SRT preservation),
   #   App Updates 11/11 (talon silent self-updates: release parsing,
   #   arm64 asset pick, no-release commit fallback, download/install).
+  # - Extended File Tools node tests (Dec 10, 2026): 13/13 (Operit 1
+  #   parity: all eight tools, environment android/linux/repo:<id>,
+  #   cross-environment copy, Linux open/share limits).
   # - Voice Studio node tests (Dec 10, 2026): 35/35 (cloud TTS,
   #   audiobooks, stem separation).
   # - cargo test -p operit-util --lib as a Rust smoke test, plus the
@@ -330,6 +333,9 @@ jobs:
       - name: App Updates node tests
         working-directory: plugins/packages/buildin/app_updates
         run: node --test tests-dist/tests/app_updates.test.js
+      - name: Extended File Tools node tests
+        working-directory: plugins/packages/buildin/extended_file_tools
+        run: node --test tests-dist/extended_file_tools/tests/extended_file_tools.test.js
       - name: Voice Studio node tests
         working-directory: plugins/packages/buildin/voice_studio
         run: node --test tests-dist/tests/voice_studio.test.js tests-dist/tests/voice_studio_tools.test.js
