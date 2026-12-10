@@ -587,12 +587,13 @@ impl ToolRuntimeSupport for RuntimeToolSupport {
                         displayName: tool.name.clone(),
                         description: tool.description,
                     };
-                    if builtinTools.insert(tool.name.clone(), entry).is_some() {
-                        return Err(format!(
-                            "Duplicate builtin tool catalog entry: {}",
-                            tool.name
-                        ));
+                    // A prompt listing overlap must never fail character card
+                    // initialization. Keep the first entry for a name and skip
+                    // later duplicates, so one bad listing cannot brick Memory.
+                    if builtinTools.contains_key(&tool.name) {
+                        continue;
                     }
+                    builtinTools.insert(tool.name.clone(), entry);
                 }
             }
             let packages = manager

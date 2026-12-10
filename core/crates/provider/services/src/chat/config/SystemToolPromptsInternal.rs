@@ -783,7 +783,7 @@ fn internalToolCategoriesEnSource() -> Vec<SystemToolPromptCategory> {
                     "",
                 ),
                 tool(
-                    "move_file",
+                    "extended_file_tools:move_file",
                     "Move or rename a file/directory.",
                     "",
                     vec![
@@ -795,7 +795,7 @@ fn internalToolCategoriesEnSource() -> Vec<SystemToolPromptCategory> {
                     "",
                 ),
                 tool(
-                    "copy_file",
+                    "extended_file_tools:copy_file",
                     "Copy a file/directory (supports cross-environment copy).",
                     "",
                     vec![
@@ -809,7 +809,7 @@ fn internalToolCategoriesEnSource() -> Vec<SystemToolPromptCategory> {
                     "",
                 ),
                 tool(
-                    "file_info",
+                    "extended_file_tools:file_info",
                     "Get file/directory info.",
                     "",
                     vec![
@@ -2096,7 +2096,7 @@ fn internalToolCategoriesCnSource() -> Vec<SystemToolPromptCategory> {
                     "",
                 ),
                 tool(
-                    "move_file",
+                    "extended_file_tools:move_file",
                     "移动或重命名文件/目录。",
                     "",
                     vec![
@@ -2108,7 +2108,7 @@ fn internalToolCategoriesCnSource() -> Vec<SystemToolPromptCategory> {
                     "",
                 ),
                 tool(
-                    "copy_file",
+                    "extended_file_tools:copy_file",
                     "复制文件/目录（支持跨环境复制）。",
                     "",
                     vec![
@@ -2122,7 +2122,7 @@ fn internalToolCategoriesCnSource() -> Vec<SystemToolPromptCategory> {
                     "",
                 ),
                 tool(
-                    "file_info",
+                    "extended_file_tools:file_info",
                     "获取文件/目录信息。",
                     "",
                     vec![
