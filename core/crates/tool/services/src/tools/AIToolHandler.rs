@@ -28,7 +28,7 @@ use operit_tools::tools::mcp::MCPToolExecutor::MCPToolExecutor;
 use operit_tools::tools::packTool::RuntimePackageManager::RuntimePackageManager;
 use operit_tools::tools::AIToolHook::{AIToolHook, AIToolHookDecision};
 use operit_tools::tools::PackageToolExecutor::PackageToolExecutor;
-use operit_tools::tools::ToolPermissionSystem::{AiPermissionMode, ToolPermissionSystem};
+use operit_tools::tools::ToolPermissionSystem::{AiPermissionMode, ToolPermission, ToolPermissionSystem};
 use operit_tools::tools::ToolRegistration::registerAllTools;
 use operit_tools::tools::ToolResultDataClasses::{stringResultData, ToolResultData};
 use operit_tools::ConversationMarkupManager::ToolResult;
@@ -848,6 +848,24 @@ impl AIToolHandler {
                 result: stringResultData(""),
                 error: Some(error.to_string()),
             })?;
+        // Per-tool overrides take precedence over the global mode and are
+        // enforced here, in the single execution preflight every AI tool
+        // call passes through. Forbid never reaches the executor or the
+        // approval requester; Allow skips the global approval prompt but
+        // still respects the workspace file boundary; Ask always asks.
+        if let Some(overridePermission) = permissionSystem
+            .toolPermissionOverride(&tool.name)
+            .map_err(|error| ToolResult {
+                toolName: tool.name.clone(),
+                success: false,
+                result: stringResultData(""),
+                error: Some(error.to_string()),
+            })?
+        {
+            return self
+                .executePerToolOverrideAsync(tool, accessSpec, overridePermission, chatId)
+                .await;
+        }
         let context = self.getContext();
         let workspaceBoundary = Self::checkWorkspaceBoundary(&mode, tool, &accessSpec, Some(&context));
         let policyOverrideReason = match (mode.allowsEffect(accessSpec.effect), workspaceBoundary) {
@@ -925,6 +943,128 @@ impl AIToolHandler {
         }
 
         Ok(accessSpec)
+    }
+
+    /// Enforces one per-tool override, bypassing the global mode entirely.
+    /// Forbid fails before the executor or the approval requester is
+    /// reached. Allow runs without the global approval prompt but still
+    /// enforces the workspace file boundary for the actual mode. Ask
+    /// always goes through the interactive approval requester.
+    async fn executePerToolOverrideAsync(
+        &self,
+        tool: &AITool,
+        accessSpec: ToolAccessSpec,
+        overridePermission: ToolPermission,
+        chatId: Option<String>,
+    ) -> Result<ToolAccessSpec, ToolResult> {
+        let permissionSystem = self.getToolPermissionSystem();
+        match overridePermission {
+            ToolPermission::Forbid => {
+                let error = format!(
+                    "Tool {} is forbidden by per-tool permission.",
+                    tool.name
+                );
+                self.notifyToolPermissionChecked(tool, false, Some(&error));
+                Err(ToolResult {
+                    toolName: tool.name.clone(),
+                    success: false,
+                    result: stringResultData(""),
+                    error: Some(error),
+                })
+            }
+            ToolPermission::Ask => {
+                let context = self.getContext();
+                let mode = permissionSystem.getAiPermissionMode().map_err(|error| ToolResult {
+                    toolName: tool.name.clone(),
+                    success: false,
+                    result: stringResultData(""),
+                    error: Some(error.to_string()),
+                })?;
+                if let Err(WorkspaceBoundaryError::InvalidRequest(error)) =
+                    Self::checkWorkspaceBoundary(&mode, tool, &accessSpec, Some(&context))
+                {
+                    return Err(ToolResult {
+                        toolName: tool.name.clone(),
+                        success: false,
+                        result: stringResultData(""),
+                        error: Some(error),
+                    });
+                }
+                let approved = permissionSystem
+                    .checkSandboxEscapeApprovalAsync(tool, chatId)
+                    .await
+                    .map_err(|error| ToolResult {
+                        toolName: tool.name.clone(),
+                        success: false,
+                        result: stringResultData(""),
+                        error: Some(error.to_string()),
+                    })?;
+                if !approved {
+                    let error = "User denied the tool execution.".to_string();
+                    self.notifyToolPermissionChecked(tool, false, Some(&error));
+                    return Err(ToolResult {
+                        toolName: tool.name.clone(),
+                        success: false,
+                        result: stringResultData(""),
+                        error: Some(error),
+                    });
+                }
+                self.notifyToolPermissionChecked(
+                    tool,
+                    true,
+                    Some("Per-tool permission Ask approved this tool execution."),
+                );
+                Ok(accessSpec)
+            }
+            ToolPermission::Allow => {
+                let context = self.getContext();
+                let mode = permissionSystem.getAiPermissionMode().map_err(|error| ToolResult {
+                    toolName: tool.name.clone(),
+                    success: false,
+                    result: stringResultData(""),
+                    error: Some(error.to_string()),
+                })?;
+                match Self::checkWorkspaceBoundary(&mode, tool, &accessSpec, Some(&context)) {
+                    Err(WorkspaceBoundaryError::InvalidRequest(error)) => Err(ToolResult {
+                        toolName: tool.name.clone(),
+                        success: false,
+                        result: stringResultData(""),
+                        error: Some(error),
+                    }),
+                    Err(WorkspaceBoundaryError::RequiresApproval(reason)) => {
+                        let approved = permissionSystem
+                            .checkSandboxEscapeApprovalAsync(tool, chatId)
+                            .await
+                            .map_err(|error| ToolResult {
+                                toolName: tool.name.clone(),
+                                success: false,
+                                result: stringResultData(""),
+                                error: Some(error.to_string()),
+                            })?;
+                        if !approved {
+                            let error = "User denied the tool execution.".to_string();
+                            self.notifyToolPermissionChecked(tool, false, Some(&error));
+                            return Err(ToolResult {
+                                toolName: tool.name.clone(),
+                                success: false,
+                                result: stringResultData(""),
+                                error: Some(error),
+                            });
+                        }
+                        self.notifyToolPermissionChecked(tool, true, Some(&reason));
+                        Ok(accessSpec)
+                    }
+                    Ok(()) => {
+                        self.notifyToolPermissionChecked(
+                            tool,
+                            true,
+                            Some("Per-tool permission Allow approved this tool execution."),
+                        );
+                        Ok(accessSpec)
+                    }
+                }
+            }
+        }
     }
 
     /// Restricts file writes to the current workspace in workspace-scoped modes.
@@ -3612,6 +3752,62 @@ mod tests {
         assert_eq!(hooks.take(), ["requested", "intercept", "started", "result", "finished"]);
         assert_eq!(probe.calls.load(Ordering::SeqCst), 2);
         assert_eq!(probe.accessCalls.load(Ordering::SeqCst), 2);
+        assert_eq!(approvals.load(Ordering::SeqCst), 1);
+    }
+
+    /// Per-tool overrides are enforced in the execution preflight, ahead of
+    /// the global mode: Forbid blocks without asking, Allow runs a WRITE
+    /// tool in ReadOnly mode without asking, and Ask asks even in Full mode.
+    #[tokio::test]
+    async fn per_tool_overrides_are_enforced_in_the_execution_preflight() {
+        use crate::tools::ToolPermissionSystem::ToolPermission;
+        let mut fixture = PipelineFixture::new();
+        let probe = Arc::new(SharedProbe::default());
+        fixture.handler.registerSharedTool("pipeline_probe".into(), probe.clone(), ToolRegistrationVisibility::PUBLIC);
+        let approvals = Arc::new(AtomicUsize::new(0));
+        let approvalsInCallback = approvals.clone();
+        fixture.handler.getToolPermissionSystem().setAsyncPermissionRequester(move |_, _, _| {
+            approvalsInCallback.fetch_add(1, Ordering::SeqCst);
+            async { crate::tools::ToolPermissionSystem::PermissionRequestResult::DENY }
+        });
+        let permissions = fixture.handler.getToolPermissionSystem();
+        let request = probeRequest(json!({}));
+        let tool_call = ToolCall {
+            name: request.qualified_tool_name(),
+            parameters: request.parameters.clone(),
+        };
+
+        // Forbid in Full mode: blocked, executor never runs, no approval asked.
+        permissions.saveAiPermissionMode(AiPermissionMode::Full).unwrap();
+        permissions.setToolPermission("pipeline_probe".into(), ToolPermission::Forbid).unwrap();
+        let denied = fixture.handler.executeToolInvocation(&tool_call, ToolExecutionPolicy::Ai).await.unwrap();
+        assert!(!denied[0].success);
+        assert_eq!(denied[0].error.as_deref(), Some("Tool pipeline_probe is forbidden by per-tool permission."));
+        assert_eq!(probe.calls.load(Ordering::SeqCst), 0);
+        assert_eq!(approvals.load(Ordering::SeqCst), 0);
+
+        // Allow in ReadOnly mode: a WRITE tool runs without any approval prompt.
+        permissions.saveAiPermissionMode(AiPermissionMode::ReadOnly).unwrap();
+        permissions.setToolPermission("pipeline_probe".into(), ToolPermission::Allow).unwrap();
+        let allowed = fixture.handler.executeToolInvocation(&tool_call, ToolExecutionPolicy::Ai).await.unwrap();
+        assert!(allowed[0].success, "{:?}", allowed[0].error);
+        assert_eq!(probe.calls.load(Ordering::SeqCst), 1);
+        assert_eq!(approvals.load(Ordering::SeqCst), 0);
+
+        // Ask in Full mode: the approval requester is consulted and DENY blocks.
+        permissions.saveAiPermissionMode(AiPermissionMode::Full).unwrap();
+        permissions.setToolPermission("pipeline_probe".into(), ToolPermission::Ask).unwrap();
+        let asked = fixture.handler.executeToolInvocation(&tool_call, ToolExecutionPolicy::Ai).await.unwrap();
+        assert!(!asked[0].success);
+        assert_eq!(asked[0].error.as_deref(), Some("User denied the tool execution."));
+        assert_eq!(probe.calls.load(Ordering::SeqCst), 1);
+        assert_eq!(approvals.load(Ordering::SeqCst), 1);
+
+        // No override: Full mode runs without asking, as before.
+        permissions.resetToolPermission("pipeline_probe".into()).unwrap();
+        let plain = fixture.handler.executeToolInvocation(&tool_call, ToolExecutionPolicy::Ai).await.unwrap();
+        assert!(plain[0].success, "{:?}", plain[0].error);
+        assert_eq!(probe.calls.load(Ordering::SeqCst), 2);
         assert_eq!(approvals.load(Ordering::SeqCst), 1);
     }
 

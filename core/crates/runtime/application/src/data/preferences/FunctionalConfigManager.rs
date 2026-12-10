@@ -333,6 +333,22 @@ impl FunctionalConfigManager {
         })
     }
 
+    /// Reads every effective model binding at once, resolving follow-chat
+    /// links, so the Functional Config screen loads all eleven functions
+    /// in one call instead of one call per function.
+    pub fn getFunctionModelBindings(
+        &self,
+    ) -> Result<HashMap<FunctionType, FunctionModelBinding>, FunctionalConfigError> {
+        let binding = self.functionModelBindingFlow()?.first()?;
+        Ok(Self::functionTypeValues()
+            .into_iter()
+            .filter_map(|functionType| {
+                Self::resolveBinding(&binding, &functionType)
+                    .map(|resolved| (functionType, resolved))
+            })
+            .collect())
+    }
+
     /// Assigns one runtime function to the specified provider and model.
     pub fn setModelForFunction(
         &self,
@@ -1005,6 +1021,48 @@ mod tests {
         assert_eq!(resolved.providerId, "chat-provider");
         assert_eq!(resolved.modelId, "chat-model");
         assert!(!resolved.followsChat);
+    }
+
+    #[test]
+    fn get_function_model_bindings_resolves_follow_chat_for_every_function() {
+        let fixture = ConfigFixture::new();
+        let manager = &fixture.manager;
+        manager
+            .functionalConfigDataStore
+            .edit(|preferences| {
+                preferences.set(
+                    &FunctionalConfigManager::FUNCTION_MODEL_BINDING(),
+                    serde_json::json!({
+                        "CHAT": binding("chat-provider", "chat-model", false),
+                        "MEMORY": binding("memory-provider", "memory-model", false),
+                        "SUMMARY": binding("chat-provider", "chat-model", true),
+                    }),
+                );
+            })
+            .unwrap();
+
+        let bindings = manager.getFunctionModelBindings().unwrap();
+        assert_eq!(bindings.len(), FunctionalConfigManager::functionTypeValues().len());
+        assert_eq!(
+            bindings[&FunctionType::MEMORY],
+            binding("memory-provider", "memory-model", false)
+        );
+        // SUMMARY follows chat, so its effective binding is the chat binding.
+        assert_eq!(
+            bindings[&FunctionType::SUMMARY],
+            binding("chat-provider", "chat-model", false)
+        );
+        assert_eq!(
+            bindings[&FunctionType::TITLE_GENERATION],
+            bindings[&FunctionType::CHAT],
+            "TITLE_GENERATION defaults to following chat"
+        );
+        assert_eq!(
+            manager
+                .getModelBindingForFunction(FunctionType::SUMMARY)
+                .unwrap(),
+            bindings[&FunctionType::SUMMARY]
+        );
     }
 
     #[test]

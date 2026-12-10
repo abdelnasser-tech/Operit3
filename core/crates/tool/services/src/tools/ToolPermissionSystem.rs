@@ -5,11 +5,44 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
+use operit_plugin_sdk::js_sdk::tool_types::BuiltinToolName;
 use operit_store::PreferencesDataStore::{
     stringPreferencesKey, PreferencesDataStore, PreferencesDataStoreError,
 };
 
 use operit_tools::ToolExecutionManager::{AITool, ToolEffect};
+
+/// Per-tool permission override. It takes precedence over the global
+/// [`AiPermissionMode`]: `Allow` runs the tool without the global approval
+/// prompt, `Ask` always asks first, and `Forbid` blocks the tool outright.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ToolPermission {
+    Allow,
+    Ask,
+    Forbid,
+}
+
+impl ToolPermission {
+    /// Parses a stored per-tool permission, accepting the serialized form
+    /// (`Allow`) and the upper-case form (`ALLOW`).
+    pub fn fromString(value: &str) -> Option<Self> {
+        match value {
+            "Allow" | "ALLOW" | "allow" => Some(Self::Allow),
+            "Ask" | "ASK" | "ask" => Some(Self::Ask),
+            "Forbid" | "FORBID" | "forbid" => Some(Self::Forbid),
+            _ => None,
+        }
+    }
+
+    /// Returns the serialized form stored in preferences.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Allow => "Allow",
+            Self::Ask => "Ask",
+            Self::Forbid => "Forbid",
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AiPermissionMode {
@@ -103,6 +136,129 @@ impl ToolPermissionSystem {
     #[allow(non_snake_case)]
     fn AI_PERMISSION_MODE() -> operit_store::PreferencesDataStore::PreferencesKey {
         stringPreferencesKey("ai_permission_mode")
+    }
+
+    /// Returns the preferences key used for per-tool permission overrides.
+    #[allow(non_snake_case)]
+    fn TOOL_PERMISSION_OVERRIDES() -> operit_store::PreferencesDataStore::PreferencesKey {
+        stringPreferencesKey("tool_permission_overrides")
+    }
+
+    /// Lists every built-in tool name, in canonical registration order.
+    /// Package and MCP tools are not registered here; their overrides are
+    /// still stored and enforced by name through
+    /// [`Self::getToolPermissionOverrides`].
+    pub fn listBuiltinToolNames(&self) -> Vec<String> {
+        BuiltinToolName::ALL
+            .iter()
+            .map(|tool| tool.as_str().to_string())
+            .collect()
+    }
+
+    /// Reads the stored per-tool overrides, skipping malformed entries
+    /// instead of failing the whole map, so one bad entry never hides the
+    /// rest of the user's per-tool policy.
+    pub fn getToolPermissionOverrides(
+        &self,
+    ) -> Result<BTreeMap<String, ToolPermission>, PreferencesDataStoreError> {
+        let preferences = self.dataStore.data()?;
+        Ok(Self::parseToolPermissionOverrides(
+            preferences.get(&Self::TOOL_PERMISSION_OVERRIDES()),
+        ))
+    }
+
+    /// Returns the stored override for one tool, or `None` when the tool
+    /// has no explicit override and the global mode decides instead.
+    pub(crate) fn toolPermissionOverride(
+        &self,
+        toolName: &str,
+    ) -> Result<Option<ToolPermission>, PreferencesDataStoreError> {
+        Ok(self.getToolPermissionOverrides()?.remove(toolName))
+    }
+
+    /// Returns the effective per-tool permission for one tool: the stored
+    /// override when present, otherwise `Ask`, the neutral default shown
+    /// in settings for tools without an override.
+    pub fn getToolPermission(
+        &self,
+        toolName: String,
+    ) -> Result<ToolPermission, PreferencesDataStoreError> {
+        Ok(self
+            .toolPermissionOverride(&toolName)?
+            .unwrap_or(ToolPermission::Ask))
+    }
+
+    /// Saves one per-tool permission override.
+    pub fn setToolPermission(
+        &self,
+        toolName: String,
+        permission: ToolPermission,
+    ) -> Result<(), PreferencesDataStoreError> {
+        let toolName = toolName.trim().to_string();
+        if toolName.is_empty() {
+            return Err(PreferencesDataStoreError::Message(
+                "tool name must not be blank".to_string(),
+            ));
+        }
+        let mut overrides = self.getToolPermissionOverrides()?;
+        overrides.insert(toolName, permission);
+        self.saveToolPermissionOverrides(overrides)
+    }
+
+    /// Replaces the complete per-tool override map, dropping blank names.
+    pub fn saveToolPermissionOverrides(
+        &self,
+        overrides: BTreeMap<String, ToolPermission>,
+    ) -> Result<(), PreferencesDataStoreError> {
+        let overrides: BTreeMap<String, ToolPermission> = overrides
+            .into_iter()
+            .filter(|(toolName, _)| !toolName.trim().is_empty())
+            .collect();
+        let encoded = serde_json::to_value(&overrides)
+            .map_err(|error| PreferencesDataStoreError::Message(error.to_string()))?;
+        self.dataStore.edit(|preferences| {
+            preferences.set(&Self::TOOL_PERMISSION_OVERRIDES(), encoded);
+        })
+    }
+
+    /// Removes the override for one tool, returning it to global-mode control.
+    pub fn resetToolPermission(
+        &self,
+        toolName: String,
+    ) -> Result<(), PreferencesDataStoreError> {
+        let mut overrides = self.getToolPermissionOverrides()?;
+        overrides.remove(&toolName);
+        self.saveToolPermissionOverrides(overrides)
+    }
+
+    /// Removes every per-tool override, returning all tools to global-mode control.
+    pub fn resetToolPermissionOverrides(&self) -> Result<(), PreferencesDataStoreError> {
+        self.dataStore.edit(|preferences| {
+            preferences.remove(&Self::TOOL_PERMISSION_OVERRIDES());
+        })
+    }
+
+    /// Parses a stored override map leniently: unknown permission values
+    /// and blank tool names are skipped, valid entries are kept.
+    fn parseToolPermissionOverrides(
+        value: Option<&serde_json::Value>,
+    ) -> BTreeMap<String, ToolPermission> {
+        let Some(value) = value else {
+            return BTreeMap::new();
+        };
+        let Ok(raw) = serde_json::from_value::<BTreeMap<String, serde_json::Value>>(value.clone())
+        else {
+            return BTreeMap::new();
+        };
+        raw.into_iter()
+            .filter(|(toolName, _)| !toolName.trim().is_empty())
+            .filter_map(|(toolName, value)| {
+                value
+                    .as_str()
+                    .and_then(ToolPermission::fromString)
+                    .map(|permission| (toolName, permission))
+            })
+            .collect()
     }
 
     /// Registers a human-readable operation description generator for a tool.
@@ -271,5 +427,84 @@ mod owner_tests {
         firstSystem.sessionApprovedTools.lock().unwrap().insert("write_file".into());
         assert!(firstAgain.sessionApprovedTools.lock().unwrap().contains("write_file"));
         assert!(secondSystem.sessionApprovedTools.lock().unwrap().is_empty());
+    }
+
+    /// Per-tool overrides persist across storage owners, default to Ask,
+    /// and survive one malformed entry without losing the rest.
+    #[test]
+    fn per_tool_overrides_round_trip_and_skip_malformed_entries() {
+        let root = std::env::temp_dir().join(format!("operit-per-tool-permissions-{}", uuid::Uuid::new_v4()));
+        let host: Arc<dyn operit_host_api::RuntimeStorageHost> = Arc::new(
+            operit_host_native_storage::NativeRuntimeStorageHost::new(root.join("runtime"), root.join("workspaces")),
+        );
+        let system = ToolPermissionSystem::withStorage(host.clone());
+        assert_eq!(system.getToolPermission("write_file".into()).unwrap(), ToolPermission::Ask);
+        assert!(system.getToolPermissionOverrides().unwrap().is_empty());
+
+        system.setToolPermission("write_file".into(), ToolPermission::Forbid).unwrap();
+        system.setToolPermission("read_file".into(), ToolPermission::Allow).unwrap();
+        system.setToolPermission("clock_probe:get_current_date".into(), ToolPermission::Ask).unwrap();
+        assert!(system.setToolPermission("   ".into(), ToolPermission::Allow).is_err());
+        let overrides = system.getToolPermissionOverrides().unwrap();
+        assert_eq!(overrides.len(), 3);
+        assert_eq!(overrides["write_file"], ToolPermission::Forbid);
+        assert_eq!(overrides["read_file"], ToolPermission::Allow);
+        assert_eq!(system.getToolPermission("write_file".into()).unwrap(), ToolPermission::Forbid);
+
+        // A fresh storage host over the same directory reads the same policy.
+        let cold_host: Arc<dyn operit_host_api::RuntimeStorageHost> = Arc::new(
+            operit_host_native_storage::NativeRuntimeStorageHost::new(root.join("runtime"), root.join("workspaces")),
+        );
+        let cold = ToolPermissionSystem::withStorage(cold_host);
+        assert_eq!(cold.getToolPermissionOverrides().unwrap(), overrides);
+
+        // One malformed entry must not hide the valid overrides.
+        system.dataStore.edit(|preferences| {
+            preferences.set(&ToolPermissionSystem::TOOL_PERMISSION_OVERRIDES(), serde_json::json!({
+                "write_file": "Forbid",
+                "bogus_tool": "Maybe",
+                "": "Allow",
+                "read_file": 42,
+            }));
+        }).unwrap();
+        let lenient = system.getToolPermissionOverrides().unwrap();
+        assert_eq!(lenient.len(), 1);
+        assert_eq!(lenient["write_file"], ToolPermission::Forbid);
+
+        system.resetToolPermission("write_file".into()).unwrap();
+        assert_eq!(system.getToolPermission("write_file".into()).unwrap(), ToolPermission::Ask);
+        system.resetToolPermissionOverrides().unwrap();
+        assert!(system.getToolPermissionOverrides().unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The built-in tool list is the canonical registry: non-empty, unique,
+    /// and covering the file, terminal, and package tools settings lists.
+    #[test]
+    fn builtin_tool_names_cover_the_registered_tools() {
+        let root = std::env::temp_dir().join(format!("operit-per-tool-names-{}", uuid::Uuid::new_v4()));
+        let host: Arc<dyn operit_host_api::RuntimeStorageHost> = Arc::new(
+            operit_host_native_storage::NativeRuntimeStorageHost::new(root.join("runtime"), root.join("workspaces")),
+        );
+        let names = ToolPermissionSystem::withStorage(host).listBuiltinToolNames();
+        assert!(!names.is_empty());
+        let unique: BTreeSet<&str> = names.iter().map(String::as_str).collect();
+        assert_eq!(unique.len(), names.len());
+        for expected in ["write_file", "read_file", "execute_cli_command", "use_package", "grep_code"] {
+            assert!(names.iter().any(|name| name == expected), "{expected} missing from {names:?}");
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Parses every accepted spelling of a per-tool permission.
+    #[test]
+    fn tool_permission_parses_serialized_and_uppercase_forms() {
+        assert_eq!(ToolPermission::fromString("Allow"), Some(ToolPermission::Allow));
+        assert_eq!(ToolPermission::fromString("ASK"), Some(ToolPermission::Ask));
+        assert_eq!(ToolPermission::fromString("forbid"), Some(ToolPermission::Forbid));
+        assert_eq!(ToolPermission::fromString("Maybe"), None);
+        assert_eq!(ToolPermission::Allow.name(), "Allow");
+        assert_eq!(ToolPermission::Ask.name(), "Ask");
+        assert_eq!(ToolPermission::Forbid.name(), "Forbid");
     }
 }

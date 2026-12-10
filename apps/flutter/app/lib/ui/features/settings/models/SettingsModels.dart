@@ -27,6 +27,7 @@ List<(String, List<SettingsCategory>)> settingsListGroups(
       l10n.settingsCategoryGroupAssistant,
       const <SettingsCategory>[
         SettingsCategory.model,
+        SettingsCategory.functionalConfig,
         SettingsCategory.localModels,
         SettingsCategory.usage,
         SettingsCategory.tagMarket,
@@ -37,6 +38,7 @@ List<(String, List<SettingsCategory>)> settingsListGroups(
       l10n.settingsCategoryGroupWorkspace,
       const <SettingsCategory>[
         SettingsCategory.tools,
+        SettingsCategory.toolPermissions,
         SettingsCategory.workspace,
       ],
     ),
@@ -84,12 +86,14 @@ List<SettingsSearchMatch> searchSettingsCategories(
 enum SettingsCategory {
   profile,
   model,
+  functionalConfig,
   localModels,
   usage,
   tagMarket,
   githubAccount,
   tts,
   tools,
+  toolPermissions,
   workspace,
   globalBehavior,
   appearance,
@@ -129,6 +133,12 @@ class SettingsCategorySpec {
         description: l10n.settingsCategoryModelDescription,
         icon: Icons.smart_toy_outlined,
       ),
+      SettingsCategory.functionalConfig => SettingsCategorySpec(
+        title: l10n.settingsModelFunctionMappingsSection,
+        subtitle: l10n.settingsModelFunctionMappingsDescription,
+        description: l10n.settingsModelFunctionMappingsDescription,
+        icon: Icons.functions_outlined,
+      ),
       SettingsCategory.localModels => SettingsCategorySpec(
         title: l10n.settingsCategoryLocalModelsTitle,
         subtitle: l10n.settingsCategoryLocalModelsSubtitle,
@@ -164,6 +174,13 @@ class SettingsCategorySpec {
         subtitle: l10n.settingsCategoryToolsSubtitle,
         description: l10n.settingsCategoryToolsDescription,
         icon: Icons.admin_panel_settings_outlined,
+      ),
+      SettingsCategory.toolPermissions => const SettingsCategorySpec(
+        title: 'Tool permissions',
+        subtitle: 'Per-tool Allow, Ask, or Forbid',
+        description:
+            'Control each tool individually. Forbid blocks it, Ask always asks first, Allow skips the global approval prompt.',
+        icon: Icons.rule_outlined,
       ),
       SettingsCategory.workspace => SettingsCategorySpec(
         title: l10n.settingsCategoryWorkspaceTitle,

@@ -42,6 +42,50 @@ impl StreamingHost {
             chunk(vec![*byte]);
         }
     }
+
+    /// Runs the canned POST response synchronously. The synchronous
+    /// stream host cannot await the async trait method, and this body
+    /// performs no asynchronous work.
+    fn executeHttpRequestSync(&self, request: HttpRequestData) -> HostResult<HttpResponseData> {
+        // A buffered GET would block forever with an actual SSE server.
+        assert_eq!(
+            request.method, "POST",
+            "legacy SSE GET must use a live byte stream"
+        );
+        assert_eq!(request.url, "https://test.invalid/message?sessionId=one");
+        let payload: Value = serde_json::from_slice(&request.body).unwrap();
+        self.requests.lock().unwrap().push(request.clone());
+        std::thread::sleep(self.postDelay);
+        let id = payload.get("id");
+        if let Some(id) =
+            id.filter(|_| !(self.holdToolResponses && payload["method"] == "tools/call"))
+        {
+            let response = match payload["method"].as_str().unwrap() {
+                "initialize" => json!({"jsonrpc": "2.0", "id": id,
+                    "result": {"protocolVersion": "2024-11-05", "capabilities": {},
+                        "serverInfo": {"name": "fixture", "version": "1"}}}),
+                "tools/list" => json!({"jsonrpc": "2.0", "id": id,
+                    "result": {"tools": [{"name": "echo", "inputSchema": {"type": "object"}}]}}),
+                "tools/call" if payload["params"]["name"] == "echo" => {
+                    json!({"jsonrpc": "2.0", "id": id,
+                    "result": {"content": [{"type": "text", "text": "实时读取正常"}]}})
+                }
+                _ => {
+                    json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": "unknown tool"}})
+                }
+            };
+            // Interleave server notifications with the matching response.
+            self.emit(json!({"jsonrpc": "2.0", "method": "notifications/message", "params": {}}));
+            self.emit(response);
+        }
+        Ok(HttpResponseData {
+            finalUrl: request.url,
+            statusCode: 202,
+            statusMessage: "Accepted".to_string(),
+            headers: Vec::new(),
+            body: Vec::new(),
+        })
+    }
 }
 
 impl HttpStreamHost for StreamingHost {
@@ -64,7 +108,7 @@ impl HttpStreamHost for StreamingHost {
         onClosed: HttpStreamClosedCallback,
     ) -> HostResult<()> {
         if request.method == "POST" {
-            let response = self.executeHttpRequest(request)?;
+            let response = self.executeHttpRequestSync(request)?;
             head(HttpResponseHead {
                 finalUrl: response.finalUrl,
                 statusCode: response.statusCode,
@@ -113,45 +157,9 @@ impl HttpHost for StreamingHost {
     }
 
     async fn executeHttpRequest(&self, request: HttpRequestData) -> HostResult<HttpResponseData> {
-        // A buffered GET would block forever with an actual SSE server.
-        assert_eq!(
-            request.method, "POST",
-            "legacy SSE GET must use a live byte stream"
-        );
-        assert_eq!(request.url, "https://test.invalid/message?sessionId=one");
-        let payload: Value = serde_json::from_slice(&request.body).unwrap();
-        self.requests.lock().unwrap().push(request.clone());
-        std::thread::sleep(self.postDelay);
-        let id = payload.get("id");
-        if let Some(id) =
-            id.filter(|_| !(self.holdToolResponses && payload["method"] == "tools/call"))
-        {
-            let response = match payload["method"].as_str().unwrap() {
-                "initialize" => json!({"jsonrpc": "2.0", "id": id,
-                    "result": {"protocolVersion": "2024-11-05", "capabilities": {},
-                        "serverInfo": {"name": "fixture", "version": "1"}}}),
-                "tools/list" => json!({"jsonrpc": "2.0", "id": id,
-                    "result": {"tools": [{"name": "echo", "inputSchema": {"type": "object"}}]}}),
-                "tools/call" if payload["params"]["name"] == "echo" => {
-                    json!({"jsonrpc": "2.0", "id": id,
-                    "result": {"content": [{"type": "text", "text": "实时读取正常"}]}})
-                }
-                _ => {
-                    json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": "unknown tool"}})
-                }
-            };
-            // Interleave server notifications with the matching response.
-            self.emit(json!({"jsonrpc": "2.0", "method": "notifications/message", "params": {}}));
-            self.emit(response);
-        }
-        Ok(HttpResponseData {
-            finalUrl: request.url,
-            statusCode: 202,
-            statusMessage: "Accepted".to_string(),
-            headers: Vec::new(),
-            body: Vec::new(),
-        })
+        self.executeHttpRequestSync(request)
     }
+
 
     fn downloadFiles(
         &self,

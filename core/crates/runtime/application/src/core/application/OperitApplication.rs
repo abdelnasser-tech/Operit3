@@ -841,6 +841,31 @@ impl OperitApplication {
         }
     }
 
+    /// Tests the model actually bound to one runtime function, resolving
+    /// follow-chat links first. This is the Functional Config live test:
+    /// it calls the bound provider/model through the same connection
+    /// tester as the model settings test, it does not merely check that
+    /// a binding is stored.
+    pub fn test_function_model_connection(
+        &self,
+        function_type: operit_model::FunctionType::FunctionType,
+    ) -> impl std::future::Future<Output = Result<ModelConnectionTestReport, String>> + 'static
+    {
+        let runtime = self.providerRuntimeContext.clone();
+        let models = self.toolPkgProviderAuthService.modelConfig();
+        let storage = self.hostManager.runtimeStorageHost.clone();
+        async move {
+            let storage = storage.ok_or_else(|| "Functional Config test requires runtime storage".to_string())?;
+            let binding = crate::data::preferences::FunctionalConfigManager::FunctionalConfigManager::withStorage(storage)
+                .getModelBindingForFunction(function_type)
+                .map_err(|error| error.to_string())?;
+            models
+                .testModelConnection(&binding.providerId, &binding.modelId, runtime)
+                .await
+                .map_err(|error| error.to_string())
+        }
+    }
+
     /// Tests one draft credential through this application's provider runtime without saving it.
     pub fn test_provider_api_key(
         &self,

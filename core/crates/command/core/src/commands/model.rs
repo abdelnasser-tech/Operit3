@@ -793,6 +793,33 @@ pub async fn run_model_command(
             ));
             output.setJsonStdout(function_binding_json(&functionType, &binding));
         }
+        "function-test" => {
+            let functionType = parseFunctionType(requiredArg(
+                args,
+                1,
+                "usage: operit2 model function-test <function-type>",
+            )?)?;
+            let binding = command
+                .functionalManager()
+                .getModelBindingForFunction(functionType.clone())
+                .map_err(|error| error.to_string())?;
+            let report = application
+                .test_model_connection(binding.providerId.clone(), binding.modelId.clone())
+                .await?;
+            output.push_stdout_line(format!(
+                "{} -> {}:{} test success: {}",
+                functionTypeName(&functionType),
+                binding.providerId,
+                binding.modelId,
+                report.success
+            ));
+            output.setJsonStdout(json!({
+                "functionType": functionTypeName(&functionType),
+                "providerId": binding.providerId,
+                "modelId": binding.modelId,
+                "report": report,
+            }));
+        }
         "function-set" => {
             let functionType = parseFunctionType(requiredArg(
                 args,
@@ -1286,6 +1313,7 @@ fn print_model_usage(output: &mut CoreCommandOutput) {
         "operit2 model thinking <provider-id> <model-id> [off|enabled|minimal|low|medium|high|xhigh|max]",
         "operit2 model function-list",
         "operit2 model function-show <function-type>",
+        "operit2 model function-test <function-type>",
         "operit2 model function-set <function-type> <provider-id> <model-id>",
         "operit2 model function-reset [function-type]",
         "operit2 model function-follow-chat [function-type]",

@@ -160,6 +160,12 @@ pub(crate) fn schema() -> PreferenceMergeSchema {
                 operit_store::PreferenceMerge::PreferenceMergeStore::values(operit_util::RuntimeStorageLayout::PROVIDER_QUOTA_PREFERENCES_PATH, false, |storage, _| ProviderQuotaPreferences::store(storage))
             },
             {
+                // Per-tool Allow / Ask / Forbid overrides. Without this
+                // declaration Core rejects every read with "Undeclared
+                // preference owner", the same crash the model filters had.
+                PreferenceMergeStore::values(operit_util::RuntimeStorageLayout::TOOL_PERMISSIONS_PREFERENCES_PATH, false, |storage, path| operit_store::PreferencesDataStore::PreferencesDataStore::newWithStorage(storage, path))
+            },
+            {
                 // Saved per-provider model filters. Without this declaration
                 // Core rejects every read with "Undeclared preference
                 // owner", which crashed the in-chat model picker.
@@ -374,6 +380,11 @@ mod tests {
             ),
             ("extra_settings.preferences.json", "prompt_tags", json!([])),
             ("pinned_messages.preferences.json", "chat:abc", json!([123])),
+            (
+                "tool_permissions.preferences.json",
+                "tool_permission_overrides",
+                json!({"write_file": "Forbid"}),
+            ),
         ] {
             // A fresh file reads as nothing, not an undeclared-owner error.
             assert_eq!(manager.getPreference(file, key).unwrap(), None);

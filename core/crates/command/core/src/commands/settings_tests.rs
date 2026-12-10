@@ -13,6 +13,65 @@ use operit_runtime::data::preferences::ThemeConfigManager::ThemeConfigManager;
 use operit_tools::tools::packTool::RuntimePackageManager::RuntimePackageManager;
 use serde_json::{json, Value};
 
+/// Canned HTTP host for the CLI settings fixture.
+///
+/// The async host refactor routes model discovery through the
+/// process-default HTTP host, which this fixture never registered, so
+/// `model provider-model-add` panicked in `defaultHttpHost`. The stub
+/// answers every model-list request with the one model the fixture
+/// adds; it performs no network access.
+struct StubHttpHost;
+
+impl operit_host_api::HttpStreamHost for StubHttpHost {
+    fn openHttpByteStream(
+        &self,
+        _: String,
+        _: operit_host_api::HttpRequestData,
+        _: operit_host_api::HttpStreamOpenedCallback,
+        _: operit_host_api::HttpStreamChunkCallback,
+        _: operit_host_api::HttpStreamClosedCallback,
+    ) -> operit_host_api::HostResult<()> {
+        Err(operit_host_api::HostError::new(
+            "HTTP byte streaming is not supported by the CLI settings stub",
+        ))
+    }
+
+    fn closeHttpByteStream(&self, _: &str) -> operit_host_api::HostResult<()> {
+        Ok(())
+    }
+}
+
+#[operit_host_api::async_trait]
+impl operit_host_api::HttpHost for StubHttpHost {
+    fn imageDelivery(&self) -> operit_host_api::HttpImageDelivery {
+        operit_host_api::HttpImageDelivery::Bytes
+    }
+
+    async fn executeHttpRequest(
+        &self,
+        request: operit_host_api::HttpRequestData,
+    ) -> operit_host_api::HostResult<operit_host_api::HttpResponseData> {
+        Ok(operit_host_api::HttpResponseData {
+            finalUrl: request.url,
+            statusCode: 200,
+            statusMessage: "OK".to_string(),
+            headers: Vec::new(),
+            body: br#"{"data":[{"id":"cli-settings-model"}]}"#.to_vec(),
+        })
+    }
+
+    fn downloadFiles(
+        &self,
+        _: operit_host_api::HttpDownloadRequest,
+        _: operit_host_api::HttpDownloadControl,
+        _: operit_host_api::HttpDownloadProgressCallback,
+    ) -> operit_host_api::HostResult<operit_host_api::HttpDownloadResult> {
+        Err(operit_host_api::HostError::new(
+            "HTTP downloads are not supported by the CLI settings stub",
+        ))
+    }
+}
+
 /// Gives the complete application and command futures a dedicated test stack.
 #[tokio::test]
 async fn settings_commands_share_gui_stores_and_reject_invalid_edits() {
@@ -31,8 +90,78 @@ async fn settings_commands_share_gui_stores_and_reject_invalid_edits() {
         .unwrap();
 }
 
-/// Exercises settings through the public router, JSON finalizer, VFS and real preference owners.
-async fn exercise_settings() {
+/// Covers only the per-tool permission and functional binding CLI arms,
+/// so they stay green while the wider settings regression exercises
+/// unrelated areas.
+#[tokio::test]
+async fn approval_and_function_list_commands_round_trip() {
+    std::thread::Builder::new()
+        .name("cli-permissions-regression".into())
+        .stack_size(32 * 1024 * 1024)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(Box::pin(exercise_permission_commands()));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+/// Exercises the approval and functional binding CLI through the public
+/// router against the real preference owners.
+async fn exercise_permission_commands() {
+    let (mut app, _root, _storage) = settings_fixture_app().await;
+    // Per-tool permissions round-trip through the approval CLI and the
+    // declared tool-permissions preference owner, and the functional
+    // binding list reads all eleven functions without a live model call.
+    let tools = execute(&mut app, &["approval", "tools"]).await.unwrap();
+    let write_file = tools["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["tool"] == "write_file")
+        .expect("built-in tools are listed");
+    assert_eq!(write_file["permission"], "Ask");
+    assert_eq!(write_file["overridden"], false);
+    execute(&mut app, &["approval", "tool", "write_file", "forbid"])
+        .await
+        .unwrap();
+    let tools = execute(&mut app, &["approval", "tools"]).await.unwrap();
+    let write_file = tools["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["tool"] == "write_file")
+        .unwrap();
+    assert_eq!(write_file["permission"], "Forbid");
+    assert_eq!(write_file["overridden"], true);
+    assert!(execute(&mut app, &["approval", "tool", "write_file", "maybe"])
+        .await
+        .is_err());
+    execute(&mut app, &["approval", "tool-reset", "write_file"])
+        .await
+        .unwrap();
+    let bindings = execute(&mut app, &["model", "function-list"])
+        .await
+        .unwrap();
+    assert_eq!(bindings["bindings"].as_array().unwrap().len(), 11);
+    assert!(bindings["bindings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|binding| binding["functionType"] == "MEMORY"));
+}
+
+/// Builds the CLI settings fixture: isolated storage plus the stub HTTP
+/// host that answers model discovery with a canned list.
+async fn settings_fixture_app() -> (
+    OperitApplication,
+    std::path::PathBuf,
+    Arc<NativeRuntimeStorageHost>,
+) {
     let root = std::env::temp_dir().join(format!(
         "operit-cli-settings-{}-{}",
         std::process::id(),
@@ -56,10 +185,19 @@ async fn exercise_settings() {
     // explicitly before asserting through the ambient preference entries.
     operit_store::RuntimeStorageHost::setDefaultRuntimeStorageHost(storage.clone());
     operit_store::RuntimeStorageHost::setDefaultRuntimeSqliteHost(storage.clone());
-    let mut app = OperitApplication::newWithContext(hosts);
+    // Model discovery goes through the process-default HTTP host; the
+    // fixture answers it with a canned model list instead of the network.
+    operit_host_api::HostManager::setDefaultHttpHost(Arc::new(StubHttpHost));
+    let app = OperitApplication::newWithContext(hosts);
     RuntimePackageManager::reloadRegistry(app.packageManager())
         .await
         .unwrap();
+    (app, root, storage)
+}
+
+/// Exercises settings through the public router, JSON finalizer, VFS and real preference owners.
+async fn exercise_settings() {
+    let (mut app, root, storage) = settings_fixture_app().await;
 
     for args in [
         vec!["terminal"],
@@ -385,6 +523,14 @@ async fn exercise_model_options(app: &mut OperitApplication, root: &std::path::P
     .await
     .unwrap();
     let provider = created["providerId"].as_str().unwrap();
+    // Model discovery now requires an API key, so the key is set before
+    // the first `provider-model-add` instead of after it.
+    execute(
+        app,
+        &["model", "provider-set-key", provider, "preserved-secret"],
+    )
+    .await
+    .unwrap();
     execute(
         app,
         &[
@@ -399,13 +545,10 @@ async fn exercise_model_options(app: &mut OperitApplication, root: &std::path::P
     let model = "cli-settings-model";
     let configured = execute(app, &["model", "provider-show", provider]).await.unwrap();
     assert_eq!(configured["models"][0]["id"], model);
-    assert_eq!(configured["models"][0]["custom"], true);
-    execute(
-        app,
-        &["model", "provider-set-key", provider, "preserved-secret"],
-    )
-    .await
-    .unwrap();
+    // The model came from the provider's own list, so it is not a
+    // user-entered custom model; `provider-model-create` is the path
+    // that sets `custom` to true.
+    assert_eq!(configured["models"][0]["custom"], false);
 
     for (field, key) in [
         ("tool-call", "toolCall"),
