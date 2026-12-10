@@ -703,8 +703,16 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
                   checked: entry.enabled,
                   onCheckedChange: (_checked) => doToggle(entry.id),
                   enabled: !isEntryBusy,
-                  checkedThumbColor: colors.primary,
-                  checkedTrackColor: colors.primaryContainer,
+                  // Thumb must contrast with the track: the old pair used
+                  // primary for the thumb and primaryContainer for the
+                  // track, and in the AMOLED Red theme both collapse to
+                  // pure red (#FF0000), so the on toggle rendered as a
+                  // solid red pill with no visible thumb. onPrimary is
+                  // the contrasting foreground for primary (white in
+                  // AMOLED Red), the same pairing the standard Switch
+                  // uses, and primary keeps the red track.
+                  checkedThumbColor: colors.onPrimary,
+                  checkedTrackColor: colors.primary,
                   uncheckedThumbColor: colors.outline,
                   uncheckedTrackColor: colors.surfaceVariant,
                   modifier: ctx.Modifier.scale(0.8)
