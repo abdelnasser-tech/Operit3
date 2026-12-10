@@ -15,6 +15,7 @@ import '../../../common/components/M3LoadingIndicator.dart';
 import '../../../common/components/PageActivityMixin.dart';
 import '../../../common/components/OperitDialog.dart';
 import '../../../theme/OperitGlassSurface.dart';
+import 'LocalServerSettingsPanel.dart';
 
 part 'LocalModelFileImportDialog.dart';
 
@@ -660,6 +661,30 @@ class _LocalModelSettingsPanelState extends State<LocalModelSettingsPanel>
                     ),
                   );
                 }, childCount: (visible.isEmpty ? 1 : visible.length) + 1),
+              ),
+            ),
+            // Local servers live at the end of the page, below the catalog,
+            // so the catalog header and search keep their scroll behavior.
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                child: Card(
+                  child: ExpansionTile(
+                    leading: const Icon(Icons.dns_outlined),
+                    title: const Text('Local servers'),
+                    subtitle: const Text(
+                      'Ollama, LM Studio, llama.cpp server, LocalAI, GPT4All, KoboldCpp, Jan, Text Generation WebUI',
+                    ),
+                    children: <Widget>[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                        child: LocalServerSettingsPanel(
+                          clients: widget.clients,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ],

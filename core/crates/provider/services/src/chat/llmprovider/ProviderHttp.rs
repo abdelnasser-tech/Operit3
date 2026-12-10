@@ -185,6 +185,12 @@ pub(super) fn post(url: impl AsRef<str>) -> RequestBuilder {
     RequestBuilder::new("POST", url.as_ref())
 }
 
+/// Encodes a DELETE without allocating or owning a network client.
+/// Used by local servers (Ollama `/api/delete`); cloud providers do not use it.
+pub(super) fn delete(url: impl AsRef<str>) -> RequestBuilder {
+    RequestBuilder::new("DELETE", url.as_ref())
+}
+
 /// Encodes a GET without allocating or owning a network client.
 pub(super) fn get(url: impl AsRef<str>) -> RequestBuilder {
     RequestBuilder::new("GET", url.as_ref())

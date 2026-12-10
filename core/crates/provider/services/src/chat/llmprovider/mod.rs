@@ -86,3 +86,5 @@ pub(crate) mod ProviderMediaTestSupport;
 pub mod LocalModelProvider;
 #[path = "LocalGatewayTransport.rs"]
 pub mod LocalGatewayTransport;
+#[path = "LocalServer.rs"]
+pub mod LocalServer;
