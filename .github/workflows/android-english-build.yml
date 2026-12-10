@@ -215,6 +215,8 @@ jobs:
   #   keyless + DeepL keyed with fallback, Markdown/SRT preservation),
   #   App Updates 11/11 (talon silent self-updates: release parsing,
   #   arm64 asset pick, no-release commit fallback, download/install).
+  # - Voice Studio node tests (Dec 10, 2026): 35/35 (cloud TTS,
+  #   audiobooks, stem separation).
   # - cargo test -p operit-util --lib as a Rust smoke test, plus the
   #   operit-plugin-sdk api_compatibility tests covering the v1 toolpkg
   #   optional-requirements change.
@@ -328,6 +330,9 @@ jobs:
       - name: App Updates node tests
         working-directory: plugins/packages/buildin/app_updates
         run: node --test tests-dist/tests/app_updates.test.js
+      - name: Voice Studio node tests
+        working-directory: plugins/packages/buildin/voice_studio
+        run: node --test tests-dist/tests/voice_studio.test.js tests-dist/tests/voice_studio_tools.test.js
       - name: Rust smoke test
         working-directory: core
         run: cargo test -p operit-util --lib
