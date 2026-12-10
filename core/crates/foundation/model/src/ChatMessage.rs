@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::AiReference::AiReference;
 use crate::ChatMessageDisplayMode::ChatMessageDisplayMode;
 use crate::ChatMessageTimestampAllocator::ChatMessageTimestampAllocator;
 use crate::MessagePart::MessagePart;
@@ -31,6 +32,13 @@ pub struct ChatMessage {
     pub completedExecutionGeneration: i64,
     pub displayMode: ChatMessageDisplayMode,
     pub isFavorite: bool,
+    /// Sources cited by this message, carried on the message itself so the
+    /// UI can render them under the message (Operit 1 `ReferencesDisplay`).
+    /// Empty for messages stored before this field existed; `serde(default)`
+    /// keeps old rows readable. Derived from the message text on load via
+    /// [`ChatMessage::refresh_references`].
+    #[serde(default)]
+    pub references: Vec<AiReference>,
     #[serde(skip)]
     pub isVariantPreview: bool,
     pub contentStream: Option<CoreStream<MarkdownStreamEvent>>,
@@ -57,6 +65,7 @@ impl PartialEq for ChatMessage {
             && self.completedExecutionGeneration == other.completedExecutionGeneration
             && self.displayMode == other.displayMode
             && self.isFavorite == other.isFavorite
+            && self.references == other.references
             && self.isVariantPreview == other.isVariantPreview
             && self.contentStream == other.contentStream
     }
@@ -71,6 +80,13 @@ impl ChatMessage {
     /// Serializes assistant parts at a text-only model protocol boundary.
     pub fn assistantProtocolMarkup(&self) -> String {
         MessagePartCodec::assistantMarkup(&self.parts)
+    }
+
+    /// Re-derives the carried references from the message's visible text.
+    /// Called when a message is loaded from storage so messages stored
+    /// before the field existed still show their sources.
+    pub fn refresh_references(&mut self) {
+        self.references = AiReference::extract_from_markdown(&self.displayText());
     }
 
     /// Creates an empty message with one canonical Markdown part.
@@ -135,8 +151,51 @@ impl ChatMessage {
             completedExecutionGeneration: 0,
             displayMode: ChatMessageDisplayMode::NORMAL,
             isFavorite: false,
+            references: Vec::new(),
             isVariantPreview: false,
             contentStream: None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn references_round_trip_through_json() {
+        let mut message = ChatMessage::new_with_markdown(
+            "ai".to_string(),
+            "See [Rust](https://www.rust-lang.org).".to_string(),
+        );
+        message.refresh_references();
+        let json = serde_json::to_string(&message).expect("serialize message");
+        let restored: ChatMessage = serde_json::from_str(&json).expect("parse message");
+        assert_eq!(restored.references.len(), 1);
+        assert_eq!(restored.references[0].title, "Rust");
+        assert_eq!(restored.references[0].url, "https://www.rust-lang.org");
+        assert_eq!(message, restored);
+    }
+
+    #[test]
+    fn old_messages_without_references_still_parse() {
+        let json = r#"{"sender":"ai","parts":[],"timestamp":1,"roleName":"",
+            "pluginExtensions":{},"selectedVariantIndex":0,"variantCount":1,
+            "provider":"","modelName":"","inputTokens":0,"outputTokens":0,
+            "cachedInputTokens":0,"sentAt":0,"outputDurationMs":0,
+            "waitDurationMs":0,"completedAt":0,"displayMode":"NORMAL",
+            "isFavorite":false}"#;
+        let message: ChatMessage = serde_json::from_str(json).expect("parse old message");
+        assert!(message.references.is_empty());
+    }
+
+    #[test]
+    fn refresh_references_derives_from_visible_text() {
+        let mut message = ChatMessage::new_with_markdown(
+            "ai".to_string(),
+            "No links here.".to_string(),
+        );
+        message.refresh_references();
+        assert!(message.references.is_empty());
     }
 }

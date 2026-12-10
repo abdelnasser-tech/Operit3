@@ -23,7 +23,9 @@ import '../../part/StructuredMessagePartRenderer.dart';
 import '../../part/ThinkToolsXmlNodeGrouper.dart';
 import '../../part/ToolCallResultMergeRender.dart';
 import '../../../viewmodel/ChatViewModel.dart';
+import '../../LinkPreview.dart';
 import '../MessageHeaderMetadata.dart';
+import '../../ReferencesDisplay.dart';
 import 'BubbleSurface.dart';
 
 class BubbleAiMessageComposable extends StatefulWidget {
@@ -202,6 +204,29 @@ class _BubbleAiMessageComposableState extends State<BubbleAiMessageComposable> {
     );
 
     final isInteracting = _isMessageHovered || _isMessageTouched;
+    // Sources cited by the response (carried on the message by Rust Core,
+    // falling back to links parsed from the visible text for live messages)
+    // and inline preview cards for bare URLs, rendered under the message
+    // body in both bubble layouts. Both widgets render nothing when there
+    // is nothing to show, and previews fetch asynchronously, so neither
+    // blocks the message itself.
+    final messageBodyWithExtras = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        messageBody,
+        ReferencesDisplay(
+          references: referencesForMessage(
+            carried: widget.message.references,
+            text: widget.message.displayText,
+          ),
+        ),
+        MessageLinkPreviews(
+          text: widget.message.displayText,
+          onLinkClick: widget.onLinkClick,
+        ),
+      ],
+    );
     final layoutChild = snapshot.bubbleWideLayoutEnabled
         ? _WideAiBubbleLayout(
             bubbleShowAvatar: snapshot.bubbleShowAvatar,
@@ -224,7 +249,7 @@ class _BubbleAiMessageComposableState extends State<BubbleAiMessageComposable> {
             surfaceStyle: widget.surfaceStyle,
             contentPadding: contentPadding,
             forceExpandedWidth: _shouldUseExpandedBubbleLayout(_rendererState),
-            messageBody: messageBody,
+            messageBody: messageBodyWithExtras,
           )
         : _NormalAiBubbleLayout(
             bubbleShowAvatar: snapshot.bubbleShowAvatar,
@@ -250,7 +275,7 @@ class _BubbleAiMessageComposableState extends State<BubbleAiMessageComposable> {
             surfaceStyle: widget.surfaceStyle,
             contentPadding: contentPadding,
             forceExpandedWidth: _shouldUseExpandedBubbleLayout(_rendererState),
-            messageBody: messageBody,
+            messageBody: messageBodyWithExtras,
           );
 
     return MouseRegion(

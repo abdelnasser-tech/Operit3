@@ -793,6 +793,7 @@ Widget _bubbleAttachmentApp({
     completedAt: 0,
     displayMode: core_proxy.ChatMessageDisplayMode.normal,
     isFavorite: false,
+    references: const [],
     contentStream: null,
   );
   return OperitTheme(

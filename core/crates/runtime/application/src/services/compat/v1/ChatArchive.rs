@@ -163,6 +163,7 @@ impl LegacyMessage {
                 completedExecutionGeneration: 0,
                 displayMode: base.display_mode.unwrap_or(ChatMessageDisplayMode::NORMAL),
                 isFavorite: base.is_favorite,
+                references: Vec::new(),
                 isVariantPreview: false,
                 contentStream: None,
             },

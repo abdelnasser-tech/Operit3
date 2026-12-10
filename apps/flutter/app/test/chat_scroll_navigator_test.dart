@@ -1259,6 +1259,7 @@ ChatMessage _message(
   completedAt: 0,
   displayMode: ChatMessageDisplayMode.normal,
   isFavorite: isFavorite,
+  references: const [],
   contentStream: null,
 );
 

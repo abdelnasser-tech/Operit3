@@ -556,6 +556,7 @@ Future<void> _pumpBubble(
     completedAt: 1,
     displayMode: ChatMessageDisplayMode.normal,
     isFavorite: false,
+    references: const [],
     contentStream: null,
   );
   await tester.pumpWidget(

@@ -232,5 +232,6 @@ ChatUiMessage _message(bool isUser) => ChatUiMessage(
   completedAt: 0,
   displayMode: core.ChatMessageDisplayMode.normal,
   isFavorite: false,
+  references: const [],
   contentStream: null,
 );

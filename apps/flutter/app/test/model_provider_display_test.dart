@@ -272,6 +272,7 @@ ChatMessage _message({
   completedAt: 0,
   displayMode: ChatMessageDisplayMode.normal,
   isFavorite: false,
+  references: const [],
   contentStream: null,
 );
 

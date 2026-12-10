@@ -32,8 +32,10 @@ pub struct MessageEntity {
 
 impl MessageEntity {
     /// Builds a chat message from stored metadata and ordered parts.
+    /// References are re-derived from the visible text so messages stored
+    /// before the field existed still carry their sources.
     pub fn toChatMessage(&self, parts: Vec<MessagePart>) -> ChatMessage {
-        ChatMessage {
+        let mut message = ChatMessage {
             sender: self.sender.clone(),
             parts,
             timestamp: self.timestamp,
@@ -57,9 +59,12 @@ impl MessageEntity {
                 other => panic!("unknown ChatMessageDisplayMode: {other}"),
             },
             isFavorite: self.isFavorite,
+            references: Vec::new(),
             isVariantPreview: false,
             contentStream: None,
-        }
+        };
+        message.refresh_references();
+        message
     }
 
     /// Converts a runtime message and its independent extensions into a persisted base record.

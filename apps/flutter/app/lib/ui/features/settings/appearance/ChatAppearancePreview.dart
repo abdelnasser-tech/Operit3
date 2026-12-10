@@ -156,6 +156,7 @@ class _ChatAppearancePreviewState extends State<ChatAppearancePreview> {
       completedAt: isUser ? 0 : timestamp + 1200,
       displayMode: core_proxy.ChatMessageDisplayMode.normal,
       isFavorite: false,
+      references: const [],
       contentStream: null,
     );
   }

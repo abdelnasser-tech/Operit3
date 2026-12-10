@@ -53,6 +53,7 @@ ChatUiMessage _message(String sender, String text) {
     completedAt: 1,
     displayMode: core_proxy.ChatMessageDisplayMode.normal,
     isFavorite: false,
+    references: const [],
     contentStream: null,
   );
 }

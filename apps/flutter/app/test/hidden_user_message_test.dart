@@ -126,5 +126,6 @@ ChatMessage _message(
       ? ChatMessageDisplayMode.hiddenPlaceholder
       : ChatMessageDisplayMode.normal,
   isFavorite: false,
+  references: const [],
   contentStream: null,
 );

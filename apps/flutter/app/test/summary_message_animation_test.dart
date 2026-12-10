@@ -317,5 +317,6 @@ ChatMessage _summaryMessage({
   completedAt: 1,
   displayMode: ChatMessageDisplayMode.normal,
   isFavorite: false,
+  references: const [],
   contentStream: null,
 );

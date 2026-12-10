@@ -73,6 +73,7 @@ core_proxy.ChatMessage responseBubbleMessage(
     completedAt: original.completedAt,
     displayMode: original.displayMode,
     isFavorite: original.isFavorite,
+    references: original.references,
     contentStream: null,
   );
 }

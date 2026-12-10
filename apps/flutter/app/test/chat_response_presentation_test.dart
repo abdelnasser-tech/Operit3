@@ -235,6 +235,7 @@ ChatMessage message(
   completedAt: pending ? 0 : 100,
   displayMode: ChatMessageDisplayMode.normal,
   isFavorite: false,
+  references: const [],
   contentStream: stream,
 );
 

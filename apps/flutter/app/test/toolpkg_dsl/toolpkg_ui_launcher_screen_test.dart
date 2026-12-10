@@ -3280,6 +3280,7 @@ core_proxy.ChatMessage _translationMessage(String sender) {
     completedAt: 101,
     displayMode: core_proxy.ChatMessageDisplayMode.normal,
     isFavorite: false,
+    references: const [],
     contentStream: null,
   );
 }

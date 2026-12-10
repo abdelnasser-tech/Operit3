@@ -3706,6 +3706,7 @@ ChatUiMessage _aiMessage({
     completedAt: completedAt,
     displayMode: ChatMessageDisplayMode.normal,
     isFavorite: false,
+    references: const [],
     contentStream: stream,
   );
 }

@@ -86,6 +86,7 @@ void main() {
             completedAt: timestamp + 18800,
             displayMode: ChatMessageDisplayMode.normal,
             isFavorite: false,
+            references: const [],
             contentStream: null,
           );
           await tester.pumpWidget(
@@ -196,6 +197,7 @@ ChatMessage metadataMessage({int timestamp = 2000, bool scheduled = false}) {
     completedAt: 1000,
     displayMode: ChatMessageDisplayMode.normal,
     isFavorite: false,
+    references: const [],
     contentStream: null,
   );
 }

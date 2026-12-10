@@ -174,6 +174,7 @@ ChatMessage _message({
   completedAt: 0,
   displayMode: displayMode,
   isFavorite: false,
+  references: const [],
   contentStream: null,
 );
 

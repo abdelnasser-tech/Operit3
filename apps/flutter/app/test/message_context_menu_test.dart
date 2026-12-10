@@ -409,6 +409,7 @@ Future<void> _openMenu(
     completedAt: 1,
     displayMode: displayMode,
     isFavorite: isFavorite,
+    references: const [],
     contentStream: null,
   );
   await tester.pumpWidget(
