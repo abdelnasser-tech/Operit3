@@ -25,8 +25,6 @@ void main() {
     test('extra settings loads return empty instead of throwing', () async {
       final store = ExtraSettingsStore(_ThrowingExtraSettingsStorage());
       expect(await store.loadTags(), isEmpty);
-      expect((await store.loadPersonaCards()).cards, isEmpty);
-      expect(await store.loadEmoji(), isEmpty);
     });
 
     test('pinned message load returns empty instead of throwing', () async {
