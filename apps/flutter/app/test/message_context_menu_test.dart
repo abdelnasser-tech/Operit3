@@ -12,6 +12,7 @@ import 'package:operit2/core/proxy/generated/CoreProxyModels.g.dart';
 import 'package:operit2/l10n/generated/app_localizations.dart';
 import 'package:operit2/ui/features/chat/components/MessageContextMenu.dart';
 import 'package:operit2/ui/features/chat/components/style/common/HiddenUserMessagePlaceholder.dart';
+import 'package:operit2/ui/features/chat/viewmodel/ChatViewModel.dart';
 import 'package:operit2/ui/common/components/RetainedPage.dart';
 
 /// Verifies message editing, selected-revision deletion and generic plugin menu dispatch.
@@ -145,6 +146,128 @@ void main() {
         'Visible text';
     expect(cleanMessageContentForXmlCopy(content), content);
     expect(cleanMessageContent(content), 'Visible text');
+  });
+
+  test('xml copy for an AI message keeps markdown, thinking, tool call, '
+      'tool result and status in order', () {
+    final message = ChatMessage(
+      pluginExtensions: const {},
+      sender: 'ai',
+      parts: const <MessagePart>[
+        MessagePart(
+          partId: 'status',
+          sequence: 4,
+          kind: MessagePartKind.status,
+          content: 'Running',
+          toolCallId: null,
+          toolName: null,
+          attributes: <String, String>{'type': 'working'},
+        ),
+        MessagePart(
+          partId: 'markdown',
+          sequence: 0,
+          kind: MessagePartKind.markdown,
+          content: 'Answer',
+          toolCallId: null,
+          toolName: null,
+          attributes: <String, String>{},
+        ),
+        MessagePart(
+          partId: 'thinking',
+          sequence: 1,
+          kind: MessagePartKind.thinking,
+          content: 'reasoning',
+          toolCallId: null,
+          toolName: null,
+          attributes: <String, String>{},
+        ),
+        MessagePart(
+          partId: 'tool-call',
+          sequence: 2,
+          kind: MessagePartKind.toolCall,
+          content: '',
+          toolCallId: 'call1',
+          toolName: 'read_file',
+          attributes: <String, String>{'path': 'README.md'},
+        ),
+        MessagePart(
+          partId: 'tool-result',
+          sequence: 3,
+          kind: MessagePartKind.toolResult,
+          content: 'file contents',
+          toolCallId: 'call1',
+          toolName: 'read_file',
+          attributes: <String, String>{'status': 'success'},
+        ),
+      ],
+      timestamp: 123,
+      roleName: 'assistant',
+      selectedVariantIndex: 0,
+      variantCount: 1,
+      provider: 'test',
+      modelName: 'test',
+      inputTokens: 0,
+      outputTokens: 0,
+      cachedInputTokens: 0,
+      sentAt: 0,
+      outputDurationMs: 0,
+      waitDurationMs: 0,
+      completedAt: 1,
+      displayMode: ChatMessageDisplayMode.normal,
+      isFavorite: false,
+      references: const [],
+      contentStream: null,
+    );
+    expect(
+      cleanMessageContentForXmlCopy(message.xmlCopySourceText),
+      'Answer'
+      '<think>reasoning</think>'
+      '<tool name="read_file" call_id="call1">'
+      '<param name="path">README.md</param>'
+      '</tool>'
+      '<tool_result name="read_file" call_id="call1" status="success">'
+      'file contents</tool_result>'
+      '<status type="working">Running</status>',
+    );
+  });
+
+  test('xml copy for a user message is just its visible text', () {
+    final message = ChatMessage(
+      pluginExtensions: const {},
+      sender: 'user',
+      parts: const <MessagePart>[
+        MessagePart(
+          partId: 'markdown',
+          sequence: 0,
+          kind: MessagePartKind.markdown,
+          content: 'User text',
+          toolCallId: null,
+          toolName: null,
+          attributes: <String, String>{},
+        ),
+      ],
+      timestamp: 123,
+      roleName: 'user',
+      selectedVariantIndex: 0,
+      variantCount: 1,
+      provider: 'test',
+      modelName: 'test',
+      inputTokens: 0,
+      outputTokens: 0,
+      cachedInputTokens: 0,
+      sentAt: 0,
+      outputDurationMs: 0,
+      waitDurationMs: 0,
+      completedAt: 1,
+      displayMode: ChatMessageDisplayMode.normal,
+      isFavorite: false,
+      references: const [],
+      contentStream: null,
+    );
+    expect(
+      cleanMessageContentForXmlCopy(message.xmlCopySourceText),
+      'User text',
+    );
   });
 
   test('xml copy strips self-closing and unterminated provider meta tags '

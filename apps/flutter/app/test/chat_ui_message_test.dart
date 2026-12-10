@@ -78,6 +78,95 @@ void main() {
     );
   });
 
+  test('xml copy source keeps every assistant part in sequence order', () {
+    final message = _message(
+      sender: 'ai',
+      parts: const <MessagePart>[
+        MessagePart(
+          partId: 'status',
+          sequence: 4,
+          kind: MessagePartKind.status,
+          content: 'careful',
+          toolCallId: null,
+          toolName: null,
+          attributes: <String, String>{'z': 'last', 'type': 'warning'},
+        ),
+        MessagePart(
+          partId: 'markdown',
+          sequence: 0,
+          kind: MessagePartKind.markdown,
+          content: 'Answer',
+          toolCallId: null,
+          toolName: null,
+          attributes: <String, String>{},
+        ),
+        MessagePart(
+          partId: 'thinking',
+          sequence: 1,
+          kind: MessagePartKind.thinking,
+          content: 'reasoning',
+          toolCallId: null,
+          toolName: null,
+          attributes: <String, String>{},
+        ),
+        MessagePart(
+          partId: 'tool-call',
+          sequence: 2,
+          kind: MessagePartKind.toolCall,
+          content: '',
+          toolCallId: 'call&1',
+          toolName: 'read<file',
+          attributes: <String, String>{'z': 'last', 'path': 'A & B'},
+        ),
+        MessagePart(
+          partId: 'tool-result',
+          sequence: 3,
+          kind: MessagePartKind.toolResult,
+          content: '<payload>',
+          toolCallId: 'call&1',
+          toolName: 'read<file',
+          attributes: <String, String>{
+            'status': 'success',
+            'detail': 'A & "B"',
+          },
+        ),
+      ],
+    );
+
+    expect(
+      message.xmlCopySourceText,
+      'Answer'
+      '<think>reasoning</think>'
+      '<tool name="read&lt;file" call_id="call&amp;1">'
+      '<param name="path">A & B</param>'
+      '<param name="z">last</param>'
+      '</tool>'
+      '<tool_result name="read&lt;file" call_id="call&amp;1" '
+      'detail="A &amp; &quot;B&quot;" status="success">'
+      '<payload></tool_result>'
+      '<status type="warning" z="last">careful</status>',
+    );
+  });
+
+  test('xml copy source for a user message is its visible text', () {
+    final message = _message(
+      sender: 'user',
+      parts: const <MessagePart>[
+        MessagePart(
+          partId: 'markdown',
+          sequence: 0,
+          kind: MessagePartKind.markdown,
+          content: 'User text',
+          toolCallId: null,
+          toolName: null,
+          attributes: <String, String>{},
+        ),
+      ],
+    );
+
+    expect(message.xmlCopySourceText, 'User text');
+  });
+
   test('keeps user editing text as visible markdown', () {
     final message = _message(
       sender: 'user',

@@ -422,7 +422,7 @@ class _MessageContextMenuState extends State<MessageContextMenu> {
           builder: (context) => MessageCopyPreviewSheet(
             markdownText: cleanMessageContent(widget.message.copySourceText),
             xmlText: cleanMessageContentForXmlCopy(
-              widget.message.copySourceText,
+              widget.message.xmlCopySourceText,
             ),
             splitMarkdownContent: widget.splitMarkdownContent,
           ),
