@@ -7,7 +7,15 @@ const node_test_1 = require("node:test");
 const strict_1 = __importDefault(require("node:assert/strict"));
 const completed = [];
 const calls = [];
+const fakeMounts = [
+    { name: "MyDrive", vfsPath: "/virtual/android/documents/aaa", backend: "android_documents", namespace: "/virtual/android/documents" },
+    { name: "Photos", vfsPath: "/virtual/android/documents/bbb", backend: "android_documents", namespace: "/virtual/android/documents" },
+];
 const fakeFiles = {
+    listMounts: async () => {
+        calls.push({ name: "listMounts", args: [] });
+        return { mounts: fakeMounts };
+    },
     exists: async (path) => {
         calls.push({ name: "exists", args: [path] });
         return { path, exists: true, isDirectory: false, size: 12 };
@@ -110,7 +118,46 @@ async function call(name, params) {
 (0, node_test_1.test)("an unknown environment fails with a clear message and never touches the host", async () => {
     const result = await call("move_file", { source: "/a", destination: "/b", environment: "windows" });
     strict_1.default.equal(result.success, false);
-    strict_1.default.match(String(result.message), /Invalid environment: expected "android" or "linux"/);
+    strict_1.default.match(String(result.message), /Invalid environment: expected "android", "linux", or "repo:<repositoryName>"/);
+    strict_1.default.equal(calls.length, 0);
+});
+(0, node_test_1.test)("repo: environment resolves paths under the named mount", async () => {
+    await call("file_exists", { path: "/work/index.html", environment: "repo:MyDrive" });
+    strict_1.default.deepEqual(calls, [
+        { name: "listMounts", args: [] },
+        { name: "exists", args: ["/virtual/android/documents/aaa/work/index.html"] },
+    ]);
+    await call("file_exists", { path: "/", environment: "repo:Photos" });
+    // The mount catalog is loaded once and cached for the package lifetime.
+    strict_1.default.deepEqual(calls, [
+        { name: "exists", args: ["/virtual/android/documents/bbb"] },
+    ]);
+});
+(0, node_test_1.test)("repo: name matching is case-insensitive and the mount list is loaded once", async () => {
+    await call("copy_file", {
+        source: "/a.txt",
+        destination: "/b.txt",
+        source_environment: "repo:mydrive",
+        dest_environment: "repo:Photos",
+    });
+    // The mount catalog is cached from the earlier repo: test, so no
+    // listMounts call is made here; the name still matches case-insensitively.
+    strict_1.default.deepEqual(calls, [
+        { name: "copy", args: ["/virtual/android/documents/aaa/a.txt", "/virtual/android/documents/bbb/b.txt", undefined] },
+    ]);
+});
+(0, node_test_1.test)("an unknown repository fails with a clear message and never touches the host files", async () => {
+    const result = await call("file_exists", { path: "/a.txt", environment: "repo:Missing" });
+    strict_1.default.equal(result.success, false);
+    strict_1.default.match(String(result.message), /Unknown repository "Missing"/);
+    // The mount catalog is cached from earlier repo: tests, so no host call
+    // is made at all for the missing repository.
+    strict_1.default.deepEqual(calls, []);
+});
+(0, node_test_1.test)("an empty repository name fails with a clear message", async () => {
+    const result = await call("file_exists", { path: "/a.txt", environment: "repo:" });
+    strict_1.default.equal(result.success, false);
+    strict_1.default.match(String(result.message), /Invalid environment: expected "android", "linux", or "repo:<repositoryName>"/);
     strict_1.default.equal(calls.length, 0);
 });
 (0, node_test_1.test)("open_file and share_file refuse the Linux environment, matching Operit 1", async () => {

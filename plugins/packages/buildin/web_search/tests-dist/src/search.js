@@ -219,11 +219,19 @@ const KEYED_FETCHERS = {
     async tavily(ctx, options, key) {
         const body = {
             query: options.query,
-            search_depth: options.deep ? "advanced" : "basic",
+            search_depth: options.searchDepth ?? (options.deep ? "advanced" : "basic"),
+            topic: options.topic === "news" ? "news" : "general",
             max_results: Math.min(Math.max(options.maxResults ?? ctx.config.maxResults, 1), 20),
-            include_answer: false,
+            include_answer: options.includeAnswer ?? false,
+            include_images: options.includeImages ?? false,
             include_raw_content: options.includeRawContent ?? ctx.config.includeRawContent,
         };
+        if (options.days !== undefined && Number.isFinite(options.days) && options.days > 0)
+            body.days = Math.floor(options.days);
+        if (options.includeDomains && options.includeDomains.length > 0)
+            body.include_domains = options.includeDomains;
+        if (options.excludeDomains && options.excludeDomains.length > 0)
+            body.exclude_domains = options.excludeDomains;
         // Harness tavilyTimeRange: freshness maps to a time_range, not a date filter.
         const freshness = options.freshness ?? ctx.config.freshness;
         if (freshness === "day")
@@ -241,7 +249,8 @@ const KEYED_FETCHERS = {
         }, ctx.config.timeoutMs, "Tavily");
         const data = parseJsonObject(response.body);
         const list = Array.isArray(data?.results) ? data.results : [];
-        return list.map((o) => resultFromFields(o, "title", "url", ["content"], "published_date")).filter((r) => r !== null);
+        const answer = typeof data?.answer === "string" && data.answer.trim() ? data.answer.trim() : undefined;
+        return { results: list.map((o) => resultFromFields(o, "title", "url", ["content"], "published_date")).filter((r) => r !== null), answer };
     },
     async brave_api(ctx, options, key) {
         const freshness = options.freshness ?? ctx.config.freshness;
@@ -260,7 +269,7 @@ const KEYED_FETCHERS = {
         const data = parseJsonObject(response.body);
         const web = data?.web;
         const list = Array.isArray(web?.results) ? web.results : Array.isArray(data?.results) ? data.results : [];
-        return list.map((o) => resultFromFields(o, "title", "url", ["description"], "age")).filter((r) => r !== null);
+        return { results: list.map((o) => resultFromFields(o, "title", "url", ["description"], "age")).filter((r) => r !== null) };
     },
     async serper(ctx, options, key) {
         const body = { q: options.query, num: Math.min(Math.max(options.maxResults ?? ctx.config.maxResults, 1), 100) };
@@ -278,7 +287,7 @@ const KEYED_FETCHERS = {
         }, ctx.config.timeoutMs, "Serper");
         const data = parseJsonObject(response.body);
         const list = Array.isArray(data?.organic) ? data.organic : [];
-        return list.map((o) => resultFromFields(o, "title", "link", ["snippet"], "date")).filter((r) => r !== null);
+        return { results: list.map((o) => resultFromFields(o, "title", "link", ["snippet"], "date")).filter((r) => r !== null) };
     },
     async serpapi(ctx, options, key) {
         const range = googleRange(options.freshness ?? ctx.config.freshness);
@@ -289,7 +298,7 @@ const KEYED_FETCHERS = {
         }, ctx.config.timeoutMs, "SerpApi");
         const data = parseJsonObject(response.body);
         const list = Array.isArray(data?.organic_results) ? data.organic_results : [];
-        return list.map((o) => resultFromFields(o, "title", "link", ["snippet"], "date")).filter((r) => r !== null);
+        return { results: list.map((o) => resultFromFields(o, "title", "link", ["snippet"], "date")).filter((r) => r !== null) };
     },
     async linkup(ctx, options, key) {
         const body = {
@@ -308,8 +317,10 @@ const KEYED_FETCHERS = {
         }, ctx.config.timeoutMs, "Linkup");
         const data = parseJsonObject(response.body);
         const list = Array.isArray(data?.results) ? data.results : [];
-        return list.filter((o) => String(o?.type ?? "").toLowerCase() !== "image")
-            .map((o) => resultFromFields(o, "name", "url", ["content"], "publishedAt")).filter((r) => r !== null);
+        return {
+            results: list.filter((o) => String(o?.type ?? "").toLowerCase() !== "image")
+                .map((o) => resultFromFields(o, "name", "url", ["content"], "publishedAt")).filter((r) => r !== null),
+        };
     },
     async exa(ctx, options, key) {
         const body = {
@@ -332,18 +343,20 @@ const KEYED_FETCHERS = {
         }, ctx.config.timeoutMs, "Exa");
         const data = parseJsonObject(response.body);
         const list = Array.isArray(data?.results) ? data.results : [];
-        return list.map((o) => {
-            const url = pickText(o, "url");
-            if (!url)
-                return null;
-            const highlights = Array.isArray(o.highlights) ? o.highlights.filter((h) => typeof h === "string").join(" ") : "";
-            const snippet = highlights || pickText(o, "summary", "text") || "";
-            const result = { title: pickText(o, "title") ?? url, url, snippet: shortSnippet(snippet) };
-            const date = pickText(o, "publishedDate");
-            if (date)
-                result.date = date.slice(0, 10);
-            return result;
-        }).filter((r) => r !== null);
+        return {
+            results: list.map((o) => {
+                const url = pickText(o, "url");
+                if (!url)
+                    return null;
+                const highlights = Array.isArray(o.highlights) ? o.highlights.filter((h) => typeof h === "string").join(" ") : "";
+                const snippet = highlights || pickText(o, "summary", "text") || "";
+                const result = { title: pickText(o, "title") ?? url, url, snippet: shortSnippet(snippet) };
+                const date = pickText(o, "publishedDate");
+                if (date)
+                    result.date = date.slice(0, 10);
+                return result;
+            }).filter((r) => r !== null),
+        };
     },
     async jina(ctx, options, key) {
         const body = { q: options.query, num: Math.min(Math.max(options.maxResults ?? ctx.config.maxResults, 1), 20) };
@@ -362,7 +375,7 @@ const KEYED_FETCHERS = {
         if (code !== null && code >= 400)
             throw new Error(`Jina Search answered ${code}`);
         const list = Array.isArray(data?.data) ? data.data : [];
-        return list.map((o) => resultFromFields(o, "title", "url", ["description", "content"], "date")).filter((r) => r !== null);
+        return { results: list.map((o) => resultFromFields(o, "title", "url", ["description", "content"], "date")).filter((r) => r !== null) };
     },
     async langsearch(ctx, options, key) {
         const freshness = options.freshness ?? ctx.config.freshness;
@@ -381,7 +394,7 @@ const KEYED_FETCHERS = {
         if (code !== null && code >= 400)
             throw new Error(`LangSearch answered ${code}`);
         const list = Array.isArray(data?.data?.webPages?.value) ? data.data.webPages.value : [];
-        return list.map((o) => resultFromFields(o, "name", "url", ["snippet", "summary"], "datePublished")).filter((r) => r !== null);
+        return { results: list.map((o) => resultFromFields(o, "name", "url", ["snippet", "summary"], "datePublished")).filter((r) => r !== null) };
     },
     async firecrawl(ctx, options, key) {
         const body = {
@@ -402,15 +415,20 @@ const KEYED_FETCHERS = {
         const data = parseJsonObject(response.body);
         const nested = data?.data;
         const list = Array.isArray(nested?.web) ? nested.web : Array.isArray(nested) ? nested : [];
-        return list.map((o) => resultFromFields(o, "title", "url", ["description", "snippet"])).filter((r) => r !== null);
+        return { results: list.map((o) => resultFromFields(o, "title", "url", ["description", "snippet"])).filter((r) => r !== null) };
     },
     async zhipu(ctx, options, key) {
+        // Operit 1 zhipu_search defaults: engine search_std, content_size medium.
+        const engine = ["search_std", "search_pro", "search_pro_sogou", "search_pro_quark"].includes(options.engine ?? "")
+            ? options.engine
+            : "search_std";
+        const contentSize = options.contentSize === "high" ? "high" : "medium";
         const body = {
             search_query: options.query,
-            search_engine: "search_pro",
+            search_engine: engine,
             search_intent: true,
             count: Math.min(Math.max(options.maxResults ?? ctx.config.maxResults, 1), 50),
-            content_size: "medium",
+            content_size: contentSize,
         };
         const freshness = options.freshness ?? ctx.config.freshness;
         if (freshness === "day")
@@ -428,7 +446,7 @@ const KEYED_FETCHERS = {
         }, ctx.config.timeoutMs, "Zhipu Search");
         const data = parseJsonObject(response.body);
         const list = Array.isArray(data?.search_result) ? data.search_result : [];
-        return list.map((o) => resultFromFields(o, "title", "link", ["content"], "publish_date")).filter((r) => r !== null);
+        return { results: list.map((o) => resultFromFields(o, "title", "link", ["content"], "publish_date")).filter((r) => r !== null) };
     },
     async marginalia(ctx, options, key) {
         const query = toQueryString({ query: options.query, count: String(Math.min(Math.max(options.maxResults ?? ctx.config.maxResults, 1), 100)) });
@@ -438,7 +456,7 @@ const KEYED_FETCHERS = {
         }, ctx.config.timeoutMs, "Marginalia");
         const data = parseJsonObject(response.body);
         const list = Array.isArray(data?.results) ? data.results : [];
-        return list.map((o) => resultFromFields(o, "title", "url", ["description"])).filter((r) => r !== null);
+        return { results: list.map((o) => resultFromFields(o, "title", "url", ["description"])).filter((r) => r !== null) };
     },
 };
 /* ------------------------------------------------------------------ */
@@ -598,17 +616,18 @@ function cacheKey(options, chain, config) {
     // Before this fix it was only query/count/freshness/chain, so changing
     // safe search, region, language, or include-page-text returned the old
     // cached results and looked like the setting had not saved.
-    return JSON.stringify({ q: options.query.trim().toLowerCase(), n: options.maxResults, f: options.freshness ?? "", chain, s: config.safeSearch, r: config.region, l: config.language, raw: config.includeRawContent });
+    return JSON.stringify({ q: options.query.trim().toLowerCase(), n: options.maxResults, f: options.freshness ?? "", chain, s: config.safeSearch, r: config.region, l: config.language, raw: config.includeRawContent, deep: options.deep ?? false, sd: options.searchDepth ?? "", t: options.topic ?? "", days: options.days ?? 0, img: options.includeImages ?? false, idom: options.includeDomains ?? [], xdom: options.excludeDomains ?? [], ans: options.includeAnswer ?? false, eng: options.engine ?? "", cs: options.contentSize ?? "" });
 }
-/** Harness WebSearchText format: numbered title, URL, optional [date] snippet. */
-function renderSearchResults(query, results, via) {
+/** Harness WebSearchText format: numbered title, URL, optional [date] snippet. A Tavily answer, when present, is rendered first, like Operit 1 tavily formatSearchResults. */
+function renderSearchResults(query, results, via, answer) {
     if (results.length === 0)
         return `No web search results found for "${query}". Try rephrasing the query.`;
     const lines = results.map((r, i) => {
         const date = r.date ? `[${r.date}] ` : "";
         return `${i + 1}. ${r.title}\n   ${r.url}\n   ${date}${r.snippet}`;
     });
-    return `Search results for "${query}" (via ${via.join("+") || "web search"}):\n${lines.join("\n")}`;
+    const body = `Search results for "${query}" (via ${via.join("+") || "web search"}):\n${lines.join("\n")}`;
+    return answer ? `Answer: ${answer}\n${body}` : body;
 }
 function parseRenderedSearchResults(text) {
     if (!text)
@@ -635,14 +654,17 @@ async function runOneEngine(ctx, engine, options) {
         const fetcher = KEYED_FETCHERS[engine];
         if (!fetcher)
             throw new Error(`${info.label} has no fetcher yet`);
-        const key = (0, config_1.resolveApiKey)(ctx.config, engine, ctx.getEnv);
+        // A per-call api_key (Zhipu, Operit 1 zhipu_search) overrides the stored and env key for this call.
+        const key = engine === "zhipu" && options.apiKey && options.apiKey.trim()
+            ? options.apiKey.trim()
+            : (0, config_1.resolveApiKey)(ctx.config, engine, ctx.getEnv);
         if (!key)
             throw new Error(`${info.label} has no API key configured. Add one in Web Search settings.`);
-        const results = await fetcher(ctx, options, key);
-        return results.map((r) => ({ ...r, source: engine }));
+        const outcome = await fetcher(ctx, options, key);
+        return { results: outcome.results.map((r) => ({ ...r, source: engine })), answer: outcome.answer };
     }
     const results = await fetchKeylessEngine(ctx, engine, options);
-    return results.map((r) => ({ ...r, source: engine }));
+    return { results: results.map((r) => ({ ...r, source: engine })) };
 }
 async function searchWeb(options, ctx) {
     const query = (options.query ?? "").trim();
@@ -654,18 +676,22 @@ async function searchWeb(options, ctx) {
     if (ctx.config.cacheEnabled) {
         const hit = SEARCH_CACHE.get(key);
         if (hit && ctx.runtime.now() - hit.at < ctx.config.cacheTtlMs) {
-            return { results: hit.results.slice(0, maxResults), via: hit.via, errors: {}, cached: true };
+            return { results: hit.results.slice(0, maxResults), via: hit.via, errors: {}, cached: true, answer: hit.answer };
         }
     }
     const collected = [];
     const seen = new Set();
     const used = [];
     const errors = {};
+    let answer;
     for (const engine of chain) {
         if (collected.length >= maxResults)
             break;
         try {
-            const results = await runOneEngine(ctx, engine, { ...options, maxResults: maxResults - collected.length });
+            const outcome = await runOneEngine(ctx, engine, { ...options, maxResults: maxResults - collected.length });
+            const results = outcome.results;
+            if (!answer && outcome.answer)
+                answer = outcome.answer;
             if (results.length === 0) {
                 errors[engine] = "returned no results";
                 continue;
@@ -685,9 +711,9 @@ async function searchWeb(options, ctx) {
             errors[engine] = error instanceof Error ? error.message : String(error);
         }
     }
-    const outcome = { results: collected.slice(0, maxResults), via: used, errors, cached: false };
+    const outcome = { results: collected.slice(0, maxResults), via: used, errors, cached: false, answer };
     if (ctx.config.cacheEnabled && collected.length > 0) {
-        SEARCH_CACHE.set(key, { at: ctx.runtime.now(), results: outcome.results, via: used });
+        SEARCH_CACHE.set(key, { at: ctx.runtime.now(), results: outcome.results, via: used, answer });
         while (SEARCH_CACHE.size > MAX_CACHE_ENTRIES) {
             const first = SEARCH_CACHE.keys().next().value;
             if (first === undefined)
@@ -765,7 +791,7 @@ async function renderWebSearch(options, ctx) {
         const details = Object.entries(outcome.errors).map(([engine, message]) => `${engine}: ${message}`).join("; ");
         return `Web search found no results for "${query}". Tried: ${tried}. ${details ? `Details: ${details}. ` : ""}If every engine failed, check the connection, or add a search API key in Web Search settings (Tavily, Brave, Serper) and try again.`;
     }
-    return renderSearchResults(query, outcome.results, outcome.via);
+    return renderSearchResults(query, outcome.results, outcome.via, outcome.answer);
 }
 /**
  * Deep search for Deep Research: runs the main query plus each sub-query
@@ -798,7 +824,7 @@ async function deepSearch(params, ctx) {
             mine.push(result);
         }
         if (mine.length > 0)
-            sections.push(renderSearchResults(queries[index], mine, outcome.via));
+            sections.push(renderSearchResults(queries[index], mine, outcome.via, outcome.answer));
     });
     if (collected.length === 0)
         return `Deep search found no results for "${params.query}". Try rephrasing, or add a search API key in Web Search settings.`;

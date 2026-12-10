@@ -1,6 +1,6 @@
 // Generated from operit-plugin-sdk Rust declarations.
 
-import type { BinaryFileContentData, DirectoryListingData, FileApplyResultData, FileContentData, FileExistsData, FileInfoData, FileOperationData, FilePartContentData, FindFilesResultData, GrepResultData } from "./results";
+import type { BinaryFileContentData, DirectoryListingData, FileApplyResultData, FileContentData, FileExistsData, FileInfoData, FileOperationData, FilePartContentData, FindFilesResultData, GrepResultData, VfsMountListData } from "./results";
 
 /**
  * Reads, searches, mutates, archives, and downloads virtual file-system content.
@@ -136,6 +136,12 @@ export namespace Files {
    * @param path - VFS directory path
    */
   function list(path: string): Promise<DirectoryListingData>;
+  /**
+   * List every VFS mount registered in the mount catalog, with its
+   * human name and VFS path, so a package can resolve a `repo:<name>`
+   * environment to the mount it names.
+   */
+  function listMounts(): Promise<VfsMountListData>;
   /**
    * Create a directory
    * @param path - VFS directory path

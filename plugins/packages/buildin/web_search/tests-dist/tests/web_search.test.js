@@ -34,6 +34,22 @@ const TAVILY_BODY = JSON.stringify({
         { title: "Tavily Two", url: "https://tavily.example.com/2", content: "tavily snippet two", published_date: "2026-12-02" },
     ],
 });
+const TAVILY_ANSWER_BODY = JSON.stringify({
+    answer: "The answer is 42.",
+    results: [
+        { title: "Tavily One", url: "https://tavily.example.com/1", content: "tavily snippet one", published_date: "2026-12-01" },
+    ],
+});
+const MARGINALIA_BODY = JSON.stringify({
+    results: [
+        { title: "Marginalia One", url: "https://marginalia.example.com/1", description: "marginalia snippet one" },
+    ],
+});
+const ZHIPU_BODY = JSON.stringify({
+    search_result: [
+        { title: "Zhipu One", link: "https://zhipu.example.com/1", content: "zhipu snippet one", publish_date: "2026-12-01" },
+    ],
+});
 const SERPER_BODY = JSON.stringify({
     organic: [
         { title: "Serper One", link: "https://serper.example.com/1", snippet: "serper snippet", date: "Dec 1, 2026" },
@@ -170,8 +186,10 @@ const SERPER_BODY = JSON.stringify({
 });
 (0, node_test_1.test)("buildSearchChain puts configured keyed providers before keyless fallback", () => {
     const config = (0, config_js_1.defaultWebSearchConfig)();
-    strict_1.default.deepEqual((0, search_js_1.buildSearchChain)(config, () => undefined, "auto"), ["duckduckgo", "bing", "brave", "google"]);
-    strict_1.default.deepEqual((0, search_js_1.buildSearchChain)(config, (name) => (name === "SERPER_API_KEY" ? "k" : undefined), "auto"), ["serper", "duckduckgo", "bing", "brave", "google"]);
+    // Marginalia counts through its shared "public" key, so Auto tries it
+    // before the keyless engines, last among the keyed providers.
+    strict_1.default.deepEqual((0, search_js_1.buildSearchChain)(config, () => undefined, "auto"), ["marginalia", "duckduckgo", "bing", "brave", "google"]);
+    strict_1.default.deepEqual((0, search_js_1.buildSearchChain)(config, (name) => (name === "SERPER_API_KEY" ? "k" : undefined), "auto"), ["serper", "marginalia", "duckduckgo", "bing", "brave", "google"]);
     strict_1.default.deepEqual((0, search_js_1.buildSearchChain)(config, () => undefined, "marginalia"), ["marginalia", "duckduckgo", "bing", "brave", "google"]);
     strict_1.default.deepEqual((0, search_js_1.buildSearchChain)(config, () => undefined, "bing"), ["bing", "duckduckgo", "brave", "google"]);
 });
@@ -396,4 +414,101 @@ const SERPER_BODY = JSON.stringify({
     strict_1.default.equal((0, config_js_1.maskApiKey)(""), "(none)");
     strict_1.default.equal((0, config_js_1.maskApiKey)("fake-tavily-key-for-test"), "…test");
     strict_1.default.ok(!(0, config_js_1.maskApiKey)("fake-tavily-key-for-test").includes("fake"));
+});
+/* --- Dec 10, 2026: Marginalia shared key in Auto, Tavily options, Zhipu options --- */
+(0, node_test_1.test)("Auto includes Marginalia through its shared key, unless it is disabled", async () => {
+    (0, search_js_1.clearSearchCache)();
+    const config = (0, config_js_1.defaultWebSearchConfig)();
+    strict_1.default.deepEqual((0, search_js_1.buildSearchChain)(config, () => undefined, "auto"), ["marginalia", "duckduckgo", "bing", "brave", "google"]);
+    const disabled = (0, config_js_1.defaultWebSearchConfig)();
+    disabled.disabledProviders = ["marginalia"];
+    strict_1.default.deepEqual((0, search_js_1.buildSearchChain)(disabled, () => undefined, "auto"), ["duckduckgo", "bing", "brave", "google"]);
+    const { ctx, runtime } = (0, fake_runtime_js_1.fakeContext)({});
+    runtime.onHttpUrl("api2.marginalia-search.com", MARGINALIA_BODY);
+    runtime.onHttpUrl("html.duckduckgo.com", DDG_HTML);
+    const outcome = await (0, search_js_1.searchWeb)({ query: "small site essays" }, ctx);
+    strict_1.default.equal(outcome.via[0], "marginalia");
+    strict_1.default.equal(outcome.results[0].title, "Marginalia One");
+    strict_1.default.equal(outcome.results[0].source, "marginalia");
+    const marginaliaRequest = runtime.requests.find((r) => r.url.includes("marginalia-search.com"));
+    strict_1.default.ok(marginaliaRequest);
+    strict_1.default.equal(marginaliaRequest.headers?.["API-Key"], "public");
+});
+(0, node_test_1.test)("Tavily per-call options are sent, and its answer is rendered", async () => {
+    (0, search_js_1.clearSearchCache)();
+    const { ctx, runtime } = (0, fake_runtime_js_1.fakeContext)({ keys: { tavily: "fake-tavily-key" } });
+    let tavilyBody = "";
+    runtime.onHttp((r) => r.url.includes("api.tavily.com"), (r) => { tavilyBody = r.body ?? ""; return { status: 200, body: TAVILY_ANSWER_BODY, ok: true }; });
+    const text = await (0, search_js_1.renderWebSearch)({
+        query: "tavily options",
+        provider: "tavily",
+        searchDepth: "advanced",
+        topic: "news",
+        days: 7,
+        includeImages: true,
+        includeRawContent: true,
+        includeDomains: ["example.com"],
+        excludeDomains: ["bad.example.com"],
+        includeAnswer: true,
+    }, ctx);
+    const sent = JSON.parse(tavilyBody);
+    strict_1.default.equal(sent.search_depth, "advanced");
+    strict_1.default.equal(sent.topic, "news");
+    strict_1.default.equal(sent.days, 7);
+    strict_1.default.equal(sent.include_images, true);
+    strict_1.default.equal(sent.include_raw_content, true);
+    strict_1.default.deepEqual(sent.include_domains, ["example.com"]);
+    strict_1.default.deepEqual(sent.exclude_domains, ["bad.example.com"]);
+    strict_1.default.equal(sent.include_answer, true);
+    strict_1.default.match(text, /Answer: The answer is 42\./);
+    strict_1.default.match(text, /Tavily One/);
+});
+(0, node_test_1.test)("Tavily defaults match upstream when no options are passed", async () => {
+    (0, search_js_1.clearSearchCache)();
+    const { ctx, runtime } = (0, fake_runtime_js_1.fakeContext)({ keys: { tavily: "fake-tavily-key" } });
+    let tavilyBody = "";
+    runtime.onHttp((r) => r.url.includes("api.tavily.com"), (r) => { tavilyBody = r.body ?? ""; return { status: 200, body: TAVILY_BODY, ok: true }; });
+    const outcome = await (0, search_js_1.searchWeb)({ query: "tavily defaults", provider: "tavily" }, ctx);
+    const sent = JSON.parse(tavilyBody);
+    strict_1.default.equal(sent.search_depth, "basic");
+    strict_1.default.equal(sent.topic, "general");
+    strict_1.default.equal(sent.include_images, false);
+    strict_1.default.equal(sent.include_raw_content, false);
+    strict_1.default.equal(sent.include_answer, false);
+    strict_1.default.equal("days" in sent, false);
+    strict_1.default.equal("include_domains" in sent, false);
+    strict_1.default.equal("exclude_domains" in sent, false);
+    strict_1.default.equal(outcome.answer, undefined);
+});
+(0, node_test_1.test)("Zhipu engine and content size are per-call, with upstream defaults", async () => {
+    (0, search_js_1.clearSearchCache)();
+    const { ctx, runtime } = (0, fake_runtime_js_1.fakeContext)({}, undefined, { ZHIPU_SEARCH_API_KEY: "fake-zhipu-key" });
+    let zhipuBody = "";
+    runtime.onHttp((r) => r.url.includes("open.bigmodel.cn"), (r) => { zhipuBody = r.body ?? ""; return { status: 200, body: ZHIPU_BODY, ok: true }; });
+    const outcome = await (0, search_js_1.searchWeb)({ query: "zhipu options", provider: "zhipu", engine: "search_pro_sogou", contentSize: "high" }, ctx);
+    let sent = JSON.parse(zhipuBody);
+    strict_1.default.equal(sent.search_engine, "search_pro_sogou");
+    strict_1.default.equal(sent.content_size, "high");
+    strict_1.default.equal(outcome.results[0].title, "Zhipu One");
+    strict_1.default.equal(outcome.via[0], "zhipu");
+    (0, search_js_1.clearSearchCache)();
+    const { ctx: ctx2, runtime: runtime2 } = (0, fake_runtime_js_1.fakeContext)({}, undefined, { ZHIPU_SEARCH_API_KEY: "fake-zhipu-key" });
+    runtime2.onHttp((r) => r.url.includes("open.bigmodel.cn"), (r) => { zhipuBody = r.body ?? ""; return { status: 200, body: ZHIPU_BODY, ok: true }; });
+    await (0, search_js_1.searchWeb)({ query: "zhipu defaults", provider: "zhipu" }, ctx2);
+    sent = JSON.parse(zhipuBody);
+    strict_1.default.equal(sent.search_engine, "search_std");
+    strict_1.default.equal(sent.content_size, "medium");
+});
+(0, node_test_1.test)("Zhipu falls back to DEFAULT_API_KEY and honours a per-call api_key", async () => {
+    const empty = (0, config_js_1.defaultWebSearchConfig)();
+    strict_1.default.equal((0, config_js_1.resolveApiKey)(empty, "zhipu", (name) => (name === "DEFAULT_API_KEY" ? "from-default" : undefined)), "from-default");
+    strict_1.default.equal((0, config_js_1.resolveApiKey)(empty, "zhipu", (name) => (name === "ZHIPU_SEARCH_API_KEY" ? "from-search-key" : name === "DEFAULT_API_KEY" ? "from-default" : undefined)), "from-search-key");
+    (0, search_js_1.clearSearchCache)();
+    const { ctx, runtime } = (0, fake_runtime_js_1.fakeContext)({});
+    let auth = "";
+    runtime.onHttp((r) => r.url.includes("open.bigmodel.cn"), (r) => { auth = r.headers?.Authorization ?? ""; return { status: 200, body: ZHIPU_BODY, ok: true }; });
+    const outcome = await (0, search_js_1.searchWeb)({ query: "zhipu per-call key", provider: "zhipu", apiKey: "per-call-key" }, ctx);
+    strict_1.default.equal(auth, "Bearer per-call-key");
+    strict_1.default.equal(outcome.results.length, 1);
+    strict_1.default.equal(outcome.via[0], "zhipu");
 });

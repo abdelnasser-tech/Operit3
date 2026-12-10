@@ -257,10 +257,10 @@ impl FileSystemHost for WebFileSystemHost {
         })
     }
 
-    fn zipFiles(&self, source: &str, destination: &str) -> HostResult<()> {
+    fn zipFiles(&self, source: &str, destination: &str, include_root_directory: bool) -> HostResult<()> {
         call_file_system(
             "zipFiles",
-            &[JsValue::from_str(source), JsValue::from_str(destination)],
+            &[JsValue::from_str(source), JsValue::from_str(destination), JsValue::from_bool(include_root_directory)],
         )?;
         Ok(())
     }

@@ -73,7 +73,7 @@ exports.WEB_SEARCH_PROVIDERS = [
     { id: "langsearch", label: "LangSearch", kind: "keyed", group: "ai", keyEnvVars: ["LANGSEARCH_API_KEY"], keyUrl: "https://langsearch.com/api-keys", strength: "Free general web search; a good extra independent source." },
     { id: "serpapi", label: "SerpApi", kind: "keyed", group: "engine", keyEnvVars: ["SERPAPI_API_KEY"], keyUrl: "https://serpapi.com/manage-api-key", strength: "Google results with dates; small monthly quota, save it for queries that need Google." },
     { id: "firecrawl", label: "Firecrawl", kind: "keyed", group: "ai", keyEnvVars: ["FIRECRAWL_API_KEY"], keyUrl: "https://www.firecrawl.dev/app/api-keys", strength: "Web search from a scraping platform; use when others come up short." },
-    { id: "zhipu", label: "Zhipu Search", kind: "keyed", group: "ai", keyEnvVars: ["ZHIPU_SEARCH_API_KEY", "ZHIPU_API_KEY"], keyUrl: "https://open.bigmodel.cn/", strength: "Zhipu AI web search API with structured results (Operit 1 zhipu_search)." },
+    { id: "zhipu", label: "Zhipu Search", kind: "keyed", group: "ai", keyEnvVars: ["ZHIPU_SEARCH_API_KEY", "ZHIPU_API_KEY", "DEFAULT_API_KEY"], keyUrl: "https://open.bigmodel.cn/", strength: "Zhipu AI web search API with structured results (Operit 1 zhipu_search)." },
     { id: "marginalia", label: "Marginalia", kind: "keyed", group: "free", keyEnvVars: ["MARGINALIA_API_KEY"], keyUrl: "https://about.marginalia-search.com/article/api/", strength: "Independent index of small, non-commercial and personal sites; blogs, essays and niche topics. Works with the shared \"public\" key when no personal key is set.", sharedKey: "public" },
     { id: "duckduckgo", label: "DuckDuckGo", kind: "keyless", group: "free", keyEnvVars: [], keyUrl: "", strength: "Keyless HTML search; free, no key needed." },
     { id: "bing", label: "Bing", kind: "keyless", group: "free", keyEnvVars: [], keyUrl: "", strength: "Keyless HTML search; free, no key needed (Operit 1 various_search)." },
@@ -186,7 +186,7 @@ function maskApiKey(key) {
         return "…****";
     return `…${clean.slice(-4)}`;
 }
-/** Key from settings or env vars only, never a shared default. Used for the auto chain: a shared key must not slow every search down. */
+/** Key from settings or env vars only, never a shared default. Used by providerReadiness to tell a stored or env key apart from a shared key. */
 function resolveStoredApiKey(config, providerId, getEnvValue) {
     const stored = config.keys[providerId];
     if (stored && stored.trim())
@@ -218,8 +218,9 @@ function resolveApiKey(config, providerId, getEnvValue) {
         return info.sharedKey ?? "";
     return "";
 }
+/** Keyed providers with a key available, in Harness auto order. A provider counts when its key resolves from settings, env vars, or a shared key, so Marginalia with its shared "public" key takes part in Auto, matching the Settings screen promise that it works with the shared key when no personal key is set. */
 function configuredKeyedProviders(config, getEnvValue) {
-    return exports.KEYED_PROVIDER_IDS.filter((id) => !config.disabledProviders.includes(id) && resolveStoredApiKey(config, id, getEnvValue) !== "");
+    return exports.KEYED_PROVIDER_IDS.filter((id) => !config.disabledProviders.includes(id) && resolveApiKey(config, id, getEnvValue) !== "");
 }
 /** Keys must never appear in logs, errors, or rendered results. */
 function redactConfigForLog(config) {

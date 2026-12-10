@@ -164,8 +164,8 @@ impl FileSystemHost for OhosFileSystemHost {
     }
 
     /// Creates a zip archive from OpenHarmony storage entries.
-    fn zipFiles(&self, source: &str, destination: &str) -> HostResult<()> {
-        self.inner.zipFiles(source, destination)
+    fn zipFiles(&self, source: &str, destination: &str, include_root_directory: bool) -> HostResult<()> {
+        self.inner.zipFiles(source, destination, include_root_directory)
     }
 
     /// Extracts a zip archive into OpenHarmony storage.
