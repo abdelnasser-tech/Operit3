@@ -105,6 +105,19 @@ const ExtendedFileTools = (function () {
         throw new Error(`Invalid ${name}: expected "android", "linux", or "repo:<repositoryName>", got "${value}"`);
     }
     /**
+     * Rejects a copy between a repository environment and the Linux
+     * environment, in either direction, with the Operit 1 exact error.
+     * Operit 1 refuses the combination because a SAF repository cannot be
+     * addressed from the Linux terminal filesystem, and vice versa.
+     */
+    function validateCopyEnvironments(source, destination) {
+        const isRepo = (value) => value !== undefined && value.startsWith('repo:');
+        const isLinux = (value) => value === 'linux';
+        if ((isRepo(source) || isRepo(destination)) && (isLinux(source) || isLinux(destination))) {
+            throw new Error('Repository environment cannot be used with linux environment');
+        }
+    }
+    /**
      * Cached mount catalog for repo: resolution, loaded once per package
      * invocation through Tools.Files.listMounts. The existing
      * Tools.Files.list call cannot serve this: it lists directory entries
@@ -188,6 +201,7 @@ const ExtendedFileTools = (function () {
     async function copy_file(params) {
         validateEnvironment(params.source_environment, 'source_environment');
         validateEnvironment(params.dest_environment, 'dest_environment');
+        validateCopyEnvironments(params.source_environment, params.dest_environment);
         const result = await Tools.Files.copy(await resolveEnvironmentPath(params.source, params.source_environment), await resolveEnvironmentPath(params.destination, params.dest_environment), params.recursive);
         return { success: result.successful, message: result.details, data: result };
     }

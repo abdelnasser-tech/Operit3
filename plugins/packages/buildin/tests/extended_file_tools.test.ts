@@ -159,6 +159,50 @@ test("repo: name matching is case-insensitive and the mount list is loaded once"
   ]);
 });
 
+test("copy_file rejects a repository to Linux copy with the Operit 1 error and never touches the host", async () => {
+  const toLinux = await call("copy_file", {
+    source: "/a.txt",
+    destination: "/b.txt",
+    source_environment: "repo:MyDrive",
+    dest_environment: "linux",
+  });
+  assert.equal(toLinux.success, false);
+  assert.equal(String(toLinux.message), "Error: Repository environment cannot be used with linux environment");
+  assert.equal(calls.length, 0);
+  const fromLinux = await call("copy_file", {
+    source: "/a.txt",
+    destination: "/b.txt",
+    source_environment: "linux",
+    dest_environment: "repo:Photos",
+  });
+  assert.equal(fromLinux.success, false);
+  assert.equal(String(fromLinux.message), "Error: Repository environment cannot be used with linux environment");
+  assert.equal(calls.length, 0);
+});
+
+test("copy_file still copies between a repository and Android in both directions", async () => {
+  const toAndroid = await call("copy_file", {
+    source: "/a.txt",
+    destination: "/sdcard/Download/a.txt",
+    source_environment: "repo:MyDrive",
+    dest_environment: "android",
+  });
+  assert.equal(toAndroid.success, true);
+  assert.deepEqual(calls, [
+    { name: "copy", args: ["/virtual/android/documents/aaa/a.txt", "/sdcard/Download/a.txt", undefined] },
+  ]);
+  const fromAndroid = await call("copy_file", {
+    source: "/sdcard/Download/b.txt",
+    destination: "/b.txt",
+    source_environment: "android",
+    dest_environment: "repo:Photos",
+  });
+  assert.equal(fromAndroid.success, true);
+  assert.deepEqual(calls, [
+    { name: "copy", args: ["/sdcard/Download/b.txt", "/virtual/android/documents/bbb/b.txt", undefined] },
+  ]);
+});
+
 test("an unknown repository fails with a clear message and never touches the host files", async () => {
   const result = await call("file_exists", { path: "/a.txt", environment: "repo:Missing" });
   assert.equal(result.success, false);

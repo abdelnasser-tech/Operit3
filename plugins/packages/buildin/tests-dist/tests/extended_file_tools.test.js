@@ -146,6 +146,48 @@ async function call(name, params) {
         { name: "copy", args: ["/virtual/android/documents/aaa/a.txt", "/virtual/android/documents/bbb/b.txt", undefined] },
     ]);
 });
+(0, node_test_1.test)("copy_file rejects a repository to Linux copy with the Operit 1 error and never touches the host", async () => {
+    const toLinux = await call("copy_file", {
+        source: "/a.txt",
+        destination: "/b.txt",
+        source_environment: "repo:MyDrive",
+        dest_environment: "linux",
+    });
+    strict_1.default.equal(toLinux.success, false);
+    strict_1.default.equal(String(toLinux.message), "Error: Repository environment cannot be used with linux environment");
+    strict_1.default.equal(calls.length, 0);
+    const fromLinux = await call("copy_file", {
+        source: "/a.txt",
+        destination: "/b.txt",
+        source_environment: "linux",
+        dest_environment: "repo:Photos",
+    });
+    strict_1.default.equal(fromLinux.success, false);
+    strict_1.default.equal(String(fromLinux.message), "Error: Repository environment cannot be used with linux environment");
+    strict_1.default.equal(calls.length, 0);
+});
+(0, node_test_1.test)("copy_file still copies between a repository and Android in both directions", async () => {
+    const toAndroid = await call("copy_file", {
+        source: "/a.txt",
+        destination: "/sdcard/Download/a.txt",
+        source_environment: "repo:MyDrive",
+        dest_environment: "android",
+    });
+    strict_1.default.equal(toAndroid.success, true);
+    strict_1.default.deepEqual(calls, [
+        { name: "copy", args: ["/virtual/android/documents/aaa/a.txt", "/sdcard/Download/a.txt", undefined] },
+    ]);
+    const fromAndroid = await call("copy_file", {
+        source: "/sdcard/Download/b.txt",
+        destination: "/b.txt",
+        source_environment: "android",
+        dest_environment: "repo:Photos",
+    });
+    strict_1.default.equal(fromAndroid.success, true);
+    strict_1.default.deepEqual(calls, [
+        { name: "copy", args: ["/sdcard/Download/b.txt", "/virtual/android/documents/bbb/b.txt", undefined] },
+    ]);
+});
 (0, node_test_1.test)("an unknown repository fails with a clear message and never touches the host files", async () => {
     const result = await call("file_exists", { path: "/a.txt", environment: "repo:Missing" });
     strict_1.default.equal(result.success, false);

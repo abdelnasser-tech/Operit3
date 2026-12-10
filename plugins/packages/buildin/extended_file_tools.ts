@@ -141,6 +141,20 @@ const ExtendedFileTools = (function () {
         throw new Error(`Invalid ${name}: expected "android", "linux", or "repo:<repositoryName>", got "${value}"`);
     }
 
+    /**
+     * Rejects a copy between a repository environment and the Linux
+     * environment, in either direction, with the Operit 1 exact error.
+     * Operit 1 refuses the combination because a SAF repository cannot be
+     * addressed from the Linux terminal filesystem, and vice versa.
+     */
+    function validateCopyEnvironments(source: string | undefined, destination: string | undefined): void {
+        const isRepo = (value: string | undefined): boolean => value !== undefined && value.startsWith('repo:');
+        const isLinux = (value: string | undefined): boolean => value === 'linux';
+        if ((isRepo(source) || isRepo(destination)) && (isLinux(source) || isLinux(destination))) {
+            throw new Error('Repository environment cannot be used with linux environment');
+        }
+    }
+
     interface VfsMount {
         name: string;
         vfsPath: string;
@@ -242,6 +256,7 @@ const ExtendedFileTools = (function () {
     async function copy_file(params: CopyParams): Promise<ToolResponse<FileOperationData>> {
         validateEnvironment(params.source_environment, 'source_environment');
         validateEnvironment(params.dest_environment, 'dest_environment');
+        validateCopyEnvironments(params.source_environment, params.dest_environment);
         const result = await Tools.Files.copy(
             await resolveEnvironmentPath(params.source, params.source_environment),
             await resolveEnvironmentPath(params.destination, params.dest_environment),
