@@ -1,9 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:operit2/ui/features/settings/extra/ExtraSettingsStore.dart';
+import 'package:operit2/ui/features/settings/extra/TagMarketPresets.dart';
 
-/// Verifies the Tag Market, Persona Card, and Custom Emoji stores: JSON
-/// round-trips, duplicate and empty names are rejected, and the active
-/// persona follows add and delete.
+/// Verifies the Tag Market store: JSON round-trips, and duplicate and
+/// empty names are rejected. Persona Card was removed at the user's
+/// request, so it has no store entries here.
 void main() {
   group('PromptTagItem', () {
     test('round-trips through JSON and falls back on an unknown kind', () {
@@ -34,46 +35,64 @@ void main() {
         'coding',
       );
     });
-  });
 
-  group('PersonaCardSet', () {
-    test('round-trips and the active card follows the active id', () {
-      const set = PersonaCardSet(
-        cards: <PersonaCardItem>[
-          PersonaCardItem(id: 'a', name: 'Helper'),
-          PersonaCardItem(id: 'b', name: 'Coder', greeting: 'Hi'),
-        ],
-        activeId: 'b',
+    test('round-trips the Operit 1 fields and the grouping', () {
+      final tag = PromptTagItem.create(
+        name: 'coding',
+        kind: PromptTagKind.tone,
+        description: 'A tone tag',
+        promptContent: 'Be concise.',
+        category: 'Tone Style',
+        isPreset: true,
+        promptIds: const <String>['code review'],
+        characterCardIds: const <String>['card-1', 'card-2'],
       );
-      final decoded = PersonaCardSet.fromJson(set.toJson());
-      expect(decoded.cards, hasLength(2));
-      expect(decoded.active?.name, 'Coder');
-      expect(decoded.active?.greeting, 'Hi');
+      final decoded = PromptTagItem.fromJson(tag.toJson());
+      expect(decoded.description, 'A tone tag');
+      expect(decoded.promptContent, 'Be concise.');
+      expect(decoded.category, 'Tone Style');
+      expect(decoded.isPreset, isTrue);
+      expect(decoded.promptIds, <String>['code review']);
+      expect(decoded.characterCardIds, <String>['card-1', 'card-2']);
+      expect(decoded.createdAt, isNonZero);
+      expect(decoded.updatedAt, decoded.createdAt);
+      expect(decoded.usageLabel, '1 prompt · 2 character cards');
+      expect(
+        const PromptTagItem(id: 'x', name: 'plain').usageLabel,
+        'No prompts or cards yet',
+      );
     });
 
-    test('a missing active id means no active card', () {
-      const set = PersonaCardSet(
-        cards: <PersonaCardItem>[PersonaCardItem(id: 'a', name: 'Helper')],
-        activeId: 'gone',
-      );
-      expect(set.active, isNull);
+    test('old tags without the new fields load with them empty', () {
+      final decoded = PromptTagItem.fromJson(<String, Object?>{
+        'id': 'old',
+        'name': 'coding',
+        'kind': 'system',
+        'enabled': true,
+      });
+      expect(decoded.description, '');
+      expect(decoded.promptContent, '');
+      expect(decoded.category, '');
+      expect(decoded.promptIds, isEmpty);
+      expect(decoded.characterCardIds, isEmpty);
     });
-  });
 
-  group('CustomEmojiItem', () {
-    test('round-trips in the Rust CustomEmoji shape', () {
-      const emoji = CustomEmojiItem(
-        id: '1',
-        name: 'wave',
-        path: '/sdcard/emoji/wave.png',
+    test('prompt content joins only the enabled tags with text', () {
+      const tags = <PromptTagItem>[
+        PromptTagItem(id: 'a', name: 'one', promptContent: 'First.'),
+        PromptTagItem(
+          id: 'b',
+          name: 'two',
+          promptContent: 'Second.',
+          enabled: false,
+        ),
+        PromptTagItem(id: 'c', name: 'three', promptContent: '  '),
+        PromptTagItem(id: 'd', name: 'four', promptContent: 'Fourth.'),
+      ];
+      expect(
+        PromptTagItem.promptContentForTags(tags),
+        'First.\n\nFourth.',
       );
-      final json = emoji.toJson();
-      expect(json['id'], '1');
-      expect(json['name'], 'wave');
-      expect(json['path'], '/sdcard/emoji/wave.png');
-      final decoded = CustomEmojiItem.fromJson(json);
-      expect(decoded.name, 'wave');
-      expect(decoded.enabled, isTrue);
     });
   });
 
@@ -115,76 +134,68 @@ void main() {
       );
       expect(await store.loadTags(), hasLength(1));
     });
-  });
 
-  group('ExtraSettingsStore persona cards', () {
-    test('the first card becomes active, and deleting it activates the next',
+    test('installing a preset copies its fields and rejects a second copy',
         () async {
       final store = ExtraSettingsStore(_InMemoryExtraSettingsStorage());
-      var set = await store.addCard(
-        PersonaCardItem.create(name: 'Helper', greeting: 'Hello'),
+      var tags = await store.installPreset(
+        name: 'Gentle Tone',
+        description: 'Gentle, caring, and encouraging tone',
+        promptContent: 'Your tone is always gentle.',
+        category: 'Tone Style',
+        kind: PromptTagKind.tone,
       );
-      expect(set.active?.name, 'Helper');
+      expect(tags, hasLength(1));
+      final installed = tags.first;
+      expect(installed.isPreset, isTrue);
+      expect(installed.description, 'Gentle, caring, and encouraging tone');
+      expect(installed.promptContent, 'Your tone is always gentle.');
+      expect(installed.category, 'Tone Style');
+      expect(installed.kind, PromptTagKind.tone);
 
-      set = await store.addCard(PersonaCardItem.create(name: 'Coder'));
-      expect(set.active?.name, 'Helper');
-      expect(set.cards, hasLength(2));
-
-      set = await store.setActiveCard(set.cards.last.id);
-      expect(set.active?.name, 'Coder');
-
-      set = await store.deleteCard(set.cards.last.id);
-      expect(set.cards, hasLength(1));
-      expect(set.active?.name, 'Helper');
-    });
-
-    test('duplicate card names are rejected', () async {
-      final store = ExtraSettingsStore(_InMemoryExtraSettingsStorage());
-      await store.addCard(PersonaCardItem.create(name: 'Helper'));
       await expectLater(
-        store.addCard(PersonaCardItem.create(name: 'helper')),
+        store.installPreset(
+          name: 'gentle tone',
+          description: '',
+          promptContent: '',
+          category: '',
+          kind: PromptTagKind.tone,
+        ),
         throwsArgumentError,
       );
+      expect(await store.loadTags(), hasLength(1));
+    });
+
+    test('the 13 Operit 1 presets are all present and grouped', () {
+      expect(tagMarketPresets, hasLength(13));
+      expect(
+        tagMarketPresets.map((preset) => preset.category).toSet(),
+        <String>{
+          'Tone Style',
+          'Character Setting',
+          'Special Function',
+          'Creative Writing',
+        },
+      );
+      expect(
+        tagMarketPresets
+            .where((preset) => preset.category == 'Tone Style')
+            .map((preset) => preset.name),
+        <String>['Gentle Tone', 'Sunny Cheerful', 'Natural Dialogue'],
+      );
+      for (final preset in tagMarketPresets) {
+        expect(preset.name, isNotEmpty);
+        expect(preset.description, isNotEmpty);
+        expect(preset.promptContent, isNotEmpty);
+        expect(preset.icon, isNotEmpty);
+      }
     });
   });
 
-  group('ExtraSettingsStore custom emoji', () {
-    test('add, disable, and delete persist through the store', () async {
-      final store = ExtraSettingsStore(_InMemoryExtraSettingsStorage());
-      var items = await store.addEmoji(
-        CustomEmojiItem.create(name: 'wave', path: '/sdcard/wave.png'),
-      );
-      expect(items, hasLength(1));
-
-      items = await store.setEmojiEnabled(items.first.id, false);
-      expect(items.first.enabled, isFalse);
-
-      items = await store.deleteEmoji(items.first.id);
-      expect(items, isEmpty);
-    });
-
-    test('empty and duplicate emoji names are rejected', () async {
-      final store = ExtraSettingsStore(_InMemoryExtraSettingsStorage());
-      await store.addEmoji(CustomEmojiItem.create(name: 'wave'));
-      await expectLater(
-        store.addEmoji(CustomEmojiItem.create(name: '')),
-        throwsArgumentError,
-      );
-      await expectLater(
-        store.addEmoji(CustomEmojiItem.create(name: 'WAVE')),
-        throwsArgumentError,
-      );
-    });
-  });
-
-  test('the three lists are stored independently', () async {
+  test('the tag list is stored on its own', () async {
     final store = ExtraSettingsStore(_InMemoryExtraSettingsStorage());
     await store.addTag(PromptTagItem.create(name: 'coding'));
-    await store.addCard(PersonaCardItem.create(name: 'Helper'));
-    await store.addEmoji(CustomEmojiItem.create(name: 'wave'));
     expect(await store.loadTags(), hasLength(1));
-    expect((await store.loadPersonaCards()).cards, hasLength(1));
-    expect(await store.loadEmoji(), hasLength(1));
   });
 }
 

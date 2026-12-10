@@ -2,23 +2,27 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:operit2/data/preferences/UserPreferencesManager.dart';
 import 'package:operit2/ui/features/settings/components/SettingsCategoryList.dart';
-import 'package:operit2/ui/features/settings/extra/CustomEmojiSettingsPanel.dart';
 import 'package:operit2/ui/features/settings/extra/ExtraSettingsStore.dart';
 import 'package:operit2/ui/features/settings/extra/GitHubAccountSettingsPanel.dart';
-import 'package:operit2/ui/features/settings/extra/PersonaCardSettingsPanel.dart';
 import 'package:operit2/ui/features/settings/extra/TagMarketSettingsPanel.dart';
 import 'package:operit2/ui/features/settings/models/SettingsModels.dart';
 import 'package:operit2/ui/theme/OperitTheme.dart';
 
 /// Verifies the new Operit 1 settings screens render, add, search, and
 /// persist, using an in-memory store so no Core bridge is needed.
+/// Custom Emoji was removed at the user's request, so searching for it
+/// must find nothing. Persona Card was removed the same way, so
+/// searching for it must find nothing too.
 void main() {
   testWidgets('tag market adds a tag and searches it', (tester) async {
     final store = ExtraSettingsStore(_InMemoryExtraSettingsStorage());
     await _pumpPanel(tester, TagMarketSettingsPanel(store: store));
     await tester.pumpAndSettle();
 
-    expect(find.text('No tags yet. Add one to start grouping prompts and character cards.'), findsOneWidget);
+    expect(find.text('No tags in your library yet. Add one from the Tag Market below, or create your own.'), findsOneWidget);
+    // The market itself is never empty: Operit 1's 13 presets are here.
+    expect(find.text('Gentle Tone'), findsOneWidget);
+    expect(find.text('Tone Style'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('tag-market-add')));
     await tester.pumpAndSettle();
@@ -26,7 +30,7 @@ void main() {
       find.descendant(
         of: find.byType(AlertDialog),
         matching: find.byType(TextField),
-      ),
+      ).first,
       'coding',
     );
     await tester.tap(find.text('Save'));
@@ -44,6 +48,91 @@ void main() {
     expect(find.text('coding'), findsNothing);
   });
 
+  testWidgets('tag market installs a preset and marks it Added',
+      (tester) async {
+    final store = ExtraSettingsStore(_InMemoryExtraSettingsStorage());
+    await _pumpPanel(tester, TagMarketSettingsPanel(store: store));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('tag-market-preset-add-gentle-tone')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('tag-market-preset-add-gentle-tone')),
+    );
+    await tester.pumpAndSettle();
+    // Operit 1's Add dialog defaults the name to the preset name.
+    await tester.tap(find.byKey(const ValueKey('tag-market-preset-confirm')));
+    await tester.pumpAndSettle();
+
+    final tags = await store.loadTags();
+    expect(tags, hasLength(1));
+    expect(tags.first.name, 'Gentle Tone');
+    expect(tags.first.isPreset, isTrue);
+    expect(tags.first.promptContent, contains('gentle'));
+    expect(tags.first.category, 'Tone Style');
+    expect(find.text('Added'), findsOneWidget);
+  });
+
+  testWidgets('tag market search filters the presets too', (tester) async {
+    final store = ExtraSettingsStore(_InMemoryExtraSettingsStorage());
+    await _pumpPanel(tester, TagMarketSettingsPanel(store: store));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const ValueKey('tag-market-search-field')),
+      'guardian',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Guardian'), findsWidgets);
+    expect(find.text('Gentle Tone'), findsNothing);
+  });
+
+  testWidgets('tag edit attaches a prompt and a card and shows the count',
+      (tester) async {
+    // Character cards are attached by name, as chips, so this does not
+    // depend on the Persona Card screen, which was removed Dec 10, 2026.
+    final store = ExtraSettingsStore(_InMemoryExtraSettingsStorage());
+    await _pumpPanel(tester, TagMarketSettingsPanel(store: store));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('tag-market-add')));
+    await tester.pumpAndSettle();
+    final fields = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(fields.first, 'coding');
+    // The prompt and card fields are the last two text fields in the
+    // dialog, in that order.
+    await tester.enterText(fields.at(fields.evaluate().length - 2), 'code review');
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('tag-market-add-prompt')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('tag-market-add-prompt')),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(fields.last, 'Guardian Knight');
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('tag-market-add-card')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('tag-market-add-card')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    final tags = await store.loadTags();
+    expect(tags.first.promptIds, <String>['code review']);
+    expect(tags.first.characterCardIds, <String>['Guardian Knight']);
+    expect(find.text('1 prompt · 1 character card'), findsOneWidget);
+  });
+
   testWidgets('tag market rejects a duplicate name', (tester) async {
     final store = ExtraSettingsStore(_InMemoryExtraSettingsStorage());
     await store.addTag(PromptTagItem.create(name: 'coding'));
@@ -56,7 +145,7 @@ void main() {
       find.descendant(
         of: find.byType(AlertDialog),
         matching: find.byType(TextField),
-      ),
+      ).first,
       'CODING',
     );
     await tester.tap(find.text('Save'));
@@ -75,48 +164,6 @@ void main() {
     await tester.tap(find.byType(Switch).first);
     await tester.pumpAndSettle();
     expect((await store.loadTags()).first.enabled, isFalse);
-  });
-
-  testWidgets('persona card adds cards and switches the active one',
-      (tester) async {
-    final store = ExtraSettingsStore(_InMemoryExtraSettingsStorage());
-    await _pumpPanel(tester, PersonaCardSettingsPanel(store: store));
-    await tester.pumpAndSettle();
-
-    expect(find.text('No persona cards yet. Add one to describe how the assistant should talk.'), findsOneWidget);
-
-    await _addPersonaCard(tester, name: 'Helper', greeting: 'Hello');
-    expect(find.text('Active: Helper'), findsOneWidget);
-    expect(find.text('Greeting: Hello'), findsOneWidget);
-
-    await _addPersonaCard(tester, name: 'Coder');
-    await tester.tap(find.text('Set active'));
-    await tester.pumpAndSettle();
-    expect(find.text('Active: Coder'), findsOneWidget);
-    expect((await store.loadPersonaCards()).active?.name, 'Coder');
-  });
-
-  testWidgets('custom emoji adds an emoji by name and path', (tester) async {
-    final store = ExtraSettingsStore(_InMemoryExtraSettingsStorage());
-    await _pumpPanel(tester, CustomEmojiSettingsPanel(store: store));
-    await tester.pumpAndSettle();
-
-    expect(find.text('No custom emoji yet. Add one by name and image path.'), findsOneWidget);
-
-    await tester.tap(find.byKey(const ValueKey('custom-emoji-add')));
-    await tester.pumpAndSettle();
-    final fields = find.descendant(
-      of: find.byType(AlertDialog),
-      matching: find.byType(TextField),
-    );
-    await tester.enterText(fields.at(0), 'wave');
-    await tester.enterText(fields.at(1), '/sdcard/emoji/wave.png');
-    await tester.tap(find.text('Save'));
-    await tester.pumpAndSettle();
-
-    expect(find.text(':wave:'), findsOneWidget);
-    expect(find.text('/sdcard/emoji/wave.png'), findsOneWidget);
-    expect((await store.loadEmoji()).first.name, 'wave');
   });
 
   testWidgets('github panel shows a signed-in account and signs out',
@@ -200,7 +247,7 @@ void main() {
       'persona',
     );
     await tester.pumpAndSettle();
-    expect(find.text('Persona Card'), findsOneWidget);
+    expect(find.text('Persona Card'), findsNothing);
 
     await tester.enterText(
       find.byKey(const ValueKey<String>('settings-search-field')),
@@ -214,7 +261,7 @@ void main() {
       'emoji',
     );
     await tester.pumpAndSettle();
-    expect(find.text('Custom Emoji'), findsOneWidget);
+    expect(find.text('Custom Emoji'), findsNothing);
   });
 }
 
@@ -231,25 +278,6 @@ Future<void> _pumpPanel(WidgetTester tester, Widget panel) async {
       child: MaterialApp(home: Scaffold(body: panel)),
     ),
   );
-}
-
-Future<void> _addPersonaCard(
-  WidgetTester tester, {
-  required String name,
-  String greeting = '',
-}) async {
-  await tester.tap(find.byKey(const ValueKey('persona-card-add')));
-  await tester.pumpAndSettle();
-  final fields = find.descendant(
-    of: find.byType(AlertDialog),
-    matching: find.byType(TextField),
-  );
-  await tester.enterText(fields.at(0), name);
-  if (greeting.isNotEmpty) {
-    await tester.enterText(fields.at(2), greeting);
-  }
-  await tester.tap(find.text('Save'));
-  await tester.pumpAndSettle();
 }
 
 class _InMemoryExtraSettingsStorage implements ExtraSettingsStorage {

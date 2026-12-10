@@ -2,16 +2,14 @@
 
 import '../../../../core/proxy/generated/CoreProxyClients.g.dart';
 
-/// The storage behind the extra Operit 1 settings screens: Tag Market,
-/// Persona Card, and Custom Emoji.
+/// The storage behind the extra Operit 1 settings screen: Tag Market.
 ///
-/// Operit 1 had a screen for each of these (`TagMarketScreen.kt`,
-/// `PersonaCardGenerationScreen.kt`, `CustomEmojiManagementScreen.kt`), but
-/// Operit 2 has no screen for any of them, and the Rust side is mostly
-/// stubs: `CustomEmojiPreferences.rs` and `CustomEmojiRepository.rs` are
-/// one-line structs, `PromptTag` only exists as a legacy Operit 1 migration
-/// type, and there is no live tag-market or persona-card store. So these
-/// screens persist through Core's generic preference store, the same store
+/// Operit 1 had a Tag Market screen (`TagMarketScreen.kt`), but Operit 2
+/// has no screen for it, and the Rust side is mostly stubs: `PromptTag`
+/// only exists as a legacy Operit 1 migration type, and there is no live
+/// tag-market store. (The Persona Card screen was removed Dec 10, 2026
+/// at the user's request.) So this screen persists through Core's generic
+/// preference store, the same store
 /// the sidebar layout and the saved model filters use, in one file
 /// `extra_settings.preferences.json`, one key per screen. Nothing is kept
 /// in memory only: every add, edit, enable, or delete writes through.
@@ -20,19 +18,38 @@ import '../../../../core/proxy/generated/CoreProxyClients.g.dart';
 /// the models and the store can be unit-tested with an in-memory fake.
 
 /// What a prompt tag groups. Operit 1's `PromptTag` had a tag type; the
-/// kinds here are the ones the migration code knows about.
-enum PromptTagKind { character, system, custom }
+/// kinds here are the ones the migration code knows about, plus the two
+/// Operit 1 `TagType` values the Tag Market presets use: TONE and FUNCTION.
+/// `system` is kept for tags saved by earlier Operit 3 builds.
+enum PromptTagKind { character, system, custom, tone, function }
 
 /// One prompt tag in the Tag Market.
 ///
-/// A tag groups prompts and character cards. A disabled tag is kept in the
-/// list but does not apply.
+/// Operit 1's `PromptTag` (`data/model/PromptTag.kt`): id, name,
+/// description, promptContent (the prompt text the tag adds when it
+/// applies), tagType, createdAt, updatedAt. A tag groups prompts and
+/// character cards: in Operit 1 a character card carries `attachedTagIds`,
+/// and when the card is used the attached tags' promptContent is appended
+/// to the system prompt (`CharacterCardManager`). Here a tag carries the
+/// names of the prompts and character cards it applies to (there is no
+/// central prompt or character-card registry in this screen to pick
+/// from), and
+/// [promptContentForTags] builds the prompt text for the enabled tags.
+/// A disabled tag is kept in the list but does not apply.
 class PromptTagItem {
   const PromptTagItem({
     required this.id,
     required this.name,
     this.kind = PromptTagKind.custom,
     this.enabled = true,
+    this.description = '',
+    this.promptContent = '',
+    this.category = '',
+    this.isPreset = false,
+    this.promptIds = const <String>[],
+    this.characterCardIds = const <String>[],
+    this.createdAt = 0,
+    this.updatedAt = 0,
   });
 
   /// Creates a tag with a fresh id, for a tag the user just added.
@@ -40,17 +57,34 @@ class PromptTagItem {
     required String name,
     PromptTagKind kind = PromptTagKind.custom,
     bool enabled = true,
+    String description = '',
+    String promptContent = '',
+    String category = '',
+    bool isPreset = false,
+    List<String> promptIds = const <String>[],
+    List<String> characterCardIds = const <String>[],
   }) {
+    final now = DateTime.now().millisecondsSinceEpoch;
     return PromptTagItem(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
       name: name.trim(),
       kind: kind,
       enabled: enabled,
+      description: description,
+      promptContent: promptContent,
+      category: category,
+      isPreset: isPreset,
+      promptIds: List<String>.unmodifiable(promptIds),
+      characterCardIds: List<String>.unmodifiable(characterCardIds),
+      createdAt: now,
+      updatedAt: now,
     );
   }
 
   /// Decodes a tag stored by [toJson]. Unknown kinds fall back to custom,
-  /// so a tag saved by a newer build still loads.
+  /// so a tag saved by a newer build still loads, and tags saved by
+  /// earlier Operit 3 builds, which had no description, prompt content,
+  /// category, or grouping, load with those fields empty.
   factory PromptTagItem.fromJson(Object? value) {
     final json = value is Map
         ? Map<String, Object?>.from(value)
@@ -64,6 +98,21 @@ class PromptTagItem {
         orElse: () => PromptTagKind.custom,
       ),
       enabled: json['enabled'] as bool? ?? true,
+      description: json['description'] as String? ?? '',
+      promptContent: json['promptContent'] as String? ?? '',
+      category: json['category'] as String? ?? '',
+      isPreset: json['isPreset'] as bool? ?? false,
+      promptIds: <String>[
+        for (final entry in (json['promptIds'] as List? ?? const <Object?>[]))
+          if (entry is String) entry,
+      ],
+      characterCardIds: <String>[
+        for (final entry
+            in (json['characterCardIds'] as List? ?? const <Object?>[]))
+          if (entry is String) entry,
+      ],
+      createdAt: json['createdAt'] as int? ?? 0,
+      updatedAt: json['updatedAt'] as int? ?? 0,
     );
   }
 
@@ -72,17 +121,72 @@ class PromptTagItem {
   final PromptTagKind kind;
   final bool enabled;
 
+  /// What the tag is for, shown on its market card and in the library.
+  final String description;
+
+  /// The prompt text this tag adds when it applies, Operit 1's
+  /// `promptContent`. Empty for a tag that only groups things.
+  final String promptContent;
+
+  /// The market category the tag belongs to, for example "Tone Style".
+  /// Empty for a custom tag with no category.
+  final String category;
+
+  /// True when this tag was installed from a Tag Market preset.
+  final bool isPreset;
+
+  /// The prompts this tag applies to, by name.
+  final List<String> promptIds;
+
+  /// The character cards this tag applies to, by card name.
+  final List<String> characterCardIds;
+
+  final int createdAt;
+  final int updatedAt;
+
+  /// How many prompts and character cards this tag groups, for the
+  /// library row: "2 prompts · 1 character card", or the empty text.
+  String get usageLabel {
+    final prompts = promptIds.length;
+    final cards = characterCardIds.length;
+    if (prompts == 0 && cards == 0) {
+      return 'No prompts or cards yet';
+    }
+    final parts = <String>[
+      if (prompts > 0) '$prompts prompt${prompts == 1 ? '' : 's'}',
+      if (cards > 0)
+        '$cards character card${cards == 1 ? '' : 's'}',
+    ];
+    return parts.join(' · ');
+  }
+
   PromptTagItem copyWith({
     String? id,
     String? name,
     PromptTagKind? kind,
     bool? enabled,
+    String? description,
+    String? promptContent,
+    String? category,
+    bool? isPreset,
+    List<String>? promptIds,
+    List<String>? characterCardIds,
+    int? createdAt,
+    int? updatedAt,
   }) {
     return PromptTagItem(
       id: id ?? this.id,
       name: name ?? this.name,
       kind: kind ?? this.kind,
       enabled: enabled ?? this.enabled,
+      description: description ?? this.description,
+      promptContent: promptContent ?? this.promptContent,
+      category: category ?? this.category,
+      isPreset: isPreset ?? this.isPreset,
+      promptIds: promptIds ?? this.promptIds,
+      characterCardIds: characterCardIds ?? this.characterCardIds,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
     );
   }
 
@@ -92,214 +196,29 @@ class PromptTagItem {
       'name': name,
       'kind': kind.name,
       'enabled': enabled,
-    };
-  }
-}
-
-/// One persona card.
-///
-/// Operit 1's Persona Card generation screen built a card describing the
-/// assistant persona: a name, a description, a greeting, and instructions
-/// for how it should talk. Only one card is active at a time; the active
-/// card is stored with the list in [PersonaCardSet].
-class PersonaCardItem {
-  const PersonaCardItem({
-    required this.id,
-    required this.name,
-    this.description = '',
-    this.greeting = '',
-    this.instructions = '',
-  });
-
-  /// Creates a card with a fresh id, for a card the user just added.
-  factory PersonaCardItem.create({
-    required String name,
-    String description = '',
-    String greeting = '',
-    String instructions = '',
-  }) {
-    return PersonaCardItem(
-      id: DateTime.now().microsecondsSinceEpoch.toString(),
-      name: name.trim(),
-      description: description,
-      greeting: greeting,
-      instructions: instructions,
-    );
-  }
-
-  /// Decodes a card stored by [toJson].
-  factory PersonaCardItem.fromJson(Object? value) {
-    final json = value is Map
-        ? Map<String, Object?>.from(value)
-        : const <String, Object?>{};
-    return PersonaCardItem(
-      id: json['id'] as String? ?? '',
-      name: json['name'] as String? ?? '',
-      description: json['description'] as String? ?? '',
-      greeting: json['greeting'] as String? ?? '',
-      instructions: json['instructions'] as String? ?? '',
-    );
-  }
-
-  final String id;
-  final String name;
-  final String description;
-  final String greeting;
-  final String instructions;
-
-  PersonaCardItem copyWith({
-    String? id,
-    String? name,
-    String? description,
-    String? greeting,
-    String? instructions,
-  }) {
-    return PersonaCardItem(
-      id: id ?? this.id,
-      name: name ?? this.name,
-      description: description ?? this.description,
-      greeting: greeting ?? this.greeting,
-      instructions: instructions ?? this.instructions,
-    );
-  }
-
-  Map<String, Object?> toJson() {
-    return <String, Object?>{
-      'id': id,
-      'name': name,
       'description': description,
-      'greeting': greeting,
-      'instructions': instructions,
+      'promptContent': promptContent,
+      'category': category,
+      'isPreset': isPreset,
+      'promptIds': promptIds,
+      'characterCardIds': characterCardIds,
+      'createdAt': createdAt,
+      'updatedAt': updatedAt,
     };
   }
-}
 
-/// All persona cards, plus which one is currently active.
-class PersonaCardSet {
-  const PersonaCardSet({this.cards = const <PersonaCardItem>[], this.activeId});
-
-  /// Decodes a set stored by [toJson]. Core returns plain maps, so the
-  /// decode accepts any map shape and falls back to an empty set.
-  factory PersonaCardSet.fromJson(Object? value) {
-    if (value is! Map) {
-      return const PersonaCardSet();
-    }
-    final json = Map<String, Object?>.from(value);
-    final cards = <PersonaCardItem>[];
-    for (final entry in (json['cards'] as List? ?? const <Object?>[])) {
-      if (entry is Map) {
-        cards.add(PersonaCardItem.fromJson(entry));
-      }
-    }
-    return PersonaCardSet(
-      cards: cards,
-      activeId: json['activeId'] as String?,
-    );
-  }
-
-  final List<PersonaCardItem> cards;
-  final String? activeId;
-
-  /// The card currently active, if it still exists.
-  PersonaCardItem? get active {
-    final id = activeId;
-    if (id == null) {
-      return null;
-    }
-    for (final card in cards) {
-      if (card.id == id) {
-        return card;
-      }
-    }
-    return null;
-  }
-
-  PersonaCardSet copyWith({
-    List<PersonaCardItem>? cards,
-    String? activeId,
-    bool clearActive = false,
-  }) {
-    return PersonaCardSet(
-      cards: cards ?? this.cards,
-      activeId: clearActive ? null : (activeId ?? this.activeId),
-    );
-  }
-
-  Map<String, Object?> toJson() {
-    return <String, Object?>{
-      'cards': cards.map((card) => card.toJson()).toList(),
-      'activeId': activeId,
-    };
-  }
-}
-
-/// One custom emoji.
-///
-/// This matches the Rust `CustomEmoji` model exactly (`id`, `name`,
-/// `path`): the name is the shortcut, the path is the image file. The
-/// Rust repository for it is a one-line stub, so the list lives here in
-/// the preference store until a real repository exists.
-class CustomEmojiItem {
-  const CustomEmojiItem({
-    required this.id,
-    required this.name,
-    this.path = '',
-    this.enabled = true,
-  });
-
-  /// Creates an emoji with a fresh id, for an emoji the user just added.
-  factory CustomEmojiItem.create({
-    required String name,
-    String path = '',
-    bool enabled = true,
-  }) {
-    return CustomEmojiItem(
-      id: DateTime.now().microsecondsSinceEpoch.toString(),
-      name: name.trim(),
-      path: path,
-      enabled: enabled,
-    );
-  }
-
-  /// Decodes an emoji stored by [toJson].
-  factory CustomEmojiItem.fromJson(Object? value) {
-    final json = value is Map
-        ? Map<String, Object?>.from(value)
-        : const <String, Object?>{};
-    return CustomEmojiItem(
-      id: json['id'] as String? ?? '',
-      name: json['name'] as String? ?? '',
-      path: json['path'] as String? ?? '',
-      enabled: json['enabled'] as bool? ?? true,
-    );
-  }
-
-  final String id;
-  final String name;
-  final String path;
-  final bool enabled;
-
-  CustomEmojiItem copyWith({
-    String? id,
-    String? name,
-    String? path,
-    bool? enabled,
-  }) {
-    return CustomEmojiItem(
-      id: id ?? this.id,
-      name: name ?? this.name,
-      path: path ?? this.path,
-      enabled: enabled ?? this.enabled,
-    );
-  }
-
-  Map<String, Object?> toJson() {
-    return <String, Object?>{
-      'id': id,
-      'name': name,
-      'path': path,
-      'enabled': enabled,
-    };
+  /// The prompt text the enabled tags add, in order, blank lines between
+  /// tags. This is what Operit 1 appends when a character card's attached
+  /// tags apply (`CharacterCardManager`): each attached tag's
+  /// `promptContent`, skipped when blank. A disabled tag contributes
+  /// nothing.
+  static String promptContentForTags(List<PromptTagItem> tags) {
+    final parts = <String>[
+      for (final tag in tags)
+        if (tag.enabled && tag.promptContent.trim().isNotEmpty)
+          tag.promptContent,
+    ];
+    return parts.join('\n\n');
   }
 }
 
@@ -335,13 +254,13 @@ class CoreExtraSettingsStorage implements ExtraSettingsStorage {
   }
 }
 
-/// Loads and saves the Tag Market, Persona Card, and Custom Emoji lists.
+/// Loads and saves the Tag Market list.
 ///
 /// Stored in Core's preference store, file
 /// `extra_settings.preferences.json`, one key per screen, so a list
 /// survives a restart. A name must be non-empty and unique within its
-/// list (case-insensitive); [addTag], [addCard], and [addEmoji] throw an
-/// [ArgumentError] otherwise, and the panels show that message instead of
+/// list (case-insensitive); [addTag] throws an
+/// [ArgumentError] otherwise, and the panel shows that message instead of
 /// adding a duplicate.
 class ExtraSettingsStore {
   ExtraSettingsStore(this._storage);
@@ -353,8 +272,6 @@ class ExtraSettingsStore {
 
   static const String fileName = 'extra_settings.preferences.json';
   static const String tagsKey = 'prompt_tags';
-  static const String personaCardsKey = 'persona_cards';
-  static const String customEmojiKey = 'custom_emoji';
 
   final ExtraSettingsStorage _storage;
 
@@ -413,13 +330,45 @@ class ExtraSettingsStore {
     return updated;
   }
 
-  /// Replaces one tag, keeping the rest in order.
+  /// Installs one Tag Market preset into the library, Operit 1's
+  /// `TagMarketScreen` Add flow: the preset's description, prompt content,
+  /// category, and tag type are copied as-is, only the name is editable
+  /// (it defaults to the preset name). Throws [ArgumentError] when a tag
+  /// with that name is already in the library. The preset itself is
+  /// passed as plain fields so this store does not import the presets
+  /// file, which imports this store for [PromptTagKind].
+  Future<List<PromptTagItem>> installPreset({
+    required String name,
+    required String description,
+    required String promptContent,
+    required String category,
+    required PromptTagKind kind,
+  }) async {
+    return addTag(
+      PromptTagItem.create(
+        name: name.trim(),
+        kind: kind,
+        description: description,
+        promptContent: promptContent,
+        category: category,
+        isPreset: true,
+      ),
+    );
+  }
+
+  /// Replaces one tag, keeping the rest in order. Operit 1 stamps
+  /// `updatedAt` on every edit, so this does too.
   Future<List<PromptTagItem>> updateTag(PromptTagItem tag) async {
     final tags = await loadTags();
     final others = tags.where((item) => item.id != tag.id).toList();
     _checkName(tag.name, others.map((item) => item.name).toList());
     final updated = <PromptTagItem>[
-      for (final item in tags) item.id == tag.id ? tag : item,
+      for (final item in tags)
+        item.id == tag.id
+            ? tag.copyWith(
+                updatedAt: DateTime.now().millisecondsSinceEpoch,
+              )
+            : item,
     ];
     await _saveTags(updated);
     return updated;
@@ -441,131 +390,6 @@ class ExtraSettingsStore {
     final tags = await loadTags();
     final updated = tags.where((item) => item.id != id).toList();
     await _saveTags(updated);
-    return updated;
-  }
-
-  // -- Persona cards --------------------------------------------------------
-
-  /// Loads the persona cards and the active card, empty when none were
-  /// ever saved.
-  Future<PersonaCardSet> loadPersonaCards() async {
-    final stored = await _read(personaCardsKey);
-    return PersonaCardSet.fromJson(stored);
-  }
-
-  Future<void> _savePersonaCards(PersonaCardSet set) {
-    return _storage.write(fileName, personaCardsKey, set.toJson());
-  }
-
-  /// Adds a card. Throws [ArgumentError] on an empty or duplicate name.
-  /// The first card added becomes the active one.
-  Future<PersonaCardSet> addCard(PersonaCardItem card) async {
-    final set = await loadPersonaCards();
-    _checkName(card.name, set.cards.map((item) => item.name).toList());
-    final updated = set.copyWith(
-      cards: <PersonaCardItem>[...set.cards, card],
-      activeId: set.activeId ?? card.id,
-    );
-    await _savePersonaCards(updated);
-    return updated;
-  }
-
-  /// Replaces one card, keeping the rest in order.
-  Future<PersonaCardSet> updateCard(PersonaCardItem card) async {
-    final set = await loadPersonaCards();
-    final others = set.cards.where((item) => item.id != card.id).toList();
-    _checkName(card.name, others.map((item) => item.name).toList());
-    final updated = set.copyWith(
-      cards: <PersonaCardItem>[
-        for (final item in set.cards) item.id == card.id ? card : item,
-      ],
-    );
-    await _savePersonaCards(updated);
-    return updated;
-  }
-
-  /// Makes one card the active persona.
-  Future<PersonaCardSet> setActiveCard(String id) async {
-    final set = await loadPersonaCards();
-    final updated = set.copyWith(activeId: id);
-    await _savePersonaCards(updated);
-    return updated;
-  }
-
-  /// Deletes one card. If it was the active card, the first remaining
-  /// card becomes active, or none if the list is now empty.
-  Future<PersonaCardSet> deleteCard(String id) async {
-    final set = await loadPersonaCards();
-    final cards = set.cards.where((item) => item.id != id).toList();
-    final updated = PersonaCardSet(
-      cards: cards,
-      activeId: set.activeId == id
-          ? (cards.isEmpty ? null : cards.first.id)
-          : set.activeId,
-    );
-    await _savePersonaCards(updated);
-    return updated;
-  }
-
-  // -- Custom emoji ---------------------------------------------------------
-
-  /// Loads the custom emoji, empty when none were ever saved.
-  Future<List<CustomEmojiItem>> loadEmoji() async {
-    final stored = await _read(customEmojiKey);
-    if (stored is! List) {
-      return const <CustomEmojiItem>[];
-    }
-    return <CustomEmojiItem>[
-      for (final entry in stored)
-        if (entry is Map) CustomEmojiItem.fromJson(entry),
-    ];
-  }
-
-  Future<void> _saveEmoji(List<CustomEmojiItem> emoji) {
-    return _storage.write(
-      fileName,
-      customEmojiKey,
-      emoji.map((item) => item.toJson()).toList(),
-    );
-  }
-
-  /// Adds an emoji. Throws [ArgumentError] on an empty or duplicate name.
-  Future<List<CustomEmojiItem>> addEmoji(CustomEmojiItem emoji) async {
-    final items = await loadEmoji();
-    _checkName(emoji.name, items.map((item) => item.name).toList());
-    final updated = <CustomEmojiItem>[...items, emoji];
-    await _saveEmoji(updated);
-    return updated;
-  }
-
-  /// Replaces one emoji, keeping the rest in order.
-  Future<List<CustomEmojiItem>> updateEmoji(CustomEmojiItem emoji) async {
-    final items = await loadEmoji();
-    final others = items.where((item) => item.id != emoji.id).toList();
-    _checkName(emoji.name, others.map((item) => item.name).toList());
-    final updated = <CustomEmojiItem>[
-      for (final item in items) item.id == emoji.id ? emoji : item,
-    ];
-    await _saveEmoji(updated);
-    return updated;
-  }
-
-  /// Enables or disables one emoji.
-  Future<List<CustomEmojiItem>> setEmojiEnabled(String id, bool enabled) async {
-    final items = await loadEmoji();
-    final updated = <CustomEmojiItem>[
-      for (final item in items)
-        item.id == id ? item.copyWith(enabled: enabled) : item,
-    ];
-    await _saveEmoji(updated);
-    return updated;
-  }
-
-  /// Deletes one emoji.
-  Future<List<CustomEmojiItem>> deleteEmoji(String id) async {
-    final items = await loadEmoji();
-    final updated = items.where((item) => item.id != id).toList();
-    await _saveEmoji(updated);
     return updated;
   }
 }
