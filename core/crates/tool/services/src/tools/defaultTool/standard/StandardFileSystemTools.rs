@@ -28,7 +28,7 @@ use operit_tools::tools::ToolResultDataClasses::{
     stringResultData, BinaryFileContentData, DirectoryListingData, FileApplyResultData,
     FileContentData, FileEntry as ToolFileEntry, FileExistsData, FileInfoData, FileOperationData,
     FilePartContentData, FindFilesResultData, GrepFileMatch, GrepLineMatch, GrepResultData,
-    ToolResultData,
+    ToolResultData, VfsMountData, VfsMountListData,
 };
 use operit_tools::ConversationMarkupManager::ToolResult;
 use operit_tools::ToolExecutionManager::ToolExecutionManager;
@@ -1706,6 +1706,11 @@ impl AsyncToolExecutor for FileSystemToolExecutor {
                 boundary: ToolBoundary::FilePath {
                     effect: ToolEffect::READ,
                 },
+            },
+            // Listing the mount catalog reads no file path.
+            FileSystemToolOperation::ListMounts => ToolAccessSpec {
+                effect: ToolEffect::READ,
+                boundary: ToolBoundary::None,
             },
             FileSystemToolOperation::ApplyFile => ToolAccessSpec {
                 effect: ToolEffect::WRITE,
