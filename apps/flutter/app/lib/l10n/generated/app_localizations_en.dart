@@ -621,6 +621,32 @@ class AppLocalizationsEn extends AppLocalizations {
   String get messageLocatorNoFavorites => 'No favorite messages yet';
 
   @override
+  String get messageLocatorPinned => 'Pinned';
+
+  @override
+  String get messageLocatorNoPinned => 'No pinned messages yet';
+
+  @override
+  String get messageLocatorPinFailed =>
+      'Could not update pin. Please try again.';
+
+  @override
+  String get messageLocatorJumpToDate => 'Jump to date';
+
+  @override
+  String get messageLocatorJumpToDateNoMessage =>
+      'No message on or after that date';
+
+  @override
+  String get chatPinMessage => 'Pin message';
+
+  @override
+  String get chatUnpinMessage => 'Unpin message';
+
+  @override
+  String get chatQuoteMessage => 'Quote message';
+
+  @override
   String get messageLocatorLoadFailed =>
       'Could not load messages. Please try again.';
 
@@ -1322,6 +1348,46 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get settingsCategoryLocalModelsDescription =>
       'Manage local models and inference engines installed on demand.';
+
+  @override
+  String get settingsCategoryTagMarketTitle => 'Tag Market';
+
+  @override
+  String get settingsCategoryTagMarketSubtitle => 'Prompt tags';
+
+  @override
+  String get settingsCategoryTagMarketDescription =>
+      'Create and manage prompt tags that group prompts and character cards.';
+
+  @override
+  String get settingsCategoryPersonaCardTitle => 'Persona Card';
+
+  @override
+  String get settingsCategoryPersonaCardSubtitle => 'Assistant persona';
+
+  @override
+  String get settingsCategoryPersonaCardDescription =>
+      'Create and manage persona cards that describe how the assistant should talk.';
+
+  @override
+  String get settingsCategoryCustomEmojiTitle => 'Custom Emoji';
+
+  @override
+  String get settingsCategoryCustomEmojiSubtitle => 'Your own emoji';
+
+  @override
+  String get settingsCategoryCustomEmojiDescription =>
+      'Add and manage custom emoji by name and image path.';
+
+  @override
+  String get settingsCategoryGitHubAccountTitle => 'GitHub Account';
+
+  @override
+  String get settingsCategoryGitHubAccountSubtitle => 'Sign in, publishing';
+
+  @override
+  String get settingsCategoryGitHubAccountDescription =>
+      'See the signed-in GitHub account, sign in, and sign out. Publishing and the creator center need it.';
 
   @override
   String get settingsCategoryToolsTitle => 'Tools & Permissions';

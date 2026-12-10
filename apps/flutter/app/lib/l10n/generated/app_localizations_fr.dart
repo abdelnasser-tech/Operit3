@@ -630,6 +630,32 @@ class AppLocalizationsFr extends AppLocalizations {
   String get messageLocatorNoFavorites => 'Aucun message favori pour le moment';
 
   @override
+  String get messageLocatorPinned => 'Épinglés';
+
+  @override
+  String get messageLocatorNoPinned => 'Aucun message épinglé pour le moment';
+
+  @override
+  String get messageLocatorPinFailed =>
+      'Impossible de mettre à jour l\'épingle. Veuillez réessayer.';
+
+  @override
+  String get messageLocatorJumpToDate => 'Aller à une date';
+
+  @override
+  String get messageLocatorJumpToDateNoMessage =>
+      'Aucun message à cette date ou après';
+
+  @override
+  String get chatPinMessage => 'Épingler le message';
+
+  @override
+  String get chatUnpinMessage => 'Désépingler le message';
+
+  @override
+  String get chatQuoteMessage => 'Citer le message';
+
+  @override
   String get messageLocatorLoadFailed =>
       'Impossible de charger les messages. Veuillez réessayer.';
 
@@ -1340,6 +1366,46 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get settingsCategoryLocalModelsDescription =>
       'Gérez les modèles locaux et les moteurs d\'inférence installés à la demande.';
+
+  @override
+  String get settingsCategoryTagMarketTitle => 'Marché des tags';
+
+  @override
+  String get settingsCategoryTagMarketSubtitle => 'Tags de prompts';
+
+  @override
+  String get settingsCategoryTagMarketDescription =>
+      'Créez et gérez des tags de prompts qui regroupent les prompts et les cartes de personnages.';
+
+  @override
+  String get settingsCategoryPersonaCardTitle => 'Carte de persona';
+
+  @override
+  String get settingsCategoryPersonaCardSubtitle => 'Persona de l\'assistant';
+
+  @override
+  String get settingsCategoryPersonaCardDescription =>
+      'Créez et gérez des cartes de persona qui décrivent comment l\'assistant doit parler.';
+
+  @override
+  String get settingsCategoryCustomEmojiTitle => 'Emoji personnalisés';
+
+  @override
+  String get settingsCategoryCustomEmojiSubtitle => 'Vos propres emoji';
+
+  @override
+  String get settingsCategoryCustomEmojiDescription =>
+      'Ajoutez et gérez des emoji personnalisés par nom et chemin d\'image.';
+
+  @override
+  String get settingsCategoryGitHubAccountTitle => 'Compte GitHub';
+
+  @override
+  String get settingsCategoryGitHubAccountSubtitle => 'Connexion, publication';
+
+  @override
+  String get settingsCategoryGitHubAccountDescription =>
+      'Consultez le compte GitHub connecté, connectez-vous et déconnectez-vous. La publication et le centre créateur en ont besoin.';
 
   @override
   String get settingsCategoryToolsTitle => 'Outils et autorisations';

@@ -1216,6 +1216,54 @@ abstract class AppLocalizations {
   /// **'No favorite messages yet'**
   String get messageLocatorNoFavorites;
 
+  /// No description provided for @messageLocatorPinned.
+  ///
+  /// In en, this message translates to:
+  /// **'Pinned'**
+  String get messageLocatorPinned;
+
+  /// No description provided for @messageLocatorNoPinned.
+  ///
+  /// In en, this message translates to:
+  /// **'No pinned messages yet'**
+  String get messageLocatorNoPinned;
+
+  /// No description provided for @messageLocatorPinFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not update pin. Please try again.'**
+  String get messageLocatorPinFailed;
+
+  /// No description provided for @messageLocatorJumpToDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Jump to date'**
+  String get messageLocatorJumpToDate;
+
+  /// No description provided for @messageLocatorJumpToDateNoMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'No message on or after that date'**
+  String get messageLocatorJumpToDateNoMessage;
+
+  /// No description provided for @chatPinMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Pin message'**
+  String get chatPinMessage;
+
+  /// No description provided for @chatUnpinMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Unpin message'**
+  String get chatUnpinMessage;
+
+  /// No description provided for @chatQuoteMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Quote message'**
+  String get chatQuoteMessage;
+
   /// No description provided for @messageLocatorLoadFailed.
   ///
   /// In en, this message translates to:
@@ -2493,6 +2541,78 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Manage local models and inference engines installed on demand.'**
   String get settingsCategoryLocalModelsDescription;
+
+  /// No description provided for @settingsCategoryTagMarketTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Tag Market'**
+  String get settingsCategoryTagMarketTitle;
+
+  /// No description provided for @settingsCategoryTagMarketSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Prompt tags'**
+  String get settingsCategoryTagMarketSubtitle;
+
+  /// No description provided for @settingsCategoryTagMarketDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Create and manage prompt tags that group prompts and character cards.'**
+  String get settingsCategoryTagMarketDescription;
+
+  /// No description provided for @settingsCategoryPersonaCardTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Persona Card'**
+  String get settingsCategoryPersonaCardTitle;
+
+  /// No description provided for @settingsCategoryPersonaCardSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Assistant persona'**
+  String get settingsCategoryPersonaCardSubtitle;
+
+  /// No description provided for @settingsCategoryPersonaCardDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Create and manage persona cards that describe how the assistant should talk.'**
+  String get settingsCategoryPersonaCardDescription;
+
+  /// No description provided for @settingsCategoryCustomEmojiTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom Emoji'**
+  String get settingsCategoryCustomEmojiTitle;
+
+  /// No description provided for @settingsCategoryCustomEmojiSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Your own emoji'**
+  String get settingsCategoryCustomEmojiSubtitle;
+
+  /// No description provided for @settingsCategoryCustomEmojiDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Add and manage custom emoji by name and image path.'**
+  String get settingsCategoryCustomEmojiDescription;
+
+  /// No description provided for @settingsCategoryGitHubAccountTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'GitHub Account'**
+  String get settingsCategoryGitHubAccountTitle;
+
+  /// No description provided for @settingsCategoryGitHubAccountSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in, publishing'**
+  String get settingsCategoryGitHubAccountSubtitle;
+
+  /// No description provided for @settingsCategoryGitHubAccountDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'See the signed-in GitHub account, sign in, and sign out. Publishing and the creator center need it.'**
+  String get settingsCategoryGitHubAccountDescription;
 
   /// No description provided for @settingsCategoryToolsTitle.
   ///

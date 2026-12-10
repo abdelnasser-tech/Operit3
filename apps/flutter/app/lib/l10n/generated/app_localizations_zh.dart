@@ -600,6 +600,30 @@ class AppLocalizationsZh extends AppLocalizations {
   String get messageLocatorNoFavorites => '还没有收藏的消息';
 
   @override
+  String get messageLocatorPinned => '置顶';
+
+  @override
+  String get messageLocatorNoPinned => '还没有置顶的消息';
+
+  @override
+  String get messageLocatorPinFailed => '置顶更新失败，请重试';
+
+  @override
+  String get messageLocatorJumpToDate => '跳转到日期';
+
+  @override
+  String get messageLocatorJumpToDateNoMessage => '该日期之后没有消息';
+
+  @override
+  String get chatPinMessage => '置顶消息';
+
+  @override
+  String get chatUnpinMessage => '取消置顶';
+
+  @override
+  String get chatQuoteMessage => '引用消息';
+
+  @override
   String get messageLocatorLoadFailed => '暂时无法加载消息，请重试';
 
   @override
@@ -1279,6 +1303,43 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsCategoryLocalModelsDescription => '管理按需安装的本地模型和推理引擎。';
+
+  @override
+  String get settingsCategoryTagMarketTitle => '标签市场';
+
+  @override
+  String get settingsCategoryTagMarketSubtitle => '提示词标签';
+
+  @override
+  String get settingsCategoryTagMarketDescription => '创建和管理用于分组提示词和角色卡的标签。';
+
+  @override
+  String get settingsCategoryPersonaCardTitle => '人设卡';
+
+  @override
+  String get settingsCategoryPersonaCardSubtitle => '助手人设';
+
+  @override
+  String get settingsCategoryPersonaCardDescription => '创建和管理描述助手说话方式的人设卡。';
+
+  @override
+  String get settingsCategoryCustomEmojiTitle => '自定义表情';
+
+  @override
+  String get settingsCategoryCustomEmojiSubtitle => '自己的表情';
+
+  @override
+  String get settingsCategoryCustomEmojiDescription => '按名称和图片路径添加和管理自定义表情。';
+
+  @override
+  String get settingsCategoryGitHubAccountTitle => 'GitHub 账号';
+
+  @override
+  String get settingsCategoryGitHubAccountSubtitle => '登录、发布';
+
+  @override
+  String get settingsCategoryGitHubAccountDescription =>
+      '查看已登录的 GitHub 账号、登录和退出登录。发布和创作者中心需要它。';
 
   @override
   String get settingsCategoryToolsTitle => '工具与权限';
