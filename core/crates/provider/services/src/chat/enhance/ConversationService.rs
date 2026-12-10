@@ -808,16 +808,150 @@ impl ConversationService {
         format!("{}\n{}", plugin_name, tool_descriptions.join("\n"))
     }
 
-    pub fn analyze_image_with_intent(&self, image_path: &str, user_intent: Option<&str>) -> String {
-        build_media_intent_prompt("image", image_path, user_intent)
+    /// Analyzes an image with the IMAGE_RECOGNITION model, mirroring
+    /// Operit 1's `ConversationService.analyzeImageWithIntent`: the image
+    /// is registered in the image pool, the recognition model is sent the
+    /// image link plus the caller's question (or "Please analyze this
+    /// image."), the reply is collected with thinking stripped, and the
+    /// pool entry is removed. A blank reply is an empty string, a file
+    /// that cannot be registered reports `Failed to load image: {path}`,
+    /// and any other failure reports `Image recognition failed: {message}`.
+    /// Callers that only have a path fall back to local OCR through
+    /// `read_file` when this returns an empty string.
+    ///
+    /// Unlike Operit 1, which reads the file itself, this takes bytes:
+    /// Core code must not touch the native filesystem (see the
+    /// native-filesystem module boundary), so the caller reads the file
+    /// through VFS and passes the bytes in. The path is only used for
+    /// failure messages.
+    pub async fn analyze_image_with_intent(
+        &self,
+        image_path: &str,
+        image_bytes: &[u8],
+        user_intent: Option<&str>,
+        multi_service_manager: &mut MultiServiceManager,
+    ) -> String {
+        let image_id = operit_util::ImagePoolManager::ImagePoolManager::add_image_bytes(image_bytes, None, None);
+        if image_id == "error" {
+            return format!("Failed to load image: {image_path}");
+        }
+        let prompt = media_intent_prompt(
+            &operit_util::MediaLinkBuilder::MediaLinkBuilder::image(&image_id),
+            user_intent,
+            "Please analyze this image.",
+        );
+        let result = self
+            .analyze_media_with_prompt(prompt, FunctionType::IMAGE_RECOGNITION, multi_service_manager)
+            .await;
+        operit_util::ImagePoolManager::ImagePoolManager::remove_image(&image_id);
+        result
     }
 
-    pub fn analyze_audio_with_intent(&self, audio_path: &str, user_intent: Option<&str>) -> String {
-        build_media_intent_prompt("audio", audio_path, user_intent)
+    /// Same as [`Self::analyze_image_with_intent`] for audio, using the
+    /// AUDIO_RECOGNITION model and "Please analyze this audio." The path
+    /// only supplies the MIME type by extension and the failure message;
+    /// the bytes come from the caller's VFS read.
+    pub async fn analyze_audio_with_intent(
+        &self,
+        audio_path: &str,
+        audio_bytes: &[u8],
+        user_intent: Option<&str>,
+        multi_service_manager: &mut MultiServiceManager,
+    ) -> String {
+        let mime = media_mime_type("audio", audio_path);
+        let media_id = operit_util::MediaPoolManager::MediaPoolManager::add_media_bytes(audio_bytes, mime);
+        if media_id == "error" {
+            return format!("Failed to load audio: {audio_path}");
+        }
+        let prompt = media_intent_prompt(
+            &operit_util::MediaLinkBuilder::MediaLinkBuilder::audio(&media_id),
+            user_intent,
+            "Please analyze this audio.",
+        );
+        let result = self
+            .analyze_media_with_prompt(prompt, FunctionType::AUDIO_RECOGNITION, multi_service_manager)
+            .await;
+        operit_util::MediaPoolManager::MediaPoolManager::remove_media(&media_id);
+        result
     }
 
-    pub fn analyze_video_with_intent(&self, video_path: &str, user_intent: Option<&str>) -> String {
-        build_media_intent_prompt("video", video_path, user_intent)
+    /// Same as [`Self::analyze_image_with_intent`] for video, using the
+    /// VIDEO_RECOGNITION model and "Please analyze this video." The path
+    /// only supplies the MIME type by extension and the failure message;
+    /// the bytes come from the caller's VFS read.
+    pub async fn analyze_video_with_intent(
+        &self,
+        video_path: &str,
+        video_bytes: &[u8],
+        user_intent: Option<&str>,
+        multi_service_manager: &mut MultiServiceManager,
+    ) -> String {
+        let mime = media_mime_type("video", video_path);
+        let media_id = operit_util::MediaPoolManager::MediaPoolManager::add_media_bytes(video_bytes, mime);
+        if media_id == "error" {
+            return format!("Failed to load video: {video_path}");
+        }
+        let prompt = media_intent_prompt(
+            &operit_util::MediaLinkBuilder::MediaLinkBuilder::video(&media_id),
+            user_intent,
+            "Please analyze this video.",
+        );
+        let result = self
+            .analyze_media_with_prompt(prompt, FunctionType::VIDEO_RECOGNITION, multi_service_manager)
+            .await;
+        operit_util::MediaPoolManager::MediaPoolManager::remove_media(&media_id);
+        result
+    }
+
+    /// Sends one media-analysis prompt to the model bound to a recognition
+    /// function and returns its reply with thinking stripped, or an empty
+    /// string when the reply is blank. Failures are reported as
+    /// `{Kind} recognition failed: {message}` so the caller can fall back
+    /// to OCR for images. Uses the same service lookup and request shape
+    /// as title generation.
+    async fn analyze_media_with_prompt(
+        &self,
+        prompt: String,
+        function_type: FunctionType,
+        multi_service_manager: &mut MultiServiceManager,
+    ) -> String {
+        let kind = match function_type {
+            FunctionType::IMAGE_RECOGNITION => "Image",
+            FunctionType::AUDIO_RECOGNITION => "Audio",
+            FunctionType::VIDEO_RECOGNITION => "Video",
+            _ => "Media",
+        };
+        let model_parameters = match multi_service_manager.getModelParametersForFunction(function_type.clone()) {
+            Ok(parameters) => parameters,
+            Err(error) => return format!("{kind} recognition failed: {error}"),
+        };
+        let service = match multi_service_manager.getServiceForFunction(function_type) {
+            Ok(service) => service,
+            Err(error) => return format!("{kind} recognition failed: {error}"),
+        };
+        let stream = {
+            let mut service = service.lock().await;
+            service
+                .send_message(SendMessageRequest {
+                    chat_history: vec![PromptTurn::new(PromptTurnKind::USER, prompt)],
+                    model_parameters,
+                    thinking: RequestThinking::default(),
+                    stream: false,
+                    available_tools: Vec::new(),
+                    preserve_think_in_history: false,
+                    enable_retry: false,
+                    on_non_fatal_error: None,
+                    on_tool_invocation: None,
+                })
+                .await
+        };
+        match stream {
+            Ok(stream) => match collect_response_text_observed(stream, || {}).await {
+                Ok(text) => removeThinkingContent(&text).trim().to_string(),
+                Err(error) => format!("{kind} recognition failed: {error}"),
+            },
+            Err(error) => format!("{kind} recognition failed: {error}"),
+        }
     }
 
     /// Selects persisted model projections and imports legacy file-mutation summaries.
@@ -1107,10 +1241,96 @@ fn replace_prompt_placeholders(prompt: &str, ai_name: &str) -> String {
         .replace("{aiName}", ai_name)
 }
 
-fn build_media_intent_prompt(media_type: &str, path: &str, user_intent: Option<&str>) -> String {
+/// Builds the prompt sent to a backend recognition model: the media link
+/// plus the caller's question, or the default "Please analyze this
+/// image/audio/video." prompt when no question was given. This is Operit
+/// 1's `analyzeImageWithIntent` prompt shape, with a media-pool link
+/// instead of a raw path.
+fn media_intent_prompt(link: &str, user_intent: Option<&str>, default_intent: &str) -> String {
     match user_intent {
-        Some(intent) => format!("{}:{}\n{}", media_type, path, intent),
-        None => format!("{}:{}", media_type, path),
+        Some(intent) if !intent.trim().is_empty() => format!("{link}\n{intent}"),
+        _ => format!("{link}\n{default_intent}"),
+    }
+}
+
+/// MIME type for an audio/video file by extension, copied from the
+/// `StandardFileSystemTools` table so recognition and file reads agree.
+fn media_mime_type(media_type: &str, path: &str) -> &'static str {
+    let extension = std::path::Path::new(path)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    match (media_type, extension.as_str()) {
+        ("audio", "mp3") => "audio/mpeg",
+        ("audio", "wav") => "audio/wav",
+        ("audio", "m4a") => "audio/mp4",
+        ("audio", "aac") => "audio/aac",
+        ("audio", "flac") => "audio/flac",
+        ("audio", "ogg") => "audio/ogg",
+        ("audio", "opus") => "audio/opus",
+        ("video", "mp4") => "video/mp4",
+        ("video", "mkv") => "video/x-matroska",
+        ("video", "mov") => "video/quicktime",
+        ("video", "webm") => "video/webm",
+        ("video", "avi") => "video/x-msvideo",
+        ("video", "m4v") => "video/x-m4v",
+        ("audio", _) => "audio/octet-stream",
+        ("video", _) => "video/octet-stream",
+        _ => "application/octet-stream",
+    }
+}
+
+#[cfg(test)]
+mod media_intent_tests {
+    use super::*;
+
+    #[test]
+    fn intent_prompt_uses_the_caller_question_or_the_default() {
+        let link = "<link type=\"image\" id=\"abc\">";
+        assert_eq!(
+            media_intent_prompt(link, Some("What color is the car?"), "Please analyze this image."),
+            "<link type=\"image\" id=\"abc\">\nWhat color is the car?"
+        );
+        assert_eq!(
+            media_intent_prompt(link, None, "Please analyze this image."),
+            "<link type=\"image\" id=\"abc\">\nPlease analyze this image."
+        );
+        assert_eq!(
+            media_intent_prompt(link, Some("   "), "Please analyze this image."),
+            "<link type=\"image\" id=\"abc\">\nPlease analyze this image."
+        );
+    }
+
+    #[test]
+    fn media_mime_types_match_the_file_read_table() {
+        assert_eq!(media_mime_type("audio", "song.mp3"), "audio/mpeg");
+        assert_eq!(media_mime_type("audio", "song.WAV"), "audio/wav");
+        assert_eq!(media_mime_type("video", "clip.mkv"), "video/x-matroska");
+        assert_eq!(media_mime_type("audio", "unknown.xyz"), "audio/octet-stream");
+        assert_eq!(media_mime_type("video", "unknown.xyz"), "video/octet-stream");
+    }
+
+    /// Bytes the pool cannot register report the Operit 1 failure string
+    /// without touching any model. This needs no provider, so it runs in
+    /// a plain unit test.
+    #[tokio::test]
+    async fn unregistrable_media_reports_the_operit1_failure_string() {
+        use crate::chat::llmprovider::ProviderMediaTestSupport::test_runtime_context;
+        let service = ConversationService::new(test_runtime_context());
+        let mut manager = MultiServiceManager::new(test_runtime_context());
+        assert_eq!(
+            service.analyze_image_with_intent("/nonexistent/missing.png", &[], None, &mut manager).await,
+            "Failed to load image: /nonexistent/missing.png"
+        );
+        assert_eq!(
+            service.analyze_audio_with_intent("/nonexistent/missing.mp3", &[], None, &mut manager).await,
+            "Failed to load audio: /nonexistent/missing.mp3"
+        );
+        assert_eq!(
+            service.analyze_video_with_intent("/nonexistent/missing.mp4", &[], None, &mut manager).await,
+            "Failed to load video: /nonexistent/missing.mp4"
+        );
     }
 }
 

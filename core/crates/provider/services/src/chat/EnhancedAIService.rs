@@ -3978,6 +3978,16 @@ async fn applyToolPromptComposeHooksToAvailableTools(
 }
 
 /// Supplies model-only media policy from this turn without changing direct plugin SDK calls.
+///
+/// Direct media stays a runtime decision: the model never sees the
+/// `direct_*` parameters in its tool list, so any value it sends is
+/// replaced with this turn's capabilities. The `intent` is different:
+/// Operit 1 lets the model ask the backend recognition model its own
+/// question about the media, so a model-supplied intent wins and is kept
+/// verbatim. Only when the model did not supply one does the runtime fall
+/// back to the last user turn as the intent, which is what a model that
+/// was never shown `intent` needs in order to get an image description
+/// instead of only OCR text.
 fn configureModelFileRead(
     tool: &mut RuntimeAITool,
     directImage: bool,
@@ -3986,6 +3996,12 @@ fn configureModelFileRead(
     recognitionIntent: Option<&str>,
 ) {
     if tool.name != "read_file" { return; }
+    let model_intent = tool
+        .parameters
+        .iter()
+        .find(|parameter| parameter.name == "intent")
+        .map(|parameter| parameter.value.trim().to_string())
+        .filter(|value| !value.is_empty());
     tool.parameters.retain(|parameter| !matches!(parameter.name.as_str(),
         "direct_image" | "direct_audio" | "direct_video" | "intent"));
     for (name, value) in [
@@ -3995,9 +4011,9 @@ fn configureModelFileRead(
             name: name.into(), value: value.to_string(),
         });
     }
-    if let Some(intent) = recognitionIntent {
+    if let Some(intent) = model_intent.or_else(|| recognitionIntent.map(str::to_string)) {
         tool.parameters.push(operit_tools::ToolExecutionManager::ToolParameter {
-            name: "intent".into(), value: intent.into(),
+            name: "intent".into(), value: intent,
         });
     }
 }
@@ -4014,7 +4030,7 @@ mod model_file_read_tests {
             let mut tool = RuntimeAITool { name: name.into(), parameters: vec![
                 ToolParameter { name: "path".into(), value: "image.png".into() },
                 ToolParameter { name: "direct_image".into(), value: "false".into() },
-                ToolParameter { name: "intent".into(), value: "old".into() },
+                ToolParameter { name: "intent".into(), value: "what is in this image?".into() },
             ] };
             let before = tool.clone();
             configureModelFileRead(&mut tool, true, false, false, Some("current question"));
@@ -4022,7 +4038,9 @@ mod model_file_read_tests {
                 let values = tool.parameters.iter().map(|p| (p.name.as_str(), p.value.as_str())).collect::<std::collections::BTreeMap<_, _>>();
                 assert_eq!(values["direct_image"], "true");
                 assert_eq!(values["direct_audio"], "false");
-                assert_eq!(values["intent"], "current question");
+                // Operit 1 lets the model ask its own question: a
+                // model-supplied intent wins over the runtime fallback.
+                assert_eq!(values["intent"], "what is in this image?");
                 assert_eq!(tool.parameters.len(), 5);
             } else {
                 assert_eq!(tool, before);
@@ -4030,6 +4048,32 @@ mod model_file_read_tests {
         }
     }
 
+    /// A model that was never shown `intent` sends none, so the runtime
+    /// falls back to the last user turn; with neither, no intent is sent
+    /// and the file read falls through to OCR.
+    #[test]
+    fn runtime_intent_is_only_a_fallback_when_the_model_supplies_none() {
+        let mut tool = RuntimeAITool { name: "read_file".into(), parameters: vec![
+            ToolParameter { name: "path".into(), value: "image.png".into() },
+        ] };
+        configureModelFileRead(&mut tool, false, false, false, Some("current question"));
+        let values = tool.parameters.iter().map(|p| (p.name.as_str(), p.value.as_str())).collect::<std::collections::BTreeMap<_, _>>();
+        assert_eq!(values["intent"], "current question");
+
+        let mut tool = RuntimeAITool { name: "read_file".into(), parameters: vec![
+            ToolParameter { name: "path".into(), value: "image.png".into() },
+            ToolParameter { name: "intent".into(), value: "   ".into() },
+        ] };
+        configureModelFileRead(&mut tool, false, false, false, Some("current question"));
+        let values = tool.parameters.iter().map(|p| (p.name.as_str(), p.value.as_str())).collect::<std::collections::BTreeMap<_, _>>();
+        assert_eq!(values["intent"], "current question");
+
+        let mut tool = RuntimeAITool { name: "read_file".into(), parameters: vec![
+            ToolParameter { name: "path".into(), value: "image.png".into() },
+        ] };
+        configureModelFileRead(&mut tool, false, false, false, None);
+        assert!(!tool.parameters.iter().any(|parameter| parameter.name == "intent"));
+    }
 
 }
 

@@ -160,6 +160,16 @@ impl SystemToolPrompts {
     ) -> Vec<SystemToolPromptCategory> {
         let mut file_system = file_system_tools_en();
         file_system = Self::applyHostEnvironmentToCategory(file_system, host_environment, true);
+        file_system = adjust_file_system_tools_for_media(
+            file_system,
+            has_backend_image_recognition,
+            chat_model_has_direct_image,
+            has_backend_audio_recognition,
+            has_backend_video_recognition,
+            chat_model_has_direct_audio,
+            chat_model_has_direct_video,
+            true,
+        );
         vec![
             basic_tools_en(),
             file_system,
@@ -251,6 +261,16 @@ impl SystemToolPrompts {
     ) -> Vec<SystemToolPromptCategory> {
         let mut file_system = file_system_tools_cn();
         file_system = Self::applyHostEnvironmentToCategory(file_system, host_environment, false);
+        file_system = adjust_file_system_tools_for_media(
+            file_system,
+            has_backend_image_recognition,
+            chat_model_has_direct_image,
+            has_backend_audio_recognition,
+            has_backend_video_recognition,
+            chat_model_has_direct_audio,
+            chat_model_has_direct_video,
+            false,
+        );
         vec![
             basic_tools_cn(),
             file_system,
@@ -863,13 +883,64 @@ fn basic_tools_cn() -> SystemToolPromptCategory {
     )
 }
 
+/// Mirrors Operit 1's `SystemToolPrompts.getAIAllCategories` media adjustment.
+///
+/// A model that cannot see images, audio, or video directly can still read
+/// them through `read_file`: the runtime sends the media plus the model's
+/// own question (`intent`) to the backend recognition model, and falls back
+/// to local OCR when no recognition model is available. That only works if
+/// the model is told about `intent`, so `intent` is exposed on `read_file`
+/// exactly when a backend recognition service is configured for a medium
+/// the chat model cannot handle directly. The `direct_*` parameters are
+/// never shown to the model: direct media is a runtime decision, driven by
+/// the chat model's own capabilities, not something the model asks for.
+#[allow(non_snake_case)]
+fn adjust_file_system_tools_for_media(
+    mut file_system: SystemToolPromptCategory,
+    has_backend_image_recognition: bool,
+    chat_model_has_direct_image: bool,
+    has_backend_audio_recognition: bool,
+    has_backend_video_recognition: bool,
+    chat_model_has_direct_audio: bool,
+    chat_model_has_direct_video: bool,
+    use_english: bool,
+) -> SystemToolPromptCategory {
+    let should_expose_intent = (has_backend_image_recognition && !chat_model_has_direct_image)
+        || (has_backend_audio_recognition && !chat_model_has_direct_audio)
+        || (has_backend_video_recognition && !chat_model_has_direct_video);
+    for tool in &mut file_system.tools {
+        if tool.name != "read_file" {
+            continue;
+        }
+        tool.parameters_structured.retain(|param| match param.name.as_str() {
+            "direct_image" | "direct_audio" | "direct_video" => false,
+            "intent" => should_expose_intent,
+            _ => true,
+        });
+        if should_expose_intent {
+            tool.description = if use_english {
+                "Read the content of a file. For media files, you can also provide an 'intent' parameter to use a backend recognition model for analysis. For image files (jpg, jpeg, png, gif, bmp), it automatically extracts text using OCR. Text output is limited to 2000 lines or 50 KiB, whichever comes first. Use offset/limit for a range; truncated results specify the next offset."
+                    .to_string()
+            } else {
+                "读取文件内容。对于媒体文件，你也可以提供 intent 参数，使用后端识别模型进行分析。对于图片文件(jpg, jpeg, png, gif, bmp)，自动使用OCR提取文本。文本输出最多 2000 行或 50 KiB，先达到哪个就截断。通过 offset/limit 读取分段，截断结果会给出下一次 offset。"
+                    .to_string()
+            };
+        }
+    }
+    file_system
+}
+
 fn file_system_tools_en() -> SystemToolPromptCategory {
     category("File System Tools", vec![
         tool("list_files", "List files in a directory.", vec![param("path", "string", "VFS directory path, e.g. \"/operitapp/workspaces/<workspace-id>\" or \"/virtual/android/sdcard/Download\"", true, None)]),
-        tool("read_file", "Read a file. Text output is limited to 2000 lines or 50 KiB, whichever comes first. Use offset/limit for a range; truncated results specify the next offset. Media handling is selected by the runtime.", vec![
+        tool("read_file", "Read the content of a file. For image files (jpg, jpeg, png, gif, bmp), it automatically extracts text using OCR. Text output is limited to 2000 lines or 50 KiB, whichever comes first. Use offset/limit for a range; truncated results specify the next offset. Media handling is selected by the runtime.", vec![
             param("path", "string", "VFS file path", true, None),
             param("offset", "integer", "Starting line, 1-indexed. Defaults to 1.", false, Some("1")),
             param("limit", "integer", "Maximum lines to read. Output is capped at 2000 lines or 50 KiB.", false, None),
+            param("intent", "string", "optional, your question about the media/file (used for backend recognition)", false, None),
+            param("direct_image", "boolean", "optional, when true: return an <link type=\"image\"> tag for models that support vision", false, None),
+            param("direct_audio", "boolean", "optional, when true: return an <link type=\"audio\"> tag for models that support audio", false, None),
+            param("direct_video", "boolean", "optional, when true: return an <link type=\"video\"> tag for models that support video", false, None),
         ]),
         tool("write_file", "Write content to a file. Creates the file if it does not exist; overwrites it by default, or appends when append=true.", vec![param("path", "string", "VFS file path", true, None), param("content", "string", "file content", true, None), param("append", "boolean", "append instead of overwriting", false, Some("false"))]),
         tool("edit_file", "Edit an existing file by replacing one uniquely matched text region.", vec![param("path", "string", "VFS file path", true, None), param("old", "string", "the exact content to be matched; include enough context to identify one location", true, None), param("new", "string", "replacement text; an empty string deletes the matched text", true, None)]),
@@ -887,10 +958,14 @@ fn file_system_tools_en() -> SystemToolPromptCategory {
 fn file_system_tools_cn() -> SystemToolPromptCategory {
     category("文件系统工具", vec![
         tool("list_files", "列出目录中的文件。", vec![param("path", "string", "VFS 目录路径，例如 \"/operitapp/workspaces/<workspace-id>\" 或 \"/virtual/android/sdcard/Download\"", true, None)]),
-        tool("read_file", "读取文件。文本输出最多 2000 行或 50 KiB，先达到哪个就截断。通过 offset/limit 读取分段，截断结果会给出下一次 offset。媒体处理方式由运行时决定。", vec![
+        tool("read_file", "读取文件内容。对于图片文件(jpg, jpeg, png, gif, bmp)，自动使用OCR提取文本。文本输出最多 2000 行或 50 KiB，先达到哪个就截断。通过 offset/limit 读取分段，截断结果会给出下一次 offset。媒体处理方式由运行时决定。", vec![
             param("path", "string", "VFS 文件路径", true, None),
             param("offset", "integer", "起始行号，从 1 开始；默认 1。", false, Some("1")),
             param("limit", "integer", "最多读取的行数；输出上限为 2000 行或 50 KiB。", false, None),
+            param("intent", "string", "可选，你对媒体文件的问题（用于后端识别）", false, None),
+            param("direct_image", "boolean", "可选，为true时：返回<link type=\"image\">标签供支持识图的模型直接查看", false, None),
+            param("direct_audio", "boolean", "可选，为true时：返回<link type=\"audio\">标签供支持音频的模型直接收听", false, None),
+            param("direct_video", "boolean", "可选，为true时：返回<link type=\"video\">标签供支持视频的模型直接观看", false, None),
         ]),
         tool("write_file", "写入文件内容。文件不存在则创建；默认全量覆写，append=true 时追加内容。", vec![param("path", "string", "VFS 文件路径", true, None), param("content", "string", "文件内容", true, None), param("append", "boolean", "追加内容而非覆写", false, Some("false"))]),
         tool("edit_file", "精准编辑已存在文件，将唯一匹配的原始内容替换为新内容。", vec![param("path", "string", "VFS 文件路径", true, None), param("old", "string", "用于精确匹配的原始内容，需包含足够上下文以唯一定位", true, None), param("new", "string", "替换后的内容；空字符串表示删除匹配内容", true, None)]),
@@ -911,4 +986,96 @@ fn http_tools_en() -> SystemToolPromptCategory {
 
 fn http_tools_cn() -> SystemToolPromptCategory {
     category("HTTP工具", vec![tool("visit_web", "访问网页并提取信息（可选包含图片链接）。有两种用法：1）提供 `url` 访问新页面。2）提供上一次 visit_web 返回的 `visit_key` + `link_number`，用来继续访问结果里的某个链接。返回文本通常会包含 `Results:` 段落，形如 `[1] ...`、`[2] ...` -- 中括号里的数字是从 1 开始的编号，请把该编号原样作为 `link_number`（范围：1..links.length），不要按 0 起始。若需要图片，请设置 `include_image_links=true`，工具会额外返回 `Images:` 段落以及从 1 开始的图片编号。重要：下载图片不要用 `link_number` 乱点页面链接；请使用 `download_file` 的 `visit_key` + `image_number` 按图片编号下载。重要：这个工具用于网页浏览/提取，不能替代原始 HTTP GET/POST 请求；如果你实际需要的是接口返回体或精确响应内容，用它时可能会得到空结果或不完整内容。注意：该工具仅支持浏览/读取操作，不执行登录、点击、填写、提交等交互自动化。", vec![param("url", "string", "可选, 网页URL", false, None), param("visit_key", "string", "可选, 字符串, 上一次 visit_web 返回的 visitKey", false, None), param("link_number", "integer", "可选, 整数, 要继续访问的链接编号（从1开始，对应 Results 里的 `[n]`；范围 1..links.length）", false, None), param("include_image_links", "boolean", "可选, boolean, 为 true 时在结果中额外包含提取到的图片链接列表（imageLinks）", false, None), param("headers", "string", "可选：HTTP请求头，JSON对象字符串，例如{\"Referer\":\"...\"}", false, None), param("user_agent_preset", "string", "可选：UA预设，快速选择：desktop/android", false, None), param("user_agent", "string", "可选：完整自定义UA（优先级高于预设）", false, None)])])
+}
+
+#[cfg(test)]
+mod media_intent_tests {
+    use super::*;
+
+    fn read_file_params(use_english: bool, backend_image: bool, chat_direct_image: bool, backend_audio: bool, backend_video: bool, chat_direct_audio: bool, chat_direct_video: bool) -> (Vec<String>, String) {
+        let categories = if use_english {
+            SystemToolPrompts::getAIAllCategoriesEn(
+                backend_image,
+                chat_direct_image,
+                backend_audio,
+                backend_video,
+                chat_direct_audio,
+                chat_direct_video,
+                &[],
+            )
+        } else {
+            SystemToolPrompts::getAIAllCategoriesCn(
+                backend_image,
+                chat_direct_image,
+                backend_audio,
+                backend_video,
+                chat_direct_audio,
+                chat_direct_video,
+                &[],
+            )
+        };
+        let tool = categories
+            .iter()
+            .flat_map(|category| category.tools.iter())
+            .find(|tool| tool.name == "read_file")
+            .expect("read_file must be in the model-facing tool list");
+        (
+            tool.parameters_structured.iter().map(|param| param.name.clone()).collect(),
+            tool.description.clone(),
+        )
+    }
+
+    /// Operit 1 exposes `intent` exactly when a backend recognition service
+    /// is configured for a medium the chat model cannot handle directly.
+    #[test]
+    fn intent_is_exposed_only_when_backend_recognition_fills_a_gap() {
+        // Image backend configured, chat model cannot see images: exposed.
+        let (params, description) = read_file_params(true, true, false, false, false, false, false);
+        assert!(params.contains(&"intent".to_string()));
+        assert!(description.contains("backend recognition model"));
+        // No backend at all: hidden, the model only gets OCR text.
+        let (params, _) = read_file_params(true, false, false, false, false, false, false);
+        assert!(!params.contains(&"intent".to_string()));
+        // Chat model already sees images: hidden, it reads them directly.
+        let (params, _) = read_file_params(true, true, true, false, false, false, false);
+        assert!(!params.contains(&"intent".to_string()));
+        // Audio backend configured, chat model cannot hear audio: exposed.
+        let (params, _) = read_file_params(true, false, false, true, false, false, false);
+        assert!(params.contains(&"intent".to_string()));
+        // Video backend configured, chat model cannot watch video: exposed.
+        let (params, _) = read_file_params(true, false, false, false, true, false, false);
+        assert!(params.contains(&"intent".to_string()));
+        // Same matrix in Chinese.
+        let (params, description) = read_file_params(false, true, false, false, false, false, false);
+        assert!(params.contains(&"intent".to_string()));
+        assert!(description.contains("后端识别模型"));
+        let (params, _) = read_file_params(false, false, false, false, false, false, false);
+        assert!(!params.contains(&"intent".to_string()));
+    }
+
+    /// Direct media is a runtime decision, never a model request: the
+    /// `direct_*` parameters are never shown to the model, even when the
+    /// chat model supports direct media.
+    #[test]
+    fn direct_media_parameters_are_never_shown_to_the_model() {
+        for (backend_image, chat_direct_image) in [(false, false), (true, false), (true, true)] {
+            let (params, _) = read_file_params(true, backend_image, chat_direct_image, false, false, false, false);
+            for name in ["direct_image", "direct_audio", "direct_video"] {
+                assert!(!params.contains(&name.to_string()), "model must never see {name}");
+            }
+            // The ordinary file parameters survive the adjustment.
+            assert!(params.contains(&"path".to_string()));
+            assert!(params.contains(&"offset".to_string()));
+            assert!(params.contains(&"limit".to_string()));
+        }
+    }
+
+    /// The base description tells the model images fall back to OCR text.
+    #[test]
+    fn read_file_description_mentions_ocr_for_images() {
+        let (_, description) = read_file_params(true, false, false, false, false, false, false);
+        assert!(description.contains("OCR"));
+        let (_, description) = read_file_params(false, false, false, false, false, false, false);
+        assert!(description.contains("OCR"));
+    }
 }
