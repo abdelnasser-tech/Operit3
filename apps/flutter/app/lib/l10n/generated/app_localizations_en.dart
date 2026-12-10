@@ -2653,6 +2653,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'Custom parameters must be a JSON list of objects with an apiName and a value';
 
   @override
+  String settingsModelParameterDroppedByProvider(Object provider) {
+    return '$provider does not accept this parameter, so it will not be sent.';
+  }
+
+  @override
   String get settingsModelChatParameters => 'Model parameters for this chat';
 
   @override
@@ -2916,6 +2921,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsModelConnectionTestRestricted => 'Test restricted';
+
+  @override
+  String get settingsModelConnectionTestUnverified =>
+      'Some checks could not be verified';
+
+  @override
+  String get settingsModelFunctionTestUnverified =>
+      'The request connected, but understanding could not be verified.';
 
   @override
   String get settingsModelTestCreditRestricted =>

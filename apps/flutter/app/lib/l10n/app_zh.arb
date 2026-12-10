@@ -1220,6 +1220,12 @@
   "settingsModelParametersReset": "重置参数",
   "settingsModelParametersInvalidNumber": "请输入范围内的有效数字",
   "settingsModelParametersInvalidJson": "自定义参数必须是包含 apiName 和值的 JSON 对象列表",
+  "settingsModelParameterDroppedByProvider": "{provider} 不接受此参数，因此不会发送。",
+  "@settingsModelParameterDroppedByProvider": {
+    "placeholders": {
+      "provider": {}
+    }
+  },
   "settingsModelChatParameters": "此对话的模型参数",
   "settingsModelChatParametersDescription": "覆盖仅对当前对话生效。清空后，对话恢复使用模型设置。",
   "settingsModelChatParametersUseDefaults": "使用模型默认值",
@@ -1295,6 +1301,8 @@
   "settingsModelConnectionTestPassed": "全部通过",
   "settingsModelConnectionTestFailed": "存在失败项",
   "settingsModelConnectionTestRestricted": "检测受限",
+  "settingsModelConnectionTestUnverified": "部分检查未能验证",
+  "settingsModelFunctionTestUnverified": "请求已连通，但未能验证理解能力。",
   "settingsModelTestCreditRestricted": "账户额度或输出预算受限",
   "settingsModelTestRateRestricted": "上游限流或冷却中",
   "settingsModelCapabilitiesApplied": "已按测试结果更新模型能力开关。",

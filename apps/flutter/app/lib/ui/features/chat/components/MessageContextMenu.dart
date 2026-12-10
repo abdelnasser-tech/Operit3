@@ -540,10 +540,13 @@ class _MessageContextMenuState extends State<MessageContextMenu> {
   }
 
   /// Builds the ToolPkg snapshot with text from the selected message parts.
+  /// The content field carries the full assistant protocol markup for AI
+  /// messages, like Operit 1 message.content, so plugins reading it see
+  /// thinking, tool calls, and tool results, not just visible markdown.
   Map<String, Object?> _toolPkgMessageSnapshot() {
     return <String, Object?>{
       ...widget.message.toJson(),
-      'content': widget.message.displayText,
+      'content': widget.message.xmlCopySourceText,
     };
   }
 

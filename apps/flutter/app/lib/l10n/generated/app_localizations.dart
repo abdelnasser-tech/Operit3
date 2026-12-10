@@ -4784,6 +4784,12 @@ abstract class AppLocalizations {
   /// **'Custom parameters must be a JSON list of objects with an apiName and a value'**
   String get settingsModelParametersInvalidJson;
 
+  /// No description provided for @settingsModelParameterDroppedByProvider.
+  ///
+  /// In en, this message translates to:
+  /// **'{provider} does not accept this parameter, so it will not be sent.'**
+  String settingsModelParameterDroppedByProvider(Object provider);
+
   /// No description provided for @settingsModelChatParameters.
   ///
   /// In en, this message translates to:
@@ -5237,6 +5243,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Test restricted'**
   String get settingsModelConnectionTestRestricted;
+
+  /// No description provided for @settingsModelConnectionTestUnverified.
+  ///
+  /// In en, this message translates to:
+  /// **'Some checks could not be verified'**
+  String get settingsModelConnectionTestUnverified;
+
+  /// No description provided for @settingsModelFunctionTestUnverified.
+  ///
+  /// In en, this message translates to:
+  /// **'The request connected, but understanding could not be verified.'**
+  String get settingsModelFunctionTestUnverified;
 
   /// No description provided for @settingsModelTestCreditRestricted.
   ///

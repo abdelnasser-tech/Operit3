@@ -1241,6 +1241,12 @@
   "settingsModelParametersReset": "Réinitialiser les paramètres",
   "settingsModelParametersInvalidNumber": "Saisissez un nombre valide dans la plage",
   "settingsModelParametersInvalidJson": "Les paramètres personnalisés doivent être une liste JSON d’objets avec un apiName et une valeur",
+  "settingsModelParameterDroppedByProvider": "{provider} n’accepte pas ce paramètre, il ne sera donc pas envoyé.",
+  "@settingsModelParameterDroppedByProvider": {
+    "placeholders": {
+      "provider": {}
+    }
+  },
   "settingsModelChatParameters": "Paramètres du modèle pour cette conversation",
   "settingsModelChatParametersDescription": "Les remplacements ne s’appliquent qu’à cette conversation. Les effacer ramène la conversation aux réglages du modèle.",
   "settingsModelChatParametersUseDefaults": "Utiliser les réglages du modèle",
@@ -1401,6 +1407,8 @@
   "settingsModelConnectionTestPassed": "Toutes les vérifications ont réussi",
   "settingsModelConnectionTestFailed": "Certaines vérifications ont échoué",
   "settingsModelConnectionTestRestricted": "Test restreint",
+  "settingsModelConnectionTestUnverified": "Certaines vérifications n’ont pas pu être confirmées",
+  "settingsModelFunctionTestUnverified": "La requête a abouti, mais la compréhension n’a pas pu être vérifiée.",
   "settingsModelTestCreditRestricted": "Limite de crédit ou de budget de sortie",
   "settingsModelTestRateRestricted": "Limite de débit ou délai d'attente en amont",
   "settingsModelCapabilitiesApplied": "Les options de capacités du modèle ont été mises à jour selon le résultat du test.",

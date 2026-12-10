@@ -2699,6 +2699,11 @@ class AppLocalizationsFr extends AppLocalizations {
       'Les paramètres personnalisés doivent être une liste JSON d’objets avec un apiName et une valeur';
 
   @override
+  String settingsModelParameterDroppedByProvider(Object provider) {
+    return '$provider n’accepte pas ce paramètre, il ne sera donc pas envoyé.';
+  }
+
+  @override
   String get settingsModelChatParameters =>
       'Paramètres du modèle pour cette conversation';
 
@@ -2969,6 +2974,14 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get settingsModelConnectionTestRestricted => 'Test restreint';
+
+  @override
+  String get settingsModelConnectionTestUnverified =>
+      'Certaines vérifications n’ont pas pu être confirmées';
+
+  @override
+  String get settingsModelFunctionTestUnverified =>
+      'La requête a abouti, mais la compréhension n’a pas pu être vérifiée.';
 
   @override
   String get settingsModelTestCreditRestricted =>
