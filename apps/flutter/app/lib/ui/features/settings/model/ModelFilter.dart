@@ -366,9 +366,17 @@ class ModelFilterStore {
 
   /// Loads one provider's saved filters and active filter, empty when none
   /// were ever saved for that provider.
+  ///
+  /// A Core error reading the store (for example an undeclared preference
+  /// owner on a build without the Rust declaration) must never crash the
+  /// model picker: fall back to no saved filters instead.
   Future<ProviderModelFilterSet> load(String providerId) async {
-    final stored = await _storage.read(fileName, keyForProvider(providerId));
-    return ProviderModelFilterSet.fromJson(stored);
+    try {
+      final stored = await _storage.read(fileName, keyForProvider(providerId));
+      return ProviderModelFilterSet.fromJson(stored);
+    } catch (_) {
+      return const ProviderModelFilterSet();
+    }
   }
 
   /// Saves one provider's whole filter set.

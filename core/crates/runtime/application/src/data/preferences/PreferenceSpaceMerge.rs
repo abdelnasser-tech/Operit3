@@ -159,6 +159,22 @@ pub(crate) fn schema() -> PreferenceMergeSchema {
             {
                 operit_store::PreferenceMerge::PreferenceMergeStore::values(operit_util::RuntimeStorageLayout::PROVIDER_QUOTA_PREFERENCES_PATH, false, |storage, _| ProviderQuotaPreferences::store(storage))
             },
+            {
+                // Saved per-provider model filters. Without this declaration
+                // Core rejects every read with "Undeclared preference
+                // owner", which crashed the in-chat model picker.
+                operit_store::PreferenceMerge::PreferenceMergeStore::values(operit_util::RuntimeStorageLayout::MODEL_FILTERS_PREFERENCES_PATH, false, |storage, path| operit_store::PreferencesDataStore::PreferencesDataStore::newWithStorage(storage, path))
+            },
+            {
+                // Tag Market, Persona Card, and Custom Emoji lists. Same
+                // undeclared-owner crash as the model filters if omitted.
+                operit_store::PreferenceMerge::PreferenceMergeStore::values(operit_util::RuntimeStorageLayout::EXTRA_SETTINGS_PREFERENCES_PATH, false, |storage, path| operit_store::PreferencesDataStore::PreferencesDataStore::newWithStorage(storage, path))
+            },
+            {
+                // Pinned message timestamps. Same undeclared-owner crash
+                // as the model filters if omitted.
+                operit_store::PreferenceMerge::PreferenceMergeStore::values(operit_util::RuntimeStorageLayout::PINNED_MESSAGES_PREFERENCES_PATH, false, |storage, path| operit_store::PreferencesDataStore::PreferencesDataStore::newWithStorage(storage, path))
+            },
             PreferenceMergeStore::values(
             operit_util::RuntimeStorageLayout::WORKSPACES_PREFERENCES_PATH, false,
             operit_store::repository::WorkspacePreferenceStore::WorkspacePreferenceStore::openStore),
@@ -339,6 +355,30 @@ mod tests {
             )
             .writeBytes(path, b"remote language")
             .is_err());
+        }
+    }
+
+    /// New Flutter-side preference files must be declared owners, or every
+    /// read fails with "Undeclared preference owner" and crashes the
+    /// in-chat model picker (Dec 9, 2026: model_filters.preferences.json).
+    #[test]
+    fn flutter_side_preference_files_are_declared_owners() {
+        use super::super::PreferenceStorageManager::PreferenceStorageManager;
+        let fixture = Fixture::new();
+        let manager = PreferenceStorageManager::withStorage(fixture.host.clone());
+        for (file, key, value) in [
+            (
+                "model_filters.preferences.json",
+                "provider:openrouter",
+                json!({"saved": [], "activeId": null}),
+            ),
+            ("extra_settings.preferences.json", "prompt_tags", json!([])),
+            ("pinned_messages.preferences.json", "chat:abc", json!([123])),
+        ] {
+            // A fresh file reads as nothing, not an undeclared-owner error.
+            assert_eq!(manager.getPreference(file, key).unwrap(), None);
+            manager.setPreference(file, key, value.clone()).unwrap();
+            assert_eq!(manager.getPreference(file, key).unwrap(), Some(value));
         }
     }
 

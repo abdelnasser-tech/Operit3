@@ -490,6 +490,16 @@ pub const SKILL_VISIBILITY_PREFERENCES_PATH: &str =
     "runtime/config/preferences/skill_visibility.preferences.json";
 pub const MODEL_CONFIGS_PREFERENCES_PATH: &str =
     "runtime/config/preferences/model_configs.preferences.json";
+/// Owns saved per-provider model filters (search, capability chips, saved
+/// lists) for the Settings model list and the in-chat model picker.
+pub const MODEL_FILTERS_PREFERENCES_PATH: &str =
+    "runtime/config/preferences/model_filters.preferences.json";
+/// Owns the Tag Market, Persona Card, and Custom Emoji lists.
+pub const EXTRA_SETTINGS_PREFERENCES_PATH: &str =
+    "runtime/config/preferences/extra_settings.preferences.json";
+/// Owns pinned message timestamps, one key per chat.
+pub const PINNED_MESSAGES_PREFERENCES_PATH: &str =
+    "runtime/config/preferences/pinned_messages.preferences.json";
 pub const FUNCTIONAL_CONFIGS_PREFERENCES_PATH: &str =
     "runtime/config/preferences/functional_configs.preferences.json";
 pub const PACKAGE_MANAGER_PREFERENCES_PATH: &str =

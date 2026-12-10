@@ -358,6 +358,18 @@ class ExtraSettingsStore {
 
   final ExtraSettingsStorage _storage;
 
+  /// Reads one key, returning null when Core cannot read the store at all
+  /// (for example an undeclared preference owner on a build without the
+  /// Rust declaration). Callers treat null as "nothing saved yet" instead
+  /// of crashing the settings screen.
+  Future<Object?> _read(String key) async {
+    try {
+      return await _storage.read(fileName, key);
+    } catch (_) {
+      return null;
+    }
+  }
+
   static String _cleanName(String name) => name.trim();
 
   static void _checkName(String name, List<String> taken) {
@@ -374,7 +386,7 @@ class ExtraSettingsStore {
 
   /// Loads the prompt tags, empty when none were ever saved.
   Future<List<PromptTagItem>> loadTags() async {
-    final stored = await _storage.read(fileName, tagsKey);
+    final stored = await _read(tagsKey);
     if (stored is! List) {
       return const <PromptTagItem>[];
     }
@@ -437,7 +449,7 @@ class ExtraSettingsStore {
   /// Loads the persona cards and the active card, empty when none were
   /// ever saved.
   Future<PersonaCardSet> loadPersonaCards() async {
-    final stored = await _storage.read(fileName, personaCardsKey);
+    final stored = await _read(personaCardsKey);
     return PersonaCardSet.fromJson(stored);
   }
 
@@ -499,7 +511,7 @@ class ExtraSettingsStore {
 
   /// Loads the custom emoji, empty when none were ever saved.
   Future<List<CustomEmojiItem>> loadEmoji() async {
-    final stored = await _storage.read(fileName, customEmojiKey);
+    final stored = await _read(customEmojiKey);
     if (stored is! List) {
       return const <CustomEmojiItem>[];
     }

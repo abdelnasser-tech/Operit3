@@ -61,15 +61,23 @@ class PinnedMessageStore {
   final PinnedMessageStorage _storage;
 
   /// Loads one chat's pinned timestamps, empty when nothing was pinned.
+  ///
+  /// A Core error reading the store (for example an undeclared preference
+  /// owner on a build without the Rust declaration) must never crash the
+  /// chat screen: fall back to no pins instead.
   Future<Set<int>> load(String chatId) async {
-    final stored = await _storage.read(fileName, keyForChat(chatId));
-    if (stored is! List) {
+    try {
+      final stored = await _storage.read(fileName, keyForChat(chatId));
+      if (stored is! List) {
+        return <int>{};
+      }
+      return <int>{
+        for (final value in stored)
+          if (value is num) value.toInt(),
+      };
+    } catch (_) {
       return <int>{};
     }
-    return <int>{
-      for (final value in stored)
-        if (value is num) value.toInt(),
-    };
   }
 
   /// Saves one chat's whole pinned set, sorted for a stable file.
