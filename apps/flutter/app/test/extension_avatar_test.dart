@@ -136,6 +136,7 @@ const _entry = ExtensionCatalogEntry(
   logoMimeType: 'image/svg+xml',
   toolCount: 0,
   subpackageCount: 0,
+  subpackageDisabledCount: 0,
   uiModuleCount: 0,
   hasUi: false,
   chatSidebarEntryIds: [],

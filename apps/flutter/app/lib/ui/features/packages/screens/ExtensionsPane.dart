@@ -1,5 +1,7 @@
 // ignore_for_file: file_names
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
@@ -8,6 +10,7 @@ import '../components/ExtensionEntryTiles.dart';
 import '../components/StoreDetailKit.dart';
 import '../components/StoreVisuals.dart';
 import '../model/ExtensionCatalogController.dart';
+import 'SubpackagesOverviewScreen.dart';
 
 enum ExtensionGrouping { kind, location, status }
 
@@ -226,6 +229,14 @@ class _ExtensionsPaneState extends State<ExtensionsPane> {
     final enabledCount = snapshot.installed
         .where(ExtensionCatalogController.isEnabled)
         .length;
+    final subpackageTotal = snapshot.installed.fold<int>(
+      0,
+      (sum, entry) => sum + entry.subpackageCount,
+    );
+    final subpackagesOff = snapshot.installed.fold<int>(
+      0,
+      (sum, entry) => sum + entry.subpackageDisabledCount,
+    );
     final groups = _groups(visible);
     final showAttention =
         query.isEmpty &&
@@ -258,6 +269,14 @@ class _ExtensionsPaneState extends State<ExtensionsPane> {
                     lastCheck: _controller.lastUpdateCheck,
                     updates: updates.length,
                     onCheck: () => _run(_controller.checkUpdates),
+                    subpackageTotal: subpackageTotal,
+                    subpackagesOff: subpackagesOff,
+                    onShowSubpackages: () => unawaited(
+                      SubpackagesOverviewScreen.open(
+                        context,
+                        controller: _controller,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -533,6 +552,9 @@ class _SummaryBar extends StatelessWidget {
     required this.lastCheck,
     required this.updates,
     required this.onCheck,
+    required this.subpackageTotal,
+    required this.subpackagesOff,
+    required this.onShowSubpackages,
   });
 
   final int total;
@@ -541,6 +563,9 @@ class _SummaryBar extends StatelessWidget {
   final DateTime? lastCheck;
   final int updates;
   final VoidCallback onCheck;
+  final int subpackageTotal;
+  final int subpackagesOff;
+  final VoidCallback onShowSubpackages;
 
   @override
   Widget build(BuildContext context) {
@@ -581,6 +606,28 @@ class _SummaryBar extends StatelessWidget {
         Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
+            if (subpackageTotal > 0)
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: TextButton.icon(
+                  onPressed: onShowSubpackages,
+                  style: SettingsControlStyles.sectionTextButton(),
+                  icon: const Icon(Icons.inventory_2_outlined, size: 18),
+                  label: Text(
+                    subpackagesOff > 0
+                        ? 'Subpackages · $subpackagesOff off'
+                        : 'Subpackages',
+                    style: TextStyle(
+                      color: subpackagesOff > 0
+                          ? colorScheme.error
+                          : null,
+                      fontWeight: subpackagesOff > 0
+                          ? FontWeight.w600
+                          : null,
+                    ),
+                  ),
+                ),
+              ),
             if (lastCheck != null && !checking)
               Padding(
                 padding: const EdgeInsets.only(right: 8),

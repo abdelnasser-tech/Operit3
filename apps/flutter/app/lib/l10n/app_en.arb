@@ -427,6 +427,29 @@
   },
   "pluginConfiguration": "Plugin configuration",
   "subpackages": "Subpackages",
+  "subpackagesOffOnly": "Off only",
+  "subpackagesSearchHint": "Search subpackages",
+  "subpackagesOverviewSubtitle": "Every subpackage, across all packages, in one list.",
+  "subpackagesNoMatch": "No subpackages match this search.",
+  "subpackagesNoOff": "No subpackages are off.",
+  "subpackagesNoneInstalled": "No packages have subpackages.",
+  "subpackagesCount": "{count, plural, one{{count} subpackage} other{{count} subpackages}}",
+  "@subpackagesCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "subpackagesOffCount": "{count, plural, one{{count} off} other{{count} off}}",
+  "@subpackagesOffCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "subpackagesAllOn": "All on",
   "toolPkgNoSubpackages": "This ToolPkg declares no subpackages",
   "subpackageToolCount": "{packageName} · {count} tools",
   "@subpackageToolCount": {

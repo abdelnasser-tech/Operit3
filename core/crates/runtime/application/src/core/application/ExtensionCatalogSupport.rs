@@ -49,6 +49,11 @@ pub struct ExtensionCatalogEntry {
     pub logo_mime_type: Option<String>,
     pub tool_count: usize,
     pub subpackage_count: usize,
+    /// Subpackages that are off while their parent container is on. This is
+    /// what the Extensions list badge and the Subpackages overview show, so
+    /// the user does not have to open each package detail to find one.
+    /// Zero when the container itself is off, the row already reads as off.
+    pub subpackage_disabled_count: usize,
     pub ui_module_count: usize,
     pub has_ui: bool,
     pub chat_sidebar_entry_ids: Vec<String>,
@@ -212,6 +217,18 @@ pub(super) fn snapshot(tools: &AIToolHandler) -> Result<ExtensionCatalogSnapshot
             }
         };
         let enabled = enabled_names.contains(&runtime.packageName);
+        // A subpackage reads as off in its detail screen when the container
+        // is on but the subpackage itself is not in the enabled set, which
+        // is exactly ToolPkgPackageService::getToolPkgContainerDetails.
+        let subpackage_disabled_count = if enabled {
+            runtime
+                .subpackages
+                .iter()
+                .filter(|subpackage| !enabled_names.contains(&subpackage.packageName))
+                .count()
+        } else {
+            0
+        };
         installed.push(ExtensionCatalogEntry {
             source: source.into(),
             display_name: runtime.displayName.resolve(true),
@@ -233,6 +250,7 @@ pub(super) fn snapshot(tools: &AIToolHandler) -> Result<ExtensionCatalogSnapshot
                 .map(|resource| resource.mime.clone()),
             tool_count: runtime.subpackages.len(),
             subpackage_count: runtime.subpackages.len(),
+            subpackage_disabled_count,
             ui_module_count: runtime.uiModules.len(),
             has_ui: !runtime.uiModules.is_empty() || !runtime.navigationEntries.is_empty(),
             chat_sidebar_entry_ids: runtime

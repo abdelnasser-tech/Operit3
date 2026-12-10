@@ -945,6 +945,50 @@ class AppLocalizationsEn extends AppLocalizations {
   String get subpackages => 'Subpackages';
 
   @override
+  String get subpackagesOffOnly => 'Off only';
+
+  @override
+  String get subpackagesSearchHint => 'Search subpackages';
+
+  @override
+  String get subpackagesOverviewSubtitle =>
+      'Every subpackage, across all packages, in one list.';
+
+  @override
+  String get subpackagesNoMatch => 'No subpackages match this search.';
+
+  @override
+  String get subpackagesNoOff => 'No subpackages are off.';
+
+  @override
+  String get subpackagesNoneInstalled => 'No packages have subpackages.';
+
+  @override
+  String subpackagesCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count subpackages',
+      one: '$count subpackage',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String subpackagesOffCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count off',
+      one: '$count off',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get subpackagesAllOn => 'All on';
+
+  @override
   String get toolPkgNoSubpackages => 'This ToolPkg declares no subpackages';
 
   @override

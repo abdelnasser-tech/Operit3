@@ -412,6 +412,29 @@
   },
   "pluginConfiguration": "插件配置",
   "subpackages": "子包",
+  "subpackagesOffOnly": "仅关闭",
+  "subpackagesSearchHint": "搜索子包",
+  "subpackagesOverviewSubtitle": "所有包的子包，集中在一个列表中。",
+  "subpackagesNoMatch": "没有与此搜索匹配的子包。",
+  "subpackagesNoOff": "没有关闭的子包。",
+  "subpackagesNoneInstalled": "没有包包含子包。",
+  "subpackagesCount": "{count} 个子包",
+  "@subpackagesCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "subpackagesOffCount": "{count} 个已关闭",
+  "@subpackagesOffCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "subpackagesAllOn": "全部开启",
   "toolPkgNoSubpackages": "此 ToolPkg 未声明子包",
   "subpackageToolCount": "{packageName} · {count} 工具",
   "@subpackageToolCount": {

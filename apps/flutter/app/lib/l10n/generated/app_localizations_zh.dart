@@ -910,6 +910,37 @@ class AppLocalizationsZh extends AppLocalizations {
   String get subpackages => '子包';
 
   @override
+  String get subpackagesOffOnly => '仅关闭';
+
+  @override
+  String get subpackagesSearchHint => '搜索子包';
+
+  @override
+  String get subpackagesOverviewSubtitle => '所有包的子包，集中在一个列表中。';
+
+  @override
+  String get subpackagesNoMatch => '没有与此搜索匹配的子包。';
+
+  @override
+  String get subpackagesNoOff => '没有关闭的子包。';
+
+  @override
+  String get subpackagesNoneInstalled => '没有包包含子包。';
+
+  @override
+  String subpackagesCount(int count) {
+    return '$count 个子包';
+  }
+
+  @override
+  String subpackagesOffCount(int count) {
+    return '$count 个已关闭';
+  }
+
+  @override
+  String get subpackagesAllOn => '全部开启';
+
+  @override
   String get toolPkgNoSubpackages => '此 ToolPkg 未声明子包';
 
   @override

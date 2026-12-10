@@ -1780,6 +1780,60 @@ abstract class AppLocalizations {
   /// **'Subpackages'**
   String get subpackages;
 
+  /// No description provided for @subpackagesOffOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Off only'**
+  String get subpackagesOffOnly;
+
+  /// No description provided for @subpackagesSearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search subpackages'**
+  String get subpackagesSearchHint;
+
+  /// No description provided for @subpackagesOverviewSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Every subpackage, across all packages, in one list.'**
+  String get subpackagesOverviewSubtitle;
+
+  /// No description provided for @subpackagesNoMatch.
+  ///
+  /// In en, this message translates to:
+  /// **'No subpackages match this search.'**
+  String get subpackagesNoMatch;
+
+  /// No description provided for @subpackagesNoOff.
+  ///
+  /// In en, this message translates to:
+  /// **'No subpackages are off.'**
+  String get subpackagesNoOff;
+
+  /// No description provided for @subpackagesNoneInstalled.
+  ///
+  /// In en, this message translates to:
+  /// **'No packages have subpackages.'**
+  String get subpackagesNoneInstalled;
+
+  /// No description provided for @subpackagesCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} subpackage} other{{count} subpackages}}'**
+  String subpackagesCount(int count);
+
+  /// No description provided for @subpackagesOffCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} off} other{{count} off}}'**
+  String subpackagesOffCount(int count);
+
+  /// No description provided for @subpackagesAllOn.
+  ///
+  /// In en, this message translates to:
+  /// **'All on'**
+  String get subpackagesAllOn;
+
   /// No description provided for @toolPkgNoSubpackages.
   ///
   /// In en, this message translates to:

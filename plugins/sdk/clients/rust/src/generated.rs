@@ -898,6 +898,8 @@ pub struct SdkExtensionCatalogEntry {
     pub tool_count: usize,
     #[serde(rename = "subpackageCount")]
     pub subpackage_count: usize,
+    #[serde(rename = "subpackageDisabledCount")]
+    pub subpackage_disabled_count: usize,
     #[serde(rename = "uiModuleCount")]
     pub ui_module_count: usize,
     #[serde(rename = "hasUi")]

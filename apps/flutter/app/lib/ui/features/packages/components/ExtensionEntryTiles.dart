@@ -46,6 +46,19 @@ import 'StoreVisuals.dart';
   return (label: enabled ? 'Enabled' : 'Disabled', restatesSwitch: true);
 }
 
+/// Subpackage status for a ToolPkg row, at a glance: how many subpackages
+/// it has, and how many of them are off while the parent is on. Returns null
+/// for kinds without subpackages. The count comes from the catalog snapshot
+/// (`ExtensionCatalogEntry.subpackageDisabledCount`, computed in Rust from
+/// the same enabled set the detail screen reads), never a parallel store.
+String? subpackageStatusText(core_proxy.ExtensionCatalogEntry entry) {
+  if (entry.kind != 'toolpkg' || entry.subpackageCount <= 0) return null;
+  if (entry.subpackageDisabledCount > 0) {
+    return 'Subpackages ${entry.subpackageCount}, ${entry.subpackageDisabledCount} off';
+  }
+  return 'Subpackages ${entry.subpackageCount}';
+}
+
 /// One line of facts: kind, location and version, minus what the section
 /// heading above the tile already says.
 String extensionEntryFacts(
@@ -70,6 +83,7 @@ class ExtensionEntrySummary extends StatelessWidget {
     this.showKind = true,
     this.showScope = true,
     this.showEnabledState = true,
+    this.showSubpackageStatus = true,
   });
 
   final ExtensionCatalogController controller;
@@ -82,6 +96,10 @@ class ExtensionEntrySummary extends StatelessWidget {
 
   /// False beside an enable switch; problems and MCP run states still show.
   final bool showEnabledState;
+
+  /// False on grid cards, where [_CapabilityTags] already shows the
+  /// subpackage status. True on list rows, which have no tag row.
+  final bool showSubpackageStatus;
 
   @override
   Widget build(BuildContext context) {
@@ -100,6 +118,10 @@ class ExtensionEntrySummary extends StatelessWidget {
       showKind: showKind,
       showScope: showScope,
     );
+    final subpackageStatus = showSubpackageStatus
+        ? subpackageStatusText(entry)
+        : null;
+    final subpackagesOff = entry.subpackageDisabledCount > 0;
     final parts = <InlineSpan>[
       if (showEnabledState || problem || !status.restatesSwitch)
         TextSpan(
@@ -124,6 +146,14 @@ class ExtensionEntrySummary extends StatelessWidget {
           ),
         ),
       if (facts.isNotEmpty) TextSpan(text: facts),
+      if (subpackageStatus != null)
+        TextSpan(
+          text: subpackageStatus,
+          style: TextStyle(
+            color: subpackagesOff ? colorScheme.error : null,
+            fontWeight: subpackagesOff ? FontWeight.w600 : null,
+          ),
+        ),
       if (update)
         TextSpan(
           text: 'New version available',
@@ -411,6 +441,7 @@ class ExtensionCard extends StatelessWidget {
                   showKind: showKind,
                   showScope: showScope,
                   showEnabledState: false,
+                  showSubpackageStatus: false,
                 ),
               ),
               ExtensionEnableSwitch(controller: controller, entry: entry),
@@ -454,15 +485,21 @@ class _CapabilityTags extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tags = <(IconData, String)>[
-      if (entry.kind == 'toolpkg') ...<(IconData, String)>[
+    final colorScheme = Theme.of(context).colorScheme;
+    final subpackagesOff = entry.subpackageDisabledCount > 0;
+    final tags = <(IconData, String, bool)>[
+      if (entry.kind == 'toolpkg') ...<(IconData, String, bool)>[
         if (entry.subpackageCount > 0)
-          (Icons.inventory_2_outlined, 'Subpackages ${entry.subpackageCount}'),
-        if (entry.hasUi) (Icons.dashboard_customize_outlined, 'UI'),
+          (
+            Icons.inventory_2_outlined,
+            subpackageStatusText(entry) ?? 'Subpackages ${entry.subpackageCount}',
+            subpackagesOff,
+          ),
+        if (entry.hasUi) (Icons.dashboard_customize_outlined, 'UI', false),
         if (entry.chatSidebarEntryIds.isNotEmpty)
-          (Icons.view_sidebar_outlined, 'Sidebar'),
+          (Icons.view_sidebar_outlined, 'Sidebar', false),
       ] else if (entry.kind != 'skill' && entry.toolCount > 0)
-        (Icons.build_outlined, 'Tools ${entry.toolCount}'),
+        (Icons.build_outlined, 'Tools ${entry.toolCount}', false),
     ];
     if (tags.isEmpty) {
       return const SizedBox(height: 22);
@@ -475,8 +512,13 @@ class _CapabilityTags extends StatelessWidget {
         scrollDirection: Axis.horizontal,
         child: Row(
           children: <Widget>[
-            for (final (icon, label) in tags) ...<Widget>[
-              StoreBadge(label: label, icon: icon),
+            for (final (icon, label, alert) in tags) ...<Widget>[
+              StoreBadge(
+                label: label,
+                icon: icon,
+                color: alert ? colorScheme.errorContainer : null,
+                foreground: alert ? colorScheme.onErrorContainer : null,
+              ),
               const SizedBox(width: 6),
             ],
           ],

@@ -426,6 +426,29 @@
   },
   "pluginConfiguration": "Configuration du plugin",
   "subpackages": "Sous-paquets",
+  "subpackagesOffOnly": "Désactivés seulement",
+  "subpackagesSearchHint": "Rechercher des sous-paquets",
+  "subpackagesOverviewSubtitle": "Tous les sous-paquets, tous paquets confondus, dans une seule liste.",
+  "subpackagesNoMatch": "Aucun sous-paquet ne correspond à cette recherche.",
+  "subpackagesNoOff": "Aucun sous-paquet désactivé.",
+  "subpackagesNoneInstalled": "Aucun paquet n’a de sous-paquet.",
+  "subpackagesCount": "{count, plural, one{{count} sous-paquet} other{{count} sous-paquets}}",
+  "@subpackagesCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "subpackagesOffCount": "{count, plural, one{{count} désactivé} other{{count} désactivés}}",
+  "@subpackagesOffCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "subpackagesAllOn": "Tous activés",
   "toolPkgNoSubpackages": "Ce ToolPkg ne déclare aucun sous-paquet",
   "subpackageToolCount": "{packageName} · {count} outils",
   "@subpackageToolCount": {

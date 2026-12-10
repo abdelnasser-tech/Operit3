@@ -957,6 +957,51 @@ class AppLocalizationsFr extends AppLocalizations {
   String get subpackages => 'Sous-paquets';
 
   @override
+  String get subpackagesOffOnly => 'Désactivés seulement';
+
+  @override
+  String get subpackagesSearchHint => 'Rechercher des sous-paquets';
+
+  @override
+  String get subpackagesOverviewSubtitle =>
+      'Tous les sous-paquets, tous paquets confondus, dans une seule liste.';
+
+  @override
+  String get subpackagesNoMatch =>
+      'Aucun sous-paquet ne correspond à cette recherche.';
+
+  @override
+  String get subpackagesNoOff => 'Aucun sous-paquet désactivé.';
+
+  @override
+  String get subpackagesNoneInstalled => 'Aucun paquet n’a de sous-paquet.';
+
+  @override
+  String subpackagesCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count sous-paquets',
+      one: '$count sous-paquet',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String subpackagesOffCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count désactivés',
+      one: '$count désactivé',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get subpackagesAllOn => 'Tous activés';
+
+  @override
   String get toolPkgNoSubpackages => 'Ce ToolPkg ne déclare aucun sous-paquet';
 
   @override

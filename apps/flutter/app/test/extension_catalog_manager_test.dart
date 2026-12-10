@@ -1823,6 +1823,7 @@ core_proxy.ExtensionCatalogEntry _entry({
     logoMimeType: null,
     toolCount: 0,
     subpackageCount: 0,
+    subpackageDisabledCount: 0,
     uiModuleCount: 0,
     hasUi: hasUi,
     chatSidebarEntryIds: const <String>[],

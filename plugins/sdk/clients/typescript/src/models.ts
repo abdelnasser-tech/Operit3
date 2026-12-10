@@ -1622,6 +1622,7 @@ export interface ExtensionCatalogEntry {
   readonly logo_mime_type: string | null;
   readonly tool_count: number;
   readonly subpackage_count: number;
+  readonly subpackage_disabled_count: number;
   readonly ui_module_count: number;
   readonly has_ui: boolean;
   readonly chat_sidebar_entry_ids: Array<string>;
@@ -1650,6 +1651,7 @@ export function decodeExtensionCatalogEntry(value: unknown): ExtensionCatalogEnt
     logo_mime_type: input['logoMimeType'] == null ? null : input['logoMimeType'] as string | null,
     tool_count: input['toolCount'] as number,
     subpackage_count: input['subpackageCount'] as number,
+    subpackage_disabled_count: input['subpackageDisabledCount'] as number,
     ui_module_count: input['uiModuleCount'] as number,
     has_ui: input['hasUi'] as boolean,
     chat_sidebar_entry_ids: (input['chatSidebarEntryIds'] as unknown[]).map((item) => item) as Array<string>,
@@ -1679,6 +1681,7 @@ export function encodeExtensionCatalogEntry(value: ExtensionCatalogEntry): Recor
     'logoMimeType': value.logo_mime_type === null ? null : value.logo_mime_type,
     'toolCount': value.tool_count,
     'subpackageCount': value.subpackage_count,
+    'subpackageDisabledCount': value.subpackage_disabled_count,
     'uiModuleCount': value.ui_module_count,
     'hasUi': value.has_ui,
     'chatSidebarEntryIds': value.chat_sidebar_entry_ids.map(item => item),

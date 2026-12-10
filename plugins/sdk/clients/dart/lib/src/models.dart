@@ -1963,6 +1963,7 @@ class ExtensionCatalogEntry {
     required this.logo_mime_type,
     required this.tool_count,
     required this.subpackage_count,
+    required this.subpackage_disabled_count,
     required this.ui_module_count,
     required this.has_ui,
     required this.chat_sidebar_entry_ids,
@@ -1990,6 +1991,7 @@ class ExtensionCatalogEntry {
     logo_mime_type: value['logoMimeType'] == null ? null : value['logoMimeType'] as String,
     tool_count: (value['toolCount'] as num).toInt(),
     subpackage_count: (value['subpackageCount'] as num).toInt(),
+    subpackage_disabled_count: (value['subpackageDisabledCount'] as num).toInt(),
     ui_module_count: (value['uiModuleCount'] as num).toInt(),
     has_ui: value['hasUi'] as bool,
     chat_sidebar_entry_ids: (value['chatSidebarEntryIds'] as List<Object?>).map((item) => item as String).toList(growable: false),
@@ -2017,6 +2019,7 @@ class ExtensionCatalogEntry {
     'logoMimeType': logo_mime_type == null ? null : logo_mime_type!,
     'toolCount': tool_count,
     'subpackageCount': subpackage_count,
+    'subpackageDisabledCount': subpackage_disabled_count,
     'uiModuleCount': ui_module_count,
     'hasUi': has_ui,
     'chatSidebarEntryIds': chat_sidebar_entry_ids.map((item) => item).toList(growable: false),
@@ -2042,6 +2045,7 @@ class ExtensionCatalogEntry {
   final String? logo_mime_type;
   final int tool_count;
   final int subpackage_count;
+  final int subpackage_disabled_count;
   final int ui_module_count;
   final bool has_ui;
   final List<String> chat_sidebar_entry_ids;
