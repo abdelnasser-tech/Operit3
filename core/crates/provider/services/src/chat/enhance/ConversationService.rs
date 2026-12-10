@@ -808,14 +808,26 @@ impl ConversationService {
         format!("{}\n{}", plugin_name, tool_descriptions.join("\n"))
     }
 
+    /// Builds the prompt text for one image recognition call. This only builds
+    /// the prompt, it does not call any model. The actual analysis is performed
+    /// by the file tools through the IMAGE_RECOGNITION function binding, with
+    /// OCR as the final stage. Callers must send the returned prompt to that
+    /// function service and label the result as coming from the recognition
+    /// model, never as the chat model seeing the image itself.
     pub fn analyze_image_with_intent(&self, image_path: &str, user_intent: Option<&str>) -> String {
         build_media_intent_prompt("image", image_path, user_intent)
     }
 
+    /// Builds the prompt text for one audio recognition call. This only builds
+    /// the prompt, it does not call any model. The actual analysis is performed
+    /// by the file tools through the AUDIO_RECOGNITION function binding.
     pub fn analyze_audio_with_intent(&self, audio_path: &str, user_intent: Option<&str>) -> String {
         build_media_intent_prompt("audio", audio_path, user_intent)
     }
 
+    /// Builds the prompt text for one video recognition call. This only builds
+    /// the prompt, it does not call any model. The actual analysis is performed
+    /// by the file tools through the VIDEO_RECOGNITION function binding.
     pub fn analyze_video_with_intent(&self, video_path: &str, user_intent: Option<&str>) -> String {
         build_media_intent_prompt("video", video_path, user_intent)
     }
@@ -1107,11 +1119,18 @@ fn replace_prompt_placeholders(prompt: &str, ai_name: &str) -> String {
         .replace("{aiName}", ai_name)
 }
 
+/// Builds one media intent prompt, using the same default question Operit 1
+/// uses when the caller supplies no intent.
 fn build_media_intent_prompt(media_type: &str, path: &str, user_intent: Option<&str>) -> String {
-    match user_intent {
-        Some(intent) => format!("{}:{}\n{}", media_type, path, intent),
-        None => format!("{}:{}", media_type, path),
-    }
+    let intent = user_intent
+        .map(str::trim)
+        .filter(|intent| !intent.is_empty())
+        .unwrap_or(match media_type {
+            "audio" => "Please analyze this audio.",
+            "video" => "Please analyze this video.",
+            _ => "Please analyze this image.",
+        });
+    format!("{}:{}\n{}", media_type, path, intent)
 }
 
 #[cfg(test)]
@@ -1418,5 +1437,29 @@ mod relative_attachment_tests {
         let mut history = vec![PromptTurn::new(PromptTurnKind::ASSISTANT, content)];
         ConversationService::use_relative_attachment_paths(&mut history, "/app/workspaces/project");
         assert_eq!(history[0].content, content);
+    }
+
+    #[test]
+    fn media_intent_prompt_uses_operit1_defaults() {
+        assert_eq!(
+            build_media_intent_prompt("image", "/a/photo.jpg", None),
+            "image:/a/photo.jpg\nPlease analyze this image."
+        );
+        assert_eq!(
+            build_media_intent_prompt("audio", "/a/note.mp3", Some("  ")),
+            "audio:/a/note.mp3\nPlease analyze this audio."
+        );
+        assert_eq!(
+            build_media_intent_prompt("video", "/a/clip.mp4", None),
+            "video:/a/clip.mp4\nPlease analyze this video."
+        );
+    }
+
+    #[test]
+    fn media_intent_prompt_keeps_a_supplied_intent() {
+        assert_eq!(
+            build_media_intent_prompt("image", "/a/photo.jpg", Some("What formula is shown?")),
+            "image:/a/photo.jpg\nWhat formula is shown?"
+        );
     }
 }

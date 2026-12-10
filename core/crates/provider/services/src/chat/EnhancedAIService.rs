@@ -1360,10 +1360,10 @@ impl EnhancedAIService {
         let registered_tool_names = self.tool_handler.getAllToolNames();
         let categories = if runtime.useEnglish {
             SystemToolPrompts::getAIAllCategoriesEnForHost(
-                false,
+                runtime.hasImageRecognition,
                 runtime.chatModelHasDirectImage,
-                false,
-                false,
+                runtime.hasAudioRecognition,
+                runtime.hasVideoRecognition,
                 runtime.chatModelHasDirectAudio,
                 runtime.chatModelHasDirectVideo,
                 &[],
@@ -1371,10 +1371,10 @@ impl EnhancedAIService {
             )
         } else {
             SystemToolPrompts::getAIAllCategoriesCnForHost(
-                false,
+                runtime.hasImageRecognition,
                 runtime.chatModelHasDirectImage,
-                false,
-                false,
+                runtime.hasAudioRecognition,
+                runtime.hasVideoRecognition,
                 runtime.chatModelHasDirectAudio,
                 runtime.chatModelHasDirectVideo,
                 &[],

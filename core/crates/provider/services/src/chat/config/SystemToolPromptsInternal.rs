@@ -776,50 +776,93 @@ fn internalToolCategoriesEnSource() -> Vec<SystemToolPromptCategory> {
                     "Check if a file or directory exists.",
                     "",
                     vec![
-                        param("path", "string", "target path", true, None)
+                        param("path", "string", "Target path", true, None),
+                        param("environment", "string", "Optional: android/linux", false, None)
+                    ],
+                    "",
+                    "",
+                ),
+                tool(
+                    "move_file",
+                    "Move or rename a file/directory.",
+                    "",
+                    vec![
+                        param("source", "string", "Source path", true, None),
+                        param("destination", "string", "Destination path", true, None),
+                        param("environment", "string", "Optional: android/linux", false, None)
+                    ],
+                    "",
+                    "",
+                ),
+                tool(
+                    "copy_file",
+                    "Copy a file/directory (supports cross-environment copy).",
+                    "",
+                    vec![
+                        param("source", "string", "Source path", true, None),
+                        param("destination", "string", "Destination path", true, None),
+                        param("recursive", "boolean", "Optional: recursive (default: false)", false, Some("false".to_string())),
+                        param("source_environment", "string", "Optional: source environment android/linux", false, None),
+                        param("dest_environment", "string", "Optional: destination environment android/linux", false, None)
+                    ],
+                    "",
+                    "",
+                ),
+                tool(
+                    "file_info",
+                    "Get file/directory info.",
+                    "",
+                    vec![
+                        param("path", "string", "Target path", true, None),
+                        param("environment", "string", "Optional: android/linux", false, None)
                     ],
                     "",
                     "",
                 ),
                 tool(
                     "zip_files",
-                    "Compress files or directories.",
+                    "Zip files/directories.",
                     "",
                     vec![
-                        param("source", "string", "path to compress", true, None),
-                        param("destination", "string", "output zip file", true, None)
+                        param("source", "string", "Source path", true, None),
+                        param("destination", "string", "Destination zip path", true, None),
+                        param("environment", "string", "Optional: android/linux", false, None),
+                        param("include_root_directory", "boolean", "When zipping a directory, keep the source directory name as the top-level folder, default true", false, Some("true".to_string()))
                     ],
                     "",
                     "",
                 ),
                 tool(
                     "unzip_files",
-                    "Extract a zip file.",
+                    "Unzip an archive.",
                     "",
                     vec![
-                        param("source", "string", "zip file path", true, None),
-                        param("destination", "string", "extract path", true, None)
+                        param("source", "string", "Zip file path", true, None),
+                        param("destination", "string", "Destination directory", true, None),
+                        param("environment", "string", "Optional: android/linux", false, None)
                     ],
                     "",
                     "",
                 ),
                 tool(
                     "open_file",
-                    "Open a file using the system's default application.",
+                    "Open a file with system default app.",
                     "",
                     vec![
-                        param("path", "string", "file path", true, None)
+                        param("path", "string", "File path", true, None),
+                        param("environment", "string", "Optional: android/linux", false, None)
                     ],
                     "",
                     "",
                 ),
                 tool(
                     "share_file",
-                    "Share a file with other applications.",
+                    "Share a file with other apps.",
                     "",
                     vec![
-                        param("path", "string", "file path", true, None),
-                        param("title", "string", "optional share title", false, Some("\"Share File\"".to_string()))
+                        param("path", "string", "File path", true, None),
+                        param("title", "string", "Optional: share title", false, Some("\"Share File\"".to_string())),
+                        param("environment", "string", "Optional: android/linux", false, None)
                     ],
                     "",
                     "",
@@ -2046,18 +2089,58 @@ fn internalToolCategoriesCnSource() -> Vec<SystemToolPromptCategory> {
                     "检查文件或目录是否存在。",
                     "",
                     vec![
-                        param("path", "string", "目标路径", true, None)
+                        param("path", "string", "目标路径", true, None),
+                        param("environment", "string", "可选：android/linux", false, None)
+                    ],
+                    "",
+                    "",
+                ),
+                tool(
+                    "move_file",
+                    "移动或重命名文件/目录。",
+                    "",
+                    vec![
+                        param("source", "string", "源路径", true, None),
+                        param("destination", "string", "目标路径", true, None),
+                        param("environment", "string", "可选：android/linux", false, None)
+                    ],
+                    "",
+                    "",
+                ),
+                tool(
+                    "copy_file",
+                    "复制文件/目录（支持跨环境复制）。",
+                    "",
+                    vec![
+                        param("source", "string", "源路径", true, None),
+                        param("destination", "string", "目标路径", true, None),
+                        param("recursive", "boolean", "可选：是否递归，默认 false", false, Some("false".to_string())),
+                        param("source_environment", "string", "可选：源环境 android/linux", false, None),
+                        param("dest_environment", "string", "可选：目标环境 android/linux", false, None)
+                    ],
+                    "",
+                    "",
+                ),
+                tool(
+                    "file_info",
+                    "获取文件/目录信息。",
+                    "",
+                    vec![
+                        param("path", "string", "目标路径", true, None),
+                        param("environment", "string", "可选：android/linux", false, None)
                     ],
                     "",
                     "",
                 ),
                 tool(
                     "zip_files",
-                    "压缩文件或目录。",
+                    "压缩文件/目录。",
                     "",
                     vec![
-                        param("source", "string", "要压缩的路径", true, None),
-                        param("destination", "string", "输出zip文件", true, None)
+                        param("source", "string", "源路径", true, None),
+                        param("destination", "string", "输出 zip 文件路径", true, None),
+                        param("environment", "string", "可选：android/linux", false, None),
+                        param("include_root_directory", "boolean", "压缩目录时是否保留源目录名作为顶层目录，默认 true", false, Some("true".to_string()))
                     ],
                     "",
                     "",
@@ -2068,28 +2151,31 @@ fn internalToolCategoriesCnSource() -> Vec<SystemToolPromptCategory> {
                     "",
                     vec![
                         param("source", "string", "zip文件路径", true, None),
-                        param("destination", "string", "解压路径", true, None)
+                        param("destination", "string", "解压目录", true, None),
+                        param("environment", "string", "可选：android/linux", false, None)
                     ],
                     "",
                     "",
                 ),
                 tool(
                     "open_file",
-                    "使用系统默认应用程序打开文件。",
+                    "用系统默认应用打开文件。",
                     "",
                     vec![
-                        param("path", "string", "文件路径", true, None)
+                        param("path", "string", "文件路径", true, None),
+                        param("environment", "string", "可选：android/linux", false, None)
                     ],
                     "",
                     "",
                 ),
                 tool(
                     "share_file",
-                    "与其他应用程序共享文件。",
+                    "分享文件给其他应用。",
                     "",
                     vec![
                         param("path", "string", "文件路径", true, None),
-                        param("title", "string", "可选的共享标题", false, Some("\"Share File\"".to_string()))
+                        param("title", "string", "可选：分享标题", false, Some("\"Share File\"".to_string())),
+                        param("environment", "string", "可选：android/linux", false, None)
                     ],
                     "",
                     "",
