@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::chat::config::SystemPromptConfig::{
-    PackageInfo, SystemPromptConfig, SystemPromptOptions, SystemPromptWithCustomOptions,
+    PackageInfo, SafBookmark, SystemPromptConfig, SystemPromptOptions,
+    SystemPromptWithCustomOptions,
 };
 use crate::chat::config::SystemToolPrompts::SystemToolPrompts;
 use crate::chat::enhance::ConversationService::{
@@ -784,6 +785,7 @@ impl SystemPromptComposer for RuntimeSystemPromptComposer {
             let terminal_path_mappings = resolve_terminal_path_mappings(
                 context.terminalHost.as_deref(), filesystem.as_ref(), primary_directory, &workspace_folders,
             );
+            let saf_bookmarks = resolve_saf_bookmarks(context.runtimeStorageHost.as_ref());
             let package_manager = self.tool_handler.getOrCreatePackageManager();
             let (enabled_packages, mcp_servers) = {
                 let package_manager_guard = package_manager
@@ -838,6 +840,7 @@ impl SystemPromptComposer for RuntimeSystemPromptComposer {
                     workspace_folders,
                     workspace_path_mappings,
                     terminal_path_mappings,
+                    saf_bookmarks,
                     use_english,
                     enable_tools: true,
                     has_image_recognition: request.has_image_recognition,
@@ -4175,6 +4178,35 @@ fn resolve_workspace_path_mappings(
         .filter_map(|path| filesystem.validatePath(path, "workspace").ok().and_then(|_| operit_vfs::VfsPath::canonicalizeVfsPath(path).ok()))
         .map(|vfsPath| WorkspacePathMapping { vfsPath })
         .collect()
+}
+
+/// Lists the attached local storage repositories the model may address as
+/// `repo:<name>`, from the persistent VFS mount catalog. Only document
+/// mounts (`android_documents` backend) count as repositories; other mounts
+/// are workspaces or terminal roots, not SAF bookmarks. Names are sorted
+/// and deduped, matching Operit 1. A missing storage host or an unreadable
+/// catalog yields no repositories instead of failing prompt composition.
+fn resolve_saf_bookmarks(
+    storage: Option<&Arc<dyn operit_host_api::RuntimeStorageHost>>,
+) -> Vec<SafBookmark> {
+    let Some(storage) = storage else { return Vec::new() };
+    let Ok(mounts) =
+        operit_vfs::MountRegistry::MountRegistry::withStorage(storage.clone()).list()
+    else {
+        return Vec::new();
+    };
+    let mut bookmarks: Vec<SafBookmark> = mounts
+        .iter()
+        .filter(|mount| mount.backend == "android_documents")
+        .map(|mount| SafBookmark {
+            name: mount.name.clone(),
+            vfs_path: mount.vfsPath(),
+        })
+        .filter(|bookmark| !bookmark.name.trim().is_empty())
+        .collect();
+    bookmarks.sort_by(|left, right| left.name.cmp(&right.name));
+    bookmarks.dedup_by(|right, left| left.name == right.name);
+    bookmarks
 }
 
 #[cfg(test)]

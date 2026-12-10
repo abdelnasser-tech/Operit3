@@ -404,7 +404,7 @@ mod tests {
             findFiles(request: FindFilesRequest) -> Vec<String>;
             fileInfo(path: &str) -> FileInfo;
             grepCode(request: GrepCodeRequest) -> GrepCodeResult;
-            zipFiles(source: &str, target: &str) -> ();
+            zipFiles(source: &str, target: &str, include_root_directory: bool) -> ();
             unzipFiles(source: &str, target: &str) -> ();
             openFile(path: &str) -> ();
             shareFile(path: &str, title: &str) -> ();

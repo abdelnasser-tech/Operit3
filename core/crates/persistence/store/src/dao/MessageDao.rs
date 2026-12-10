@@ -128,6 +128,19 @@ impl MessageDao {
                         ORDER BY sequence ASC
                     )
                     ) END AS content,
+                    CASE WHEN sender = 'user' AND displayMode = 'HIDDEN_PLACEHOLDER' THEN '' ELSE COALESCE((
+                    SELECT GROUP_CONCAT(
+                        COALESCE(content, '') || ' ' || COALESCE(toolName, '') || ' ' || COALESCE(attributesJson, ''),
+                        ' '
+                    ) FROM (
+                        SELECT content, toolName, attributesJson FROM message_parts
+                        WHERE message_parts.chatId = ?1
+                            AND message_parts.messageTimestamp = indexed.timestamp
+                            AND message_parts.variantIndex = indexed.selectedVariantIndex
+                            AND message_parts.kind IN ('markdown', 'status', 'thinking', 'tool_call', 'tool_result')
+                        ORDER BY sequence ASC
+                    )
+                    ), '') END AS searchText,
                     CASE WHEN sender = 'user' AND displayMode = 'HIDDEN_PLACEHOLDER' THEN 0 ELSE (
                         SELECT COALESCE(SUM(LENGTH(content)), 0) FROM message_parts
                         WHERE chatId = ?1 AND messageTimestamp = indexed.timestamp
@@ -144,7 +157,7 @@ impl MessageDao {
             FROM previews
             WHERE ?2 = '' OR (
                 NOT (sender = 'user' AND displayMode = 'HIDDEN_PLACEHOLDER')
-                AND INSTR(LOWER(content), LOWER(?2)) > 0
+                AND INSTR(LOWER(searchText), LOWER(?2)) > 0
             )
             ORDER BY timestamp ASC
         "#, sqliteParams![chatId, query, previewCharCount])?
@@ -552,8 +565,9 @@ impl MessageDao {
                     ON message_parts.chatId = messages.chatId
                     AND message_parts.messageTimestamp = messages.timestamp
                     AND message_parts.variantIndex = messages.selectedVariantIndex
-                WHERE message_parts.kind IN ('markdown', 'status')
-                    AND message_parts.content LIKE '%' || ?1 || '%' ESCAPE '\\' COLLATE NOCASE
+                WHERE message_parts.kind IN ('markdown', 'status', 'thinking', 'tool_call', 'tool_result')
+                    AND (COALESCE(message_parts.content, '') || ' ' || COALESCE(message_parts.toolName, '') || ' ' || COALESCE(message_parts.attributesJson, ''))
+                        LIKE '%' || ?1 || '%' ESCAPE '\\' COLLATE NOCASE
                 "#,
                 sqliteParams![query],
             )?

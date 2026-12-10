@@ -1278,6 +1278,12 @@ fn registerFileSystemTools(handler: &mut AIToolHandler, fileSystemTools: Standar
     registerFileSystemTool(
         handler,
         &fileSystemTools,
+        BuiltinToolName::ListMounts,
+        FileSystemToolOperation::ListMounts,
+    );
+    registerFileSystemTool(
+        handler,
+        &fileSystemTools,
         BuiltinToolName::ReadFile,
         FileSystemToolOperation::ReadFile,
     );

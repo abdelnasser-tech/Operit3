@@ -455,7 +455,7 @@ mod tests {
         }
 
         /// Rejects archive creation.
-        fn zipFiles(&self, _source: &str, _destination: &str) -> HostResult<()> {
+        fn zipFiles(&self, _source: &str, _destination: &str, _include_root_directory: bool) -> HostResult<()> {
             Self::unsupported()
         }
 

@@ -18,6 +18,8 @@ pub struct ToolResultMap {
     pub io_execute: EdgePortResultData,
     #[display(action = "list", icon = "folder", target = "path", result = "directory")]
     pub list_files: DirectoryListingData,
+    #[display(action = "list", icon = "folder", result = "directory")]
+    pub list_mounts: VfsMountListData,
     #[display(action = "read", icon = "file", target = "path")]
     pub read_file: FileContentData,
     #[display(action = "read", icon = "file", target = "path")]

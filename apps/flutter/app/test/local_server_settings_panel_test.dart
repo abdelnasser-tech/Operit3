@@ -231,6 +231,7 @@ class _Bridge extends OperitRuntimeBridge {
             core.CoreOperitProvidersChatLlmproviderModelConfigConnectionTesterModelConnectionTestItem(
               type: core.ModelConnectionTestType.chat,
               success: true,
+              outcome: core.ModelConnectionTestOutcome.passed,
               error: null,
             ),
           ],

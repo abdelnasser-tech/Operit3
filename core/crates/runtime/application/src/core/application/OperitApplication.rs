@@ -857,10 +857,15 @@ impl OperitApplication {
         async move {
             let storage = storage.ok_or_else(|| "Functional Config test requires runtime storage".to_string())?;
             let binding = crate::data::preferences::FunctionalConfigManager::FunctionalConfigManager::withStorage(storage)
-                .getModelBindingForFunction(function_type)
+                .getModelBindingForFunction(function_type.clone())
                 .map_err(|error| error.to_string())?;
             models
-                .testModelConnection(&binding.providerId, &binding.modelId, runtime)
+                .testModelConnectionForFunction(
+                    &binding.providerId,
+                    &binding.modelId,
+                    function_type,
+                    runtime,
+                )
                 .await
                 .map_err(|error| error.to_string())
         }

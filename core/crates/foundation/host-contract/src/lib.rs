@@ -3731,7 +3731,7 @@ pub trait FileSystemHost: Send + Sync {
     fn findFiles(&self, request: FindFilesRequest) -> HostResult<Vec<String>>;
     fn fileInfo(&self, path: &str) -> HostResult<FileInfo>;
     fn grepCode(&self, request: GrepCodeRequest) -> HostResult<GrepCodeResult>;
-    fn zipFiles(&self, source: &str, destination: &str) -> HostResult<()>;
+    fn zipFiles(&self, source: &str, destination: &str, include_root_directory: bool) -> HostResult<()>;
     fn unzipFiles(&self, source: &str, destination: &str) -> HostResult<()>;
     async fn openFile(&self, path: &str) -> HostResult<()>;
     async fn shareFile(&self, path: &str, title: &str) -> HostResult<()>;

@@ -597,6 +597,211 @@ fn message_dao_locator_previews_match_kotlin_projection() {
     AppDatabase::closeDatabase();
 }
 
+/// Verifies locator search matches thinking, tool names, tool parameters and
+/// tool results, while the preview stays visible text only.
+#[test]
+fn message_dao_locator_matches_thinking_and_tool_parts() {
+    let _guard = DATABASE_MUTEX.lock().unwrap_or_else(|error| error.into_inner());
+    let (_paths, database, _syncStore) = openTestStore("message-dao-locator-search-parts");
+    let chatId = "chat-locator-search";
+    insertChatMessage(&database, chatId, 10_000, "alpha content");
+    insertChatMessage(&database, chatId, 10_100, "gamma visible");
+    database
+        .messagePartDao()
+        .replaceParts(
+            chatId,
+            10_100,
+            0,
+            vec![
+                MessagePartEntity::fromMessagePart(
+                    chatId.to_string(),
+                    10_100,
+                    0,
+                    operit_model::MessagePart::MessagePart::markdown(
+                        "part-0".to_string(),
+                        0,
+                        "gamma visible".to_string(),
+                    ),
+                ),
+                MessagePartEntity::fromMessagePart(
+                    chatId.to_string(),
+                    10_100,
+                    0,
+                    operit_model::MessagePart::MessagePart::thinking(
+                        "part-1".to_string(),
+                        1,
+                        "hiddenreasoning".to_string(),
+                    ),
+                ),
+                MessagePartEntity::fromMessagePart(
+                    chatId.to_string(),
+                    10_100,
+                    0,
+                    operit_model::MessagePart::MessagePart::toolCall(
+                        "part-2".to_string(),
+                        2,
+                        "call-1".to_string(),
+                        "read_file".to_string(),
+                        std::collections::BTreeMap::from([(
+                            "path".to_string(),
+                            "secret-config.yaml".to_string(),
+                        )]),
+                    ),
+                ),
+                MessagePartEntity::fromMessagePart(
+                    chatId.to_string(),
+                    10_100,
+                    0,
+                    operit_model::MessagePart::MessagePart::toolResult(
+                        "part-3".to_string(),
+                        3,
+                        Some("call-1".to_string()),
+                        "read_file".to_string(),
+                        "success".to_string(),
+                        "toolpayload".to_string(),
+                    ),
+                ),
+            ],
+        )
+        .unwrap();
+
+    for query in [
+        "hiddenreasoning",
+        "read_file",
+        "secret-config.yaml",
+        "path",
+        "toolpayload",
+    ] {
+        let matches = database
+            .messageDao()
+            .getMessageLocatorIndex(chatId, query, 48)
+            .unwrap();
+        assert_eq!(matches.len(), 1, "query {query} should match one message");
+        assert_eq!(matches[0].timestamp, 10_100);
+        assert_eq!(matches[0].previewContent, "gamma visible");
+        assert_eq!(matches[0].contentLength, 13);
+    }
+
+    let visible = database
+        .messageDao()
+        .getMessageLocatorIndex(chatId, "gamma", 48)
+        .unwrap();
+    assert_eq!(visible.len(), 1);
+    assert_eq!(visible[0].previewContent, "gamma visible");
+
+    let absent = database
+        .messageDao()
+        .getMessageLocatorIndex(chatId, "absentterm", 48)
+        .unwrap();
+    assert!(absent.is_empty());
+    AppDatabase::closeDatabase();
+}
+
+/// Verifies global chat search matches thinking, tool names, tool parameters
+/// and tool results, and returns only the chat holding the match.
+#[test]
+fn message_dao_global_search_matches_thinking_and_tool_parts() {
+    let _guard = DATABASE_MUTEX.lock().unwrap_or_else(|error| error.into_inner());
+    let (_paths, database, _syncStore) = openTestStore("message-dao-global-search-parts");
+    let chatId = "chat-global-search";
+    let otherChatId = "chat-global-search-other";
+    insertChatMessage(&database, chatId, 10_000, "alpha content");
+    insertChatMessage(&database, chatId, 10_100, "gamma visible");
+    insertChatMessage(&database, otherChatId, 20_000, "unrelated visible");
+    database
+        .messagePartDao()
+        .replaceParts(
+            chatId,
+            10_100,
+            0,
+            vec![
+                MessagePartEntity::fromMessagePart(
+                    chatId.to_string(),
+                    10_100,
+                    0,
+                    operit_model::MessagePart::MessagePart::markdown(
+                        "part-0".to_string(),
+                        0,
+                        "gamma visible".to_string(),
+                    ),
+                ),
+                MessagePartEntity::fromMessagePart(
+                    chatId.to_string(),
+                    10_100,
+                    0,
+                    operit_model::MessagePart::MessagePart::thinking(
+                        "part-1".to_string(),
+                        1,
+                        "hiddenreasoning".to_string(),
+                    ),
+                ),
+                MessagePartEntity::fromMessagePart(
+                    chatId.to_string(),
+                    10_100,
+                    0,
+                    operit_model::MessagePart::MessagePart::toolCall(
+                        "part-2".to_string(),
+                        2,
+                        "call-1".to_string(),
+                        "read_file".to_string(),
+                        std::collections::BTreeMap::from([(
+                            "path".to_string(),
+                            "secret-config.yaml".to_string(),
+                        )]),
+                    ),
+                ),
+                MessagePartEntity::fromMessagePart(
+                    chatId.to_string(),
+                    10_100,
+                    0,
+                    operit_model::MessagePart::MessagePart::toolResult(
+                        "part-3".to_string(),
+                        3,
+                        Some("call-1".to_string()),
+                        "read_file".to_string(),
+                        "success".to_string(),
+                        "toolpayload".to_string(),
+                    ),
+                ),
+            ],
+        )
+        .unwrap();
+
+    for query in [
+        "hiddenreasoning",
+        "HiddenReasoning",
+        "read_file",
+        "secret-config.yaml",
+        "path",
+        "toolpayload",
+        "gamma",
+        "alpha",
+    ] {
+        let matches = database
+            .messageDao()
+            .searchChatIdsByContent(query)
+            .unwrap();
+        assert_eq!(
+            matches,
+            vec![chatId.to_string()],
+            "query {query} should match only {chatId}"
+        );
+    }
+
+    let other = database
+        .messageDao()
+        .searchChatIdsByContent("unrelated")
+        .unwrap();
+    assert_eq!(other, vec![otherChatId.to_string()]);
+
+    let absent = database
+        .messageDao()
+        .searchChatIdsByContent("absentterm")
+        .unwrap();
+    assert!(absent.is_empty());
+    AppDatabase::closeDatabase();
+}
+
 /// Verifies version-22 migration creates canonical structured message parts.
 #[test]
 fn migrates_version_22_messages_to_final_structured_parts() {

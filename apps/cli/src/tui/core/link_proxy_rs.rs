@@ -1204,7 +1204,7 @@ mod tests {
 
         /// Rejects archive creation because the embedded stream test does not archive files.
         #[allow(non_snake_case)]
-        fn zipFiles(&self, _source: &str, _destination: &str) -> HostResult<()> {
+        fn zipFiles(&self, _source: &str, _destination: &str, _include_root_directory: bool) -> HostResult<()> {
             Err(Self::unsupported("zipFiles"))
         }
 

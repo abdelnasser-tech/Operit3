@@ -217,7 +217,7 @@ impl FileSystemHost for ResourceHost {
     fn grepCode(&self, _: GrepCodeRequest) -> HostResult<GrepCodeResult> {
         unimplemented!()
     }
-    fn zipFiles(&self, _: &str, _: &str) -> HostResult<()> {
+    fn zipFiles(&self, _: &str, _: &str, _: bool) -> HostResult<()> {
         unimplemented!()
     }
     fn unzipFiles(&self, _: &str, _: &str) -> HostResult<()> {

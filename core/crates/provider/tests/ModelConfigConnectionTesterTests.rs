@@ -28,9 +28,22 @@ impl AIService for ModeCheckingService {
         if request.stream != self.expected_stream {
             return Err(AiServiceError::RequestFailed("HTTP 503: unsupported response mode".into()));
         }
+        let last_content = request
+            .chat_history
+            .last()
+            .map(|turn| turn.content.clone())
+            .unwrap_or_default();
+        // Media probes ask for a closed-form code, so a well-behaved fake
+        // answers with the code, like a model that actually saw the media.
         let response = if !request.available_tools.is_empty()
             && request.chat_history.last().unwrap().kind == PromptTurnKind::USER {
             "<tool name=\"echo\"><param name=\"text\">ping</param></tool>"
+        } else if last_content.contains("short code is shown in this image") {
+            "7K2Q"
+        } else if last_content.contains("says three digits in English") {
+            "375"
+        } else if last_content.contains("short code is shown on screen") {
+            "M4XP"
         } else {
             "OK"
         };
@@ -58,6 +71,7 @@ async fn connection_probe_honors_selected_mode_for_all_capabilities() {
             &capabilities,
             ModelConfigConnectionTester::testParameters(&ApiProviderType::OPENAI, Vec::new()),
             stream,
+            None,
         ).await;
         assert_eq!(items.len(), 5);
         assert!(items.iter().all(|item| item.success), "probe failures: {items:?}");
@@ -308,4 +322,88 @@ async fn connection_probe_accepts_successful_completion() {
             Ok(expected),
         );
     }
+}
+
+use super::ModelConnectionTestOutcome;
+use crate::chat::llmprovider::MediaCapabilityProbe::MediaCapabilityProbe;
+
+/// A verbose answer to a closed-form probe is UNVERIFIED, not a pass, and a
+/// digit-word answer to the audio probe passes.
+#[tokio::test]
+async fn media_probe_returns_unverified_when_the_code_does_not_match() {
+    let capabilities = ModelCapabilities {
+        directImage: true,
+        directAudio: true,
+        directVideo: true,
+        toolCall: false,
+    };
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let service: Box<dyn AIService> = Box::new(ToolProbeService {
+        requests: requests.clone(),
+        responses: VecDeque::from([
+            Ok(vec!["OK".into()]),
+            Ok(vec!["The code is 7K2Q.".into()]),
+            Ok(vec!["three seven five".into()]),
+            Ok(vec!["M4XP".into()]),
+        ]),
+    });
+    let items = ModelConfigConnectionTester::testService(
+        service,
+        &capabilities,
+        ModelConfigConnectionTester::testParameters(&ApiProviderType::OPENAI, Vec::new()),
+        false,
+        None,
+    )
+    .await;
+    assert_eq!(items.len(), 4);
+    assert_eq!(items[0].r#type, super::ModelConnectionTestType::CHAT);
+    assert_eq!(items[0].outcome, ModelConnectionTestOutcome::PASSED);
+    assert!(items[0].success);
+    assert_eq!(items[1].r#type, super::ModelConnectionTestType::IMAGE);
+    assert_eq!(items[1].outcome, ModelConnectionTestOutcome::UNVERIFIED);
+    assert!(!items[1].success);
+    assert_eq!(items[2].r#type, super::ModelConnectionTestType::AUDIO);
+    assert_eq!(items[2].outcome, ModelConnectionTestOutcome::PASSED);
+    assert_eq!(items[3].r#type, super::ModelConnectionTestType::VIDEO);
+    assert_eq!(items[3].outcome, ModelConnectionTestOutcome::PASSED);
+
+    let requests = requests.lock().unwrap();
+    assert!(requests[1].chat_history[0]
+        .content
+        .contains(MediaCapabilityProbe::IMAGE_PROMPT));
+    assert!(requests[2].chat_history[0]
+        .content
+        .contains(MediaCapabilityProbe::AUDIO_PROMPT));
+    assert!(requests[3].chat_history[0]
+        .content
+        .contains(MediaCapabilityProbe::VIDEO_PROMPT));
+}
+
+/// A function test forces the media probe even when the bound model does not
+/// declare direct media capability.
+#[tokio::test]
+async fn media_probe_is_forced_for_function_tests() {
+    let capabilities = ModelCapabilities {
+        directImage: false,
+        directAudio: false,
+        directVideo: false,
+        toolCall: false,
+    };
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let service: Box<dyn AIService> = Box::new(ToolProbeService {
+        requests: requests.clone(),
+        responses: VecDeque::from([Ok(vec!["OK".into()]), Ok(vec!["7K2Q".into()])]),
+    });
+    let items = ModelConfigConnectionTester::testService(
+        service,
+        &capabilities,
+        ModelConfigConnectionTester::testParameters(&ApiProviderType::OPENAI, Vec::new()),
+        false,
+        Some(super::ModelConnectionTestType::IMAGE),
+    )
+    .await;
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[1].r#type, super::ModelConnectionTestType::IMAGE);
+    assert_eq!(items[1].outcome, ModelConnectionTestOutcome::PASSED);
+    assert!(items[1].success);
 }

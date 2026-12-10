@@ -362,7 +362,7 @@ impl FileSystemHost for TestFileSystemHost {
     }
 
     /// Implements the zipFiles operation for the logger.
-    fn zipFiles(&self, _source: &str, _destination: &str) -> HostResult<()> {
+    fn zipFiles(&self, _source: &str, _destination: &str, _include_root_directory: bool) -> HostResult<()> {
         unreachable!("unrelated file-system operation")
     }
 

@@ -50,6 +50,12 @@ pub trait FilesHost: Send + Sync {
     ///
     fn list(&self, path: String) -> JsFuture<DirectoryListingData>;
     ///
+    ///List every VFS mount registered in the mount catalog, with its
+    ///human name and VFS path, so a package can resolve a `repo:<name>`
+    ///environment to the mount it names.
+    ///
+    fn listMounts(&self) -> JsFuture<VfsMountListData>;
+    ///
     ///Read file contents
     ///@param path - VFS file path
     ///

@@ -2973,7 +2973,7 @@ mod tests {
 
         /// Rejects archive creation because the route test does not access files.
         #[allow(non_snake_case)]
-        fn zipFiles(&self, _source: &str, _destination: &str) -> HostResult<()> {
+        fn zipFiles(&self, _source: &str, _destination: &str, _include_root_directory: bool) -> HostResult<()> {
             Err(Self::unsupported("zipFiles"))
         }
 

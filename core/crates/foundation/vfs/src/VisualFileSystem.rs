@@ -420,12 +420,15 @@ impl VisualFileSystem {
     }
 
     /// Compresses mapped source content into a mapped destination archive.
+    /// When include_root_directory is true the source directory itself is the
+    /// top-level folder in the archive, matching Operit 1; when false only
+    /// the directory contents are archived.
     #[allow(non_snake_case)]
-    pub fn zipFiles(&self, source: &str, destination: &str) -> Result<(), String> {
+    pub fn zipFiles(&self, source: &str, destination: &str, include_root_directory: bool) -> Result<(), String> {
         let source = self.resolvePath(source)?;
         let destination = self.resolvePath(destination)?;
         self.host
-            .zipFiles(&source.physicalPath, &destination.physicalPath)
+            .zipFiles(&source.physicalPath, &destination.physicalPath, include_root_directory)
             .map_err(hostErrorMessage)?;
         crate::FileChanges::publish(&[&destination.physicalPath])
     }

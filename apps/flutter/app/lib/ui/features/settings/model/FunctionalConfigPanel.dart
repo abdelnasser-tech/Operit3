@@ -7,6 +7,7 @@ import '../../../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
 import '../../../../l10n/generated/app_localizations.dart';
 import '../../../common/components/M3LoadingIndicator.dart';
+import 'ModelConnectionTestCapabilities.dart';
 
 /// Functional Config: one model binding per runtime function.
 ///
@@ -129,15 +130,27 @@ class _FunctionalConfigPanelState extends State<FunctionalConfigPanel> {
   Future<void> _testFunction(core_proxy.FunctionType function) async {
     setState(() => _tests[function] = const _FunctionTestState.testing());
     try {
+      final l10n = AppLocalizations.of(context)!;
       final report = await widget.clients.application
           .testFunctionModelConnection(functionType: function);
-      final failed = report.items.where((item) => !item.success).toList();
+      final failed = report.items
+          .where(
+            (item) =>
+                !item.success &&
+                item.outcome !=
+                    core_proxy.ModelConnectionTestOutcome.unverified,
+          )
+          .toList();
+      final unverified = connectionTestHasUnverified(report);
       setState(
         () => _tests[function] = _FunctionTestState.finished(
-          report.success
+          unverified
+              ? l10n.settingsModelFunctionTestUnverified
+              : report.success
               ? 'Test passed: ${report.providerId}:${report.modelId}'
               : 'Test failed: ${failed.isEmpty ? 'connection failed' : failed.first.error ?? 'connection failed'}',
-          passed: report.success,
+          passed: report.success && !unverified,
+          unverified: unverified,
         ),
       );
     } catch (error) {
@@ -354,12 +367,23 @@ class _FunctionalConfigData {
 }
 
 class _FunctionTestState {
-  const _FunctionTestState.testing() : message = null, passed = null;
+  const _FunctionTestState.testing()
+    : message = null,
+      passed = null,
+      unverified = false;
 
-  const _FunctionTestState.finished(this.message, {required this.passed});
+  const _FunctionTestState.finished(
+    this.message, {
+    required this.passed,
+    this.unverified = false,
+  });
 
   final String? message;
   final bool? passed;
+
+  /// The model answered, but the closed-form media probe code did not
+  /// match, so the capability could not be confirmed.
+  final bool unverified;
 
   bool get testing => message == null;
 }
@@ -513,6 +537,8 @@ class _FunctionCard extends StatelessWidget {
                 style: TextStyle(
                   color: testState.passed == true
                       ? Theme.of(context).colorScheme.primary
+                      : testState.unverified
+                      ? Theme.of(context).colorScheme.tertiary
                       : Theme.of(context).colorScheme.error,
                 ),
               ),

@@ -239,7 +239,7 @@ impl FileSystemHost for ExampleFileSystemHost {
     }
 
     /// Rejects archive creation because the example does not expose files.
-    fn zipFiles(&self, _source: &str, _destination: &str) -> HostResult<()> {
+    fn zipFiles(&self, _source: &str, _destination: &str, _include_root_directory: bool) -> HostResult<()> {
         Self::unsupported()
     }
 

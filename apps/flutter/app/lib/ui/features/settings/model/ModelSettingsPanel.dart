@@ -3355,7 +3355,7 @@ class _ProviderDetailScreen extends StatefulWidget {
 }
 
 /// How far one model's connection test has got.
-enum _ModelTestPhase { queued, testing, passed, failed, restricted }
+enum _ModelTestPhase { queued, testing, passed, failed, restricted, unverified }
 
 /// The latest connection test of one model in the list.
 class _ModelTestResult {
@@ -3374,9 +3374,12 @@ class _ModelTestResult {
     final restricted =
         connectionTestHasRestrictions(report) &&
         !connectionTestHasFailures(report);
+    final unverified = connectionTestHasUnverified(report);
     return _ModelTestResult._(
       report.success
-          ? _ModelTestPhase.passed
+          ? unverified
+              ? _ModelTestPhase.unverified
+              : _ModelTestPhase.passed
           : restricted
           ? _ModelTestPhase.restricted
           : _ModelTestPhase.failed,
@@ -3410,7 +3413,8 @@ class _ModelTestResult {
   bool get isFinished =>
       phase == _ModelTestPhase.passed ||
       phase == _ModelTestPhase.failed ||
-      phase == _ModelTestPhase.restricted;
+      phase == _ModelTestPhase.restricted ||
+      phase == _ModelTestPhase.unverified;
 
   /// Why the test could not run, when it could not.
   final String? error;
@@ -4339,7 +4343,11 @@ class _ProviderDetailScreenState extends State<_ProviderDetailScreen>
         if (!mounted) {
           return;
         }
-        if (result.phase == _ModelTestPhase.passed) {
+        if (result.phase == _ModelTestPhase.passed ||
+            result.phase == _ModelTestPhase.unverified) {
+          // An unverified result connected with nothing failed, so it
+          // counts as passed in the batch summary; the model row itself
+          // still shows the unverified mark.
           passed += 1;
         } else if (result.phase == _ModelTestPhase.restricted) {
           restricted += 1;
@@ -4718,6 +4726,13 @@ Color _testPassedColor(bool isDark) {
 
 /// Marks a check blocked by credit or upstream limits, separately from failure.
 Color _testRestrictedColor(bool isDark) {
+  return isDark ? const Color(0xFFE9BB62) : const Color(0xFF986600);
+}
+
+/// Marks a check that answered but could not be confirmed, because the
+/// closed-form media probe code did not match. Amber, like a restriction,
+/// but a distinct state: nothing failed.
+Color _testUnverifiedColor(bool isDark) {
   return isDark ? const Color(0xFFE9BB62) : const Color(0xFF986600);
 }
 
@@ -5884,6 +5899,9 @@ class _TestStatusDotState extends State<_TestStatusDot>
       case _ModelTestPhase.restricted:
         mark = _dot(_testRestrictedColor(theme.brightness == Brightness.dark));
         label = l10n.settingsModelConnectionTestRestricted;
+      case _ModelTestPhase.unverified:
+        mark = _dot(_testUnverifiedColor(theme.brightness == Brightness.dark));
+        label = l10n.settingsModelConnectionTestUnverified;
     }
     return Semantics(
       label: label,
@@ -6054,8 +6072,11 @@ class _TestResultBubbleState extends State<_TestResultBubble> {
     final report = result.report;
     final passed = result.phase == _ModelTestPhase.passed;
     final restricted = result.phase == _ModelTestPhase.restricted;
+    final unverified = result.phase == _ModelTestPhase.unverified;
     final statusColor = passed
         ? _testPassedColor(isDark)
+        : unverified
+        ? _testUnverifiedColor(isDark)
         : restricted
         ? _testRestrictedColor(isDark)
         : colorScheme.error;
@@ -6068,6 +6089,8 @@ class _TestResultBubbleState extends State<_TestResultBubble> {
     ];
     final title = passed
         ? l10n.settingsModelConnectionTestPassed
+        : unverified
+        ? l10n.settingsModelConnectionTestUnverified
         : restricted
         ? l10n.settingsModelConnectionTestRestricted
         : (report == null
@@ -6169,6 +6192,11 @@ class _TestResultBubbleState extends State<_TestResultBubble> {
                             child: Icon(
                               item.success
                                   ? Icons.check_rounded
+                                  : item.outcome ==
+                                        core_proxy
+                                            .ModelConnectionTestOutcome
+                                            .unverified
+                                  ? Icons.info_rounded
                                   : connectionTestRestriction(item.error) !=
                                         null
                                   ? Icons.pause_rounded
@@ -6176,6 +6204,11 @@ class _TestResultBubbleState extends State<_TestResultBubble> {
                               size: 13,
                               color: item.success
                                   ? _testPassedColor(isDark)
+                                  : item.outcome ==
+                                        core_proxy
+                                            .ModelConnectionTestOutcome
+                                            .unverified
+                                  ? _testUnverifiedColor(isDark)
                                   : connectionTestRestriction(item.error) !=
                                         null
                                   ? _testRestrictedColor(isDark)
@@ -6871,6 +6904,8 @@ class _ModelInlineSettingsFormState extends State<_ModelInlineSettingsForm> {
           parameters: _parameters,
           onChanged: _changeParameters,
           onReset: _resetParameters,
+          providerTypeId: widget.provider.providerTypeId,
+          providerName: widget.provider.name,
         ),
       ],
     );

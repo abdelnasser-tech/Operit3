@@ -449,6 +449,89 @@ void main() {
   );
 
   testWidgets(
+    'tool package snapshot content keeps thinking, tool call and tool result for an AI message',
+    (tester) async {
+      final bridge = _MessageMenuBridge(withPluginAction: true);
+      await _openMenu(
+        tester,
+        bridge: bridge,
+        selectedVariantIndex: 0,
+        variantCount: 1,
+        parts: const <MessagePart>[
+          MessagePart(
+            partId: 'markdown',
+            sequence: 0,
+            kind: MessagePartKind.markdown,
+            content: 'Answer',
+            toolCallId: null,
+            toolName: null,
+            attributes: <String, String>{},
+          ),
+          MessagePart(
+            partId: 'thinking',
+            sequence: 1,
+            kind: MessagePartKind.thinking,
+            content: 'reasoning',
+            toolCallId: null,
+            toolName: null,
+            attributes: <String, String>{},
+          ),
+          MessagePart(
+            partId: 'tool-call',
+            sequence: 2,
+            kind: MessagePartKind.toolCall,
+            content: '',
+            toolCallId: 'call1',
+            toolName: 'read_file',
+            attributes: <String, String>{'path': 'README.md'},
+          ),
+          MessagePart(
+            partId: 'tool-result',
+            sequence: 3,
+            kind: MessagePartKind.toolResult,
+            content: 'file contents',
+            toolCallId: 'call1',
+            toolName: 'read_file',
+            attributes: <String, String>{'status': 'success'},
+          ),
+          MessagePart(
+            partId: 'status',
+            sequence: 4,
+            kind: MessagePartKind.status,
+            content: 'Running',
+            toolCallId: null,
+            toolName: null,
+            attributes: <String, String>{'type': 'working'},
+          ),
+        ],
+      );
+      await tester.tap(find.text('Opaque plugin action'));
+      await tester.pumpAndSettle();
+      expect(bridge.invocations, hasLength(1));
+      final message = bridge.invocations.single['message'] as Map;
+      final content = message['content'] as String;
+      expect(content, contains('Answer'));
+      expect(content, contains('<think>reasoning</think>'));
+      expect(
+        content,
+        contains(
+          '<tool name="read_file" call_id="call1">'
+          '<param name="path">README.md</param></tool>',
+        ),
+      );
+      expect(
+        content,
+        contains(
+          '<tool_result name="read_file" call_id="call1" '
+          'status="success">file contents</tool_result>',
+        ),
+      );
+      expect(content, contains('<status type="working">Running</status>'));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'does not offer variant deletion for a reply without alternates',
     (tester) async {
       await _openMenu(tester, selectedVariantIndex: 0, variantCount: 1);
@@ -495,6 +578,7 @@ Future<void> _openMenu(
   required int selectedVariantIndex,
   required int variantCount,
   String sender = 'ai',
+  List<MessagePart> parts = const <MessagePart>[],
   ChatMessageDisplayMode displayMode = ChatMessageDisplayMode.normal,
   bool isFavorite = false,
   bool isPinned = false,
@@ -516,7 +600,7 @@ Future<void> _openMenu(
       'arbitrary.plugin': {'opaque': 'unchanged'},
     },
     sender: sender,
-    parts: const <MessagePart>[],
+    parts: parts,
     timestamp: 123,
     roleName: 'assistant',
     selectedVariantIndex: selectedVariantIndex,
