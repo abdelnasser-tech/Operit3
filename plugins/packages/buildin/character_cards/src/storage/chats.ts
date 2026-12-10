@@ -1,4 +1,5 @@
 import type { Card, Group, ChatBinding } from "../model";
+import { GLOBAL_MEMORY_OWNER_KEY } from "../model";
 import { readCharacter } from "../drafts";
 import { decodeChatMarker } from "../chat-markers";
 import { parseChatSelection, requireChatSelection, resolveChatSelection, type CharacterChatBindings } from "../chat-bindings";
@@ -63,7 +64,7 @@ export class CharacterChatStore implements CharacterChatBindings {
     const owners = new Set<string>(), selections = new Set<string>();
     for (const card of cards) {
 
-      const primary = card.memoryBindingMode === "CHARACTER" ? "character:" + card.id : "shared:" + card.sharedMemoryId;
+      const primary = GLOBAL_MEMORY_OWNER_KEY;
       if (primary === ownerKey || card.sharedMemoryMounts.some(mount => mount.writable && "shared:" + mount.sharedMemoryId === ownerKey)) {
         owners.add(card.id);
         selections.add("card:" + card.id);

@@ -36,7 +36,7 @@ test("installed duplicate sources reopen without rewriting independent pending, 
     candidate("failed", { updatedAt: 300, status: "failed", attemptCount: 4, lastError: "Original extraction error" })];
   const disk = await seed(t, tasks), before = disk.stateBytes();
   const repository = await open(disk);
-  const saved = plain(await repository.run(session => session.readMemorySpace("character:default")));
+  const saved = plain(await repository.run(session => session.readMemorySpace("shared:global")));
   assert.deepEqual(saved.candidates, [...tasks].sort((left, right) => left.id.localeCompare(right.id)));
   assert.deepEqual(disk.stateBytes(), before); assert.deepEqual(writes(disk), []);
   await open(disk);

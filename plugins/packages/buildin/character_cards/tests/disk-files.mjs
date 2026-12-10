@@ -144,11 +144,9 @@ export async function createDiskHarness(testContext, { legacyIdentity = null } =
   if (legacyIdentity !== null) {
     const state = loadModule("src/storage/state.ts").createInitialState(123);
     const schema = loadModule("src/storage/records.ts");
-    const ownerKey = "character:" + legacyIdentity;
     state.cards[0].id = legacyIdentity;
     state.active = { CharacterCard: { id: legacyIdentity } };
-    state.owners[0].ownerKey = ownerKey;
-    state.owners[0].userDocumentPath = "owners/" + encodeURIComponent(ownerKey) + "/USER.md";
+    const ownerKey = state.owners[0].ownerKey;
     const database = await storage.objects.open({ path: directory + "/memory.sqlite" });
     const names = ["cards", "groups", "tags", "stores", "conversationGroups"];
     for (const name of names) writeFileSync(path.join(directory, name + ".preferences.json"), JSON.stringify(Object.fromEntries(schema.records(state).filter(row => row.collection === name).map(row => ["record_" + row.key, row.value]))), "utf8");

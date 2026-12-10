@@ -1,6 +1,7 @@
 import { uuid } from "./identity";
 import type { CharacterRepository } from "./canonical";
 import type { ActivePrompt, BackupImportResult, Card, CharacterDirectories, CharacterState, ConversationGroupRecord, Group, MemorySpace, ModelSummary, Store, Tag, TagValues, ToolCatalog, TtsConfig, UserDocument, UserDocumentWrite } from "./model";
+import { GLOBAL_MEMORY_STORE_ID } from "./model";
 import { assertBoolean, assertConversationGroups, assertGroup, assertString, assertTag, assertTagValues, requireId, requireName } from "./validation";
 import { clone } from "./storage/records";
 import { createMemorySpace, normalizeMemoryRecallSettings } from "./storage/state";
@@ -88,11 +89,11 @@ export class RepositorySession extends DatabaseMemoryRepository implements Chara
       this.state.owners.push(space);
     } else this.addSpace(ownerKey);
   }
-  /** Creates all character fields and its genuine initialized memory space. */
+  /** Creates all character fields; memory lives in the one shared library, not a per-character space. */
   async createCharacter(card: Card): Promise<Card> {
     const name = requireName(card.name, "character name"); uniqueName(this.state.cards, name, "");
     const now = Date.now(), saved = { ...copy(card), id: uuid(), name, createdAt: now, updatedAt: now };
-    this.state.cards.push(saved); this.addSpace("character:" + saved.id); return copy(saved);
+    this.state.cards.push(saved); return copy(saved);
   }
   /** Writes the full editable character while preserving its stable creation identity. */
   async updateCharacter(card: Card): Promise<Card> {
@@ -101,16 +102,12 @@ export class RepositorySession extends DatabaseMemoryRepository implements Chara
     const saved = { ...copy(card), name, createdAt: original.createdAt, updatedAt: Date.now() };
     Object.assign(original, saved); return copy(original);
   }
-  /** Removes a non-active character and all of its owned records. */
+  /** Removes a non-active character; its memories stay in the shared library. */
   async deleteCharacter(id: string): Promise<void> {
     const card = get(this.state.cards, id, "character");
     if ("CharacterCard" in this.state.active && this.state.active.CharacterCard.id === id) this.state.active = { Model: { id: "chat" } };
     this.deletedSelections.add("card:" + id);
-    this.state.cards.splice(this.state.cards.indexOf(card), 1); this.documents.delete("character:" + id);
-    this.state.owners = this.state.owners.filter(
-      /** Removes this exact deleted owner's full space. */
-      space => space.ownerKey !== "character:" + id,
-    );
+    this.state.cards.splice(this.state.cards.indexOf(card), 1);
     for (const group of this.state.groups) {
       const members = group.members.filter(
         /** Removes the deleted actor from actual group memberships. */
@@ -195,8 +192,9 @@ export class RepositorySession extends DatabaseMemoryRepository implements Chara
     const store = get(this.state.stores, id, "shared store"); name = requireName(name, "library name"); uniqueName(this.state.stores, name, id);
     store.name = name; store.updatedAt = Date.now(); return copy(store);
   }
-  /** Deletes the library and explicitly detaches all existing bindings and mounts. */
+  /** Deletes the library and explicitly detaches all existing bindings and mounts. The shared library used by every character cannot be deleted. */
   async deleteStore(id: string): Promise<void> {
+    if (id === GLOBAL_MEMORY_STORE_ID) throw new Error("The shared memory library used by every character cannot be deleted");
     const store = get(this.state.stores, id, "shared store"); this.state.stores.splice(this.state.stores.indexOf(store), 1); this.documents.delete("shared:" + id);
     this.state.owners = this.state.owners.filter(
       /** Removes the deleted library's owned data, not another namespace. */
@@ -270,7 +268,7 @@ export class RepositorySession extends DatabaseMemoryRepository implements Chara
         /** Resolves the imported character by exact identity. */
         existing => existing.id === card.id,
       );
-      if (matches.length === 0) { this.state.cards.push(copy(card)); this.addSpace("character:" + card.id); result.new += 1; }
+      if (matches.length === 0) { this.state.cards.push(copy(card)); result.new += 1; }
       else { Object.assign(matches[0], copy(card)); result.updated += 1; }
     }
     return result;

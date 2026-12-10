@@ -23,7 +23,7 @@ async function action(ui, key, prop = "onClick", payload) {
 /** Checks that forms and management routes have no platform view underneath. */
 function nativeOnly(ui) { assert.equal(composeNodes(ui.render().tree, node => node.type === "WebView").length, 0); }
 /** Enters the actual memory workspace through its native management action. */
-async function memory(t, plugin, owner = "character:default") {
+async function memory(t, plugin, owner = "shared:global") {
   let bridge; const ui = mountRegisteredComposeRoute(plugin, null, "memory", {}, command => { if (command.command === "addJavascriptInterface") bridge = command.payload.object; }); ui.graphBridge = () => bridge; await ui.load(); nativeOnly(ui);
   await ui.dispatch({ __actionId: "__operit_theme_changed" }, fixture().theme); await action(ui, "library-open:" + owner); await action(ui, "memory-workspace-root", "onLoad"); return ui;
 }
@@ -99,23 +99,23 @@ test("memory native forms save all fields, preserve drafts on rejection and canc
   const plugin = await environment(t), ui = await memory(t, plugin);
   await action(ui, "memory-create"); nativeOnly(ui);
   for (const [key, value] of [["memory-title", "迁移记忆"], ["memory-content", "第一行\n第二行"], ["memory-content-type", "text/markdown"], ["memory-source", "test"], ["memory-credibility", 0.9], ["memory-importance", 0.6], ["memory-folder", "生活/日常"], ["memory-tags", "标签一,标签二"]]) await action(ui, key, "onValueChange", value);
-  await action(ui, "memory-save"); const items = (await plugin.web({ action: "memoryPage", ownerKey: "character:default" })).items; const item = items.find(item => item.title === "迁移记忆"); assert.ok(item);
+  await action(ui, "memory-save"); const items = (await plugin.web({ action: "memoryPage", ownerKey: "shared:global" })).items; const item = items.find(item => item.title === "迁移记忆"); assert.ok(item);
   assert.equal(item.content, "第一行\n第二行"); assert.equal(item.contentType, "text/markdown"); assert.equal(item.credibility, 0.9); assert.equal(item.importance, 0.6); assert.equal(item.folderPath, "生活/日常"); assert.deepEqual(plain(item.tags.map(tag => tag.name)).sort(), ["标签一", "标签二"]);
   await action(ui, "memory-select:" + item.uuid); await action(ui, "memory-edit-selected"); await action(ui, "memory-title", "onValueChange", ""); await action(ui, "memory-save"); keyedNode(ui.render().tree, "memory-workspace-error"); assert.equal(keyedNode(ui.render().tree, "memory-importance").props.value, 0.6);
-  await action(ui, "memory-title", "onValueChange", "取消的草稿"); await action(ui, "memory-form-cancel"); assert.equal(((await plugin.web({ action: "memoryPage", ownerKey: "character:default" })).items)[0].title, "迁移记忆");
-  await action(ui, "memory-delete-selected"); assert.equal(((await plugin.web({ action: "memoryPage", ownerKey: "character:default" })).items).length, 1); await action(ui, "memory-delete-confirm"); assert.equal(((await plugin.web({ action: "memoryPage", ownerKey: "character:default" })).items).length, 0);
+  await action(ui, "memory-title", "onValueChange", "取消的草稿"); await action(ui, "memory-form-cancel"); assert.equal(((await plugin.web({ action: "memoryPage", ownerKey: "shared:global" })).items)[0].title, "迁移记忆");
+  await action(ui, "memory-delete-selected"); assert.equal(((await plugin.web({ action: "memoryPage", ownerKey: "shared:global" })).items).length, 1); await action(ui, "memory-delete-confirm"); assert.equal(((await plugin.web({ action: "memoryPage", ownerKey: "shared:global" })).items).length, 0);
 });
 
 test("native USER.md edits use the selected shared owner and preserve private documents", async t => {
-  const plugin = await environment(t), snapshot = await plugin.web({ action: "saveStore", create: true, store: { id: "", name: "共享资料" } }), store = snapshot.stores[0];
+  const plugin = await environment(t), snapshot = await plugin.web({ action: "saveStore", create: true, store: { id: "", name: "共享资料" } }), store = snapshot.stores.find(item => item.name === "共享资料");
   await plugin.web({ action: "createMemoryLibrary", ownerKey: "shared:" + store.id });
-  const before = await plugin.web({ action: "readUser", ownerKey: "character:default" });
+  const before = await plugin.web({ action: "readUser", ownerKey: "shared:global" });
   const ui = mountRegisteredComposeRoute(plugin, null, "memory"); await ui.load(); await action(ui, "library-user:shared:" + store.id); await action(ui, "memory-workspace-root", "onLoad"); nativeOnly(ui); await action(ui, "memory-profile", "onValueChange", "共享用户资料"); await action(ui, "memory-profile-save");
-  assert.equal((await plugin.web({ action: "readUser", ownerKey: "shared:" + store.id })).content, "共享用户资料"); assert.deepEqual(plain(await plugin.web({ action: "readUser", ownerKey: "character:default" })), plain(before));
+  assert.equal((await plugin.web({ action: "readUser", ownerKey: "shared:" + store.id })).content, "共享用户资料"); assert.deepEqual(plain(await plugin.web({ action: "readUser", ownerKey: "shared:global" })), plain(before));
 });
 
 test("native relationship editor creates, edits and deletes real links by lossless ids", async t => {
-  const plugin = await environment(t), ownerKey = "character:default"; await seed(plugin, ownerKey, "源"); await seed(plugin, ownerKey, "目标");
+  const plugin = await environment(t), ownerKey = "shared:global"; await seed(plugin, ownerKey, "源"); await seed(plugin, ownerKey, "目标");
   const ui = await memory(t, plugin); await action(ui, "memory-graph-link-mode");
   const initial = await plugin.web({ action: "graph", ownerKey }); await action(ui, "memory-select:" + initial.items.find(item => item.title === "源").uuid); await action(ui, "memory-select:" + initial.items.find(item => item.title === "目标").uuid);
   await action(ui, "link-source", "onClick", initial.items.findIndex(item => item.title === "源")); await action(ui, "link-target", "onClick", initial.items.findIndex(item => item.title === "目标")); await action(ui, "link-type", "onValueChange", "related"); await action(ui, "link-description", "onValueChange", "第一版"); await action(ui, "link-save");
@@ -127,7 +127,7 @@ test("native relationship editor creates, edits and deletes real links by lossle
 });
 
 test("settings load authoritative values, validate numeric drafts and persist one combined save", async t => {
-  const plugin = await environment(t), ownerKey = "character:default", ui = await memory(t, plugin);
+  const plugin = await environment(t), ownerKey = "shared:global", ui = await memory(t, plugin);
   await more(ui, "memory-settings-open"); await action(ui, "memory-settings-root", "onLoad"); nativeOnly(ui);
   await action(ui, "memory-interval", "onValueChange", ""); await action(ui, "memory-settings-save"); assert.match(keyedNode(ui.render().tree, "memory-settings-error").props.text, /检查间隔/);
   await action(ui, "memory-interval", "onValueChange", "7"); await action(ui, "memory-extraction-rules", "onValueChange", "保留用户明确说出的偏好"); await action(ui, "memory-settings-tabs:search");
@@ -137,7 +137,7 @@ test("settings load authoritative values, validate numeric drafts and persist on
 });
 
 test("memory settings restore saved embedding batch and history window values when reopened", async t => {
-  const plugin = await environment(t), ownerKey = "character:default", ui = await memory(t, plugin);
+  const plugin = await environment(t), ownerKey = "shared:global", ui = await memory(t, plugin);
   await more(ui, "memory-settings-open"); await action(ui, "memory-settings-root", "onLoad");
   await action(ui, "memory-settings-tabs:rebuild");
   assert.equal(keyedNode(ui.render().tree, "memory-rebuild-window").props.value, "32");
@@ -160,7 +160,7 @@ test("memory settings restore saved embedding batch and history window values wh
 });
 
 test("attachment owner/folder selection uses exact persisted records and emits the existing result", async t => {
-  const plugin = await environment(t), ownerKey = "character:default"; await seed(plugin, ownerKey, "根目录"); await seed(plugin, ownerKey, "工作记忆", "工作"); await seed(plugin, ownerKey, "子目录记忆", "工作/子目录");
+  const plugin = await environment(t), ownerKey = "shared:global"; await seed(plugin, ownerKey, "根目录"); await seed(plugin, ownerKey, "工作记忆", "工作"); await seed(plugin, ownerKey, "子目录记忆", "工作/子目录");
   const ui = mountRegisteredComposeRoute(plugin, { requestId: "attachment-native", input: { mode: "memory-attachment", ownerKey: null, folderPath: null } }, "memory-attachment"); await ui.load(); nativeOnly(ui);
   await action(ui, "attachment-owner:" + ownerKey); await action(ui, "attachment-folder:工作"); const result = await action(ui, "attachment-confirm"); assert.equal(result.actionResult.type, "toolpkg.presentation.complete"); assert.match(result.actionResult.value.content, /工作记忆/); assert.doesNotMatch(result.actionResult.value.content, /子目录记忆|根目录/);
   const locked = mountRegisteredComposeRoute(plugin, { requestId: "attachment-locked", input: { mode: "memory-attachment", ownerKey, folderPath: "工作" } }, "memory-attachment"); await locked.load(); assert.equal(composeNodes(locked.render().tree, node => node.props.key === "attachment-back").length, 0); nativeOnly(locked);
@@ -169,7 +169,7 @@ test("attachment owner/folder selection uses exact persisted records and emits t
 
 
 test("graph opens as a separate page with toolbar and inspector; forms unmount its platform view", async t => {
-  const plugin = await environment(t), ownerKey = "character:default"; await seed(plugin, ownerKey, "图谱源"); await seed(plugin, ownerKey, "图谱目标");
+  const plugin = await environment(t), ownerKey = "shared:global"; await seed(plugin, ownerKey, "图谱源"); await seed(plugin, ownerKey, "图谱目标");
   const ui = await memory(t, plugin); await action(ui, "memory-graph-loader", "onLoad");
   assert.equal(composeNodes(ui.render().tree, node => node.type === "WebView").length, 1);
   keyedNode(ui.render().tree, "memory-graph-page");
@@ -185,7 +185,7 @@ test("graph opens as a separate page with toolbar and inspector; forms unmount i
 });
 
 test("failed profile/settings reads cannot enable blank writes and explicit retry reads canonical values", async t => {
-  const plugin = await environment(t), ownerKey = "character:default", ui = mountRegisteredComposeRoute(plugin, null, "memory"); await ui.load();
+  const plugin = await environment(t), ownerKey = "shared:global", ui = mountRegisteredComposeRoute(plugin, null, "memory"); await ui.load();
   await plugin.web({ action: "writeUser", ownerKey, content: "应当保留的用户资料" });
   plugin.failNext("read", new Error("Controlled user read failure")); await action(ui, "library-user:" + ownerKey); await action(ui, "memory-workspace-root", "onLoad");
   assert.ok(composeNodes(ui.render().tree, node => node.props.key === "memory-profile-save").length === 0); keyedNode(ui.render().tree, "memory-profile-retry");
@@ -203,7 +203,7 @@ test("native memory import/export uses selected VFS files and keeps drafts after
     async __operitNativeComposeFilePickerCommand() { return selected === null ? { cancelled: true, files: [] } : { cancelled: false, files: [{ path: selected, uri: selected, size: 100 }] }; },
     async __operitNativeComposeFileSaveCommand(payload) { saved = plain(payload.options); if (outcome === "cancel") return { cancelled: true, path: null }; await plugin.disk.files.write(destination, payload.options.content, false); return { cancelled: false, path: destination }; },
   });
-  const ownerKey = "character:default"; await seed(plugin, ownerKey, "真实文件导入"); const backup = await plugin.web({ action: "exportMemory", ownerKey });
+  const ownerKey = "shared:global"; await seed(plugin, ownerKey, "真实文件导入"); const backup = await plugin.web({ action: "exportMemory", ownerKey });
   await plugin.web({ action: "deleteMemory", ownerKey, title: "真实文件导入" });
   const ui = await memory(t, plugin); await more(ui, "memory-import"); await action(ui, "memory-import-strategy", "onClick", 1); await action(ui, "memory-import-submit"); keyedNode(ui.render().tree, "memory-import-submit");
   selected = plugin.disk.directory + "/selected.json"; await plugin.disk.files.write(selected, "\uFEFF" + backup.content, false); await action(ui, "memory-import-submit");
@@ -215,7 +215,7 @@ test("native memory import/export uses selected VFS files and keeps drafts after
 test("original action catalog retains independent owner entries, dialog forms and native settings tabs", async t => {
   const plugin = await environment(t);
   await plugin.api("character.update", { id: "default", changes: { name: "Operit", description: "默认角色卡" } });
-  const stores = await plugin.web({ action: "saveStore", create: true, store: { id: "", name: "共享记忆" } }), store = stores.stores[0];
+  const stores = await plugin.web({ action: "saveStore", create: true, store: { id: "", name: "共享记忆" } }), store = stores.stores.find(item => item.name === "共享记忆");
   await plugin.web({ action: "createMemoryLibrary", ownerKey: "shared:" + store.id });
   const card = await plugin.api("character.create", { values: { name: "旅行助理", description: "一起规划行程，记录沿途的故事。", memoryBindingMode: "SHARED", sharedMemoryId: store.id } });
   await plugin.api("group.create", { values: { name: "日常讨论", members: [{ characterCardId: "default", orderIndex: 0 }, { characterCardId: card.id, orderIndex: 1 }] } });
@@ -227,7 +227,7 @@ test("original action catalog retains independent owner entries, dialog forms an
   await action(role, "import-card"); assert.equal(keyedNode(role.render().tree, "import-format").type, "DropdownMenu");
   await action(role, "management-back");
   const ui = mountRegisteredComposeRoute(plugin, null, "memory"); await ui.load();
-  for (const owner of ["character:default", "shared:" + store.id]) for (const entry of ["library-open:", "library-user:", "library-settings:"]) keyedNode(ui.render().tree, entry + owner);
+  for (const owner of ["shared:global", "shared:" + store.id]) for (const entry of ["library-open:", "library-user:", "library-settings:"]) keyedNode(ui.render().tree, entry + owner);
   await action(ui, "create-store"); keyedNode(ui.render().tree, "shared-memory-section");
   await action(ui, "management-back");
   await action(ui, "library-user:shared:" + store.id); await action(ui, "memory-workspace-root", "onLoad");
@@ -242,7 +242,7 @@ test("original action catalog retains independent owner entries, dialog forms an
   for (const key of ["memory-rebuild-window", "memory-rebuild-from", "memory-rebuild-to", "memory-rebuild-start", "memory-rebuild-cancel", "memory-status-refresh"]) keyedNode(ui.render().tree, key);
   await action(ui, "memory-settings-back");
   await ui.dispatch({ __actionId: "__operit_theme_changed" }, fixture().theme);
-  await action(ui, "library-open:character:default"); await action(ui, "memory-workspace-root", "onLoad");
+  await action(ui, "library-open:shared:global"); await action(ui, "memory-workspace-root", "onLoad");
   for (const key of ["memory-workspace-back", "memory-more", "memory-search", "memory-search-clear", "memory-folder-filter", "memory-graph-link-mode", "memory-inspector", "memory-create"]) keyedNode(ui.render().tree, key);
   await action(ui, "memory-create");
   assert.equal(keyedNode(ui.render().tree, "memory-credibility").type, "Slider");
@@ -252,7 +252,7 @@ test("original action catalog retains independent owner entries, dialog forms an
 
 
 test("search preview preserves production ranking, scores, threshold and folder scope in both graph and list", async t => {
-  const plugin = await environment(t), ownerKey = "character:default";
+  const plugin = await environment(t), ownerKey = "shared:global";
   for (const [title, importance, folderPath] of [["ranked weaker", 0.5, "work"], ["ranked strongest", 1, "work"], ["unrelated neighbor", 0.8, "work"], ["ranked other folder", 1, "other"]]) {
     await plugin.web({ action: "saveMemory", ownerKey, originalTitle: null, title, content: title, folderPath, importance, tags: "", contentType: "text/plain", source: "manual", credibility: 1 });
   }
@@ -288,7 +288,7 @@ test("search preview preserves production ranking, scores, threshold and folder 
 
 /** Exercises real SQLite, production dispatch and native serialization with fifty thousand sources. */
 test("50000 memories load, filter, page and search through bounded production reads", { timeout: 120000 }, async t => {
-  const plugin = await environment(t), ownerKey = "character:default", base = fixture().graph.items[0];
+  const plugin = await environment(t), ownerKey = "shared:global", base = fixture().graph.items[0];
   await plugin.web({ action: "snapshot" });
   plugin.disk.storage.inspect(sql => {
     const insert = sql.prepare("INSERT INTO records VALUES(?,?,?,?)"); sql.exec("BEGIN");

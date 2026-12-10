@@ -1,6 +1,7 @@
 import { characterModelBindingStatus } from "./model-binding";
 import type { ComposeDslContext, ComposeNode } from "../../../../types/v201/compose-dsl";
 import type { Card, Group, Snapshot, TagEdit } from "./model";
+import { GLOBAL_MEMORY_STORE_ID } from "./model";
 import type { ThemeChoice } from "./selection-application";
 import { groupPortrait, renderGroupAvatar } from "./group-avatar";
 
@@ -64,7 +65,7 @@ export function renderEntityPreview(ctx: ComposeDslContext, input: PreviewConten
     rows.push({ key: "model", label: "Chat model", value: characterModelBindingStatus(card, input.snapshot.models).label },
       { key: "theme", label: "Theme", value: themeLabel },
       { key: "tts", label: "Voice", value: card.ttsConfigId === null ? "Follow global voice config" : input.snapshot.ttsConfigs.find(config => config.id === card.ttsConfigId)?.name ?? "Voice config unavailable" },
-      { key: "memory", label: "Memory library", value: card.memoryBindingMode === "SHARED" ? input.snapshot.stores.find(store => store.id === card.sharedMemoryId)?.name ?? "Shared memory library unavailable" : "Character's own memory library" });
+      { key: "memory", label: "Memory library", value: input.snapshot.stores.find(store => store.id === GLOBAL_MEMORY_STORE_ID)?.name ?? "Shared memory library" });
     if (card.sharedMemoryMounts.length !== 0) rows.push({ key: "mounts", label: "Shared memory mounts", value: card.sharedMemoryMounts.map(mount => {
       const name = input.snapshot.stores.find(store => store.id === mount.sharedMemoryId)?.name ?? "Memory library unavailable";
       const permissions = [mount.readable ? "Readable" : "", mount.writable ? "Writable" : ""].filter(Boolean).join(", ") || "No access";

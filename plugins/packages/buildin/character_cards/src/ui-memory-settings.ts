@@ -86,7 +86,7 @@ export function renderMemorySettings(ctx: ComposeDslContext, target: MemoryTarge
       await status();
     });
   }
-  const children: ComposeNode[] = [ui.text("Memory library: " + ownerKey)];
+  const children: ComposeNode[] = [ui.text("Memory library: " + target.name)];
   if (state.error !== "") children.push(ctx.UI.Text({ key: "memory-settings-error", text: state.error, color: ctx.MaterialTheme.colorScheme.error }));
   if (state.statusError !== "") children.push(ui.text(state.statusError));
   if (state.notice !== "") children.push(ui.text(state.notice));

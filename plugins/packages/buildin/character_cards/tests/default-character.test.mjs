@@ -24,7 +24,7 @@ test("initial state installs the template card as an ordinary card", () => {
   const initial = state.createInitialState(123);
   assert.equal(initial.cards[0].name, "Operit");
   assert.deepEqual(plain(initial.active), { CharacterCard: { id: initial.cards[0].id } });
-  assert.equal(initial.owners[0].ownerKey, "character:" + initial.cards[0].id);
+  assert.equal(initial.owners[0].ownerKey, "shared:global");
   assert.equal(state.decodeCharacterState, undefined);
 });
 

@@ -10,6 +10,7 @@ import { memoryJobProducer } from "./memory-jobs/producer";
 import { listMemoryChats, pruneMissingMemoryChats, requireChat } from "./memory-jobs/chat";
 import type { CharacterRepository } from "./canonical";
 import type { Card, Group, GroupValues, Memory, MemoryOwner, MemorySearchOptions, MemorySettings, MemorySearchConfig, Request, RequestOutput, Snapshot, Store, StoreValues, Tag, TagChanges, TagEdit, TagValues, MemoryLink } from "./model";
+import { GLOBAL_MEMORY_OWNER_KEY } from "./model";
 import { assertBoolean, assertGroup, assertGroupValues, assertMemory, assertMemorySettings, assertObject, assertSearchConfig, assertSearchOptions, assertString, assertStrings, assertTag, assertTagValues, normalizeNames, requireId, requireName, assertNumber } from "./validation";
 import { decodeCharacterImport, decodeGroupImport, encodeCharacterExport } from "./serialization";
 import { readThemeChoices } from "./selection-application";
@@ -289,6 +290,8 @@ export async function saveCharacter(
     findRecord(configs, value.ttsConfigId, "TTS config");
   }
   const plan = prepareTagChanges(value.attachedTagIds, tagChanges, tags);
+  // A SHARED binding still has to point at a real store, so a stored dangling
+  // binding is rejected at save time even though it never redirects memory.
   if (validateMemoryBinding && value.memoryBindingMode === "SHARED")
     findRecord(
       stores,
@@ -454,20 +457,14 @@ export async function requireOwner(
   return owner;
 }
 
-/** Resolves the primary memory namespace from the character's complete persisted binding. */
+/** Resolves memory to the one shared library for every character. A card binding never redirects memory. */
 export async function resolveMemoryOwner(
   characterId: string,
   host: Pick<CharacterRepository, "getCharacter" | "listStores">,
 ): Promise<string> {
-  const card = await host.getCharacter(requireId(characterId, "Character card ID"));
-
-  let ownerKey: string;
-  if (card.memoryBindingMode === "CHARACTER") ownerKey = `character:${card.id}`;
-  else if (card.memoryBindingMode === "SHARED")
-    ownerKey = `shared:${requireId(card.sharedMemoryId, "Shared memory library binding")}`;
-  else throw new Error("Invalid memory binding mode");
-  await requireOwner(ownerKey, host);
-  return ownerKey;
+  await host.getCharacter(requireId(characterId, "Character card ID"));
+  await requireOwner(GLOBAL_MEMORY_OWNER_KEY, host);
+  return GLOBAL_MEMORY_OWNER_KEY;
 }
 
 /** Builds the graph exclusively from one database page and its bounded internal relationships. */

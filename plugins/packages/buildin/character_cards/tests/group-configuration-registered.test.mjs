@@ -69,7 +69,7 @@ async function committedConfiguration(plugin, selection, participantId = null, c
 /** Exercises retained USER.md through the actual registered resolver and discards it on a fresh plugin runtime. */
 test("registered configuration: conversation profiles survive file updates until the plugin runtime restarts", async t => {
   const disk = await createDiskHarness(t, { legacyIdentity: "default" }), settings = createHostDirectoriesFixture(disk, directories), plugin = openPlugin(settings.harness);
-  const ownerKey = "character:default", selection = "card:default", chatId = "profile-snapshot-chat";
+  const ownerKey = "shared:global", selection = "card:default", chatId = "profile-snapshot-chat";
   await plugin.api("memory.user.write", { ownerKey, content: "Before first execution" });
   await resolveDraft(plugin, { ...request("display", selection), chatId });
   await plugin.api("memory.user.write", { ownerKey, content: "First execution profile" });

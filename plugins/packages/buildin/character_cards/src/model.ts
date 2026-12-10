@@ -1,5 +1,12 @@
 import type { ComposeDslContext, ComposeNode, ComposeThemeSnapshot } from "../../../../types/v201/compose-dsl";
 
+/** Identifies the one shared memory library every character reads and writes. Memory is global, never per character. */
+export const GLOBAL_MEMORY_STORE_ID = "global";
+/** The single memory owner key used by every character, regardless of any card binding. */
+export const GLOBAL_MEMORY_OWNER_KEY = "shared:" + GLOBAL_MEMORY_STORE_ID;
+/** Display name of the one shared memory library. */
+export const GLOBAL_MEMORY_STORE_NAME = "Memory";
+
 export interface Definition { id: string; title: string; icon: string; order: number }
 
 /** Defines the complete plugin-owned character record with single-direction references to independent configurations. */

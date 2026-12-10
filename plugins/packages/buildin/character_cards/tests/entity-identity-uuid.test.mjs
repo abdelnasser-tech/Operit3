@@ -28,11 +28,11 @@ test("new entity identities are device-independent UUIDs", async t => {
   assert.match(group.id, ENTITY_ID);
   assert.match(tag.id, ENTITY_ID);
   assert.match(store.id, ENTITY_ID);
-  const created = plain(await repository.run(session => session.createMemory("character:default", { ...memory("Device-independent"), tags: ["Independent tag"] })));
+  const created = plain(await repository.run(session => session.createMemory("shared:global", { ...memory("Device-independent"), tags: ["Independent tag"] })));
   assert.match(created.id, ENTITY_ID);
   assert.equal(created.uuid, created.id);
   assert.match(created.tags[0].id, ENTITY_ID);
-  const updated = plain(await repository.run(session => session.updateMemory("character:default", created.id, { ...memory("Device-independent"), tags: ["Replacement tag"] })));
+  const updated = plain(await repository.run(session => session.updateMemory("shared:global", created.id, { ...memory("Device-independent"), tags: ["Replacement tag"] })));
   assert.match(updated.tags[0].id, ENTITY_ID);
 });
 
@@ -46,7 +46,6 @@ test("two devices mint disjoint identities whose records merge as separate entit
   assert.notEqual(left.id, right.id);
   const oneState = plain(first.readState()), merged = plain(second.readState());
   merged.cards.push(plain(oneState.cards.find(card => card.id === left.id)));
-  merged.owners.push(plain(oneState.owners.find(owner => owner.ownerKey === "character:" + left.id)));
   const legacy = { ...plain(merged.cards.find(card => card.id === "default")), id: "character-7", name: "Legacy" };
   merged.cards.push(legacy);
   merged.owners.push(plain(loadModule("src/storage/state.ts").createMemorySpace("character:character-7")));
@@ -63,28 +62,28 @@ test("two devices mint disjoint identities whose records merge as separate entit
 test("memories minted on two devices keep distinct identities after merge", async t => {
   const first = await createDiskHarness(t, { legacyIdentity: "default" }), second = await createDiskHarness(t, { legacyIdentity: "default" });
   const one = await open(first), two = await open(second);
-  const left = plain(await one.run(session => session.createMemory("character:default", memory("Left device"))));
-  const right = plain(await two.run(session => session.createMemory("character:default", memory("Right device"))));
+  const left = plain(await one.run(session => session.createMemory("shared:global", memory("Left device"))));
+  const right = plain(await two.run(session => session.createMemory("shared:global", memory("Right device"))));
   assert.match(left.id, ENTITY_ID); assert.match(right.id, ENTITY_ID); assert.notEqual(left.id, right.id);
   const source = plain(first.readState()), merged = plain(second.readState());
   merged.owners[0].memories.push(plain(source.owners[0].memories.find(item => item.id === left.id)));
   second.replaceState(merged);
   const reopened = await open(second);
-  const memories = plain(await reopened.run(session => session.readMemorySpace("character:default").then(space => space.memories)));
+  const memories = plain(await reopened.run(session => session.readMemorySpace("shared:global").then(space => space.memories)));
   assert.deepEqual(memories.map(item => item.id).sort(), [left.id, right.id].sort());
 });
 
 test("legacy decimal ids coexist with device-independent identities and their references", async t => {
   const disk = await createDiskHarness(t, { legacyIdentity: "default" }), repository = await open(disk);
-  const created = plain(await repository.run(session => session.createMemory("character:default", memory("New identity"))));
+  const created = plain(await repository.run(session => session.createMemory("shared:global", memory("New identity"))));
   const state = plain(disk.readState());
   state.owners[0].memories.push({ ...plain(created), id: "7", uuid: "legacy-seven", title: "Legacy identity" });
   state.owners[0].links.push({ id: "3", sourceMemoryId: created.id, targetMemoryId: "7", type_: "related", weight: 0.5, description: "" });
   disk.replaceState(state);
   const reopened = await open(disk);
-  const memories = plain(await reopened.run(session => session.readMemorySpace("character:default").then(space => space.memories)));
+  const memories = plain(await reopened.run(session => session.readMemorySpace("shared:global").then(space => space.memories)));
   assert.deepEqual(memories.map(item => item.id).sort(), [created.id, "7"].sort());
-  const graph = plain(await reopened.run(session => session.readMemoryLinks("character:default", { limit: 200 })));
+  const graph = plain(await reopened.run(session => session.readMemoryLinks("shared:global", { limit: 200 })));
   assert.equal(graph.length, 1);
   assert.equal(graph[0].id, "3");
 });

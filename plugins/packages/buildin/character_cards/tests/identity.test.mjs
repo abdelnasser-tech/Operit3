@@ -28,7 +28,7 @@ test("independent repositories allocate UUIDs for all named records", async () =
     for (const record of [card, group, tag, store]) { assertUuid(record.id); identities.push(record.id); }
     assert.equal(state.version, 1);
     assertUuid(state.cards[0].id); identities.push(state.cards[0].id);
-    assert.ok(state.owners.some(owner => owner.ownerKey === "character:" + card.id));
+    assert.ok(state.owners.some(owner => owner.ownerKey === "shared:global"));
     assert.ok(state.owners.some(owner => owner.ownerKey === "shared:" + store.id));
     const renamed = await session.updateCharacter({ ...card, name: "Renamed" });
     assert.equal(renamed.id, card.id);

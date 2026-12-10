@@ -91,9 +91,9 @@ test("Tavern tag import produces staged changes without a host or command execut
 /** Verifies invalid payloads never coerce values or return empty successful results. */
 test("domain validation rejects malformed scores owners and unsupported input fields", () => {
   assert.throws(() => domain.parseDomainPayload("memory.link.create", { ownerKey: "shared:shared-main", sourceTitle: "A", targetTitle: "B", linkType: "related", weight: 2, description: "" }), /between 0 and 1/);
-  assert.throws(() => domain.parseDomainPayload("memory.searchWithOptions", { ownerKey: "character:default", query: " ", folderPath: null, relevanceThreshold: 0, createdAtStartMs: null, createdAtEndMs: null }), /must not be blank/);
-  assert.throws(() => domain.parseDomainPayload("memory.chunks", { ownerKey: "character:default", memoryId: "memory-id", query: "", count: 5 }), /must not be blank/);
-  assert.throws(() => domain.parseDomainPayload("memory.chunks", { ownerKey: "character:default", memoryId: "memory-id", query: "word", count: -1 }), /must not be negative/);
+  assert.throws(() => domain.parseDomainPayload("memory.searchWithOptions", { ownerKey: "shared:global", query: " ", folderPath: null, relevanceThreshold: 0, createdAtStartMs: null, createdAtEndMs: null }), /must not be blank/);
+  assert.throws(() => domain.parseDomainPayload("memory.chunks", { ownerKey: "shared:global", memoryId: "memory-id", query: "", count: 5 }), /must not be blank/);
+  assert.throws(() => domain.parseDomainPayload("memory.chunks", { ownerKey: "shared:global", memoryId: "memory-id", query: "word", count: -1 }), /must not be negative/);
   assert.throws(() => domain.parseDomainPayload("memory.settings.write", { ownerKey: "shared:shared-main", settings: { ...fixture().settings, profileAutoUpdateEnabled: "true" } }), /boolean/);
   assert.throws(() => domain.parseDomainPayload("character.list", { unexpected: true }), /unexpected|unknown|unsupported/i);
   assert.throws(() => domain.jsonValue({ result: undefined }), /JSON object/);
@@ -135,7 +135,7 @@ async function searchStored(t, space, options, config) {
   const disk = await createDiskHarness(t, { legacyIdentity: "default" });
   const { DatabaseCharacterRepository } = loadModule("src/storage/database.ts", disk.globals), repository = await DatabaseCharacterRepository.open();
   const state = plain(disk.readState()); Object.assign(state.owners[0], space); disk.replaceState(state);
-  return repository.run(session => session.searchMemoryDebug({ ...options, ownerKey: "character:default" }, config));
+  return repository.run(session => session.searchMemoryDebug({ ...options, ownerKey: "shared:global" }, config));
 }
 
 /** Verifies Kotlin RRF values, mode weights, reverse edges, and scope filters together. */
@@ -205,7 +205,7 @@ test("canonical memory merge resolves duplicate titles and redirects external li
   space.links.push({ id: "external", sourceMemoryId: "one", targetMemoryId: "three", type_: "related", weight: 0.5, description: "keep" },
     { id: "internal", sourceMemoryId: "one", targetMemoryId: "two", type_: "related", weight: 0.5, description: "remove" });
   disk.replaceState(state);
-  const merged = await repository.run(session => session.mergeMemories("character:default", ["Duplicate"], { title: "Combined", content: "joined",
+  const merged = await repository.run(session => session.mergeMemories("shared:global", ["Duplicate"], { title: "Combined", content: "joined",
     contentType: "text/plain", source: "merged_from_memory", credibility: 0.5, importance: 0.5, folderPath: null, tags: [] }));
   const saved = plain(disk.readState()).owners[0];
   assert.notEqual(merged.id, "one"); assert.notEqual(merged.id, "two"); assert.equal(merged.source, "merged_from_memory");

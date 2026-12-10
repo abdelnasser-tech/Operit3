@@ -61,7 +61,7 @@ test("425 bound chats use three bounded metadata calls without listAll or extens
   await database.edit(preferences => { for (const key of h.chats.keys()) preferences.set("binding_" + key, { version: 1, selection: "card:default" }); });
   t.after(() => database.close());
   h.disk.clearCalls();
-  const listing = plain(await h.service.dispatchDomain("memory.chat.list", { ownerKey: "character:default" }));
+  const listing = plain(await h.service.dispatchDomain("memory.chat.list", { ownerKey: "shared:global" }));
   assert.equal(listing.chats.length, 425);
   assert.equal(listing.missingChatIds.length, 0);
   assert.equal(listing.chats[0].id, "chat-424");
@@ -70,7 +70,7 @@ test("425 bound chats use three bounded metadata calls without listAll or extens
   const bindings = await h.storage.bindingsForChats([...h.chats.keys()]);
   assert.equal(bindings.size, 425);
   h.chats.delete("chat-0");
-  const degraded = plain(await h.service.dispatchDomain("memory.chat.list", { ownerKey: "character:default" }));
+  const degraded = plain(await h.service.dispatchDomain("memory.chat.list", { ownerKey: "shared:global" }));
   assert.deepEqual(degraded.missingChatIds, ["chat-0"]);
   assert.equal(degraded.chats.length, 424);
   assert.equal((await h.storage.bindingsForChats(["chat-0"])).size, 1);
@@ -83,10 +83,10 @@ test("pruning missing bindings deletes only the dangling ones and keeps the rest
     for (const key of h.chats.keys()) preferences.set("binding_" + key, { version: 1, selection: "card:default" });
   });
   h.chats.delete("chat-1");
-  assert.deepEqual(plain(await h.service.dispatchDomain("memory.chat.pruneMissing", { ownerKey: "character:default" })), { removedChatIds: ["chat-1"], removedCandidateIds: [] });
+  assert.deepEqual(plain(await h.service.dispatchDomain("memory.chat.pruneMissing", { ownerKey: "shared:global" })), { removedChatIds: ["chat-1"], removedCandidateIds: [] });
   assert.equal(await h.storage.findChatBinding("chat-1"), null);
   assert.deepEqual(plain(await h.storage.findChatBinding("chat-0")), { chatId: "chat-0", selection: "card:default" });
-  assert.deepEqual(plain(await h.service.dispatchDomain("memory.chat.pruneMissing", { ownerKey: "character:default" })), { removedChatIds: [], removedCandidateIds: [] });
+  assert.deepEqual(plain(await h.service.dispatchDomain("memory.chat.pruneMissing", { ownerKey: "shared:global" })), { removedChatIds: [], removedCandidateIds: [] });
 });
 
 test("pruneMissing also drops extraction candidates whose chat or source message disappeared", async t => {
@@ -95,18 +95,18 @@ test("pruneMissing also drops extraction candidates whose chat or source message
   h.messages.set("chat-0", [{ sender: "ai", content: "Controlled reply", timestamp: 10, variantIndex: 0, variantCount: 1, provider: "p", modelName: "m" }]);
   h.chats.delete("chat-1");
   await h.repository.run(async repository => {
-    const space = await repository.readMemorySpace("character:default");
+    const space = await repository.readMemorySpace("shared:global");
     space.candidates.push(
       { id: "keep-1", chatId: "chat-0", triggerMessageTimestamp: 10, triggerVariantIndex: 0, createdAt: 1, updatedAt: 1, status: "pending", attemptCount: 0, lastError: "", sourceType: "reply_finalized_auto" },
       { id: "orphan-message", chatId: "chat-0", triggerMessageTimestamp: 99, triggerVariantIndex: 0, createdAt: 1, updatedAt: 1, status: "pending", attemptCount: 0, lastError: "", sourceType: "reply_finalized_auto" },
       { id: "orphan-chat", chatId: "chat-1", triggerMessageTimestamp: 5, triggerVariantIndex: 0, createdAt: 1, updatedAt: 1, status: "failed", attemptCount: 1, lastError: "stale", sourceType: "reply_finalized_auto" },
     );
-    await repository.writeMemorySpace("character:default", space);
+    await repository.writeMemorySpace("shared:global", space);
   });
-  assert.deepEqual(plain(await h.service.dispatchDomain("memory.chat.pruneMissing", { ownerKey: "character:default" })),
+  assert.deepEqual(plain(await h.service.dispatchDomain("memory.chat.pruneMissing", { ownerKey: "shared:global" })),
     { removedChatIds: [], removedCandidateIds: ["orphan-chat", "orphan-message"] });
   await h.repository.run(async repository => {
-    const after = await repository.readMemorySpace("character:default");
+    const after = await repository.readMemorySpace("shared:global");
     assert.deepEqual(plain(after.candidates.map(candidate => candidate.id)), ["keep-1"]);
   });
 });
@@ -120,7 +120,7 @@ test("group and writable mount ownership is filtered through relation tables", a
   assert.deepEqual(plain(await h.storage.chatsForMemoryOwner("shared:" + store.id)), []);
   await h.service.dispatchDomain("character.update", { id: role.id, changes: { sharedMemoryMounts: [{ sharedMemoryId: store.id, readable: true, writable: true }] } });
   assert.deepEqual(plain(await h.storage.chatsForMemoryOwner("shared:" + store.id)), ["chat-1"]);
-  assert.deepEqual(plain(await h.storage.chatsForMemoryOwner("character:" + role.id)), ["chat-1"]);
+  assert.deepEqual(plain(await h.storage.chatsForMemoryOwner("shared:global")), ["chat-1"]);
 });
 
 test("message author reads have no configuration storage and never write SQL", async t => {
@@ -164,10 +164,10 @@ test("draft commit is atomic and a stale edit publishes neither the new draft no
 test("memory settings and USER reads never query bodies or vectors", async t => {
   const h = await environment(t);
   h.disk.clearCalls();
-  await h.service.dispatchDomain("memory.settings.read", { ownerKey: "character:default" });
-  await h.service.dispatchDomain("memory.searchConfig.read", { ownerKey: "character:default" });
-  await h.service.dispatchDomain("memory.user.read", { ownerKey: "character:default" });
-  await h.service.dispatchDomain("memory.user.path", { ownerKey: "character:default" });
+  await h.service.dispatchDomain("memory.settings.read", { ownerKey: "shared:global" });
+  await h.service.dispatchDomain("memory.searchConfig.read", { ownerKey: "shared:global" });
+  await h.service.dispatchDomain("memory.user.read", { ownerKey: "shared:global" });
+  await h.service.dispatchDomain("memory.user.path", { ownerKey: "shared:global" });
   const queries = h.disk.calls.filter(call => call.method === "storage.get");
   assert.equal(queries.filter(call => call.args[0] === "owners").length, 4);
   assert.equal(queries.some(call => ["memories", "embeddings", "candidates"].includes(call.args[0])), false);

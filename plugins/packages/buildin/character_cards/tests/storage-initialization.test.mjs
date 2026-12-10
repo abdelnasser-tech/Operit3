@@ -122,7 +122,7 @@ for (const step of ["plan", "card", "owner", "mkdir", "write", "completion"]) {
       assert.equal(disk.storage.inspectPreferences("meta", values => values.initialization), undefined);
       const state = disk.readState();
       assert.equal(state.owners.length, 1);
-      assert.equal(state.owners[0].ownerKey, "character:" + cards[0].id);
+      assert.equal(state.owners[0].ownerKey, "shared:global");
       assert.equal((await disk.files.exists(disk.directory + "/" + state.owners[0].userDocumentPath)).exists, true);
     });
   }
@@ -151,7 +151,7 @@ test("a committed USER.md survives resumption without being rewritten", async t 
   const { storage } = interruptInstallation(disk, "write", "after");
   await assert.rejects(repositoryOpener(disk, storage)(), /Interrupted installation/);
   const id = disk.storage.inspectPreferences("meta", values => values.initialization.card.id);
-  const file = disk.directory + "/owners/" + encodeURIComponent("character:" + id) + "/USER.md";
+  const file = disk.directory + "/owners/" + encodeURIComponent("shared:global") + "/USER.md";
   await disk.files.write(file, "# Keep this document");
   disk.clearCalls();
   await repositoryOpener(disk)();
@@ -210,8 +210,8 @@ test("resumption derives owner identity and document path from a remapped planne
   const state = disk.readState();
   assert.equal(state.cards[0].id, id);
   assert.equal(state.active.CharacterCard.id, id);
-  assert.equal(state.owners[0].ownerKey, "character:" + id);
-  assert.equal(state.owners[0].userDocumentPath, "owners/" + encodeURIComponent("character:" + id) + "/USER.md");
+  assert.equal(state.owners[0].ownerKey, "shared:global");
+  assert.equal(state.owners[0].userDocumentPath, "owners/" + encodeURIComponent("shared:global") + "/USER.md");
 });
 
 test("the space-owned initialization plan declares every pending card reference", () => {

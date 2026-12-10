@@ -3,7 +3,7 @@ import test from "node:test";
 import { createDiskHarness } from "./disk-files.mjs";
 import { loadModule, plain } from "./runtime.mjs";
 
-const ownerKey = "character:default";
+const ownerKey = "shared:global";
 
 /** Supplies complete authored values without depending on editor defaults. */
 function values(title, content = title) {

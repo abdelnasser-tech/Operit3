@@ -63,7 +63,7 @@ test("prompt input hook skips non-character requests without touching storage", 
 test("recall injects matched participant memories once per chat snapshot", async t => {
   const env = await environment(t);
   // The lexical channel ranks titles (and document chunks), matching the Kotlin reference behavior.
-  await env.client.memory.create({ ownerKey: "character:default", values: { title: "Stable fact", content: "Known durable knowledge" } });
+  await env.client.memory.create({ ownerKey: "shared:global", values: { title: "Stable fact", content: "Known durable knowledge" } });
   const hook = recallHook(env.disk);
   const first = await hook(inputEvent(RECALL_EVENT));
   assert.match(first, /<attachment id="character_memory_recall" filename="相关记忆" type="text\/plain" size="\d+">/);
@@ -82,7 +82,7 @@ test("recall injects matched participant memories once per chat snapshot", async
 /** Real simultaneous input hooks must not append the same recalled record to two turns. */
 test("concurrent recall hooks inject each matched memory only once per chat", async t => {
   const env = await environment(t);
-  for (const title of ["Stable fact", "Other fact"]) await env.client.memory.create({ ownerKey: "character:default", values: { title, content: "Known durable " + title } });
+  for (const title of ["Stable fact", "Other fact"]) await env.client.memory.create({ ownerKey: "shared:global", values: { title, content: "Known durable " + title } });
   env.disk.replaceState({ ...plain(env.disk.readState()), memoryRecall: { enabled: true, limit: 1, allowRepeated: false } });
   const hook = recallHook(env.disk);
   const outputs = await Promise.all([hook(inputEvent(RECALL_EVENT)), hook(inputEvent(RECALL_EVENT)), hook(inputEvent(RECALL_EVENT))]);
@@ -98,7 +98,7 @@ test("concurrent recall hooks inject each matched memory only once per chat", as
 /** Literal markup in recalled records must survive UI decoding without ending the attachment early. */
 test("recall escapes memory text inside the supplementary attachment", async t => {
   const env = await environment(t);
-  await env.client.memory.create({ ownerKey: "character:default", values: {
+  await env.client.memory.create({ ownerKey: "shared:global", values: {
     title: "Stable fact", content: 'Use <context> & "quotes" and \'apostrophes\'; keep </attachment> literal',
   } });
   const injected = await recallHook(env.disk)(inputEvent(RECALL_EVENT));
@@ -109,7 +109,7 @@ test("recall escapes memory text inside the supplementary attachment", async t =
 /** Reuses a stored user message verbatim even when runtime deduplication was lost or repeats are allowed. */
 test("replayed user input retains its memory context across runtime restarts without querying again", async t => {
   const env = await environment(t);
-  await env.client.memory.create({ ownerKey: "character:default", values: { title: "Stable fact", content: "Known durable knowledge" } });
+  await env.client.memory.create({ ownerKey: "shared:global", values: { title: "Stable fact", content: "Known durable knowledge" } });
   env.disk.replaceState({ ...plain(env.disk.readState()), memoryRecall: { enabled: true, limit: 3, allowRepeated: true } });
   const first = await recallHook(env.disk)(inputEvent(RECALL_EVENT));
   assert.match(first, /Known durable knowledge/);
@@ -126,7 +126,7 @@ test("replayed user input retains its memory context across runtime restarts wit
 /** Requires the persisted switch to gate injection before any retrieval happens. */
 test("disabled recall settings stop injection without any memory query", async t => {
   const env = await environment(t);
-  await env.client.memory.create({ ownerKey: "character:default", values: { title: "Stable fact", content: "Known durable knowledge" } });
+  await env.client.memory.create({ ownerKey: "shared:global", values: { title: "Stable fact", content: "Known durable knowledge" } });
   env.disk.replaceState({ ...plain(env.disk.readState()), memoryRecall: { enabled: false } });
   const hook = recallHook(env.disk);
   assert.equal(await hook(inputEvent(RECALL_EVENT)), null);
@@ -135,7 +135,7 @@ test("disabled recall settings stop injection without any memory query", async t
 /** Requires the configured count to bound one turn and to feed the next turn from the same snapshot. */
 test("recall limit bounds one turn and repeats deliver the remaining memories", async t => {
   const env = await environment(t);
-  for (const title of ["Stable fact", "Other fact"]) await env.client.memory.create({ ownerKey: "character:default", values: { title, content: "Known durable " + title } });
+  for (const title of ["Stable fact", "Other fact"]) await env.client.memory.create({ ownerKey: "shared:global", values: { title, content: "Known durable " + title } });
   env.disk.replaceState({ ...plain(env.disk.readState()), memoryRecall: { enabled: true, limit: 1 } });
   const hook = recallHook(env.disk);
   const first = await hook(inputEvent(RECALL_EVENT));
@@ -149,7 +149,7 @@ test("recall limit bounds one turn and repeats deliver the remaining memories", 
 /** Requires repeated hits to bypass the per-chat snapshot exclusion. */
 test("allowRepeated recall settings deliver the same memory again", async t => {
   const env = await environment(t);
-  await env.client.memory.create({ ownerKey: "character:default", values: { title: "Stable fact", content: "Known durable knowledge" } });
+  await env.client.memory.create({ ownerKey: "shared:global", values: { title: "Stable fact", content: "Known durable knowledge" } });
   env.disk.replaceState({ ...plain(env.disk.readState()), memoryRecall: { enabled: true, limit: 3, allowRepeated: true } });
   const hook = recallHook(env.disk);
   const outputs = await Promise.all([hook(inputEvent(RECALL_EVENT)), hook(inputEvent(RECALL_EVENT))]);
@@ -174,7 +174,7 @@ test("recall settings persist through the transactional state path and default t
 /** Requires an unconfigured embedding provider to skip the semantic channel instead of failing recall. */
 test("vector weight degrades to zero when cloud embedding is unconfigured", async t => {
   const env = await environment(t);
-  await env.client.memory.create({ ownerKey: "character:default", values: { title: "Stable fact", content: "Known durable knowledge" } });
+  await env.client.memory.create({ ownerKey: "shared:global", values: { title: "Stable fact", content: "Known durable knowledge" } });
   const state = plain(env.disk.readState());
   state.owners[0].searchConfig = { scoreMode: "BALANCED", keywordWeight: 10, tagWeight: 0, vectorWeight: 0.5, edgeWeight: 0.4 };
   state.owners[0].settings.cloudEmbeddingEnabled = false;
@@ -187,7 +187,7 @@ test("vector weight degrades to zero when cloud embedding is unconfigured", asyn
 /** Punctuation and emoji are valid turns even when lexical retrieval has no usable terms. */
 test("recall without searchable tokens returns no attachment and logs no error", async t => {
   const env = await environment(t);
-  await env.client.memory.create({ ownerKey: "character:default", values: { title: "Stable fact", content: "Known durable knowledge" } });
+  await env.client.memory.create({ ownerKey: "shared:global", values: { title: "Stable fact", content: "Known durable knowledge" } });
   const errors = [];
   const hook = loadModule("src/memory-recall.ts", { ...env.disk.globals, console: { ...runtimeConsole, error(...values) { errors.push(values); } } }).onMemoryRecallPromptInput;
   for (const processedInput of ["!!!", "……", "😊", '<attachment type="image/png">image</attachment>！']) {

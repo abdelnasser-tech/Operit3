@@ -345,31 +345,18 @@ struct Operit1MemorySpace {
 /// Matches the released memory-space schema's initial profile update setting.
 fn enabledProfileUpdates() -> bool { true }
 
+/// Memory is shared by every character, so an Operit1 fixed-profile pin is
+/// never carried over: imported cards always use the default character binding
+/// and the active profile's store is imported as a mountable shared library.
 #[allow(non_snake_case)]
 fn resolveOperit1CharacterMemoryBinding(
-    parsed: &ParsedOperit1Snapshot,
-    preferences: &HashMap<String, Operit1PreferenceValue>,
-    cardId: &str,
+    _parsed: &ParsedOperit1Snapshot,
+    _preferences: &HashMap<String, Operit1PreferenceValue>,
+    _cardId: &str,
 ) -> Result<Operit1CharacterMemoryBinding, String> {
-    let bindingMode = optionalPreferenceString(
-        preferences,
-        &format!("character_card_{cardId}_memory_profile_binding_mode"),
-    )?;
-    if bindingMode.as_deref() == Some("FIXED_PROFILE") {
-        let profileId = requiredPreferenceString(
-            preferences,
-            &format!("character_card_{cardId}_memory_profile_id"),
-            &format!("Operit1 character card pinned memory library is missing a config ID: {cardId}"),
-        )?;
-        return Ok(Operit1CharacterMemoryBinding {
-            memoryBindingMode: CharacterCardMemoryBindingMode::SHARED.to_string(),
-            sharedMemoryId: Some(operit1SharedMemoryStoreId(profileId)),
-        });
-    }
-    let profileId = operit1ActiveProfileId(parsed)?;
     Ok(Operit1CharacterMemoryBinding {
-        memoryBindingMode: CharacterCardMemoryBindingMode::SHARED.to_string(),
-        sharedMemoryId: Some(operit1SharedMemoryStoreId(&profileId)),
+        memoryBindingMode: CharacterCardMemoryBindingMode::CHARACTER.to_string(),
+        sharedMemoryId: None,
     })
 }
 

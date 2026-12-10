@@ -27,7 +27,7 @@ test("historical message memory access follows the author's current binding and 
   await h.service.dispatchDomain("character.update", { id: "default", changes: { sharedMemoryMounts: [
     { sharedMemoryId: shared.id, readable: true, writable: true },
   ] } });
-  assert.equal((await h.chat.currentMessageMemoryAccess("chat", h.message, h.repository)).primaryOwnerKey, "character:default");
+  assert.equal((await h.chat.currentMessageMemoryAccess("chat", h.message, h.repository)).primaryOwnerKey, "shared:global");
   await h.repository.run(repository => h.chat.requireMessageOwner("chat", h.message, "shared:" + shared.id, repository));
   await h.service.dispatchDomain("character.update", { id: "default", changes: { sharedMemoryMounts: [
     { sharedMemoryId: shared.id, readable: true, writable: false },
@@ -36,8 +36,8 @@ test("historical message memory access follows the author's current binding and 
   await h.service.dispatchDomain("character.update", { id: "default", changes: { memoryBindingMode: "SHARED", sharedMemoryId: shared.id, sharedMemoryMounts: [] } });
   h.disk.clearCalls();
   const current = plain(await h.chat.currentMessageMemoryAccess("chat", h.message, h.repository));
-  assert.equal(current.primaryOwnerKey, "shared:" + shared.id);
-  assert.deepEqual(current.resources, [{ key: "shared:" + shared.id, readable: true, writable: true }]);
+  assert.equal(current.primaryOwnerKey, "shared:global");
+  assert.deepEqual(current.resources, [{ key: "shared:global", readable: true, writable: true }]);
   assert.equal(h.disk.calls.filter(call => ["storage.execute", "storage.commit", "storage.commit"].includes(call.method)).length, 0);
 });
 
@@ -46,9 +46,9 @@ test("author ID stays exact when other roles share its display name or the curre
   const a = await h.service.dispatchDomain("character.create", { values: { name: "Original author" } });
   const b = await h.service.dispatchDomain("character.create", { values: { name: "Other author" } });
   h.setAuthor(a.id);
-  assert.equal((await h.chat.currentMessageMemoryAccess("chat", h.message, h.repository)).primaryOwnerKey, "character:" + a.id);
+  assert.equal((await h.chat.currentMessageMemoryAccess("chat", h.message, h.repository)).primaryOwnerKey, "shared:global");
   await h.service.dispatchDomain("activePrompt.setCard", { id: b.id });
-  assert.equal((await h.chat.currentMessageMemoryAccess("chat", h.message, h.repository)).primaryOwnerKey, "character:" + a.id);
+  assert.equal((await h.chat.currentMessageMemoryAccess("chat", h.message, h.repository)).primaryOwnerKey, "shared:global");
   await h.service.dispatchDomain("character.delete", { id: a.id });
   await h.service.dispatchDomain("character.update", { id: b.id, changes: { name: a.name } });
   await assert.rejects(() => h.chat.currentMessageMemoryAccess("chat", h.message, h.repository), /not found|does not identify exactly one record/);

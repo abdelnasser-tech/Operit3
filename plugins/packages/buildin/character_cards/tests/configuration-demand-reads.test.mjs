@@ -48,7 +48,7 @@ function reads(disk, collection) {
 test("configuration reads: an untagged character uses 12 storage queries and no unrelated directories", async t => {
   const h = await environment(t), result = plain(await h.resolve(request("card:default")));
   assert.equal(result.profile.id, "default");
-  assert.equal(result.executionData.primaryOwnerKey, "character:default");
+  assert.equal(result.executionData.primaryOwnerKey, "shared:global");
   assert.deepEqual(h.calls, ["models", "tts"]);
   assert.equal(queries(h.disk).some(call => ["memories", "embeddings", "candidates"].includes(call.args[0])), false);
   assert.deepEqual(reads(h.disk, "cards").map(
@@ -99,8 +99,11 @@ test("configuration reads: group members reuse exact tags, stores and catalogs w
     participant => participant.id,
   ), [b.id, a.id]);
   assert.ok(result.profile.introPrompt.startsWith("Setting A\n\nVoice A\n\nExact tag content\n\nAdvanced A"));
-  assert.equal(result.executionData.primaryOwnerKey, "shared:" + store.id);
-  assert.deepEqual(result.profile.resources, [{ key: "shared:" + store.id, readable: true, writable: true }]);
+  assert.equal(result.executionData.primaryOwnerKey, "shared:global");
+  assert.deepEqual(result.profile.resources, [
+    { key: "shared:global", readable: true, writable: true },
+    { key: "shared:" + store.id, readable: true, writable: false },
+  ]);
   assert.equal(reads(h.disk, "cards").length, 2);
   assert.equal(reads(h.disk, "groups").length, 1);
   assert.deepEqual(reads(h.disk, "tags").map(
@@ -132,7 +135,7 @@ test("configuration reads: the next request observes edits to its character and 
 
 /** Keeps one conversation's exact profile stable while new conversations and a restarted runtime read current bytes. */
 test("conversation USER.md stays stable after profile writes and refreshes for a new chat or runtime", async t => {
-  const h = await environment(t), ownerKey = "character:default", input = request("card:default", { chatId: "retained-chat" });
+  const h = await environment(t), ownerKey = "shared:global", input = request("card:default", { chatId: "retained-chat" });
   await h.service.dispatchDomain("memory.user.write", { ownerKey, content: "# User\nOriginal profile\r\n" });
   const first = plain(await h.resolve(input));
   assert.equal(first.profile.userPreferencesText, "# User\nOriginal profile\r\n");
@@ -150,31 +153,36 @@ test("conversation USER.md stays stable after profile writes and refreshes for a
   assert.equal((await h.resolve(input)).profile.userPreferencesText, "# User\nUpdated by memory extraction\n");
 });
 
-/** Isolates each role and library snapshot while keeping intentional profile suppression immediate. */
-test("conversation USER.md isolates participants and owners and honors the live privacy flag", async t => {
+/** Every participant reads the one shared USER.md, a per-card binding change cannot redirect it, and the live privacy flag still applies. */
+test("conversation USER.md is shared across participants and honors the live privacy flag", async t => {
   const h = await environment(t), chatId = "shared-conversation";
   const other = await h.service.dispatchDomain("character.create", { values: { name: "Other participant" } });
-  await h.service.dispatchDomain("memory.user.write", { ownerKey: "character:default", content: "First role" });
-  await h.service.dispatchDomain("memory.user.write", { ownerKey: "character:" + other.id, content: "Other role" });
+  await h.service.dispatchDomain("memory.user.write", { ownerKey: "shared:global", content: "Shared role" });
   const input = request("card:default", { chatId });
-  assert.equal((await h.resolve(input)).profile.userPreferencesText, "First role");
-  assert.equal((await h.resolve(request("card:" + other.id, { chatId }))).profile.userPreferencesText, "Other role");
+  assert.equal((await h.resolve(input)).profile.userPreferencesText, "Shared role");
+  assert.equal((await h.resolve(request("card:" + other.id, { chatId }))).profile.userPreferencesText, "Shared role");
+  await h.service.dispatchDomain("memory.user.write", { ownerKey: "shared:global", content: "Updated shared role" });
+  assert.equal((await h.resolve(request("card:" + other.id, { chatId: "shared-conversation-2" }))).profile.userPreferencesText, "Updated shared role");
   const store = await h.service.dispatchDomain("memory.shared.create", { name: "New primary owner" });
   await h.service.dispatchDomain("memory.user.write", { ownerKey: "shared:" + store.id, content: "Shared owner" });
   await h.service.dispatchDomain("character.update", { id: "default", changes: { memoryBindingMode: "SHARED", sharedMemoryId: store.id } });
-  assert.equal((await h.resolve(input)).profile.userPreferencesText, "Shared owner");
+  // A fresh conversation still reads the shared library, not the newly bound store.
+  assert.equal((await h.resolve(request("card:default", { chatId: "shared-conversation-3" }))).profile.userPreferencesText, "Updated shared role");
+  // The original conversation keeps its pinned shared-library bytes.
+  assert.equal((await h.resolve(input)).profile.userPreferencesText, "Shared role");
   await h.service.dispatchDomain("memory.user.write", { ownerKey: "shared:" + store.id, content: "Changed shared owner" });
   await h.service.dispatch({ action: "writeGlobalMemoryPreference", key: "userDescriptionEnabled", value: false });
   const disabled = plain(await h.resolve(input));
   assert.equal(disabled.profile.userPreferencesText, "");
   assert.equal(disabled.participants[0].userPreferencesText, "");
   await h.service.dispatch({ action: "writeGlobalMemoryPreference", key: "userDescriptionEnabled", value: true });
-  assert.equal((await h.resolve(input)).profile.userPreferencesText, "Shared owner");
+  assert.equal((await h.resolve(input)).profile.userPreferencesText, "Shared role");
+  assert.equal((await h.resolve(request("card:default", { chatId: "shared-conversation-4" }))).profile.userPreferencesText, "Updated shared role");
 });
 
 /** Retains an empty initial document and shares one pending read across concurrent execution resolutions. */
 test("conversation USER.md retains empty snapshots and concurrent requests use identical profile bytes", async t => {
-  const h = await environment(t), ownerKey = "character:default", input = request("card:default", { chatId: "empty-profile-chat" });
+  const h = await environment(t), ownerKey = "shared:global", input = request("card:default", { chatId: "empty-profile-chat" });
   const results = await Promise.all([h.resolve(input), h.resolve(input)]);
   assert.equal(results[0].profile.userPreferencesText, "");
   assert.equal(results[1].profile.userPreferencesText, "");
@@ -189,8 +197,8 @@ test("conversation USER.md retains empty snapshots and concurrent requests use i
 test("conversation USER.md read failures propagate and leave the next explicit request able to read", async t => {
   const h = await environment(t), failure = new Error("Controlled USER.md read failure");
   h.disk.failNext("read", failure);
-  await assert.rejects(h.service.readConversationUserPreferences("failed-read-chat", "default", "character:default"), failure);
-  assert.equal(await h.service.readConversationUserPreferences("failed-read-chat", "default", "character:default"), "");
+  await assert.rejects(h.service.readConversationUserPreferences("failed-read-chat", "default", "shared:global"), failure);
+  assert.equal(await h.service.readConversationUserPreferences("failed-read-chat", "default", "shared:global"), "");
 });
 
 /** Missing and ambiguous dependencies remain hard errors after removing the aggregate snapshot. */
@@ -229,7 +237,7 @@ test("configuration reads: current role and privacy settings are used without an
 /** A privacy change during file IO must still be applied after all participant reads finish. */
 test("configuration reads: the final privacy check observes a flag changed during resolution", async t => {
   const h = await environment(t);
-  await h.service.dispatchDomain("memory.user.write", { ownerKey: "character:default", content: "Current private profile" });
+  await h.service.dispatchDomain("memory.user.write", { ownerKey: "shared:global", content: "Current private profile" });
   const port = {
     ...h.service,
     /** Changes the live preference after the exact document read begins. */
@@ -284,8 +292,8 @@ test("invalid installed bindings allow ordinary edits and explicit rebinding thr
   }
 });
 
-/** Opens damaged selections for editing while requiring a real library for new bindings and execution. */
-test("missing primary memory libraries stay editable and require explicit valid rebinding", async t => {
+/** A dangling stored memory binding stays editable and never blocks execution, because memory always uses the shared library. */
+test("missing primary memory libraries stay editable and never block execution", async t => {
   for (const sharedId of [null, "", "  ", "deleted-store"]) {
     const h = await environment(t);
     h.disk.storage.inspectPreferences("cards", values => Object.assign(values.record_default, {
@@ -301,7 +309,7 @@ test("missing primary memory libraries stay editable and require explicit valid 
     assert.equal(saved.memoryBindingMode, "SHARED"); assert.equal(saved.sharedMemoryId, sharedId);
     const other = await h.service.dispatchDomain("character.create", { values: { name: "Unaffected role" } });
     assert.equal((await h.resolve(request("card:" + other.id))).profile.id, other.id);
-    await assert.rejects(h.resolve(request("card:default")), /profile.sharedMemoryId|Shared memory not found/);
+    assert.equal((await h.resolve(request("card:default"))).profile.id, "default");
     const before = h.disk.stateBytes();
     await assert.rejects(h.service.dispatchDomain("character.create", { values: {
       name: "Invalid new role", memoryBindingMode: "SHARED", sharedMemoryId: sharedId,

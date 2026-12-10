@@ -1,4 +1,5 @@
 import type { CharacterState, MemorySpace, Card } from "../model";
+import { GLOBAL_MEMORY_OWNER_KEY, GLOBAL_MEMORY_STORE_ID, GLOBAL_MEMORY_STORE_NAME } from "../model";
 import { uuid } from "../identity";
 import { operitDefaultContent } from "../default-character";
 import { createCharacterDraft } from "../drafts";
@@ -38,10 +39,10 @@ export function normalizeMemoryRecallSettings(value: unknown): import("../model"
   if (value.allowRepeated !== undefined) assertBoolean(value.allowRepeated, "memory recall allow repeated");
   return { enabled: value.enabled, limit: value.limit ?? 3, allowRepeated: value.allowRepeated ?? false };
 }
-/** Creates first-install domain state without reading or migrating Core records. */
+/** Creates first-install domain state with the one shared memory library; characters never own a memory space. */
 export function createInitialState(now: number): CharacterState {
   const card = createInstalledCharacter(now);
-  return { version: 1, memoryPreferences: { userDescriptionEnabled: true, autoUpdateEnabled: true }, memoryRecall: defaultMemoryRecallSettings(), conversationGroups: [], cards: [card], groups: [], tags: [], stores: [], active: { CharacterCard: { id: card.id } }, owners: [createMemorySpace("character:" + card.id)] };
+  return { version: 1, memoryPreferences: { userDescriptionEnabled: true, autoUpdateEnabled: true }, memoryRecall: defaultMemoryRecallSettings(), conversationGroups: [], cards: [card], groups: [], tags: [], stores: [{ id: GLOBAL_MEMORY_STORE_ID, name: GLOBAL_MEMORY_STORE_NAME, createdAt: now, updatedAt: now }], active: { CharacterCard: { id: card.id } }, owners: [createMemorySpace(GLOBAL_MEMORY_OWNER_KEY)] };
 }
 /** Requires a real array instead of supplying missing persisted records. */
 function array(value: unknown, label: string): asserts value is unknown[] {

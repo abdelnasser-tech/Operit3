@@ -17,7 +17,7 @@ async function environment(t) {
 }
 /** Calls a tool using the real first-install owner identity rather than a mocked card response. */
 async function call(environment, name, input) {
-  return environment.tools.execute(name, { target_owner_key: "character:default", ...input }, environment.context);
+  return environment.tools.execute(name, { target_owner_key: "shared:global", ...input }, environment.context);
 }
 /** Reads the authoritative plugin file for independent mutation and identity assertions. */
 async function state(environment) { return JSON.parse(await environment.disk.stateBytes().toString("utf8")); }
@@ -32,15 +32,15 @@ test("twelve memory tools and the plugin character list match exact executable m
   } } });
   assert.equal(metadata.tools.length, 13);
   for (const entry of metadata.tools) assert.equal(typeof tools[entry.name], "function", entry.name);
-  await assert.rejects(tools.create_memory({ target_owner_key: "character:default", title: "IPC", content: "content" }), /transport-original/);
+  await assert.rejects(tools.create_memory({ target_owner_key: "shared:global", title: "IPC", content: "content" }), /transport-original/);
   assert.equal(requests.length, 1); assert.equal(requests[0].channel, "character-memory.domain");
   assert.deepEqual(plain(requests[0].options), { targetRuntime: "main" });
-  assert.equal(requests[0].request.operation, "memory.create"); assert.equal(requests[0].request.input.ownerKey, "character:default");
+  assert.equal(requests[0].request.operation, "memory.create"); assert.equal(requests[0].request.input.ownerKey, "shared:global");
 });
 
 test("memory CRUD, folder moves and USER.md use the real production file service", async t => {
   const environment = await environmentFor(t);
-  assert.equal(await environment.tools.execute("get_memory_owner_key", { caller_card_id: "default" }, environment.context), "character:default");
+  assert.equal(await environment.tools.execute("get_memory_owner_key", { caller_card_id: "default" }, environment.context), "shared:global");
   assert.match(await call(environment, "create_memory", { title: "Alpha", content: "alpha complete content", tags: "one,two", folder_path: "original" }), /Successfully created/);
   const persisted = await state(environment), memory = persisted.owners[0].memories[0];
   assert.equal(typeof memory.id, "string"); assert.equal(memory.content, "alpha complete content");
@@ -50,7 +50,7 @@ test("memory CRUD, folder moves and USER.md use the real production file service
   await call(environment, "move_memory", { titles: "Alpha edited", source_folder_path: "original", target_folder_path: "moved" });
   assert.equal((await state(environment)).owners[0].memories[0].folderPath, "moved");
   await call(environment, "update_user_preferences", { content: "full USER.md content" });
-  assert.equal((await environment.domain("memory.user.read", { ownerKey: "character:default" })).content, "full USER.md content");
+  assert.equal((await environment.domain("memory.user.read", { ownerKey: "shared:global" })).content, "full USER.md content");
   await call(environment, "delete_memory", { title: "Alpha edited" }); assert.equal((await state(environment)).owners[0].memories.length, 0);
 });
 
@@ -130,11 +130,11 @@ test("owner permissions and actual filesystem errors propagate without empty dat
 /** Imports a genuine complete document through the production main-domain operation. */
 async function addDocument(environment) {
   await call(environment, "create_memory", { title: "Document", content: "complete document" });
-  const exported = await environment.domain("memory.export", { ownerKey: "character:default" });
+  const exported = await environment.domain("memory.export", { ownerKey: "shared:global" });
   const backup = JSON.parse(exported.content), memory = backup.space.memories[0];
   Object.assign(memory, { isDocumentNode: true, documentPath: "plugin:/document.txt", chunkIndexFilePath: "plugin:/chunks.json" });
   backup.space.chunks = [{ id: "9007199254740993", memoryUuid: memory.uuid, chunkIndex: 0, content: "lexical match first" }, { id: "9007199254740994", memoryUuid: memory.uuid, chunkIndex: 1, content: "semantic target" }];
-  await environment.domain("memory.import", { ownerKey: "character:default", content: JSON.stringify(backup), strategy: "UPDATE" });
+  await environment.domain("memory.import", { ownerKey: "shared:global", content: JSON.stringify(backup), strategy: "UPDATE" });
 }
 
 test("document selectors and queries read complete persisted chunks without rounding their identities", async t => {
@@ -197,11 +197,11 @@ async function embeddingEnvironment(t) {
 
 test("async document ranking uses actual embedding HTTP and preserves original provider failures", async t => {
   const environment = await embeddingEnvironment(t); await addDocument(environment);
-  const settings = await environment.domain("memory.settings.read", { ownerKey: "character:default" });
-  await environment.domain("memory.settings.write", { ownerKey: "character:default", settings: { ...settings, cloudEmbeddingEnabled: true, cloudEmbeddingEndpoint: environment.endpoint, cloudEmbeddingApiKey: "", cloudEmbeddingModel: "test-vector-model" } });
-  const config = await environment.domain("memory.searchConfig.read", { ownerKey: "character:default" });
-  await environment.domain("memory.searchConfig.write", { ownerKey: "character:default", config: { ...config, keywordWeight: 0, tagWeight: 0, vectorWeight: 1, edgeWeight: 0 } });
-  await environment.domain("memory.embeddings.rebuild", { ownerKey: "character:default" });
+  const settings = await environment.domain("memory.settings.read", { ownerKey: "shared:global" });
+  await environment.domain("memory.settings.write", { ownerKey: "shared:global", settings: { ...settings, cloudEmbeddingEnabled: true, cloudEmbeddingEndpoint: environment.endpoint, cloudEmbeddingApiKey: "", cloudEmbeddingModel: "test-vector-model" } });
+  const config = await environment.domain("memory.searchConfig.read", { ownerKey: "shared:global" });
+  await environment.domain("memory.searchConfig.write", { ownerKey: "shared:global", config: { ...config, keywordWeight: 0, tagWeight: 0, vectorWeight: 1, edgeWeight: 0 } });
+  await environment.domain("memory.embeddings.rebuild", { ownerKey: "shared:global" });
   const title = await call(environment, "get_memory_by_title", { title: "Document", query: "travel", limit: 1 });
   assert.match(title, /semantic target/); assert.doesNotMatch(title, /lexical match first/);
   assert.equal(environment.requests.length, 3);

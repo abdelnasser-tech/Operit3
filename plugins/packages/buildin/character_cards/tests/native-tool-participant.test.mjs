@@ -66,7 +66,7 @@ test("production caller decoder uses native getters independently of business pa
 /** Proves the real tool export now receives the authenticated identity through native JavaScript and the actual disk-backed domain IPC. */
 test("embedded JS plus disk-backed IPC: memory owner resolution receives the native participant without explicit caller_card_id", async t => {
   const actual = await environment(t), script = toolModuleScript("src/runtime-tools/tools.ts");
-  assert.equal(await actual.native.invoke(script, "get_memory_owner_key", nativeToolParameters("default")), "character:default");
+  assert.equal(await actual.native.invoke(script, "get_memory_owner_key", nativeToolParameters("default")), "shared:global");
   assert.deepEqual(actual.operations, [{ operation: "memory.resolveOwner", input: { characterId: "default" } }]);
   assert.equal(actual.native.terminal.length, 1);
 });
@@ -74,7 +74,7 @@ test("embedded JS plus disk-backed IPC: memory owner resolution receives the nat
 /** Keeps the tool-specific business argument without turning it into a transport alias or letting it override the authenticated participant. */
 test("embedded JS transport: caller_card_id remains an explicit business parameter and mismatched native identity fails", async t => {
   const actual = await environment(t), script = toolModuleScript("src/runtime-tools/tools.ts");
-  assert.equal(await actual.native.invoke(script, "get_memory_owner_key", { ...nativeToolParameters("default"), caller_card_id: "default" }), "character:default");
+  assert.equal(await actual.native.invoke(script, "get_memory_owner_key", { ...nativeToolParameters("default"), caller_card_id: "default" }), "shared:global");
   const count = actual.operations.length;
   await assert.rejects(actual.native.invoke(script, "get_memory_owner_key", { ...nativeToolParameters("default"), caller_card_id: "other" }), /does not match the authenticated execution participant/);
   assert.equal(actual.operations.length, count, "Invalid identity must fail before the repository is invoked");

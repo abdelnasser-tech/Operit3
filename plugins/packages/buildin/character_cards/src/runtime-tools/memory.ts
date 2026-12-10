@@ -1,4 +1,5 @@
 import type { DomainInput, MemoryChanges, MemoryRecord, MemoryQueryMatch, MemoryQueryResult } from "../api";
+import { GLOBAL_MEMORY_OWNER_KEY } from "../model";
 import type { DocumentChunk } from "../model";
 import { parseMemoryIdentifier } from "../domain";
 import { MEMORY_SEARCH_THRESHOLD } from "../memory-search";
@@ -30,14 +31,10 @@ export class MemoryTools {
     if (context.participantId === null) throw new Error("caller_card_id or target_owner_key parameter is required");
     return context.participantId;
   }
-  /** Resolves the actual persisted binding through the same domain service. */
+  /** Resolves the one shared memory library for every character. A card binding never redirects memory. */
   private async boundOwner(participantId: string): Promise<string> {
-    const owner = await this.domain("memory.resolveOwner", { characterId: participantId });
-    switch (owner.kind) {
-      case "CHARACTER": return "character:" + owner.id;
-      case "SHARED": return "shared:" + owner.id;
-      default: throw new Error("Invalid memory owner kind");
-    }
+    await this.domain("character.get", { id: participantId });
+    return GLOBAL_MEMORY_OWNER_KEY;
   }
   /** Validates an explicit owner, and enforces the selected participant's actual mount permissions. */
   private async owner(input: ToolParameters, context: CallerContext, write: boolean): Promise<string> {

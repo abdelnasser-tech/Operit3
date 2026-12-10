@@ -6,6 +6,7 @@ import { assertBoolean, assertObject, normalizeMemorySettings, requireId } from 
 import { CharacterStorage, configurationNames, recordPrefix } from "./preferences";
 import { equal, storedValue } from "./records";
 import { assertMemorySpace, createInitialState, normalizeMemoryRecallSettings, userDocumentPath } from "./state";
+import { GLOBAL_MEMORY_OWNER_KEY } from "../model";
 
 interface InitializationPlan {
   version: 1;
@@ -51,7 +52,7 @@ async function recoverySource(storage: CharacterStorage): Promise<Initialization
   const [key, value] = entries[0];
   const card = readCharacter(value, key.slice(recordPrefix.length));
   if (key !== recordPrefix + card.id || !equal(card, value)) throw new Error("Character card format is incomplete and cannot be used as the first-initialization repair source.");
-  const owner = await storage.memory.get("owners", "character:" + card.id);
+  const owner = await storage.memory.get("owners", GLOBAL_MEMORY_OWNER_KEY);
   const source = { card, owner: owner === null ? null : owner.value };
   await validateRecords(storage, recoveryPlan(source));
   return source;
@@ -96,9 +97,9 @@ function createPlan(): InitializationPlan {
   return { version: 1, card: state.cards[0], memory, memoryPreferences: state.memoryPreferences, memoryRecall: state.memoryRecall };
 }
 
-/** Derives owner identities from the sole persisted card identity, including after a space merge. */
+/** Derives the shared owner identity from the plan, including after a space merge. */
 function plannedOwner(plan: InitializationPlan): MemorySpace {
-  const ownerKey = "character:" + plan.card.id;
+  const ownerKey = GLOBAL_MEMORY_OWNER_KEY;
   return { ...plan.memory, ownerKey, userDocumentPath: userDocumentPath(ownerKey) };
 }
 

@@ -6,7 +6,7 @@ import { openPlugin } from "./plugin-entry-harness.mjs";
 import { plain } from "./runtime.mjs";
 
 export const CONTROLLED_CHAT_ID = "memory-jobs-controlled-chat";
-export const CONTROLLED_OWNER = "character:default";
+export const CONTROLLED_OWNER = "shared:global";
 const SOURCE_TIME = 1760000000000;
 
 /** Exposes only the explicitly supplied controlled host capabilities and rejects every missing method. */

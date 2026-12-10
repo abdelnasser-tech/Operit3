@@ -522,6 +522,64 @@ export class DatabaseMemoryRepository {
     return searchDocumentChunks(this.memoryDatabase, ownerKey, memory, query, count, owner.searchConfig, queryEmbedding);
   }
 
+  /** Merges another library's records into this owner without replacing its settings, search configuration, or job state. */
+  async mergeMemorySpace(ownerKey: string, imported: MemorySpace): Promise<{ newMemories: number; skippedMemories: number; newLinks: number }> {
+    assertObject(imported, "memory space");
+    imported = { ...imported, settings: normalizeMemorySettings(imported.settings) };
+    assertMemorySpace(imported);
+    const space = await this.readMemorySpace(ownerKey), result = { newMemories: 0, skippedMemories: 0, newLinks: 0 };
+    const idMapping = new Map<string, string>();
+    const memoriesByUuid = new Map(space.memories.map(/** Indexes existing memories once for UUID conflict handling. */ memory => [memory.uuid, memory]));
+    const memoryIds = new Set(space.memories.map(/** Tracks occupied target identities independently of UUIDs. */ memory => memory.id));
+    const chunks = new Map(space.chunks.map(/** Preserves target chunk order and detects identity collisions. */ chunk => [chunk.id, chunk]));
+    const targetChunks = new Map<string, Set<string>>(), importedChunks = new Map<string, MemorySpace["chunks"]>();
+    for (const chunk of space.chunks) {
+      let ids = targetChunks.get(chunk.memoryUuid);
+      if (ids === undefined) { ids = new Set(); targetChunks.set(chunk.memoryUuid, ids); }
+      ids.add(chunk.id);
+    }
+    for (const chunk of imported.chunks) {
+      let records = importedChunks.get(chunk.memoryUuid);
+      if (records === undefined) { records = []; importedChunks.set(chunk.memoryUuid, records); }
+      records.push(chunk);
+    }
+    for (const memory of imported.memories) {
+      const existing = memoriesByUuid.get(memory.uuid);
+      if (existing !== undefined) { result.skippedMemories += 1; idMapping.set(memory.id, existing.id); continue; }
+      const value = clone(memory);
+      if (memoryIds.has(value.id)) { const identity = uuid(); value.id = identity; value.uuid = identity; }
+      space.memories.push(value); result.newMemories += 1;
+      memoriesByUuid.set(value.uuid, value); memoryIds.add(value.id);
+      idMapping.set(memory.id, value.id);
+      const previousChunks = targetChunks.get(value.uuid);
+      if (previousChunks !== undefined) for (const id of previousChunks) chunks.delete(id);
+      const nextChunks = new Set<string>(); targetChunks.set(value.uuid, nextChunks);
+      const documentChunks = importedChunks.get(memory.uuid);
+      if (documentChunks !== undefined) for (const chunk of documentChunks) {
+        const incoming = { ...clone(chunk), memoryUuid: value.uuid, id: chunks.has(chunk.id) ? uuid() : chunk.id };
+        chunks.set(incoming.id, incoming); nextChunks.add(incoming.id);
+      }
+    }
+    space.chunks = [...chunks.values()];
+    const linksById = new Map(space.links.map(/** Indexes relationships by their persisted identity. */ link => [link.id, link]));
+    for (const link of imported.links) {
+      const source = idMapping.get(link.sourceMemoryId), target = idMapping.get(link.targetMemoryId);
+      if (source === undefined || target === undefined) throw new Error("Imported link has no mapped endpoint");
+      if (linksById.has(link.id)) continue;
+      const incoming = { ...clone(link), sourceMemoryId: source, targetMemoryId: target };
+      if (linksById.has(incoming.id)) incoming.id = uuid();
+      space.links.push(incoming); linksById.set(incoming.id, incoming); result.newLinks += 1;
+    }
+    const candidatesById = new Map(space.candidates.map(/** Indexes pending work without rescanning earlier imports. */ candidate => [candidate.id, candidate]));
+    for (const candidate of imported.candidates) {
+      if (candidatesById.has(candidate.id)) continue;
+      const incoming = clone(candidate);
+      space.candidates.push(incoming); candidatesById.set(incoming.id, incoming);
+    }
+    await this.writeMemorySpace(ownerKey, space);
+    return result;
+  }
+
   /** Imports complete document-aware records, relationships, settings and USER text in this operation. */
   async importMemorySpace(ownerKey: string, imported: MemorySpace, strategy: "SKIP" | "UPDATE" | "CREATE_NEW"): Promise<MemoryImportResult> {
     assertObject(imported, "memory space");

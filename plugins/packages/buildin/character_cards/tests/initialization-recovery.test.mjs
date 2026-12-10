@@ -12,6 +12,7 @@ async function interrupted(t, { ownerMissing = false, schema = 1 } = {}) {
   before.cards[0].name = "Keep my existing character";
   before.cards[0].characterSetting = "Original authored content";
   before.owners[0].settings.autoSaveIntervalMinutes = 23;
+  before.stores = [];
   disk.replaceState(before);
   disk.storage.inspectPreferences("meta", values => {
     delete values.state;
@@ -63,7 +64,7 @@ test("explicit repair fills an absent owner and USER.md without replacing the ex
   const source = await inspect(runtime);
   assert.equal(source.owner, null);
   await runtime.recovery({ action: "repair", source });
-  assert.equal(runtime.disk.readState().owners[0].ownerKey, "character:" + runtime.id);
+  assert.equal(runtime.disk.readState().owners[0].ownerKey, "shared:global");
   assert.equal((await runtime.disk.files.read(runtime.file)).content, "");
   assert.deepEqual(plain((await runtime.api("character.list", {}))[0]), runtime.before.cards[0]);
 });

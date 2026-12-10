@@ -1,4 +1,5 @@
 import { characterModelBinding } from "./model-binding";
+import { GLOBAL_MEMORY_OWNER_KEY } from "./model";
 import { parseChatSelection } from "./chat-bindings";
 import type { CharacterRepository } from "./canonical";
 import { configurationReadScope } from "./configuration-reads";
@@ -338,16 +339,7 @@ async function chatParticipant(
   const ttsConfigId = card.ttsConfigId === null ? request.defaultTtsConfigId : card.ttsConfigId;
   nonblank(ttsConfigId, "profile.ttsConfigId");
   chatRecord(await service.listTtsConfigs(), ttsConfigId, "TTS configuration");
-  let primary: string;
-  switch (card.memoryBindingMode) {
-    case "CHARACTER": primary = "character:" + card.id; break;
-    case "SHARED":
-      nonblank(card.sharedMemoryId, "profile.sharedMemoryId");
-      await service.getStore(card.sharedMemoryId as string);
-      primary = "shared:" + card.sharedMemoryId;
-      break;
-    default: throw new Error("Invalid memory binding mode: " + card.memoryBindingMode);
-  }
+  let primary: string = GLOBAL_MEMORY_OWNER_KEY;
   const routes = new Map<string, { key: string; readable: boolean; writable: boolean }>();
   routes.set(primary, { key: primary, readable: true, writable: true });
   for (const mount of card.sharedMemoryMounts) {
@@ -430,8 +422,8 @@ export async function resolveChatExecution(request: ChatConfigurationRequest, se
     if (participants.length !== 1) throw new Error("A planned conversation requires an explicit execution participant");
     profile = participants[0];
   }
-  const card = chatRecord(cards, profile.id, "selected participant");
-  const primaryOwnerKey = (card.memoryBindingMode === "CHARACTER" ? "character:" + card.id : "shared:" + card.sharedMemoryId);
+  chatRecord(cards, profile.id, "selected participant");
+  const primaryOwnerKey = GLOBAL_MEMORY_OWNER_KEY;
   const executionData = encodeExecutionData({ version: 1, selection: marker.selection, promptFunctionType: request.promptFunctionType, primaryOwnerKey, profile, participants });
   return { contextKey: marker.selection, historyPolicy: { isolateParticipants: selection.kind === "group", labelUserMessages: selection.kind === "group" }, profile, participants, executionData };
 }

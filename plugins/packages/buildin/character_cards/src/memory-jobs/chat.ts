@@ -1,5 +1,6 @@
 import type { CharacterRepository } from "../canonical";
 import type { Card, MemoryChat, MemoryChatListing, MemoryChatMessage, MemoryJobWindow, MemoryRebuild } from "../model";
+import { GLOBAL_MEMORY_OWNER_KEY, GLOBAL_MEMORY_STORE_ID } from "../model";
 import { parseChatSelection } from "../chat-bindings";
 import type { ChatResourceRoute } from "../api";
 import { readMessageAuthor } from "../chat-storage";
@@ -40,15 +41,11 @@ export async function chatParticipants(chatId: string, repository: CharacterRepo
   return result;
 }
 
-/** Resolves one actual primary memory owner while enforcing an existing shared-library reference. */
+/** Resolves the one shared memory library for every character. A card binding never redirects memory. */
 export async function primaryOwner(card: Card, repository: CharacterRepository): Promise<string> {
-  switch (card.memoryBindingMode) {
-    case "CHARACTER": return "character:" + card.id;
-    case "SHARED": {
-      const id = requireId(card.sharedMemoryId, "primary shared library"); await repository.getStore(id); return "shared:" + id;
-    }
-    default: throw new Error("Invalid memory binding mode: " + card.memoryBindingMode);
-  }
+  await repository.getCharacter(card.id);
+  await repository.getStore(GLOBAL_MEMORY_STORE_ID);
+  return GLOBAL_MEMORY_OWNER_KEY;
 }
 
 /** Requires the selected participants to own or explicitly permit writes to this resource. */

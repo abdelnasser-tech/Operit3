@@ -261,9 +261,9 @@ fn memory_space_validation_uses_metadata_instead_of_raw_database_directories() {
     assert!(validateOperit1MemorySpaces(&parsed).unwrap_err().starts_with("Operit1 引用的记忆库缺少注册信息和数据库：missing-profile"));
 }
 
-/// Preserves three fixed bindings to one surviving database without requiring its deleted user document.
+/// Normalizes three fixed bindings to the default character binding without requiring its deleted user document.
 #[test]
-fn memory_space_import_preserves_fixed_bindings_without_registry_metadata() {
+fn memory_space_import_normalizes_fixed_bindings_without_registry_metadata() {
     let fixture = completeSnapshotFixture(21);
     let mut parsed = ParsedOperit1Snapshot::fromSource(fixture.clone()).unwrap();
     let profile = "profile_1784617683731";
@@ -286,8 +286,8 @@ fn memory_space_import_preserves_fixed_bindings_without_registry_metadata() {
     assert!(!recovered.profileAutoUpdateLocked);
     assert!(readOperit1UserMarkdown(&parsed, recovered).unwrap().is_empty());
     for card in buildOperit2CharacterCards(&parsed, &SnapshotFileImportPlan::new()).unwrap() {
-        assert_eq!(card.memoryBindingMode, CharacterCardMemoryBindingMode::SHARED.to_string());
-        assert_eq!(card.sharedMemoryId, Some(operit1SharedMemoryStoreId(profile)));
+        assert_eq!(card.memoryBindingMode, CharacterCardMemoryBindingMode::CHARACTER.to_string());
+        assert_eq!(card.sharedMemoryId, None);
     }
     // A surviving filename is not proof that its contents are readable; adoption must still run the LMDB decoder.
     let root = std::env::temp_dir().join(format!("operit1-orphan-database-{}", Uuid::new_v4()));
