@@ -271,6 +271,12 @@ const KEYED_FETCHERS: Record<string, KeyedFetcher> = {
       include_answer: false,
       include_raw_content: options.includeRawContent ?? ctx.config.includeRawContent,
     };
+    // Harness tavilyTimeRange: freshness maps to a time_range, not a date filter.
+    const freshness = options.freshness ?? ctx.config.freshness;
+    if (freshness === "day") body.time_range = "day";
+    if (freshness === "week") body.time_range = "week";
+    if (freshness === "month") body.time_range = "month";
+    if (freshness === "year") body.time_range = "year";
     const response = await fetchKeyed(ctx.runtime, {
       url: "https://api.tavily.com/search", method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
@@ -507,9 +513,10 @@ function keylessSearchUrl(engine: string, query: string, config: WebSearchConfig
       return url;
     }
     case "google": {
+      // Operit 1 google_search: language defaults to en, region defaults to us, not empty.
       let url = `https://www.google.com/search?q=${encoded}&num=10`;
-      if (lang) url += `&hl=${lang}`;
-      if (country) url += `&gl=${country}`;
+      url += `&hl=${lang ?? "en"}`;
+      url += `&gl=${country ?? "us"}`;
       const range = googleRange(fresh);
       if (range) url += `&tbs=${range}`;
       if (config.safeSearch === "off") url += "&safe=off";
@@ -588,11 +595,11 @@ async function fetchKeylessEngine(ctx: SearchContext, engine: string, options: S
 /* Chain, cache, render                                                */
 /* ------------------------------------------------------------------ */
 
-/** "auto": keyed providers with a key first (Harness order), then the fallback order. Explicit provider first, then the fallback order. */
+/** "auto": keyed providers with a key first (Harness order), then the fallback order. Explicit provider first, then the fallback order. Disabled providers (Harness disabledSearchProviders) never take part in any chain. */
 export function buildSearchChain(config: WebSearchConfig, getEnv: (name: string) => string | undefined, requestedProvider?: string): string[] {
   const explicit = (requestedProvider ?? config.provider ?? "auto").trim().toLowerCase();
-  const fallback = config.fallbackOrder.filter((id) => id !== explicit);
-  if (explicit !== "auto" && providerInfo(explicit)) return [explicit, ...fallback];
+  const fallback = config.fallbackOrder.filter((id) => id !== explicit && !config.disabledProviders.includes(id));
+  if (explicit !== "auto" && providerInfo(explicit)) return config.disabledProviders.includes(explicit) ? fallback : [explicit, ...fallback];
   return [...configuredKeyedProviders(config, getEnv), ...fallback];
 }
 
@@ -604,8 +611,12 @@ export function clearSearchCache(): void {
   SEARCH_CACHE.clear();
 }
 
-function cacheKey(options: SearchOptions, chain: string[]): string {
-  return JSON.stringify({ q: options.query.trim().toLowerCase(), n: options.maxResults, f: options.freshness ?? "", chain });
+function cacheKey(options: SearchOptions, chain: string[], config: WebSearchConfig): string {
+  // Every setting that changes what a search returns must be in the key.
+  // Before this fix it was only query/count/freshness/chain, so changing
+  // safe search, region, language, or include-page-text returned the old
+  // cached results and looked like the setting had not saved.
+  return JSON.stringify({ q: options.query.trim().toLowerCase(), n: options.maxResults, f: options.freshness ?? "", chain, s: config.safeSearch, r: config.region, l: config.language, raw: config.includeRawContent });
 }
 
 /** Harness WebSearchText format: numbered title, URL, optional [date] snippet. */
@@ -660,7 +671,7 @@ export async function searchWeb(options: SearchOptions, ctx: SearchContext): Pro
   const maxResults = Math.min(Math.max(options.maxResults ?? ctx.config.maxResults, 1), 50);
   if (!query) return { results: [], via: [], errors: {}, cached: false };
   const chain = buildSearchChain(ctx.config, ctx.getEnv, options.provider);
-  const key = cacheKey({ ...options, maxResults }, chain);
+  const key = cacheKey({ ...options, maxResults }, chain, ctx.config);
   if (ctx.config.cacheEnabled) {
     const hit = SEARCH_CACHE.get(key);
     if (hit && ctx.runtime.now() - hit.at < ctx.config.cacheTtlMs) {
@@ -698,6 +709,77 @@ export async function searchWeb(options: SearchOptions, ctx: SearchContext): Pro
     }
   }
   return outcome;
+}
+
+/**
+ * Harness SearchKeyCheck.explain, ported: turn an HTTP status + body into a
+ * plain-language reason. The extracted detail is at most 200 chars and comes
+ * only from the message/detail/error/msg field, never from a header or a key.
+ */
+export function explainKeyError(name: string, status: number, body: string, retryAfter?: string | null): string {
+  const detail = /"(?:message|detail|error|msg)"\s*:\s*"([^"]{1,200})"/.exec(body ?? "")?.[1]?.trim().replace(/\.$/, "") || undefined;
+  const credits = detail !== undefined && /credit|quota|run out|balance/i.test(detail);
+  if (status === 402 || status === 432 || status === 433 || credits) {
+    return `${name} has no credits left on this key, or its plan limit was reached. Check the ${name} dashboard.`;
+  }
+  if (status === 401 || status === 403) {
+    return `${name} rejected this key${detail ? ` (${detail})` : ""}. Check that the whole key was copied, that it is a ${name} key, and that it is still active.`;
+  }
+  if (status === 429) {
+    const seconds = retryAfter !== undefined && retryAfter !== null && retryAfter !== "" ? Number(retryAfter) : NaN;
+    return `${name} is rate limiting this key right now. Wait${!isNaN(seconds) ? ` ${seconds} seconds` : " a moment"} and test again.`;
+  }
+  return `${name} returned HTTP ${status}${detail ? `: ${detail}` : ""}. Try again shortly.`;
+}
+
+export interface KeyTestResult {
+  providerId: string;
+  label: string;
+  ok: boolean;
+  /** Number of results the test search returned. */
+  resultCount: number;
+  latencyMs: number;
+  via: string[];
+  /** Plain-language failure reason, or undefined on success. Never contains the key. */
+  error?: string;
+  /** True when a key (stored or env) is configured for this provider. */
+  keyConfigured: boolean;
+}
+
+/**
+ * Test one provider with a real 1-result search, Harness SearchKeyCheck
+ * style: the query is "android", the request is the same one web_search
+ * sends, and the call timeout is 40s (Harness connect 15s / read 30s /
+ * call 40s). Keyed providers without a key fail fast with a plain message
+ * instead of hitting the network. Keyless providers run a real search.
+ * The key is never in the result, the error, or a log.
+ */
+export async function testSearchProvider(providerId: string, ctx: SearchContext, query = "android"): Promise<KeyTestResult> {
+  const info = providerInfo(providerId);
+  const label = info?.label ?? providerId;
+  const started = ctx.runtime.now();
+  const latency = (): number => Math.max(0, ctx.runtime.now() - started);
+  if (!info) return { providerId, label, ok: false, resultCount: 0, latencyMs: latency(), via: [], error: `Unknown search provider: ${providerId}`, keyConfigured: false };
+  if (ctx.config.disabledProviders.includes(providerId)) {
+    return { providerId, label, ok: false, resultCount: 0, latencyMs: latency(), via: [], error: `${label} is turned off in Web Search settings. Turn it on to test it.`, keyConfigured: false };
+  }
+  const keyConfigured = info.kind === "keyless" || resolveApiKey(ctx.config, providerId, ctx.getEnv) !== "";
+  if (info.kind === "keyed" && !keyConfigured) {
+    return { providerId, label, ok: false, resultCount: 0, latencyMs: latency(), via: [], error: `${label} has no API key configured. Add one in Web Search settings.`, keyConfigured: false };
+  }
+  const testCtx: SearchContext = { ...ctx, config: { ...ctx.config, timeoutMs: 40000 } };
+  try {
+    const outcome = await searchWeb({ query, maxResults: 1, provider: providerId }, testCtx);
+    if (outcome.results.length === 0) {
+      const detail = Object.entries(outcome.errors).map(([engine, message]) => `${engine}: ${message}`).join("; ");
+      const status = /HTTP (\d+)/.exec(detail)?.[1];
+      if (status) return { providerId, label, ok: false, resultCount: 0, latencyMs: latency(), via: outcome.via, error: explainKeyError(label, Number(status), ""), keyConfigured };
+      return { providerId, label, ok: false, resultCount: 0, latencyMs: latency(), via: outcome.via, error: detail ? `${label} test returned no results. ${detail}` : `${label} test returned no results.`, keyConfigured };
+    }
+    return { providerId, label, ok: true, resultCount: outcome.results.length, latencyMs: latency(), via: outcome.via, keyConfigured };
+  } catch (error) {
+    return { providerId, label, ok: false, resultCount: 0, latencyMs: latency(), via: [], error: error instanceof Error ? error.message : String(error), keyConfigured };
+  }
 }
 
 export async function renderWebSearch(options: SearchOptions, ctx: SearchContext): Promise<string> {

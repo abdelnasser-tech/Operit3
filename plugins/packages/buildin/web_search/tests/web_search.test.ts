@@ -7,6 +7,7 @@ import {
   buildSearchChain,
   clearSearchCache,
   deepSearch,
+  explainKeyError,
   parseBingHtml,
   parseBraveHtml,
   parseDuckDuckGoHtml,
@@ -15,13 +16,18 @@ import {
   renderSearchResults,
   renderWebSearch,
   searchWeb,
+  testSearchProvider,
   webFetch,
   type WebSearchResult,
 } from "../src/search.js";
 import {
   defaultWebSearchConfig,
   loadWebSearchConfig,
+  maskApiKey,
   normalizeWebSearchConfig,
+  parseFreshness,
+  parseSafeSearchLevel,
+  providerReadiness,
   resolveApiKey,
   saveWebSearchConfig,
 } from "../src/config.js";
@@ -288,4 +294,175 @@ test("web_fetch returns page text and visit key", async () => {
   assert.match(text, /Hello page content/);
   assert.match(text, /visit-123/);
   assert.match(await webFetch("ftp://example.com", ctx), /needs an http/);
+});
+
+/* --- Dec 10, 2026: safe search save bug, key test, save status, Harness nuances --- */
+
+test("safe search parses case-insensitively: 'Off' saves as off, not moderate", () => {
+  assert.equal(parseSafeSearchLevel("Off"), "off");
+  assert.equal(parseSafeSearchLevel("OFF"), "off");
+  assert.equal(parseSafeSearchLevel(" off "), "off");
+  assert.equal(parseSafeSearchLevel("Strict"), "strict");
+  assert.equal(parseSafeSearchLevel("Moderate"), "moderate");
+  assert.equal(parseSafeSearchLevel("nonsense"), "moderate");
+  assert.equal(parseSafeSearchLevel(undefined), "moderate");
+  // The exact bug: normalize used to coerce "Off" to "moderate".
+  assert.equal(normalizeWebSearchConfig({ safeSearch: "Off" as never }).safeSearch, "off");
+  assert.equal(normalizeWebSearchConfig({ safeSearch: "STRICT" as never }).safeSearch, "strict");
+});
+
+test("freshness parses case-insensitively, invalid values become empty", () => {
+  assert.equal(parseFreshness("Day"), "day");
+  assert.equal(parseFreshness("WEEK"), "week");
+  assert.equal(parseFreshness("Month"), "month");
+  assert.equal(parseFreshness("Year"), "year");
+  assert.equal(parseFreshness("nope"), "");
+  assert.equal(normalizeWebSearchConfig({ freshness: "Day" as never }).freshness, "day");
+});
+
+test("every field survives a save/load round-trip, including safe search off and disabled providers", async () => {
+  const dir = tempDir();
+  const deps = makeFileDeps(dir);
+  const config = defaultWebSearchConfig();
+  config.provider = "brave_api";
+  config.keys.brave_api = "fake-brave-key-for-test-only";
+  config.keys.tavily = "fake-tavily-key-for-test-only";
+  config.maxResults = 25;
+  config.timeoutMs = 30000;
+  config.safeSearch = "off";
+  config.region = "us";
+  config.language = "en";
+  config.freshness = "week";
+  config.fallbackOrder = ["google", "google", "duckduckgo", "not-a-provider"];
+  config.disabledProviders = ["serper", "serper"];
+  config.cacheEnabled = false;
+  config.cacheTtlMs = 300000;
+  config.deepResearchEnabled = false;
+  config.includeRawContent = true;
+  await saveWebSearchConfig(deps, config);
+  const loaded = await loadWebSearchConfig(deps);
+  assert.equal(loaded.provider, "brave_api");
+  assert.equal(loaded.keys.brave_api, "fake-brave-key-for-test-only");
+  assert.equal(loaded.keys.tavily, "fake-tavily-key-for-test-only");
+  assert.equal(loaded.maxResults, 25);
+  assert.equal(loaded.timeoutMs, 30000);
+  assert.equal(loaded.safeSearch, "off");
+  assert.equal(loaded.region, "us");
+  assert.equal(loaded.language, "en");
+  assert.equal(loaded.freshness, "week");
+  assert.deepEqual(loaded.fallbackOrder, ["google", "duckduckgo"]);
+  assert.deepEqual(loaded.disabledProviders, ["serper"]);
+  assert.equal(loaded.cacheEnabled, false);
+  assert.equal(loaded.cacheTtlMs, 300000);
+  assert.equal(loaded.deepResearchEnabled, false);
+  assert.equal(loaded.includeRawContent, true);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("disabled providers never enter any search chain", () => {
+  const config = defaultWebSearchConfig();
+  config.keys.tavily = "fake-key";
+  config.keys.brave_api = "fake-key";
+  config.disabledProviders = ["tavily"];
+  const chain = buildSearchChain(config, () => undefined);
+  assert.ok(!chain.includes("tavily"));
+  assert.ok(chain.includes("brave_api"));
+  // An explicitly requested disabled provider falls back to the fallback order.
+  const explicit = buildSearchChain(config, () => undefined, "tavily");
+  assert.ok(!explicit.includes("tavily"));
+});
+
+test("readiness matches Harness: off, free, keys, shared, needs key", () => {
+  const config = defaultWebSearchConfig();
+  config.keys.tavily = "fake-key";
+  config.disabledProviders = ["serper"];
+  assert.equal(providerReadiness(config, "tavily", () => undefined), "keys");
+  assert.equal(providerReadiness(config, "serper", () => undefined), "off");
+  assert.equal(providerReadiness(config, "duckduckgo", () => undefined), "free");
+  assert.equal(providerReadiness(config, "marginalia", () => undefined), "shared");
+  assert.equal(providerReadiness(config, "exa", () => undefined), "needs_key");
+});
+
+test("key test succeeds with one real result and never shows the key", async () => {
+  clearSearchCache();
+  const { ctx, runtime } = fakeContext({ keys: { tavily: "fake-tavily-key" } });
+  runtime.onHttpUrl("api.tavily.com/search", TAVILY_BODY);
+  const result = await testSearchProvider("tavily", ctx);
+  assert.equal(result.ok, true);
+  assert.equal(result.resultCount, 1);
+  assert.equal(result.keyConfigured, true);
+  assert.ok(!JSON.stringify(result).includes("fake-tavily-key"));
+});
+
+test("key test fails fast with no key, and for a turned-off provider", async () => {
+  clearSearchCache();
+  const { ctx } = fakeContext({});
+  const noKey = await testSearchProvider("tavily", ctx);
+  assert.equal(noKey.ok, false);
+  assert.match(noKey.error ?? "", /no API key/);
+  const { ctx: ctx2 } = fakeContext({ disabledProviders: ["tavily"], keys: { tavily: "fake-key" } });
+  const off = await testSearchProvider("tavily", ctx2);
+  assert.equal(off.ok, false);
+  assert.match(off.error ?? "", /turned off/);
+});
+
+test("key test explains a rejected key and a rate limit in plain language", async () => {
+  clearSearchCache();
+  const { ctx, runtime } = fakeContext({ keys: { tavily: "fake-bad-key" } });
+  runtime.onHttpUrl("api.tavily.com/search", JSON.stringify({ error: "invalid key" }), 401);
+  const result = await testSearchProvider("tavily", ctx);
+  assert.equal(result.ok, false);
+  assert.match(result.error ?? "", /rejected this key/);
+  assert.ok(!JSON.stringify(result).includes("fake-bad-key"));
+
+  assert.match(explainKeyError("Tavily", 401, '{"message":"invalid api key"}'), /rejected this key.*invalid api key/);
+  assert.match(explainKeyError("Tavily", 429, "{}", "120"), /rate limiting.*120 seconds/);
+  assert.match(explainKeyError("Tavily", 402, '{"error":"out of credits"}'), /no credits left/);
+  assert.match(explainKeyError("Tavily", 500, '{"detail":"boom"}'), /HTTP 500: boom/);
+});
+
+test("keyless test runs a real search, no key needed", async () => {
+  clearSearchCache();
+  const { ctx, runtime } = fakeContext({ provider: "duckduckgo" });
+  runtime.onHttpUrl("html.duckduckgo.com", DDG_HTML);
+  const result = await testSearchProvider("duckduckgo", ctx);
+  assert.equal(result.ok, true);
+  assert.equal(result.resultCount, 1);
+});
+
+test("changing safe search does not return the old cached results", async () => {
+  clearSearchCache();
+  const { ctx, runtime } = fakeContext({ provider: "duckduckgo", safeSearch: "moderate" });
+  runtime.onHttpUrl("html.duckduckgo.com", DDG_HTML);
+  const first = await searchWeb({ query: "cache safe search" }, ctx);
+  assert.equal(first.results.length, 2);
+  assert.equal(runtime.requests.filter((r) => r.url.includes("duckduckgo")).length, 1);
+  const ctx2 = fakeContext({ provider: "duckduckgo", safeSearch: "off" }, runtime).ctx;
+  const second = await searchWeb({ query: "cache safe search" }, ctx2);
+  assert.equal(second.results.length, 2);
+  const ddgRequests = runtime.requests.filter((r) => r.url.includes("duckduckgo"));
+  assert.equal(ddgRequests.length, 2);
+  assert.ok(ddgRequests[1].url.includes("kp=-2"));
+});
+
+test("Tavily gets a time_range for freshness, Google defaults to en/us (Operit 1)", async () => {
+  clearSearchCache();
+  const { ctx, runtime } = fakeContext({ freshness: "week", keys: { tavily: "fake-key" } });
+  let tavilyBody = "";
+  runtime.onHttp((r) => r.url.includes("api.tavily.com"), (r) => { tavilyBody = r.body ?? ""; return { status: 200, body: TAVILY_BODY, ok: true }; });
+  await searchWeb({ query: "freshness check", provider: "tavily" }, ctx);
+  assert.match(tavilyBody, /"time_range":"week"/);
+
+  clearSearchCache();
+  const { ctx: ctx2, runtime: runtime2 } = fakeContext({ provider: "google" });
+  runtime2.onHttpUrl("google.com/search", GOOGLE_HTML);
+  await searchWeb({ query: "google defaults" }, ctx2);
+  assert.ok(runtime2.requests[0].url.includes("hl=en"));
+  assert.ok(runtime2.requests[0].url.includes("gl=us"));
+});
+
+test("maskApiKey never reveals more than the last four characters", () => {
+  assert.equal(maskApiKey(""), "(none)");
+  assert.equal(maskApiKey("fake-tavily-key-for-test"), "…test");
+  assert.ok(!maskApiKey("fake-tavily-key-for-test").includes("fake"));
 });

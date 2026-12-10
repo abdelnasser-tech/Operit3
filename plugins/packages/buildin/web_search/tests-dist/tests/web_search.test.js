@@ -241,3 +241,159 @@ const SERPER_BODY = JSON.stringify({
     strict_1.default.match(text, /visit-123/);
     strict_1.default.match(await (0, search_js_1.webFetch)("ftp://example.com", ctx), /needs an http/);
 });
+/* --- Dec 10, 2026: safe search save bug, key test, save status, Harness nuances --- */
+(0, node_test_1.test)("safe search parses case-insensitively: 'Off' saves as off, not moderate", () => {
+    strict_1.default.equal((0, config_js_1.parseSafeSearchLevel)("Off"), "off");
+    strict_1.default.equal((0, config_js_1.parseSafeSearchLevel)("OFF"), "off");
+    strict_1.default.equal((0, config_js_1.parseSafeSearchLevel)(" off "), "off");
+    strict_1.default.equal((0, config_js_1.parseSafeSearchLevel)("Strict"), "strict");
+    strict_1.default.equal((0, config_js_1.parseSafeSearchLevel)("Moderate"), "moderate");
+    strict_1.default.equal((0, config_js_1.parseSafeSearchLevel)("nonsense"), "moderate");
+    strict_1.default.equal((0, config_js_1.parseSafeSearchLevel)(undefined), "moderate");
+    // The exact bug: normalize used to coerce "Off" to "moderate".
+    strict_1.default.equal((0, config_js_1.normalizeWebSearchConfig)({ safeSearch: "Off" }).safeSearch, "off");
+    strict_1.default.equal((0, config_js_1.normalizeWebSearchConfig)({ safeSearch: "STRICT" }).safeSearch, "strict");
+});
+(0, node_test_1.test)("freshness parses case-insensitively, invalid values become empty", () => {
+    strict_1.default.equal((0, config_js_1.parseFreshness)("Day"), "day");
+    strict_1.default.equal((0, config_js_1.parseFreshness)("WEEK"), "week");
+    strict_1.default.equal((0, config_js_1.parseFreshness)("Month"), "month");
+    strict_1.default.equal((0, config_js_1.parseFreshness)("Year"), "year");
+    strict_1.default.equal((0, config_js_1.parseFreshness)("nope"), "");
+    strict_1.default.equal((0, config_js_1.normalizeWebSearchConfig)({ freshness: "Day" }).freshness, "day");
+});
+(0, node_test_1.test)("every field survives a save/load round-trip, including safe search off and disabled providers", async () => {
+    const dir = (0, fake_runtime_js_1.tempDir)();
+    const deps = (0, fake_runtime_js_1.makeFileDeps)(dir);
+    const config = (0, config_js_1.defaultWebSearchConfig)();
+    config.provider = "brave_api";
+    config.keys.brave_api = "fake-brave-key-for-test-only";
+    config.keys.tavily = "fake-tavily-key-for-test-only";
+    config.maxResults = 25;
+    config.timeoutMs = 30000;
+    config.safeSearch = "off";
+    config.region = "us";
+    config.language = "en";
+    config.freshness = "week";
+    config.fallbackOrder = ["google", "google", "duckduckgo", "not-a-provider"];
+    config.disabledProviders = ["serper", "serper"];
+    config.cacheEnabled = false;
+    config.cacheTtlMs = 300000;
+    config.deepResearchEnabled = false;
+    config.includeRawContent = true;
+    await (0, config_js_1.saveWebSearchConfig)(deps, config);
+    const loaded = await (0, config_js_1.loadWebSearchConfig)(deps);
+    strict_1.default.equal(loaded.provider, "brave_api");
+    strict_1.default.equal(loaded.keys.brave_api, "fake-brave-key-for-test-only");
+    strict_1.default.equal(loaded.keys.tavily, "fake-tavily-key-for-test-only");
+    strict_1.default.equal(loaded.maxResults, 25);
+    strict_1.default.equal(loaded.timeoutMs, 30000);
+    strict_1.default.equal(loaded.safeSearch, "off");
+    strict_1.default.equal(loaded.region, "us");
+    strict_1.default.equal(loaded.language, "en");
+    strict_1.default.equal(loaded.freshness, "week");
+    strict_1.default.deepEqual(loaded.fallbackOrder, ["google", "duckduckgo"]);
+    strict_1.default.deepEqual(loaded.disabledProviders, ["serper"]);
+    strict_1.default.equal(loaded.cacheEnabled, false);
+    strict_1.default.equal(loaded.cacheTtlMs, 300000);
+    strict_1.default.equal(loaded.deepResearchEnabled, false);
+    strict_1.default.equal(loaded.includeRawContent, true);
+    node_fs_1.default.rmSync(dir, { recursive: true, force: true });
+});
+(0, node_test_1.test)("disabled providers never enter any search chain", () => {
+    const config = (0, config_js_1.defaultWebSearchConfig)();
+    config.keys.tavily = "fake-key";
+    config.keys.brave_api = "fake-key";
+    config.disabledProviders = ["tavily"];
+    const chain = (0, search_js_1.buildSearchChain)(config, () => undefined);
+    strict_1.default.ok(!chain.includes("tavily"));
+    strict_1.default.ok(chain.includes("brave_api"));
+    // An explicitly requested disabled provider falls back to the fallback order.
+    const explicit = (0, search_js_1.buildSearchChain)(config, () => undefined, "tavily");
+    strict_1.default.ok(!explicit.includes("tavily"));
+});
+(0, node_test_1.test)("readiness matches Harness: off, free, keys, shared, needs key", () => {
+    const config = (0, config_js_1.defaultWebSearchConfig)();
+    config.keys.tavily = "fake-key";
+    config.disabledProviders = ["serper"];
+    strict_1.default.equal((0, config_js_1.providerReadiness)(config, "tavily", () => undefined), "keys");
+    strict_1.default.equal((0, config_js_1.providerReadiness)(config, "serper", () => undefined), "off");
+    strict_1.default.equal((0, config_js_1.providerReadiness)(config, "duckduckgo", () => undefined), "free");
+    strict_1.default.equal((0, config_js_1.providerReadiness)(config, "marginalia", () => undefined), "shared");
+    strict_1.default.equal((0, config_js_1.providerReadiness)(config, "exa", () => undefined), "needs_key");
+});
+(0, node_test_1.test)("key test succeeds with one real result and never shows the key", async () => {
+    (0, search_js_1.clearSearchCache)();
+    const { ctx, runtime } = (0, fake_runtime_js_1.fakeContext)({ keys: { tavily: "fake-tavily-key" } });
+    runtime.onHttpUrl("api.tavily.com/search", TAVILY_BODY);
+    const result = await (0, search_js_1.testSearchProvider)("tavily", ctx);
+    strict_1.default.equal(result.ok, true);
+    strict_1.default.equal(result.resultCount, 1);
+    strict_1.default.equal(result.keyConfigured, true);
+    strict_1.default.ok(!JSON.stringify(result).includes("fake-tavily-key"));
+});
+(0, node_test_1.test)("key test fails fast with no key, and for a turned-off provider", async () => {
+    (0, search_js_1.clearSearchCache)();
+    const { ctx } = (0, fake_runtime_js_1.fakeContext)({});
+    const noKey = await (0, search_js_1.testSearchProvider)("tavily", ctx);
+    strict_1.default.equal(noKey.ok, false);
+    strict_1.default.match(noKey.error ?? "", /no API key/);
+    const { ctx: ctx2 } = (0, fake_runtime_js_1.fakeContext)({ disabledProviders: ["tavily"], keys: { tavily: "fake-key" } });
+    const off = await (0, search_js_1.testSearchProvider)("tavily", ctx2);
+    strict_1.default.equal(off.ok, false);
+    strict_1.default.match(off.error ?? "", /turned off/);
+});
+(0, node_test_1.test)("key test explains a rejected key and a rate limit in plain language", async () => {
+    (0, search_js_1.clearSearchCache)();
+    const { ctx, runtime } = (0, fake_runtime_js_1.fakeContext)({ keys: { tavily: "fake-bad-key" } });
+    runtime.onHttpUrl("api.tavily.com/search", JSON.stringify({ error: "invalid key" }), 401);
+    const result = await (0, search_js_1.testSearchProvider)("tavily", ctx);
+    strict_1.default.equal(result.ok, false);
+    strict_1.default.match(result.error ?? "", /rejected this key/);
+    strict_1.default.ok(!JSON.stringify(result).includes("fake-bad-key"));
+    strict_1.default.match((0, search_js_1.explainKeyError)("Tavily", 401, '{"message":"invalid api key"}'), /rejected this key.*invalid api key/);
+    strict_1.default.match((0, search_js_1.explainKeyError)("Tavily", 429, "{}", "120"), /rate limiting.*120 seconds/);
+    strict_1.default.match((0, search_js_1.explainKeyError)("Tavily", 402, '{"error":"out of credits"}'), /no credits left/);
+    strict_1.default.match((0, search_js_1.explainKeyError)("Tavily", 500, '{"detail":"boom"}'), /HTTP 500: boom/);
+});
+(0, node_test_1.test)("keyless test runs a real search, no key needed", async () => {
+    (0, search_js_1.clearSearchCache)();
+    const { ctx, runtime } = (0, fake_runtime_js_1.fakeContext)({ provider: "duckduckgo" });
+    runtime.onHttpUrl("html.duckduckgo.com", DDG_HTML);
+    const result = await (0, search_js_1.testSearchProvider)("duckduckgo", ctx);
+    strict_1.default.equal(result.ok, true);
+    strict_1.default.equal(result.resultCount, 1);
+});
+(0, node_test_1.test)("changing safe search does not return the old cached results", async () => {
+    (0, search_js_1.clearSearchCache)();
+    const { ctx, runtime } = (0, fake_runtime_js_1.fakeContext)({ provider: "duckduckgo", safeSearch: "moderate" });
+    runtime.onHttpUrl("html.duckduckgo.com", DDG_HTML);
+    const first = await (0, search_js_1.searchWeb)({ query: "cache safe search" }, ctx);
+    strict_1.default.equal(first.results.length, 2);
+    strict_1.default.equal(runtime.requests.filter((r) => r.url.includes("duckduckgo")).length, 1);
+    const ctx2 = (0, fake_runtime_js_1.fakeContext)({ provider: "duckduckgo", safeSearch: "off" }, runtime).ctx;
+    const second = await (0, search_js_1.searchWeb)({ query: "cache safe search" }, ctx2);
+    strict_1.default.equal(second.results.length, 2);
+    const ddgRequests = runtime.requests.filter((r) => r.url.includes("duckduckgo"));
+    strict_1.default.equal(ddgRequests.length, 2);
+    strict_1.default.ok(ddgRequests[1].url.includes("kp=-2"));
+});
+(0, node_test_1.test)("Tavily gets a time_range for freshness, Google defaults to en/us (Operit 1)", async () => {
+    (0, search_js_1.clearSearchCache)();
+    const { ctx, runtime } = (0, fake_runtime_js_1.fakeContext)({ freshness: "week", keys: { tavily: "fake-key" } });
+    let tavilyBody = "";
+    runtime.onHttp((r) => r.url.includes("api.tavily.com"), (r) => { tavilyBody = r.body ?? ""; return { status: 200, body: TAVILY_BODY, ok: true }; });
+    await (0, search_js_1.searchWeb)({ query: "freshness check", provider: "tavily" }, ctx);
+    strict_1.default.match(tavilyBody, /"time_range":"week"/);
+    (0, search_js_1.clearSearchCache)();
+    const { ctx: ctx2, runtime: runtime2 } = (0, fake_runtime_js_1.fakeContext)({ provider: "google" });
+    runtime2.onHttpUrl("google.com/search", GOOGLE_HTML);
+    await (0, search_js_1.searchWeb)({ query: "google defaults" }, ctx2);
+    strict_1.default.ok(runtime2.requests[0].url.includes("hl=en"));
+    strict_1.default.ok(runtime2.requests[0].url.includes("gl=us"));
+});
+(0, node_test_1.test)("maskApiKey never reveals more than the last four characters", () => {
+    strict_1.default.equal((0, config_js_1.maskApiKey)(""), "(none)");
+    strict_1.default.equal((0, config_js_1.maskApiKey)("fake-tavily-key-for-test"), "…test");
+    strict_1.default.ok(!(0, config_js_1.maskApiKey)("fake-tavily-key-for-test").includes("fake"));
+});

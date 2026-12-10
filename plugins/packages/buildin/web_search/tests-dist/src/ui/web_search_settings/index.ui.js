@@ -1,7 +1,16 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.default = Settings;
-/** Web Search settings: every option, no hidden defaults. Keys are stored locally, never logged. */
+const config_1 = require("../../config");
+/** Readiness text, Harness WebSearchSettings: off / free / keys / shared / needs key. */
+const READINESS_LABEL = {
+    off: "Off",
+    free: "Free, no key needed",
+    keys: "Key set",
+    shared: "Shared key",
+    needs_key: "Needs a key",
+};
+/** Web Search settings: every option, no hidden defaults. Keys are stored locally, never logged, never shown in a test result. */
 function Settings(ctx) {
     const { UI, Modifier: M } = ctx;
     const colors = ctx.MaterialTheme.colorScheme;
@@ -9,26 +18,36 @@ function Settings(ctx) {
     const [provider, setProvider] = ctx.useState("provider", "auto");
     const [showProviderPicker, setShowProviderPicker] = ctx.useState("show-provider-picker", false);
     const [keys, setKeys] = ctx.useState("keys", {});
+    const [disabled, setDisabled] = ctx.useState("disabled-providers", []);
     const [maxResults, setMaxResults] = ctx.useState("max-results", "10");
     const [timeoutSeconds, setTimeoutSeconds] = ctx.useState("timeout-seconds", "10");
     const [safeSearch, setSafeSearch] = ctx.useState("safe-search", "moderate");
+    const [showSafeSearchPicker, setShowSafeSearchPicker] = ctx.useState("show-safe-search-picker", false);
     const [region, setRegion] = ctx.useState("region", "");
     const [language, setLanguage] = ctx.useState("language", "");
     const [freshness, setFreshness] = ctx.useState("freshness", "");
+    const [showFreshnessPicker, setShowFreshnessPicker] = ctx.useState("show-freshness-picker", false);
     const [fallbackOrder, setFallbackOrder] = ctx.useState("fallback-order", "duckduckgo, bing, brave, google");
     const [cacheEnabled, setCacheEnabled] = ctx.useState("cache-enabled", true);
     const [cacheTtlMinutes, setCacheTtlMinutes] = ctx.useState("cache-ttl-minutes", "10");
     const [deepResearchEnabled, setDeepResearchEnabled] = ctx.useState("deep-research-enabled", true);
     const [includeRawContent, setIncludeRawContent] = ctx.useState("include-raw-content", false);
     const [activeAction, setActiveAction] = ctx.useState("active-action", null);
+    const [testingProvider, setTestingProvider] = ctx.useState("testing-provider", null);
+    const [testResults, setTestResults] = ctx.useState("test-results", {});
+    const [saveStatus, setSaveStatus] = ctx.useState("save-status", null);
     const [notice, setNotice] = ctx.useState("notice", "");
     const [requestError, setRequestError] = ctx.useState("request-error", "");
     const busy = activeAction !== null;
     function applyConfig(config) {
         setProvider(config.provider);
         setKeys(config.keys);
+        setDisabled(config.disabledProviders ?? []);
         setMaxResults(String(config.maxResults));
         setTimeoutSeconds(String(Math.round(config.timeoutMs / 1000)));
+        // The value is always a lowercase id here: the picker only ever
+        // writes one of the three ids, so "Off" can never be typed in and
+        // silently coerced back to "moderate" again.
         setSafeSearch(config.safeSearch);
         setRegion(config.region);
         setLanguage(config.language);
@@ -39,48 +58,64 @@ function Settings(ctx) {
         setDeepResearchEnabled(config.deepResearchEnabled);
         setIncludeRawContent(config.includeRawContent);
     }
-    async function request(action) {
+    /** The full draft from the form, used by both Save and Test so a key can be tested before it is saved. */
+    function buildDraft() {
+        const parsedMax = parseInt(maxResults, 10);
+        const parsedTimeout = parseInt(timeoutSeconds, 10);
+        const parsedTtl = parseInt(cacheTtlMinutes, 10);
+        return {
+            provider,
+            keys,
+            disabledProviders: disabled,
+            maxResults: isNaN(parsedMax) ? 10 : parsedMax,
+            timeoutMs: (isNaN(parsedTimeout) ? 10 : parsedTimeout) * 1000,
+            safeSearch,
+            region: region.trim(),
+            language: language.trim(),
+            freshness,
+            fallbackOrder: fallbackOrder.split(",").map((item) => item.trim().toLowerCase()).filter(Boolean),
+            cacheEnabled,
+            cacheTtlMs: (isNaN(parsedTtl) ? 10 : parsedTtl) * 60000,
+            deepResearchEnabled,
+            includeRawContent,
+        };
+    }
+    async function request(action, testProvider) {
         if (busy)
             return;
         setActiveAction(action);
+        if (action === "test" && testProvider)
+            setTestingProvider(testProvider);
         setNotice("");
         setRequestError("");
         try {
             const payload = { action };
-            if (action === "save") {
-                const parsedMax = parseInt(maxResults, 10);
-                const parsedTimeout = parseInt(timeoutSeconds, 10);
-                const parsedTtl = parseInt(cacheTtlMinutes, 10);
-                payload.config = {
-                    provider,
-                    keys,
-                    maxResults: isNaN(parsedMax) ? 10 : parsedMax,
-                    timeoutMs: (isNaN(parsedTimeout) ? 10 : parsedTimeout) * 1000,
-                    safeSearch: (safeSearch === "off" || safeSearch === "strict" ? safeSearch : "moderate"),
-                    region: region.trim(),
-                    language: language.trim(),
-                    freshness: (freshness === "day" || freshness === "week" || freshness === "month" || freshness === "year" ? freshness : ""),
-                    fallbackOrder: fallbackOrder.split(",").map((item) => item.trim()).filter(Boolean),
-                    cacheEnabled,
-                    cacheTtlMs: (isNaN(parsedTtl) ? 10 : parsedTtl) * 60000,
-                    deepResearchEnabled,
-                    includeRawContent,
-                };
-            }
+            if (action === "save" || action === "test")
+                payload.config = buildDraft();
+            if (action === "test")
+                payload.provider = testProvider;
             const result = await ToolPkg.ipc.call("web_search.settings", payload, { targetRuntime: "main" });
             setSnapshot(result);
             if (action === "read")
                 applyConfig(result.config);
             if (action === "save") {
                 applyConfig(result.config);
-                setNotice("Web search settings saved.");
+                setSaveStatus(result.saveStatus ?? { saved: true, message: "Web search settings saved.", keyWarnings: [] });
+                setNotice(result.saveStatus?.message ?? "Web search settings saved.");
+            }
+            if (action === "test" && result.test) {
+                setTestResults({ ...testResults, [result.test.providerId]: result.test });
             }
         }
         catch (error) {
-            setRequestError(error instanceof Error ? error.message : String(error));
+            const message = error instanceof Error ? error.message : String(error);
+            setRequestError(message);
+            if (action === "save")
+                setSaveStatus({ saved: false, message: `Save failed: ${message}`, keyWarnings: [] });
         }
         finally {
             setActiveAction(null);
+            setTestingProvider(null);
         }
     }
     function load() {
@@ -109,6 +144,31 @@ function Settings(ctx) {
             UI.Switch({ checked, onCheckedChange: onChange }),
         ]);
     }
+    /** A picker row, same pattern as the provider picker above it. */
+    function pickerRow(currentLabel, expanded, onToggle, onDismiss, options, onPick) {
+        return UI.Column({ spacing: 0 }, [
+            UI.Box({
+                modifier: M.fillMaxWidth().clickable(onToggle).padding({ horizontal: 16, vertical: 12 }),
+            }, UI.Row({ fillMaxWidth: true, verticalAlignment: "center" }, [
+                UI.Column({ weight: 1, spacing: 2 }, [
+                    UI.Text({ text: currentLabel, style: "bodyMedium", color: colors.onSurface }),
+                ]),
+                UI.Icon({ name: expanded ? "arrowDropUp" : "arrowDropDown", tint: colors.onSurfaceVariant, size: 20 }),
+            ])),
+            UI.DropdownMenu({
+                expanded,
+                onDismissRequest: onDismiss,
+            }, options.map((option) => UI.Box({
+                modifier: M.fillMaxWidth().clickable(() => { onPick(option.id); onDismiss(); }).padding({ horizontal: 16, vertical: 12 }),
+            }, UI.Text({ text: option.label, style: "bodyMedium", color: colors.onSurface })))),
+        ]);
+    }
+    function testResultLine(result) {
+        const text = result.ok
+            ? `${result.label} works: ${result.resultCount} result${result.resultCount === 1 ? "" : "s"} in ${result.latencyMs} ms (via ${result.via.join(", ") || result.providerId}).`
+            : `${result.label} failed: ${result.error ?? "Key check failed."}`;
+        return UI.Text({ text, style: "bodySmall", color: result.ok ? colors.primary : colors.error });
+    }
     const content = [];
     content.push(UI.Text({ text: "Web Search", style: "headlineSmall", color: colors.onSurface }));
     content.push(UI.Text({
@@ -119,57 +179,90 @@ function Settings(ctx) {
         content.push(UI.Text({ text: "Loading settings…", style: "bodyMedium", color: colors.onSurfaceVariant }));
     }
     else {
+        // Harness overview: how many providers search can use right now, and which ones.
+        const ready = snapshot.providers.filter((p) => {
+            const r = snapshot.readiness[p.id];
+            return r === "free" || r === "keys" || r === "shared";
+        });
+        content.push(section([
+            UI.Text({ text: ready.length === 0 ? "No search providers ready" : `${ready.length} search provider${ready.length === 1 ? "" : "s"} ready`, style: "titleMedium", color: colors.onSurface }),
+            UI.Text({ text: ready.length === 0 ? "Turn a provider on below, or add an API key, to enable web search." : ready.map((p) => p.label).join(", "), style: "bodySmall", color: colors.onSurfaceVariant }),
+            UI.Text({ text: "Auto tries every ready keyed provider first, in Harness order, then the fallback order below.", style: "bodySmall", color: colors.onSurfaceVariant }),
+        ]));
         const providerOptions = [{ id: "auto", label: "Auto (keyed providers first, then fallback order)" },
             ...snapshot.providers.map((p) => ({ id: p.id, label: `${p.label}${p.kind === "keyed" ? " (needs API key)" : " (no key needed)"}` }))];
         const currentProviderLabel = providerOptions.find((o) => o.id === provider)?.label ?? provider;
         content.push(section([
             fieldLabel("Default provider", "Auto tries every configured keyed provider first, then the fallback order below."),
-            UI.Box({
-                modifier: M.fillMaxWidth().clickable(() => setShowProviderPicker(true)).padding({ horizontal: 16, vertical: 12 }),
-            }, UI.Row({ fillMaxWidth: true, verticalAlignment: "center" }, [
-                UI.Column({ weight: 1, spacing: 2 }, [
-                    UI.Text({ text: currentProviderLabel, style: "bodyMedium", color: colors.onSurface }),
-                ]),
-                UI.Icon({ name: showProviderPicker ? "arrowDropUp" : "arrowDropDown", tint: colors.onSurfaceVariant, size: 20 }),
-            ])),
-            UI.DropdownMenu({
-                expanded: showProviderPicker,
-                onDismissRequest: () => setShowProviderPicker(false),
-            }, providerOptions.map((option) => UI.Box({
-                modifier: M.fillMaxWidth().clickable(() => { setProvider(option.id); setShowProviderPicker(false); }).padding({ horizontal: 16, vertical: 12 }),
-            }, UI.Text({ text: option.label, style: "bodyMedium", color: colors.onSurface })))),
+            pickerRow(currentProviderLabel, showProviderPicker, () => setShowProviderPicker(true), () => setShowProviderPicker(false), providerOptions, (id) => setProvider(id)),
         ]));
-        content.push(section([
-            fieldLabel("API keys", "One key per provider. Leave blank to use the keyless engines. A key can also come from environment variables (TAVILY_API_KEY, BRAVE_API_KEY, SERPER_API_KEY, and the same names for the rest)."),
-            ...snapshot.providers.filter((p) => p.kind === "keyed").map((p) => UI.Column({ spacing: 4 }, [
-                UI.Text({ text: `${p.label} key`, style: "titleSmall", color: colors.onSurface }),
-                UI.Text({ text: `${p.strength} Sign up: ${p.keyUrl}`, style: "bodySmall", color: colors.onSurfaceVariant }),
-                UI.TextField({
-                    value: keys[p.id] ?? "",
-                    onValueChange: (value) => setKeys({ ...keys, [p.id]: value }),
-                    placeholder: p.id === "marginalia" ? "Optional, shared \"public\" key is used when blank" : `Enter ${p.label} API key`,
-                    singleLine: true,
+        // Harness groups: Free (keyless + shared-key), Engines, AI.
+        const groups = [
+            { title: "Free", ids: snapshot.providers.filter((p) => p.group === "free").map((p) => p.id) },
+            { title: "Engines", ids: snapshot.providers.filter((p) => p.group === "engine").map((p) => p.id) },
+            { title: "AI search", ids: snapshot.providers.filter((p) => p.group === "ai").map((p) => p.id) },
+        ];
+        for (const group of groups) {
+            if (group.ids.length === 0)
+                continue;
+            content.push(section([
+                fieldLabel(group.title, group.title === "Free" ? "No key needed. Marginalia also works with the shared \"public\" key." : group.title === "Engines" ? "General web indexes." : "Agent-oriented search APIs."),
+                ...group.ids.map((id) => {
+                    const p = snapshot.providers.find((item) => item.id === id);
+                    if (!p)
+                        return UI.Text({ text: id, style: "bodySmall", color: colors.onSurfaceVariant });
+                    const isOn = !disabled.includes(id);
+                    const readiness = snapshot.readiness[id] ?? "needs_key";
+                    const rows = [
+                        UI.Row({ fillMaxWidth: true, spacing: 12, verticalAlignment: "center" }, [
+                            UI.Column({ weight: 1, spacing: 4 }, [
+                                UI.Text({ text: p.label, style: "titleMedium", color: colors.onSurface }),
+                                UI.Text({ text: `${READINESS_LABEL[readiness] ?? readiness} · ${p.strength}`, style: "bodySmall", color: colors.onSurfaceVariant }),
+                            ]),
+                            UI.Switch({ checked: isOn, onCheckedChange: (value) => setDisabled(value ? disabled.filter((d) => d !== id) : [...disabled, id]) }),
+                        ]),
+                    ];
+                    if (p.kind === "keyed") {
+                        rows.push(UI.TextField({
+                            value: keys[p.id] ?? "",
+                            onValueChange: (value) => setKeys({ ...keys, [p.id]: value }),
+                            placeholder: p.id === "marginalia" ? "Optional, shared \"public\" key is used when blank" : `Enter ${p.label} API key`,
+                            singleLine: true,
+                        }));
+                        rows.push(UI.Text({ text: `Sign up: ${p.keyUrl}`, style: "bodySmall", color: colors.onSurfaceVariant }));
+                        rows.push(UI.OutlinedButton({ enabled: !busy, onClick: () => void request("test", p.id) }, UI.Text({ text: testingProvider === p.id ? "Testing…" : `Test ${p.label} key`, inheritStyle: true })));
+                        const result = testResults[p.id];
+                        if (result)
+                            rows.push(testResultLine(result));
+                    }
+                    else {
+                        rows.push(UI.OutlinedButton({ enabled: !busy, onClick: () => void request("test", p.id) }, UI.Text({ text: testingProvider === p.id ? "Testing…" : `Test ${p.label}`, inheritStyle: true })));
+                        const result = testResults[p.id];
+                        if (result)
+                            rows.push(testResultLine(result));
+                    }
+                    return UI.Column({ spacing: 6 }, rows);
                 }),
-            ])),
-        ]));
+            ]));
+        }
         content.push(section([
-            fieldLabel("Results and timeout", "How many results each search returns, and how long one engine gets before the next one is tried."),
+            fieldLabel("Results and timeout", "How many results each search returns, and how long one engine gets before the next one is tried. Results: 1-50, default 10. Timeout: 1-60 seconds, default 10."),
             UI.TextField({ value: maxResults, onValueChange: setMaxResults, placeholder: "10", singleLine: true, label: "Default results (1-50)" }),
             UI.TextField({ value: timeoutSeconds, onValueChange: setTimeoutSeconds, placeholder: "10", singleLine: true, label: "Timeout per engine (seconds, 1-60)" }),
         ]));
         content.push(section([
-            fieldLabel("Safe search, region, language, freshness", "Safe search: off, moderate, or strict. Region: country code such as us. Language: code such as en. Freshness: empty, day, week, month, or year."),
-            UI.TextField({ value: safeSearch, onValueChange: setSafeSearch, placeholder: "moderate", singleLine: true, label: "Safe search" }),
+            fieldLabel("Safe search, region, language, freshness", "Safe search is a picker now, Off, Moderate, or Strict, so a typed value can never be silently changed on save. Region: country code such as us. Language: code such as en. Freshness: any time, past day, week, month, or year."),
+            pickerRow(config_1.SAFE_SEARCH_LABELS[safeSearch], showSafeSearchPicker, () => setShowSafeSearchPicker(true), () => setShowSafeSearchPicker(false), config_1.SAFE_SEARCH_LEVELS.map((level) => ({ id: level, label: config_1.SAFE_SEARCH_LABELS[level] })), (id) => setSafeSearch(id)),
             UI.TextField({ value: region, onValueChange: setRegion, placeholder: "us", singleLine: true, label: "Region" }),
             UI.TextField({ value: language, onValueChange: setLanguage, placeholder: "en", singleLine: true, label: "Language" }),
-            UI.TextField({ value: freshness, onValueChange: setFreshness, placeholder: "", singleLine: true, label: "Default freshness" }),
+            pickerRow(config_1.FRESHNESS_LABELS[freshness], showFreshnessPicker, () => setShowFreshnessPicker(true), () => setShowFreshnessPicker(false), config_1.FRESHNESS_VALUES.map((value) => ({ id: value, label: config_1.FRESHNESS_LABELS[value] })), (id) => setFreshness(id)),
         ]));
         content.push(section([
-            fieldLabel("Fallback order", "Keyless engines tried in order after the keyed providers. Comma-separated provider ids: duckduckgo, bing, brave, google, baidu, sogou, quark."),
+            fieldLabel("Fallback order", "Keyless engines tried in order after the keyed providers. Comma-separated provider ids: duckduckgo, bing, brave, google, baidu, sogou, quark. Duplicates are removed, unknown ids are dropped."),
             UI.TextField({ value: fallbackOrder, onValueChange: setFallbackOrder, placeholder: "duckduckgo, bing, brave, google", singleLine: true }),
         ]));
         content.push(section([
-            toggleRow("Cache results", "Repeat queries reuse cached results instead of searching again.", cacheEnabled, setCacheEnabled),
+            toggleRow("Cache results", "Repeat queries reuse cached results instead of searching again. The cache key includes safe search, region, language, and include page text, so changing a setting never returns stale results.", cacheEnabled, setCacheEnabled),
             UI.TextField({ value: cacheTtlMinutes, onValueChange: setCacheTtlMinutes, placeholder: "10", singleLine: true, label: "Cache lifetime (minutes)" }),
             UI.Divider({ color: colors.outlineVariant }),
             toggleRow("Deep Research", "Allow deep_search to run multi-query research. When off, deep_search tells the model to use web_search instead.", deepResearchEnabled, setDeepResearchEnabled),
@@ -181,8 +274,15 @@ function Settings(ctx) {
             UI.OutlinedButton({ enabled: !busy, onClick: () => void request("read") }, UI.Text({ text: "Reload", inheritStyle: true })),
         ]));
     }
-    if (notice)
+    if (saveStatus) {
+        content.push(UI.Text({ text: saveStatus.saved ? `Saved: ${saveStatus.message}` : `Not saved: ${saveStatus.message}`, style: "bodySmall", color: saveStatus.saved ? colors.primary : colors.error }));
+        for (const warning of saveStatus.keyWarnings) {
+            content.push(UI.Text({ text: warning, style: "bodySmall", color: colors.error }));
+        }
+    }
+    else if (notice) {
         content.push(UI.Text({ text: notice, style: "bodySmall", color: colors.onSurfaceVariant }));
+    }
     if (requestError) {
         content.push(UI.Text({ text: requestError, style: "bodyMedium", color: colors.error }));
         content.push(UI.OutlinedButton({ onClick: () => void request("read") }, UI.Text({ text: "Reload", inheritStyle: true })));

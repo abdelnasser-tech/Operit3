@@ -20,17 +20,44 @@
 export type SafeSearchLevel = "off" | "moderate" | "strict";
 export type Freshness = "" | "day" | "week" | "month" | "year";
 
+export const SAFE_SEARCH_LEVELS: SafeSearchLevel[] = ["off", "moderate", "strict"];
+export const SAFE_SEARCH_LABELS: Record<SafeSearchLevel, string> = { off: "Off", moderate: "Moderate", strict: "Strict" };
+export const FRESHNESS_VALUES: Freshness[] = ["", "day", "week", "month", "year"];
+export const FRESHNESS_LABELS: Record<Freshness, string> = { "": "Any time", day: "Past day", week: "Past week", month: "Past month", year: "Past year" };
+
+/**
+ * Case-insensitive parsing, with trim. This is the save bug the user hit
+ * Dec 10, 2026: the settings screen showed "Off" (capital O), and both the
+ * screen's save mapping and normalizeWebSearchConfig only accepted the exact
+ * lowercase "off", so "Off" was silently coerced to "moderate" on save and
+ * the field showed "moderate" again on reload, looking like it never saved.
+ * The same trap applied to freshness ("Day" -> ""). Accept any casing.
+ */
+export function parseSafeSearchLevel(value: unknown): SafeSearchLevel {
+  const clean = typeof value === "string" ? value.trim().toLowerCase() : "";
+  return clean === "off" || clean === "strict" ? clean : "moderate";
+}
+
+export function parseFreshness(value: unknown): Freshness {
+  const clean = typeof value === "string" ? value.trim().toLowerCase() : "";
+  return clean === "day" || clean === "week" || clean === "month" || clean === "year" ? clean : "";
+}
+
 /** One search provider. `kind` decides whether a key is needed. */
 export interface WebSearchProviderInfo {
   id: string;
   label: string;
   kind: "keyed" | "keyless";
+  /** AndroidHarness grouping, shown in Settings: free (keyless / shared-key), engine, or AI. */
+  group: "free" | "engine" | "ai";
   /** Env var names read when no key is stored in settings, in order. */
   keyEnvVars: string[];
   /** Where the user signs up for a key, shown in Settings. */
   keyUrl: string;
   /** What the provider is best for, shown in Settings and to the model. */
   strength: string;
+  /** Harness shared key: used when the user saved no key of their own. Only Marginalia has one ("public"). */
+  sharedKey?: string;
 }
 
 /**
@@ -38,27 +65,28 @@ export interface WebSearchProviderInfo {
  * order for keyed providers (general quality first, shared-key Marginalia
  * last), then the keyless engines. Adding a provider here is the one place
  * its id has to be registered: the tools, the fallback chain and Settings
- * all read this list.
+ * all read this list. Zhipu is Operit 1 only, not Harness, so it sits with
+ * the AI providers just before Marginalia, which must stay last.
  */
 export const WEB_SEARCH_PROVIDERS: WebSearchProviderInfo[] = [
-  { id: "tavily", label: "Tavily", kind: "keyed", keyEnvVars: ["TAVILY_API_KEY"], keyUrl: "https://app.tavily.com/home", strength: "Agent-oriented results with clean page text; best for research and reading sources." },
-  { id: "brave_api", label: "Brave Search API", kind: "keyed", keyEnvVars: ["BRAVE_API_KEY", "BRAVE_SEARCH_API_KEY"], keyUrl: "https://brave.com/search/api/", strength: "Independent web index; solid general results, news and recency filters." },
-  { id: "serper", label: "Serper", kind: "keyed", keyEnvVars: ["SERPER_API_KEY"], keyUrl: "https://serper.dev/api-keys", strength: "Google results; best for exact names, products, local and very popular queries." },
-  { id: "linkup", label: "Linkup", kind: "keyed", keyEnvVars: ["LINKUP_API_KEY"], keyUrl: "https://app.linkup.so/api-keys", strength: "Agent search with page extracts; best for factual questions that need context." },
-  { id: "exa", label: "Exa", kind: "keyed", keyEnvVars: ["EXA_API_KEY"], keyUrl: "https://dashboard.exa.ai/api-keys", strength: "Searches by meaning, not keywords; best for descriptive queries, similar sites, papers, companies and people." },
-  { id: "jina", label: "Jina Search", kind: "keyed", keyEnvVars: ["JINA_API_KEY"], keyUrl: "https://jina.ai/api-dashboard/key-manager", strength: "Returns full page text with results when pages will be read; best for deep reading." },
-  { id: "langsearch", label: "LangSearch", kind: "keyed", keyEnvVars: ["LANGSEARCH_API_KEY"], keyUrl: "https://langsearch.com/api-keys", strength: "Free general web search; a good extra independent source." },
-  { id: "serpapi", label: "SerpApi", kind: "keyed", keyEnvVars: ["SERPAPI_API_KEY"], keyUrl: "https://serpapi.com/manage-api-key", strength: "Google results with dates; small monthly quota, save it for queries that need Google." },
-  { id: "firecrawl", label: "Firecrawl", kind: "keyed", keyEnvVars: ["FIRECRAWL_API_KEY"], keyUrl: "https://www.firecrawl.dev/app/api-keys", strength: "Web search from a scraping platform; use when others come up short." },
-  { id: "zhipu", label: "Zhipu Search", kind: "keyed", keyEnvVars: ["ZHIPU_SEARCH_API_KEY", "ZHIPU_API_KEY"], keyUrl: "https://open.bigmodel.cn/", strength: "Zhipu AI web search API with structured results (Operit 1 zhipu_search)." },
-  { id: "marginalia", label: "Marginalia", kind: "keyed", keyEnvVars: ["MARGINALIA_API_KEY"], keyUrl: "https://about.marginalia-search.com/article/api/", strength: "Independent index of small, non-commercial and personal sites; blogs, essays and niche topics. Works with the shared \"public\" key when no personal key is set." },
-  { id: "duckduckgo", label: "DuckDuckGo", kind: "keyless", keyEnvVars: [], keyUrl: "", strength: "Keyless HTML search; free, no key needed." },
-  { id: "bing", label: "Bing", kind: "keyless", keyEnvVars: [], keyUrl: "", strength: "Keyless HTML search; free, no key needed (Operit 1 various_search)." },
-  { id: "brave", label: "Brave Search", kind: "keyless", keyEnvVars: [], keyUrl: "", strength: "Keyless HTML search; free, no key needed." },
-  { id: "google", label: "Google", kind: "keyless", keyEnvVars: [], keyUrl: "", strength: "Keyless HTML search; free, no key needed, often JS-walled so best effort (Operit 1 google_search)." },
-  { id: "baidu", label: "Baidu", kind: "keyless", keyEnvVars: [], keyUrl: "", strength: "Keyless search; free, no key needed (Operit 1 various_search)." },
-  { id: "sogou", label: "Sogou", kind: "keyless", keyEnvVars: [], keyUrl: "", strength: "Keyless search; free, no key needed (Operit 1 various_search)." },
-  { id: "quark", label: "Quark", kind: "keyless", keyEnvVars: [], keyUrl: "", strength: "Keyless search; free, no key needed (Operit 1 various_search)." },
+  { id: "brave_api", label: "Brave Search API", kind: "keyed", group: "engine", keyEnvVars: ["BRAVE_API_KEY", "BRAVE_SEARCH_API_KEY"], keyUrl: "https://brave.com/search/api/", strength: "Independent web index; solid general results, news and recency filters." },
+  { id: "tavily", label: "Tavily", kind: "keyed", group: "ai", keyEnvVars: ["TAVILY_API_KEY"], keyUrl: "https://app.tavily.com/home", strength: "Agent-oriented results with clean page text; best for research and reading sources." },
+  { id: "serper", label: "Serper", kind: "keyed", group: "engine", keyEnvVars: ["SERPER_API_KEY"], keyUrl: "https://serper.dev/api-keys", strength: "Google results; best for exact names, products, local and very popular queries." },
+  { id: "linkup", label: "Linkup", kind: "keyed", group: "ai", keyEnvVars: ["LINKUP_API_KEY"], keyUrl: "https://app.linkup.so/api-keys", strength: "Agent search with page extracts; best for factual questions that need context." },
+  { id: "exa", label: "Exa", kind: "keyed", group: "ai", keyEnvVars: ["EXA_API_KEY"], keyUrl: "https://dashboard.exa.ai/api-keys", strength: "Searches by meaning, not keywords; best for descriptive queries, similar sites, papers, companies and people." },
+  { id: "jina", label: "Jina Search", kind: "keyed", group: "ai", keyEnvVars: ["JINA_API_KEY"], keyUrl: "https://jina.ai/api-dashboard/key-manager", strength: "Returns full page text with results when pages will be read; best for deep reading." },
+  { id: "langsearch", label: "LangSearch", kind: "keyed", group: "ai", keyEnvVars: ["LANGSEARCH_API_KEY"], keyUrl: "https://langsearch.com/api-keys", strength: "Free general web search; a good extra independent source." },
+  { id: "serpapi", label: "SerpApi", kind: "keyed", group: "engine", keyEnvVars: ["SERPAPI_API_KEY"], keyUrl: "https://serpapi.com/manage-api-key", strength: "Google results with dates; small monthly quota, save it for queries that need Google." },
+  { id: "firecrawl", label: "Firecrawl", kind: "keyed", group: "ai", keyEnvVars: ["FIRECRAWL_API_KEY"], keyUrl: "https://www.firecrawl.dev/app/api-keys", strength: "Web search from a scraping platform; use when others come up short." },
+  { id: "zhipu", label: "Zhipu Search", kind: "keyed", group: "ai", keyEnvVars: ["ZHIPU_SEARCH_API_KEY", "ZHIPU_API_KEY"], keyUrl: "https://open.bigmodel.cn/", strength: "Zhipu AI web search API with structured results (Operit 1 zhipu_search)." },
+  { id: "marginalia", label: "Marginalia", kind: "keyed", group: "free", keyEnvVars: ["MARGINALIA_API_KEY"], keyUrl: "https://about.marginalia-search.com/article/api/", strength: "Independent index of small, non-commercial and personal sites; blogs, essays and niche topics. Works with the shared \"public\" key when no personal key is set.", sharedKey: "public" },
+  { id: "duckduckgo", label: "DuckDuckGo", kind: "keyless", group: "free", keyEnvVars: [], keyUrl: "", strength: "Keyless HTML search; free, no key needed." },
+  { id: "bing", label: "Bing", kind: "keyless", group: "free", keyEnvVars: [], keyUrl: "", strength: "Keyless HTML search; free, no key needed (Operit 1 various_search)." },
+  { id: "brave", label: "Brave Search", kind: "keyless", group: "free", keyEnvVars: [], keyUrl: "", strength: "Keyless HTML search; free, no key needed." },
+  { id: "google", label: "Google", kind: "keyless", group: "free", keyEnvVars: [], keyUrl: "", strength: "Keyless HTML search; free, no key needed, often JS-walled so best effort (Operit 1 google_search)." },
+  { id: "baidu", label: "Baidu", kind: "keyless", group: "free", keyEnvVars: [], keyUrl: "", strength: "Keyless search; free, no key needed (Operit 1 various_search)." },
+  { id: "sogou", label: "Sogou", kind: "keyless", group: "free", keyEnvVars: [], keyUrl: "", strength: "Keyless search; free, no key needed (Operit 1 various_search)." },
+  { id: "quark", label: "Quark", kind: "keyless", group: "free", keyEnvVars: [], keyUrl: "", strength: "Keyless search; free, no key needed (Operit 1 various_search)." },
 ];
 
 export const KEYED_PROVIDER_IDS = WEB_SEARCH_PROVIDERS.filter((p) => p.kind === "keyed").map((p) => p.id);
@@ -102,6 +130,8 @@ export interface WebSearchConfig {
   includeRawContent: boolean;
   /** API keys by provider id. Empty string means not configured. */
   keys: Record<string, string>;
+  /** AndroidHarness disabledSearchProviders: provider ids the user turned off. Disabled providers never take part in search, in any chain. */
+  disabledProviders: string[];
 }
 
 export const WEB_SEARCH_CONFIG_FILE = "web_search_config.json";
@@ -121,7 +151,27 @@ export function defaultWebSearchConfig(): WebSearchConfig {
     deepResearchEnabled: true,
     includeRawContent: false,
     keys: {},
+    disabledProviders: [],
   };
+}
+
+/** Harness readiness, shown as a pill per provider in Settings. */
+export type ProviderReadiness = "off" | "free" | "keys" | "shared" | "needs_key";
+export function providerReadiness(config: WebSearchConfig, providerId: string, getEnvValue: (name: string) => string | undefined): ProviderReadiness {
+  const info = providerInfo(providerId);
+  if (!info) return "off";
+  if (config.disabledProviders.includes(providerId)) return "off";
+  if (info.kind === "keyless") return "free";
+  if (resolveStoredApiKey(config, providerId, getEnvValue) !== "") return "keys";
+  if (info.sharedKey) return "shared";
+  return "needs_key";
+}
+
+export function readyProviderLabels(config: WebSearchConfig, getEnvValue: (name: string) => string | undefined): string[] {
+  return WEB_SEARCH_PROVIDERS.filter((p) => {
+    const r = providerReadiness(config, p.id, getEnvValue);
+    return r === "free" || r === "keys" || r === "shared";
+  }).map((p) => p.label);
 }
 
 export function normalizeWebSearchConfig(raw: unknown): WebSearchConfig {
@@ -133,14 +183,16 @@ export function normalizeWebSearchConfig(raw: unknown): WebSearchConfig {
     if (isNaN(n)) return fallback;
     return Math.min(max, Math.max(min, n));
   };
-  const provider = typeof input.provider === "string" && (input.provider === "auto" || isKnownProvider(input.provider))
-    ? input.provider : base.provider;
-  const safeSearch: SafeSearchLevel = input.safeSearch === "off" || input.safeSearch === "strict" ? input.safeSearch : "moderate";
-  const freshness: Freshness = input.freshness === "day" || input.freshness === "week" || input.freshness === "month" || input.freshness === "year"
-    ? input.freshness : "";
+  const provider = typeof input.provider === "string" && (input.provider.trim().toLowerCase() === "auto" || isKnownProvider(input.provider.trim().toLowerCase()))
+    ? input.provider.trim().toLowerCase() : base.provider;
+  const safeSearch: SafeSearchLevel = parseSafeSearchLevel(input.safeSearch);
+  const freshness: Freshness = parseFreshness(input.freshness);
   const fallbackOrder = Array.isArray(input.fallbackOrder)
-    ? input.fallbackOrder.filter((id): id is string => typeof id === "string" && isKnownProvider(id))
+    ? [...new Set(input.fallbackOrder.filter((id): id is string => typeof id === "string" && isKnownProvider(id.trim().toLowerCase())).map((id) => id.trim().toLowerCase()))]
     : base.fallbackOrder;
+  const disabledProviders = Array.isArray((input as Partial<WebSearchConfig>).disabledProviders)
+    ? [...new Set(((input as Partial<WebSearchConfig>).disabledProviders as unknown[]).filter((id): id is string => typeof id === "string" && isKnownProvider(id.trim().toLowerCase())).map((id) => id.trim().toLowerCase()))]
+    : [];
   const keys: Record<string, string> = {};
   if (input.keys && typeof input.keys === "object") {
     for (const [id, key] of Object.entries(input.keys)) {
@@ -161,7 +213,16 @@ export function normalizeWebSearchConfig(raw: unknown): WebSearchConfig {
     deepResearchEnabled: input.deepResearchEnabled !== false,
     includeRawContent: input.includeRawContent === true,
     keys,
+    disabledProviders,
   };
+}
+
+/** Never show a full key in a result, log, or error. Last 4 chars only, e.g. "tvly-…abcd". */
+export function maskApiKey(key: string): string {
+  const clean = (key ?? "").trim();
+  if (!clean) return "(none)";
+  if (clean.length <= 4) return "…****";
+  return `…${clean.slice(-4)}`;
 }
 
 /** Key from settings or env vars only, never a shared default. Used for the auto chain: a shared key must not slow every search down. */
@@ -187,12 +248,12 @@ export function resolveApiKey(config: WebSearchConfig, providerId: string, getEn
     const value = getEnvValue(name);
     if (value && value.trim()) return value.trim();
   }
-  if (providerId === "marginalia") return "public";
+  if (providerId === "marginalia") return info.sharedKey ?? "";
   return "";
 }
 
 export function configuredKeyedProviders(config: WebSearchConfig, getEnvValue: (name: string) => string | undefined): string[] {
-  return KEYED_PROVIDER_IDS.filter((id) => resolveStoredApiKey(config, id, getEnvValue) !== "");
+  return KEYED_PROVIDER_IDS.filter((id) => !config.disabledProviders.includes(id) && resolveStoredApiKey(config, id, getEnvValue) !== "");
 }
 
 /** Keys must never appear in logs, errors, or rendered results. */
