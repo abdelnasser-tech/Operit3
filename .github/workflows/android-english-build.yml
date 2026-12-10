@@ -208,6 +208,13 @@ jobs:
   #   config round-trip, deep_search, and web_fetch, plus safe-search
   #   case-insensitive parsing, key test success/failure, per-provider
   #   readiness, and the cache-key settings fix (Dec 10, 2026).
+  # - Useful-features node tests (Dec 10, 2026, replacing the removed
+  #   roleplay settings screens): Notification Triggers 12/12 (AutoXiao'er
+  #   notification rules, dedupe, cooldown, all four actions),
+  #   Document Translate 13/13 (Verdroid document translation, Google
+  #   keyless + DeepL keyed with fallback, Markdown/SRT preservation),
+  #   App Updates 11/11 (talon silent self-updates: release parsing,
+  #   arm64 asset pick, no-release commit fallback, download/install).
   # - cargo test -p operit-util --lib as a Rust smoke test, plus the
   #   operit-plugin-sdk api_compatibility tests covering the v1 toolpkg
   #   optional-requirements change.
@@ -312,6 +319,15 @@ jobs:
       - name: Web Search node tests
         working-directory: plugins/packages/buildin/web_search
         run: node --test tests-dist/tests/web_search.test.js
+      - name: Notification Triggers node tests
+        working-directory: plugins/packages/buildin/notification_triggers
+        run: node --test tests-dist/tests/notification_triggers.test.js
+      - name: Document Translate node tests
+        working-directory: plugins/packages/buildin/document_translate
+        run: node --test tests-dist/tests/document_translate.test.js
+      - name: App Updates node tests
+        working-directory: plugins/packages/buildin/app_updates
+        run: node --test tests-dist/tests/app_updates.test.js
       - name: Rust smoke test
         working-directory: core
         run: cargo test -p operit-util --lib
