@@ -17,7 +17,7 @@ async function edit(page, label, value) {
 test('production Compose renders the six-provider page and keeps provider form state separate', async () => {
   const io = host([], { OPENAI_API_KEY: 'configured' }), page = await screen(io);
   assert.ok(page.nodes().some(node => node.props.text === '生图工作台'));
-  for (const title of ['OpenAI', '通义千问', '智谱', 'xAI / Grok', 'MiniMax', 'Nano Banana']) assert.ok(button(page, title), title);
+  for (const title of ['OpenAI', '通义千问', '智谱', 'xAI / Grok', 'MiniMax', 'Nano Banana', 'Flux', 'Qwen 图片编辑', 'Z-Image', 'Recraft']) assert.ok(button(page, title), title);
   await edit(page, '模型', 'custom-openai-model');
   await page.dispatch(button(page, 'MiniMax'));
   assert.ok(page.nodes().some(node => node.type === 'TextField' && node.props.value === 'image-01'));
@@ -59,6 +59,20 @@ test('settings write the unified namespace and generation failures remain visibl
   assert.equal(page.nodes().some(node => node.type === 'Image'), false);
 });
 
+test('video mode lists all five video providers and keeps their form state separate', async () => {
+  const io = host([], { XAI_API_KEY: 'configured', GEMINI_API_KEY: 'configured' });
+  const page = await screen(io, {}, async () => { throw new Error('Unexpected tool call'); });
+  await page.dispatch(button(page, '生成视频'));
+  for (const title of ['xAI / Grok', 'Google Veo / Omni', 'Wan 万相', 'PixVerse', 'MiniMax 视频']) assert.ok(button(page, title), title);
+  await page.dispatch(button(page, 'Wan 万相'));
+  assert.ok(page.nodes().some(node => node.type === 'TextField' && node.props.value === 'wan2.7-t2v'));
+  await page.dispatch(button(page, 'PixVerse'));
+  assert.ok(page.nodes().some(node => node.type === 'TextField' && node.props.value === 'v6'));
+  await page.dispatch(button(page, '生成图片'));
+  assert.ok(button(page, '开始生图'));
+  assert.equal(page.fixture.errors.length, 0);
+});
+
 test('xAI video controls invoke the video tool and switching providers restores image mode', async () => {
   const io = host([], { XAI_API_KEY: 'configured' }), calls = [];
   const page = await screen(io, {}, async (name, input) => { calls.push({ name, input: plain(input) }); throw new Error('video fixture'); });
@@ -69,7 +83,7 @@ test('xAI video controls invoke the video tool and switching providers restores 
   await page.dispatch(button(page, '开始生成视频'));
   assert.equal(calls[0].name, 'image_workbench:generate_video');
   assert.equal(calls[0].input.duration, 6);
-  await page.dispatch(button(page, 'OpenAI'));
+  await page.dispatch(button(page, '生成图片'));
   assert.ok(button(page, '开始生图'));
   assert.equal(page.nodes().some(node => node.type === 'TextField' && node.props.label === '视频时长（秒）'), false);
 });

@@ -44,7 +44,7 @@ test('the real archive has one tool namespace, registers both entries and render
   assert.equal(manifest.enabled_by_default, false);
   assert.deepEqual(manifest.subpackages, [{ id: 'image_workbench', entry: 'dist/tools.js' }]);
   const metadata = JSON.parse(decoder.decode(files['dist/tools.js']).match(/^\/\* METADATA\s*([\s\S]*?)\*\//)[1]);
-  assert.deepEqual(metadata.tools.map(tool => tool.name), ['list_methods', 'generate_image', 'generate_video']);
+  assert.deepEqual(metadata.tools.map(tool => tool.name), ['list_methods', 'generate_image', 'generate_video', 'edit_image', 'outpaint_image', 'upscale_image', 'vectorize_image', 'remove_background_image', 'interrogate_image', 'test_key']);
   assert.ok(metadata.env.every(item => item.required === false));
   const registration = installed(files, true);
   assert.equal(registration.load(manifest.main).registerToolPkg(), true);

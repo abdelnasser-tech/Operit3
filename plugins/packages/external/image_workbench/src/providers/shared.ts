@@ -1,4 +1,4 @@
-import type { ImageRequest, ProviderId } from '../model';
+import type { ImageRequest, ProviderId, VideoProviderId } from '../model';
 
 export type ResolvedImageRequest = ImageRequest & { model: string };
 export interface SavedFile { file_path: string }
@@ -23,12 +23,37 @@ export function endpoint(key: string, defaultBase: string, prefix: string, resou
 
 /** Sends one JSON request through the platform-neutral Host HTTP client. */
 export async function request<T>(url: string, key: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
+  return requestCustom<T>(url, body, { Authorization: `Bearer ${key}`, ...headers });
+}
+
+/** Sends one JSON request with caller-supplied headers and no Bearer token (BFL x-key, PixVerse API-KEY, Gemini x-goog-api-key). */
+export async function requestCustom<T>(url: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
   const client = OkHttp.newBuilder().connectTimeout(600000).readTimeout(600000).writeTimeout(600000).build();
-  const builder = client.newRequest().url(url).method(body === undefined ? 'GET' : 'POST').headers({ accept: 'application/json', 'content-type': 'application/json', Authorization: `Bearer ${key}`, ...headers });
+  const builder = client.newRequest().url(url).method(body === undefined ? 'GET' : 'POST').headers({ accept: 'application/json', 'content-type': 'application/json', ...headers });
   if (body !== undefined) builder.body(JSON.stringify(body), 'json');
   const response = await builder.build().execute();
   if (!response.isSuccessful()) throw new Error(`生成服务请求失败（HTTP ${response.statusCode}）：${response.content}`);
   return JSON.parse(response.content) as T;
+}
+
+/** Probes an endpoint without throwing on error status, so a key test can tell 401/403 (key rejected) from other statuses (key accepted). */
+export async function probe(url: string, headers: Record<string, string> = {}): Promise<{ status: number; content: string }> {
+  const client = OkHttp.newBuilder().connectTimeout(30000).readTimeout(30000).writeTimeout(30000).build();
+  const response = await client.newRequest().url(url).method('GET').headers({ accept: 'application/json', ...headers }).build().execute();
+  return { status: response.statusCode, content: response.content };
+}
+
+/** Builds a fresh per-request trace id for services that require one on every call (PixVerse Ai-trace-id). */
+export function traceId(): string {
+  return `${Date.now().toString(16)}-${Math.random().toString(36).slice(2, 10)}-${Math.random().toString(36).slice(2, 10)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/** Derives the DashScope task-query URL from any DashScope service URL. */
+export function dashscopeTaskUrl(serviceUrl: string, taskId: string): string {
+  const marker = '/api/v1/';
+  const index = serviceUrl.indexOf(marker);
+  if (index < 0) throw new Error('DashScope 接口地址无效，无法查询任务。');
+  return `${serviceUrl.slice(0, index + marker.length)}tasks/${encodeURIComponent(taskId)}`;
 }
 
 /** Requires an explicit nonempty string in a service response. */
@@ -49,7 +74,7 @@ export async function poll<T>(query: () => Promise<T>, state: (value: T) => 'pen
 }
 
 /** Creates a provider output directory through VFS and reports actual filesystem failures. */
-async function directory(provider: ProviderId): Promise<string> {
+async function directory(provider: ProviderId | VideoProviderId): Promise<string> {
   const root = getPluginConfigDir();
   for (const path of [root, `${root}/generations`, `${root}/generations/${provider}`]) {
     const exists = await Tools.Files.exists(path);
@@ -69,7 +94,7 @@ function fileName(custom: string | undefined, extension: string): string {
 }
 
 /** Saves one explicitly encoded image into the current plugin's VFS output tree. */
-export async function saveBase64(provider: ProviderId, content: string, extension: 'png' | 'jpeg', custom?: string): Promise<SavedFile> {
+export async function saveBase64(provider: ProviderId | VideoProviderId, content: string, extension: 'png' | 'jpeg' | 'mp4' | 'svg' | 'webp', custom?: string): Promise<SavedFile> {
   requiredString(content, '图片内容');
   const path = `${await directory(provider)}/${fileName(custom, extension)}`;
   const written = await Tools.Files.writeBinary(path, content);
@@ -78,7 +103,7 @@ export async function saveBase64(provider: ProviderId, content: string, extensio
 }
 
 /** Downloads one remote asset directly into VFS through the existing Host file tool. */
-export async function saveRemote(provider: ProviderId, url: string, extension: 'png' | 'jpeg' | 'mp4', custom?: string): Promise<SavedFile> {
+export async function saveRemote(provider: ProviderId | VideoProviderId, url: string, extension: 'png' | 'jpeg' | 'mp4' | 'svg' | 'webp', custom?: string): Promise<SavedFile> {
   requiredString(url, '文件 URL');
   if (!/^https?:\/\//.test(url)) throw new Error('生成服务返回了无效的文件 URL。');
   const path = `${await directory(provider)}/${fileName(custom, extension)}`;
@@ -94,6 +119,13 @@ export function imageMime(path: string): string {
   const type = match && types[match[1].toLowerCase()];
   if (!type) throw new Error('参考图片需要带有受支持的图片扩展名。');
   return type;
+}
+
+/** Encodes a selected local image as a data URI and leaves public URLs unchanged. */
+export async function imageDataUri(uri: string): Promise<string> {
+  if (/^https?:\/\//.test(uri)) return uri;
+  const content = await Tools.Files.readBinary(uri);
+  return `data:${imageMime(uri)};base64,${requiredString(content.contentBase64, '参考图片内容')}`;
 }
 
 /** Uploads explicitly selected local references and leaves public image URLs unchanged. */

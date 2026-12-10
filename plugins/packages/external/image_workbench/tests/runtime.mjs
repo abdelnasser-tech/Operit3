@@ -27,7 +27,7 @@ export function host(responses = [], environment = {}) {
       readBinary: async path => ({ contentBase64: Buffer.from(path).toString('base64') }),
     },
     System: { sleep: async ms => { now += ms; }, setClipboardText: async text => { clipboard.push(text); return text; } },
-    Net: { uploadFile: async config => { uploads.push(plain(config)); return { statusCode: 200, content: JSON.stringify({ files: { status: 'Success', url: 'https://images.test/uploaded.png' } }) }; } },
+    Net: { uploadFile: async config => { uploads.push(plain(config)); if (String(config.url).includes('pixverse')) return { statusCode: 200, content: JSON.stringify({ ErrCode: 0, Resp: { img_id: 'pixverse-img-1' } }) }; return { statusCode: 200, content: JSON.stringify({ files: { status: 'Success', url: 'https://images.test/uploaded.png' } }) }; } },
     SoftwareSettings: {
       readEnvironmentVariable: async (owner, key) => { assert.equal(owner, 'image_workbench'); return { key, exists: Object.hasOwn(environment, key), value: environment[key] ?? null }; },
       writeEnvironmentVariable: async (owner, key, value) => { assert.equal(owner, 'image_workbench'); environment[key] = value; return { key, value }; },

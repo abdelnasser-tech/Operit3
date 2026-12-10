@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "toolpkg_id": "com.operit.image_workbench",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "api_version": "2.0.0",
   "main": "dist/main.js",
   "display_name": {
@@ -9,8 +9,8 @@
     "en": "Image Workbench"
   },
   "description": {
-    "zh": "在一个工作台中使用 OpenAI、通义千问、智谱、xAI、MiniMax 和 Nano Banana，配置密钥、文生图、参考图生图和查看生成结果。",
-    "en": "One workbench for OpenAI, Qwen, Zhipu, xAI, MiniMax and Nano Banana, with provider settings, generation and previews."
+    "zh": "在一个工作台中使用 OpenAI、通义千问、智谱、xAI、MiniMax、Nano Banana、Flux、Qwen 图片编辑、Z-Image 和 Recraft，配置密钥、文生图、参考图生图和查看生成结果；视频支持 xAI、Google Veo/Omni、Wan、PixVerse 和 MiniMax；另有图片编辑、扩展画布、放大、向量化、去背景与反推提示词。",
+    "en": "One workbench for OpenAI, Qwen, Zhipu, xAI, MiniMax, Nano Banana, Flux, Qwen Image Edit, Z-Image and Recraft, with provider settings, generation and previews; video from xAI, Google Veo/Omni, Wan, PixVerse and MiniMax; plus image editing, outpaint, upscale, vectorize, background removal and prompt interrogation."
   },
   "logo": "package_logo",
   "enabled_by_default": false,

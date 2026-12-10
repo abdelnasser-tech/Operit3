@@ -7,335 +7,155 @@
     "en": "Image Workbench"
   },
   "description": {
-    "zh": "统一生图工具。通过provider选择服务；可先调用list_methods查询支持的参数。生成结果统一返回assets文件列表和markdown引用。",
-    "en": "Unified image generation. Select a provider and inspect list_methods for supported options. All methods return assets and Markdown."
+    "zh": "统一生图与视频工具。通过provider选择服务；可先调用list_methods查询支持的参数。生成结果统一返回assets文件列表和markdown引用。图片：OpenAI、Qwen、智谱、xAI、MiniMax、Nano Banana、Flux、Qwen 图片编辑、Z-Image、Recraft。视频：xAI、Google Veo/Omni、Wan、PixVerse、MiniMax。另有图片编辑、扩展画布、放大、向量化、去背景、反推提示词与密钥探测。",
+    "en": "Unified image and video generation. Select a provider and inspect list_methods for supported options. All methods return assets and Markdown. Images: OpenAI, Qwen, Zhipu, xAI, MiniMax, Nano Banana, Flux, Qwen Image Edit, Z-Image, Recraft. Video: xAI, Google Veo/Omni, Wan, PixVerse, MiniMax. Also image editing, outpaint, upscale, vectorize, background removal, prompt interrogation and key testing."
   },
   "category": "Draw",
   "env": [
-    {
-      "name": "OPENAI_API_KEY",
-      "description": {
-        "zh": "OPENAI_API_KEY",
-        "en": "OPENAI_API_KEY"
-      },
-      "required": false
-    },
-    {
-      "name": "OPENAI_API_BASE_URL",
-      "description": {
-        "zh": "OPENAI_API_BASE_URL",
-        "en": "OPENAI_API_BASE_URL"
-      },
-      "required": false
-    },
-    {
-      "name": "DASHSCOPE_API_KEY",
-      "description": {
-        "zh": "DASHSCOPE_API_KEY",
-        "en": "DASHSCOPE_API_KEY"
-      },
-      "required": false
-    },
-    {
-      "name": "DASHSCOPE_API_BASE_URL",
-      "description": {
-        "zh": "DASHSCOPE_API_BASE_URL",
-        "en": "DASHSCOPE_API_BASE_URL"
-      },
-      "required": false
-    },
-    {
-      "name": "ZHIPU_API_KEY",
-      "description": {
-        "zh": "ZHIPU_API_KEY",
-        "en": "ZHIPU_API_KEY"
-      },
-      "required": false
-    },
-    {
-      "name": "XAI_API_KEY",
-      "description": {
-        "zh": "XAI_API_KEY",
-        "en": "XAI_API_KEY"
-      },
-      "required": false
-    },
-    {
-      "name": "MINIMAX_API_KEY",
-      "description": {
-        "zh": "MINIMAX_API_KEY",
-        "en": "MINIMAX_API_KEY"
-      },
-      "required": false
-    },
-    {
-      "name": "MINIMAX_API_BASE_URL",
-      "description": {
-        "zh": "MINIMAX_API_BASE_URL",
-        "en": "MINIMAX_API_BASE_URL"
-      },
-      "required": false
-    },
-    {
-      "name": "NANOBANANA_API_KEY",
-      "description": {
-        "zh": "NANOBANANA_API_KEY",
-        "en": "NANOBANANA_API_KEY"
-      },
-      "required": false
-    },
-    {
-      "name": "NANOBANANA_API_BASE_URL",
-      "description": {
-        "zh": "NANOBANANA_API_BASE_URL",
-        "en": "NANOBANANA_API_BASE_URL"
-      },
-      "required": false
-    },
-    {
-      "name": "BEEIMG_API_KEY",
-      "description": {
-        "zh": "BEEIMG_API_KEY",
-        "en": "BEEIMG_API_KEY"
-      },
-      "required": false
-    }
+    { "name": "OPENAI_API_KEY", "description": { "zh": "OPENAI_API_KEY", "en": "OPENAI_API_KEY" }, "required": false },
+    { "name": "OPENAI_API_BASE_URL", "description": { "zh": "OPENAI_API_BASE_URL", "en": "OPENAI_API_BASE_URL" }, "required": false },
+    { "name": "DASHSCOPE_API_KEY", "description": { "zh": "DASHSCOPE_API_KEY", "en": "DASHSCOPE_API_KEY" }, "required": false },
+    { "name": "DASHSCOPE_API_BASE_URL", "description": { "zh": "DASHSCOPE_API_BASE_URL", "en": "DASHSCOPE_API_BASE_URL" }, "required": false },
+    { "name": "ZHIPU_API_KEY", "description": { "zh": "ZHIPU_API_KEY", "en": "ZHIPU_API_KEY" }, "required": false },
+    { "name": "XAI_API_KEY", "description": { "zh": "XAI_API_KEY", "en": "XAI_API_KEY" }, "required": false },
+    { "name": "MINIMAX_API_KEY", "description": { "zh": "MINIMAX_API_KEY", "en": "MINIMAX_API_KEY" }, "required": false },
+    { "name": "MINIMAX_API_BASE_URL", "description": { "zh": "MINIMAX_API_BASE_URL", "en": "MINIMAX_API_BASE_URL" }, "required": false },
+    { "name": "MINIMAX_VIDEO_API_BASE_URL", "description": { "zh": "MINIMAX_VIDEO_API_BASE_URL", "en": "MINIMAX_VIDEO_API_BASE_URL" }, "required": false },
+    { "name": "NANOBANANA_API_KEY", "description": { "zh": "NANOBANANA_API_KEY", "en": "NANOBANANA_API_KEY" }, "required": false },
+    { "name": "NANOBANANA_API_BASE_URL", "description": { "zh": "NANOBANANA_API_BASE_URL", "en": "NANOBANANA_API_BASE_URL" }, "required": false },
+    { "name": "BFL_API_KEY", "description": { "zh": "BFL_API_KEY（Black Forest Labs Flux）", "en": "BFL_API_KEY (Black Forest Labs Flux)" }, "required": false },
+    { "name": "BFL_API_BASE_URL", "description": { "zh": "BFL_API_BASE_URL", "en": "BFL_API_BASE_URL" }, "required": false },
+    { "name": "RECRAFT_API_KEY", "description": { "zh": "RECRAFT_API_KEY（Recraft API Token）", "en": "RECRAFT_API_KEY (Recraft API token)" }, "required": false },
+    { "name": "GEMINI_API_KEY", "description": { "zh": "GEMINI_API_KEY（Google Gemini API Key，用于 Veo/Omni 视频）", "en": "GEMINI_API_KEY (Google Gemini API key, for Veo/Omni video)" }, "required": false },
+    { "name": "PIXVERSE_API_KEY", "description": { "zh": "PIXVERSE_API_KEY", "en": "PIXVERSE_API_KEY" }, "required": false },
+    { "name": "BEEIMG_API_KEY", "description": { "zh": "BEEIMG_API_KEY", "en": "BEEIMG_API_KEY" }, "required": false }
   ],
   "tools": [
-    {
-      "name": "list_methods",
-      "description": {
-        "zh": "列出生图方式、支持参数、默认模型和密钥配置状态，不返回密钥。",
-        "en": "List supported providers, options, default models and credential readiness without secrets."
-      },
-      "parameters": []
-    },
+    { "name": "list_methods", "description": { "zh": "列出生图与视频方式、支持参数、默认模型和密钥配置状态，不返回密钥。", "en": "List supported image and video providers, options, default models and credential readiness without secrets." }, "parameters": [] },
     {
       "name": "generate_image",
-      "description": {
-        "zh": "统一生成图片。通过provider选择方式，使用统一参数。返回已保存的VFS文件列表assets和markdown图片引用。",
-        "en": "Generate images with shared parameters and return saved VFS assets and Markdown references."
-      },
+      "description": { "zh": "统一生成图片。通过provider选择方式，使用统一参数。返回已保存的VFS文件列表assets和markdown图片引用。", "en": "Generate images with shared parameters and return saved VFS assets and Markdown references." },
       "parameters": [
-        {
-          "name": "provider",
-          "description": {
-            "zh": "生图方式：openai、qwen、zhipu、xai、minimax、nanobanana",
-            "en": "生图方式：openai、qwen、zhipu、xai、minimax、nanobanana"
-          },
-          "type": "string",
-          "required": true
-        },
-        {
-          "name": "prompt",
-          "description": {
-            "zh": "提示词 / Prompt",
-            "en": "提示词 / Prompt"
-          },
-          "type": "string",
-          "required": true
-        },
-        {
-          "name": "model",
-          "description": {
-            "zh": "模型名（可选，默认模型见 list_methods）",
-            "en": "模型名（可选，默认模型见 list_methods）"
-          },
-          "type": "string",
-          "required": false
-        },
-        {
-          "name": "file_name",
-          "description": {
-            "zh": "输出文件名，不包含目录或扩展名",
-            "en": "输出文件名，不包含目录或扩展名"
-          },
-          "type": "string",
-          "required": false
-        },
-        {
-          "name": "size",
-          "description": {
-            "zh": "像素尺寸，格式为宽x高，如1024x1024；OpenAI、Qwen、智谱、xAI、MiniMax支持",
-            "en": "像素尺寸，格式为宽x高，如1024x1024；OpenAI、Qwen、智谱、xAI、MiniMax支持"
-          },
-          "type": "string",
-          "required": false
-        },
-        {
-          "name": "aspect_ratio",
-          "description": {
-            "zh": "画面比例，例如16:9；MiniMax、Nano Banana支持",
-            "en": "画面比例，例如16:9；MiniMax、Nano Banana支持"
-          },
-          "type": "string",
-          "required": false
-        },
-        {
-          "name": "resolution",
-          "description": {
-            "zh": "Nano Banana分辨率：1K、2K、4K",
-            "en": "Nano Banana分辨率：1K、2K、4K"
-          },
-          "type": "string",
-          "required": false
-        },
-        {
-          "name": "count",
-          "description": {
-            "zh": "图片数量；Qwen为1-4，MiniMax为1-9",
-            "en": "图片数量；Qwen为1-4，MiniMax为1-9"
-          },
-          "type": "number",
-          "required": false
-        },
-        {
-          "name": "negative_prompt",
-          "description": {
-            "zh": "负面提示词；Qwen支持",
-            "en": "负面提示词；Qwen支持"
-          },
-          "type": "string",
-          "required": false
-        },
-        {
-          "name": "optimize_prompt",
-          "description": {
-            "zh": "提示词优化；Qwen、MiniMax支持",
-            "en": "提示词优化；Qwen、MiniMax支持"
-          },
-          "type": "boolean",
-          "required": false
-        },
-        {
-          "name": "watermark",
-          "description": {
-            "zh": "是否添加水印；Qwen、MiniMax支持",
-            "en": "是否添加水印；Qwen、MiniMax支持"
-          },
-          "type": "boolean",
-          "required": false
-        },
-        {
-          "name": "seed",
-          "description": {
-            "zh": "随机种子；MiniMax支持",
-            "en": "随机种子；MiniMax支持"
-          },
-          "type": "number",
-          "required": false
-        },
-        {
-          "name": "reference_images",
-          "description": {
-            "zh": "参考图片URL或VFS路径数组；MiniMax、Nano Banana支持。本地文件会上传到Beeimg，需要BEEIMG_API_KEY",
-            "en": "参考图片URL或VFS路径数组；MiniMax、Nano Banana支持。本地文件会上传到Beeimg，需要BEEIMG_API_KEY"
-          },
-          "type": "array",
-          "required": false
-        }
+        { "name": "provider", "description": { "zh": "生图方式：openai、qwen、zhipu、xai、minimax、nanobanana、flux、qwen_edit、zimage、recraft", "en": "Image provider: openai, qwen, zhipu, xai, minimax, nanobanana, flux, qwen_edit, zimage, recraft" }, "type": "string", "required": true },
+        { "name": "prompt", "description": { "zh": "提示词 / Prompt", "en": "提示词 / Prompt" }, "type": "string", "required": true },
+        { "name": "model", "description": { "zh": "模型名（可选，默认模型见 list_methods）", "en": "模型名（可选，默认模型见 list_methods）" }, "type": "string", "required": false },
+        { "name": "file_name", "description": { "zh": "输出文件名，不包含目录或扩展名", "en": "输出文件名，不包含目录或扩展名" }, "type": "string", "required": false },
+        { "name": "size", "description": { "zh": "像素尺寸，格式为宽x高，如1024x1024；OpenAI、Qwen、智谱、xAI、MiniMax、Flux、Z-Image、Recraft支持", "en": "像素尺寸，格式为宽x高，如1024x1024" }, "type": "string", "required": false },
+        { "name": "aspect_ratio", "description": { "zh": "画面比例，例如16:9；MiniMax、Nano Banana、Flux Ultra/Kontext、Z-Image支持", "en": "画面比例，例如16:9" }, "type": "string", "required": false },
+        { "name": "resolution", "description": { "zh": "Nano Banana分辨率：1K、2K、4K", "en": "Nano Banana分辨率：1K、2K、4K" }, "type": "string", "required": false },
+        { "name": "count", "description": { "zh": "图片数量；Qwen为1-4，MiniMax为1-9，Recraft为1-6", "en": "图片数量；Qwen为1-4，MiniMax为1-9，Recraft为1-6" }, "type": "number", "required": false },
+        { "name": "negative_prompt", "description": { "zh": "负面提示词；Qwen、Qwen 图片编辑、Recraft支持", "en": "负面提示词；Qwen、Qwen 图片编辑、Recraft支持" }, "type": "string", "required": false },
+        { "name": "optimize_prompt", "description": { "zh": "提示词优化；Qwen、MiniMax、Flux（prompt_upsampling）、Z-Image（prompt_extend）支持", "en": "提示词优化" }, "type": "boolean", "required": false },
+        { "name": "watermark", "description": { "zh": "是否添加水印；Qwen、MiniMax支持", "en": "是否添加水印；Qwen、MiniMax支持" }, "type": "boolean", "required": false },
+        { "name": "seed", "description": { "zh": "随机种子；MiniMax、Flux、Z-Image支持", "en": "随机种子；MiniMax、Flux、Z-Image支持" }, "type": "number", "required": false },
+        { "name": "style", "description": { "zh": "风格；仅 Recraft V2/V3 模型支持，如 realistic_image、digital_illustration、vector_illustration", "en": "风格；仅 Recraft V2/V3 模型支持" }, "type": "string", "required": false },
+        { "name": "substyle", "description": { "zh": "子风格；仅 Recraft V2/V3 模型支持", "en": "子风格；仅 Recraft V2/V3 模型支持" }, "type": "string", "required": false },
+        { "name": "reference_images", "description": { "zh": "参考图片URL或VFS路径数组；MiniMax、Nano Banana、Flux、Qwen 图片编辑、Recraft支持。本地文件会上传到Beeimg，需要BEEIMG_API_KEY（Flux 除外，使用 data URL）", "en": "参考图片URL或VFS路径数组" }, "type": "array", "required": false }
       ]
     },
     {
       "name": "generate_video",
-      "description": {
-        "zh": "通过xAI生成或编辑视频，结果使用与图片相同的assets文件列表结构。",
-        "en": "Generate or edit a video through xAI with the shared asset result structure."
-      },
+      "description": { "zh": "生成或编辑视频：xAI、Google Veo/Omni、Wan、PixVerse、MiniMax。结果使用与图片相同的assets文件列表结构。", "en": "Generate or edit a video through xAI, Google Veo/Omni, Wan, PixVerse or MiniMax with the shared asset result structure." },
       "parameters": [
-        {
-          "name": "provider",
-          "description": {
-            "zh": "当前固定为xai",
-            "en": "当前固定为xai"
-          },
-          "type": "string",
-          "required": true
-        },
-        {
-          "name": "prompt",
-          "description": {
-            "zh": "提示词 / Prompt",
-            "en": "提示词 / Prompt"
-          },
-          "type": "string",
-          "required": true
-        },
-        {
-          "name": "model",
-          "description": {
-            "zh": "模型名（可选，默认模型见 list_methods）",
-            "en": "模型名（可选，默认模型见 list_methods）"
-          },
-          "type": "string",
-          "required": false
-        },
-        {
-          "name": "file_name",
-          "description": {
-            "zh": "输出文件名，不包含目录或扩展名",
-            "en": "输出文件名，不包含目录或扩展名"
-          },
-          "type": "string",
-          "required": false
-        },
-        {
-          "name": "aspect_ratio",
-          "description": {
-            "zh": "画面比例，如16:9",
-            "en": "画面比例，如16:9"
-          },
-          "type": "string",
-          "required": false
-        },
-        {
-          "name": "resolution",
-          "description": {
-            "zh": "480p或720p",
-            "en": "480p或720p"
-          },
-          "type": "string",
-          "required": false
-        },
-        {
-          "name": "duration",
-          "description": {
-            "zh": "视频时长，1-15秒",
-            "en": "视频时长，1-15秒"
-          },
-          "type": "number",
-          "required": false
-        },
-        {
-          "name": "reference_image",
-          "description": {
-            "zh": "图生视频输入图片URL或VFS路径",
-            "en": "图生视频输入图片URL或VFS路径"
-          },
-          "type": "string",
-          "required": false
-        },
-        {
-          "name": "reference_video",
-          "description": {
-            "zh": "视频编辑输入视频URL，与reference_image互斥",
-            "en": "视频编辑输入视频URL，与reference_image互斥"
-          },
-          "type": "string",
-          "required": false
-        }
+        { "name": "provider", "description": { "zh": "视频方式：xai、veo、wan、pixverse、minimax_video", "en": "视频方式：xai、veo、wan、pixverse、minimax_video" }, "type": "string", "required": true },
+        { "name": "prompt", "description": { "zh": "提示词 / Prompt", "en": "提示词 / Prompt" }, "type": "string", "required": true },
+        { "name": "model", "description": { "zh": "模型名（可选，默认模型见 list_methods）", "en": "模型名（可选，默认模型见 list_methods）" }, "type": "string", "required": false },
+        { "name": "file_name", "description": { "zh": "输出文件名，不包含目录或扩展名", "en": "输出文件名，不包含目录或扩展名" }, "type": "string", "required": false },
+        { "name": "aspect_ratio", "description": { "zh": "画面比例；xAI 为 1:1/16:9/9:16/4:3/3:4/3:2/2:3，Veo/Omni 为 16:9/9:16，Wan 为 16:9/9:16/1:1/4:3/3:4，PixVerse 为 16:9/9:16/1:1/4:3/3:4", "en": "画面比例" }, "type": "string", "required": false },
+        { "name": "resolution", "description": { "zh": "分辨率；xAI 为 480p/720p，Veo/Omni 为 360p/720p/1080p/4k，Wan 为 720P/1080P，PixVerse 为 360p/540p/720p/1080p，MiniMax 为 768P/1080P", "en": "分辨率" }, "type": "string", "required": false },
+        { "name": "duration", "description": { "zh": "视频时长（秒）；xAI 1-15，Veo/Omni 3-15，Wan 2-15（wan2.2 固定 5），PixVerse 仅 5 或 8，MiniMax 仅 6 或 10（Video-01 固定 6）", "en": "视频时长（秒）" }, "type": "number", "required": false },
+        { "name": "reference_image", "description": { "zh": "图生视频输入图片URL或VFS路径；xAI、Veo/Omni、Wan（首帧）、PixVerse、MiniMax（首帧）支持", "en": "图生视频输入图片URL或VFS路径" }, "type": "string", "required": false },
+        { "name": "reference_video", "description": { "zh": "视频编辑输入视频URL，与reference_image互斥；xAI、Veo/Omni支持，Wan、PixVerse、MiniMax不支持", "en": "视频编辑输入视频URL，与reference_image互斥" }, "type": "string", "required": false },
+        { "name": "negative_prompt", "description": { "zh": "负面提示词；Wan、PixVerse支持", "en": "负面提示词；Wan、PixVerse支持" }, "type": "string", "required": false },
+        { "name": "seed", "description": { "zh": "随机种子；Wan、PixVerse支持", "en": "随机种子；Wan、PixVerse支持" }, "type": "number", "required": false },
+        { "name": "optimize_prompt", "description": { "zh": "提示词优化；Wan（prompt_extend）、MiniMax（prompt_optimizer）支持", "en": "提示词优化" }, "type": "boolean", "required": false },
+        { "name": "watermark", "description": { "zh": "是否添加水印；Wan支持", "en": "是否添加水印；Wan支持" }, "type": "boolean", "required": false }
+      ]
+    },
+    {
+      "name": "edit_image",
+      "description": { "zh": "按提示词编辑一张图片：Flux Kontext、Qwen 图片编辑或 Recraft。Recraft 可传 mask 做 inpaint；Flux 与 Qwen 不支持 mask，请把区域写进提示词。", "en": "Edit one image by prompt with Flux Kontext, Qwen Image Edit or Recraft. Recraft accepts a mask for inpaint." },
+      "parameters": [
+        { "name": "provider", "description": { "zh": "编辑方式：flux、qwen_edit、recraft", "en": "编辑方式：flux、qwen_edit、recraft" }, "type": "string", "required": true },
+        { "name": "image", "description": { "zh": "要编辑的图片URL或VFS路径", "en": "要编辑的图片URL或VFS路径" }, "type": "string", "required": true },
+        { "name": "prompt", "description": { "zh": "编辑指令，如把外套换成深绿色，保持人脸和背景不变", "en": "编辑指令" }, "type": "string", "required": true },
+        { "name": "model", "description": { "zh": "模型名；Flux 默认 flux-kontext-pro，Qwen 默认 qwen-image-edit-plus，Recraft 默认 recraftv3", "en": "模型名" }, "type": "string", "required": false },
+        { "name": "mask", "description": { "zh": "遮罩图片URL或VFS路径，仅 Recraft 支持", "en": "遮罩图片URL或VFS路径，仅 Recraft 支持" }, "type": "string", "required": false },
+        { "name": "aspect_ratio", "description": { "zh": "画面比例，仅 Flux Kontext 支持", "en": "画面比例，仅 Flux Kontext 支持" }, "type": "string", "required": false },
+        { "name": "seed", "description": { "zh": "随机种子，仅 Flux 支持", "en": "随机种子，仅 Flux 支持" }, "type": "number", "required": false },
+        { "name": "file_name", "description": { "zh": "输出文件名，不包含目录或扩展名", "en": "输出文件名，不包含目录或扩展名" }, "type": "string", "required": false }
+      ]
+    },
+    {
+      "name": "outpaint_image",
+      "description": { "zh": "扩展图片画布：Recraft 使用原生 outpaint 接口；Flux 与 Qwen 为提示词驱动的扩展（方向与倍率写入编辑指令，服务端决定画布）。", "en": "Extend an image beyond its borders. Recraft uses its native outpaint endpoint; Flux and Qwen do prompt-driven expansion." },
+      "parameters": [
+        { "name": "provider", "description": { "zh": "扩展方式：flux、qwen_edit、recraft", "en": "扩展方式：flux、qwen_edit、recraft" }, "type": "string", "required": true },
+        { "name": "image", "description": { "zh": "要扩展的图片URL或VFS路径", "en": "要扩展的图片URL或VFS路径" }, "type": "string", "required": true },
+        { "name": "prompt", "description": { "zh": "扩展区域的描述（可选）", "en": "扩展区域的描述（可选）" }, "type": "string", "required": false },
+        { "name": "model", "description": { "zh": "模型名（可选）", "en": "模型名（可选）" }, "type": "string", "required": false },
+        { "name": "direction", "description": { "zh": "扩展方向：left、right、top、bottom、all", "en": "扩展方向：left、right、top、bottom、all" }, "type": "string", "required": false },
+        { "name": "expand_ratio", "description": { "zh": "扩展倍率，大于 1、不超过 3（仅 Flux/Qwen 的提示词驱动扩展使用）", "en": "扩展倍率" }, "type": "number", "required": false },
+        { "name": "size", "description": { "zh": "目标尺寸，格式为宽x高，仅 Recraft 支持", "en": "目标尺寸，仅 Recraft 支持" }, "type": "string", "required": false },
+        { "name": "file_name", "description": { "zh": "输出文件名，不包含目录或扩展名", "en": "输出文件名，不包含目录或扩展名" }, "type": "string", "required": false }
+      ]
+    },
+    {
+      "name": "upscale_image",
+      "description": { "zh": "放大一张图片，仅 Recraft：crisp 保持结构、creative 再生细节。", "en": "Upscale one image, Recraft only: crisp preserves structure, creative regenerates details." },
+      "parameters": [
+        { "name": "provider", "description": { "zh": "固定为 recraft", "en": "固定为 recraft" }, "type": "string", "required": true },
+        { "name": "image", "description": { "zh": "要放大的图片URL或VFS路径", "en": "要放大的图片URL或VFS路径" }, "type": "string", "required": true },
+        { "name": "mode", "description": { "zh": "放大模式：crisp 或 creative，默认 crisp", "en": "放大模式：crisp 或 creative" }, "type": "string", "required": false },
+        { "name": "file_name", "description": { "zh": "输出文件名，不包含目录或扩展名", "en": "输出文件名，不包含目录或扩展名" }, "type": "string", "required": false }
+      ]
+    },
+    {
+      "name": "vectorize_image",
+      "description": { "zh": "把一张位图转为 SVG 向量图，仅 Recraft。", "en": "Convert a raster image to SVG, Recraft only." },
+      "parameters": [
+        { "name": "provider", "description": { "zh": "固定为 recraft", "en": "固定为 recraft" }, "type": "string", "required": true },
+        { "name": "image", "description": { "zh": "要向量化的图片URL或VFS路径", "en": "要向量化的图片URL或VFS路径" }, "type": "string", "required": true },
+        { "name": "vectorizer", "description": { "zh": "向量化器：v1 或 v1_pro，默认 v1", "en": "向量化器：v1 或 v1_pro" }, "type": "string", "required": false },
+        { "name": "file_name", "description": { "zh": "输出文件名，不包含目录或扩展名", "en": "输出文件名，不包含目录或扩展名" }, "type": "string", "required": false }
+      ]
+    },
+    {
+      "name": "remove_background_image",
+      "description": { "zh": "去掉一张图片的背景，仅 Recraft。", "en": "Remove the background of one image, Recraft only." },
+      "parameters": [
+        { "name": "provider", "description": { "zh": "固定为 recraft", "en": "固定为 recraft" }, "type": "string", "required": true },
+        { "name": "image", "description": { "zh": "要去背景的图片URL或VFS路径", "en": "要去背景的图片URL或VFS路径" }, "type": "string", "required": true },
+        { "name": "file_name", "description": { "zh": "输出文件名，不包含目录或扩展名", "en": "输出文件名，不包含目录或扩展名" }, "type": "string", "required": false }
+      ]
+    },
+    {
+      "name": "interrogate_image",
+      "description": { "zh": "把一张图片反推成文生图提示词：使用所选服务的视觉聊天模型（OpenAI gpt-4o-mini、Qwen qwen-vl-max、xAI grok-2-vision-1212），返回 data.prompt。", "en": "Describe an image back into a text-to-image prompt using the selected provider's vision chat model." },
+      "parameters": [
+        { "name": "provider", "description": { "zh": "反推方式：openai、qwen、xai", "en": "反推方式：openai、qwen、xai" }, "type": "string", "required": true },
+        { "name": "image", "description": { "zh": "要描述的图片URL或VFS路径", "en": "要描述的图片URL或VFS路径" }, "type": "string", "required": true },
+        { "name": "model", "description": { "zh": "视觉模型名（可选）", "en": "视觉模型名（可选）" }, "type": "string", "required": false },
+        { "name": "detail", "description": { "zh": "详细程度：short 或 detailed，默认 detailed", "en": "详细程度：short 或 detailed" }, "type": "string", "required": false }
+      ]
+    },
+    {
+      "name": "test_key",
+      "description": { "zh": "探测一个方式的 API Key 是否被服务端接受，不产生生成费用：401/403 表示密钥被拒绝，其他状态表示密钥已接受。返回 probe_status 与说明，不返回密钥。", "en": "Probe whether one provider's API key is accepted, without spending a generation. 401/403 means rejected." },
+      "parameters": [
+        { "name": "provider", "description": { "zh": "方式：任一图片或视频 provider id", "en": "方式：任一图片或视频 provider id" }, "type": "string", "required": true }
       ]
     }
   ]
 }
 */
 
-import { generateImage, generateVideo, listMethods } from './service';
-import type { ImageRequest, VideoRequest } from './model';
+import { editImage, generateImage, generateVideo, interrogateImage, listMethods, outpaintImage, removeBackgroundImage, testKey, upscaleImage, vectorizeImage } from './service';
+import type { EditRequest, ImageRequest, InterrogateRequest, OutpaintRequest, RemoveBackgroundRequest, UpscaleRequest, VectorizeRequest, VideoRequest } from './model';
 
 /** Lists real provider capabilities and credential readiness without submitting generation requests. */
 export function list_methods() {
-  return { success: true, message: '可用生图方式', data: listMethods() };
+  return { success: true, message: '可用生图与视频方式', data: listMethods() };
 }
 
 /** Generates images through the shared service used by the workbench. */
@@ -343,7 +163,42 @@ export async function generate_image(params: ImageRequest) {
   return { success: true, message: '图片已生成并保存。', data: await generateImage(params) };
 }
 
-/** Retains xAI video generation through the same provider and asset vocabulary. */
+/** Generates or edits a video through the selected provider. */
 export async function generate_video(params: VideoRequest) {
   return { success: true, message: '视频已生成并保存。', data: await generateVideo(params) };
+}
+
+/** Edits one image by prompt through Flux Kontext, Qwen Image Edit or Recraft. */
+export async function edit_image(params: EditRequest) {
+  return { success: true, message: '图片已编辑并保存。', data: await editImage(params) };
+}
+
+/** Extends an image beyond its borders. */
+export async function outpaint_image(params: OutpaintRequest) {
+  return { success: true, message: '画布已扩展并保存。', data: await outpaintImage(params) };
+}
+
+/** Upscales one image through Recraft. */
+export async function upscale_image(params: UpscaleRequest) {
+  return { success: true, message: '图片已放大并保存。', data: await upscaleImage(params) };
+}
+
+/** Converts one raster image to SVG through Recraft. */
+export async function vectorize_image(params: VectorizeRequest) {
+  return { success: true, message: '图片已向量化并保存。', data: await vectorizeImage(params) };
+}
+
+/** Removes the background of one image through Recraft. */
+export async function remove_background_image(params: RemoveBackgroundRequest) {
+  return { success: true, message: '背景已去除并保存。', data: await removeBackgroundImage(params) };
+}
+
+/** Describes an image back into a text-to-image prompt. */
+export async function interrogate_image(params: InterrogateRequest) {
+  return { success: true, message: '已反推图片提示词。', data: await interrogateImage(params) };
+}
+
+/** Probes one provider's API key without spending a generation. */
+export async function test_key(params: { provider: string }) {
+  return { success: true, message: '密钥探测完成。', data: await testKey(params.provider) };
 }
