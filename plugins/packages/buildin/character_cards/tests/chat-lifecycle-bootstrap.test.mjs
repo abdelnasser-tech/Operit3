@@ -45,18 +45,16 @@ function sdkRegistration(plugin) {
 }
 
 /** Checks registration and export edges on the real main without opening directories or running initialization. */
-test("actual openPlugin uniquely registers chat initialization, policies and memory hooks without business IO", async t => {
+test("actual openPlugin uniquely registers chat initialization and policies without business IO", async t => {
   const disk = await createDiskHarness(t), initialEntries = await disk.entries(), plugin = openPlugin(disk);
   assert.equal(importedCallCount("../src/main.ts", "./chat-lifecycle", "registerChatInitialization"), 1);
   assert.equal(importedCallCount("../src/main.ts", "./runtime-tools/policy", "registerToolPolicies"), 1);
-  assert.equal(importedCallCount("../src/main.ts", "./memory-jobs/hooks", "registerMemoryJobHooks"), 1);
   assert.equal(typeof loadModule("src/chat-lifecycle.ts").registerChatInitialization, "function");
+  /** Memory message and interval hooks now register in the memory_base package main, not here. */
   const expectations = [
     [plugin.chatLifecycleHooks, "chat-initialization", "beforeChatCreate"],
     [plugin.toolLifecycleHooks, "participant-tool-execution", "toolCallPolicy"],
     [plugin.toolPromptHooks, "participant-tool-visibility", "toolPromptPolicy"],
-    [plugin.chatMessageHooks, "memory-candidate-enqueue", "onMemoryMessagePersisted"],
-    [plugin.hostEventHooks, "memory-jobs-interval", "onMemoryInterval"],
   ];
   for (const [definitions, id, exportName] of expectations) {
     assert.equal(definitions.length, 1, "Actual bootstrap must register exactly one " + id);
@@ -82,8 +80,8 @@ test("actual openPlugin lifecycle and policy captures serialize through the real
   const disk = await createDiskHarness(t, { legacyIdentity: "default" }), plugin = openPlugin(disk), actual = sdkRegistration(plugin);
   assert.deepEqual(actual.captured(), {
     chatLifecycleHooks: [{ id: "chat-initialization", function: "beforeChatCreate" }],
-    chatMessageHooks: [{ id: "memory-candidate-enqueue", function: "onMemoryMessagePersisted" }],
-    hostEventHooks: [{ id: "memory-jobs-interval", source: "interval", trigger: { kind: "interval", intervalMs: 60000 }, function: "onMemoryInterval" }],
+    chatMessageHooks: [],
+    hostEventHooks: [],
     toolLifecycleHooks: [{ id: "participant-tool-execution", function: "toolCallPolicy" }],
     toolPromptHooks: [{ id: "participant-tool-visibility", function: "toolPromptPolicy" }],
   });

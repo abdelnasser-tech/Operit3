@@ -5,9 +5,38 @@ import { loadModule, plain } from "./runtime.mjs";
 
 const directoryInput = plain(loadModule("tests/host-directories-input.ts").hostDirectoriesTestInput);
 
+/** Installs an explicit in-test Memory Base: the global library, created libraries, per-owner USER.md text and live global preferences. */
+function installMemoryBase(disk) {
+  const stores = [{ id: "global", name: "Memory", createdAt: 0, updatedAt: 0 }];
+  const users = new Map([["shared:global", ""]]);
+  const preferences = { userDescriptionEnabled: true, autoUpdateEnabled: true };
+  let created = 0, userReadFailure = null;
+  disk.setDependencyHandler("com.operit.memory_base", (operation, payload) => {
+    switch (operation) {
+      case "snapshot": return { memoryOwnerKeys: stores.map(store => "shared:" + store.id), stores: stores.map(store => ({ ...store })), memoryPreferences: { ...preferences }, memoryRecall: { enabled: true, limit: 3, allowRepeated: false } };
+      case "memory.shared.list": return stores.map(store => ({ ...store }));
+      case "memory.shared.create": { const store = { id: "store-" + (++created), name: payload.name, createdAt: 0, updatedAt: 0 }; stores.push(store); users.set("shared:" + store.id, ""); return { ...store }; }
+      case "memory.user.read": {
+        if (userReadFailure !== null) { const failure = userReadFailure; userReadFailure = null; throw failure; }
+        return { ownerKey: payload.ownerKey, content: users.get(payload.ownerKey) ?? "" };
+      }
+      case "memory.user.write": users.set(payload.ownerKey, payload.content); return { ownerKey: payload.ownerKey, contentLength: payload.content.length, updated: true };
+      case "memory.user.path": return { ownerKey: payload.ownerKey, path: "memory/" + encodeURIComponent(payload.ownerKey) + "/USER.md" };
+      default: throw new Error("Test Memory Base has no handler for " + operation);
+    }
+  });
+  return { stores, users, preferences,
+    /** Changes one live global preference in the test Memory Base, which now owns it. */
+    setPreference(key, value) { preferences[key] = value; },
+    /** Fails only the next USER.md read with the supplied error, then reads normally again. */
+    failNextUserRead(failure) { userReadFailure = failure; },
+  };
+}
+
 /** Opens the production repository over real SQLite and records each independent directory read. */
 async function environment(t) {
   const disk = await createDiskHarness(t, { legacyIdentity: "default" }), directories = plain(directoryInput), calls = [];
+  const memory = installMemoryBase(disk);
   const repository = await loadModule("src/storage/database.ts", disk.globals).DatabaseCharacterRepository.open({
     /** Returns the explicitly supplied model catalog. */
     async listModels() { calls.push("models"); return plain(directories.models); },
@@ -22,7 +51,7 @@ async function environment(t) {
   /** Resolves through the real service dispatcher and its live privacy check. */
   function resolve(input) { return service.dispatchDomain("chat.configuration.resolve", input); }
   reset();
-  return { disk, service, directories, calls, reset, resolve,
+  return { disk, service, directories, calls, reset, resolve, memory,
     /** Recreates the runtime service against the same authoritative persisted data. */
     restart() { service = loadModule("src/service-runtime.ts", disk.globals).createCharacterCardsService(repository); },
   };
@@ -63,7 +92,7 @@ test("configuration reads: model execution and display never load character stor
   const h = await environment(t);
   await h.resolve(request("model:chat"));
   assert.deepEqual(h.calls, ["models", "tts"]);
-  assert.equal(queries(h.disk).length, 1, "Only the final live privacy flag read is required");
+  assert.equal(queries(h.disk).length, 0, "The privacy flag now comes from the Memory Base snapshot, not character disk");
   h.reset();
   const result = plain(await h.resolve(request("model:chat", { purpose: "display" })));
   assert.equal(result.identity.title, directoryInput.models[0].modelId);
@@ -110,10 +139,7 @@ test("configuration reads: group members reuse exact tags, stores and catalogs w
     /** Verifies a single referenced tag read rather than a full tag scan. */
     query => query.values,
   ), [[]]);
-  assert.deepEqual(reads(h.disk, "stores").map(
-    /** Verifies a single referenced shared library read despite repeated mounts. */
-    query => query.values,
-  ), [[]]);
+  assert.equal(reads(h.disk, "stores").length, 0, "Shared libraries live in Memory Base now, not in character disk storage");
   assert.deepEqual(h.calls, ["models", "tts"]);
 });
 
@@ -171,11 +197,11 @@ test("conversation USER.md is shared across participants and honors the live pri
   // The original conversation keeps its pinned shared-library bytes.
   assert.equal((await h.resolve(input)).profile.userPreferencesText, "Shared role");
   await h.service.dispatchDomain("memory.user.write", { ownerKey: "shared:" + store.id, content: "Changed shared owner" });
-  await h.service.dispatch({ action: "writeGlobalMemoryPreference", key: "userDescriptionEnabled", value: false });
+  h.memory.setPreference("userDescriptionEnabled", false);
   const disabled = plain(await h.resolve(input));
   assert.equal(disabled.profile.userPreferencesText, "");
   assert.equal(disabled.participants[0].userPreferencesText, "");
-  await h.service.dispatch({ action: "writeGlobalMemoryPreference", key: "userDescriptionEnabled", value: true });
+  h.memory.setPreference("userDescriptionEnabled", true);
   assert.equal((await h.resolve(input)).profile.userPreferencesText, "Shared role");
   assert.equal((await h.resolve(request("card:default", { chatId: "shared-conversation-4" }))).profile.userPreferencesText, "Updated shared role");
 });
@@ -186,7 +212,7 @@ test("conversation USER.md retains empty snapshots and concurrent requests use i
   const results = await Promise.all([h.resolve(input), h.resolve(input)]);
   assert.equal(results[0].profile.userPreferencesText, "");
   assert.equal(results[1].profile.userPreferencesText, "");
-  assert.equal(h.disk.calls.filter(call => call.method === "read" && String(call.args[0]).endsWith("/USER.md")).length, 1);
+  assert.equal(h.disk.calls.filter(call => call.method === "dependency.com.operit.memory_base.memory.user.read").length, 1);
   await h.service.dispatchDomain("memory.user.write", { ownerKey, content: "Populated later" });
   assert.equal((await h.resolve(input)).profile.userPreferencesText, "");
   assert.equal((await h.resolve(request("card:default"))).profile.userPreferencesText, "Populated later");
@@ -196,7 +222,7 @@ test("conversation USER.md retains empty snapshots and concurrent requests use i
 /** Propagates file IO failure without retaining an unusable promise as a conversation profile. */
 test("conversation USER.md read failures propagate and leave the next explicit request able to read", async t => {
   const h = await environment(t), failure = new Error("Controlled USER.md read failure");
-  h.disk.failNext("read", failure);
+  h.memory.failNextUserRead(failure);
   await assert.rejects(h.service.readConversationUserPreferences("failed-read-chat", "default", "shared:global"), failure);
   assert.equal(await h.service.readConversationUserPreferences("failed-read-chat", "default", "shared:global"), "");
 });
@@ -216,7 +242,7 @@ test("configuration reads: exact model, speech, tag and shared-library validatio
   state.cards[0].attachedTagIds = [];
   state.cards[0].sharedMemoryMounts = [{ sharedMemoryId: "removed-store", readable: true, writable: false }];
   h.disk.replaceState(state);
-  await assert.rejects(() => h.resolve(input), /Shared memory not found: removed-store/);
+  await assert.rejects(() => h.resolve(input), /Shared memory library does not exist: removed-store/);
 });
 
 /** Every resolution uses current configuration and performs no SQL mutations after initialization. */
@@ -224,7 +250,7 @@ test("configuration reads: current role and privacy settings are used without an
   const h = await environment(t);
   await h.resolve(request("card:default"));
   await h.service.dispatchDomain("character.update", { id: "default", changes: { characterSetting: "Current changed prompt" } });
-  await h.service.dispatch({ action: "writeGlobalMemoryPreference", key: "userDescriptionEnabled", value: false });
+  h.memory.setPreference("userDescriptionEnabled", false);
   h.reset();
   const result = plain(await h.resolve(request("card:default", { participantId: "default" })));
   assert.match(result.profile.introPrompt, /Current changed prompt/);
@@ -243,7 +269,7 @@ test("configuration reads: the final privacy check observes a flag changed durin
     /** Changes the live preference after the exact document read begins. */
     async readConversationUserPreferences(chatId, participantId, ownerKey) {
       const result = await h.service.readConversationUserPreferences(chatId, participantId, ownerKey);
-      await h.service.dispatch({ action: "writeGlobalMemoryPreference", key: "userDescriptionEnabled", value: false });
+      h.memory.setPreference("userDescriptionEnabled", false);
       return result;
     },
   };
@@ -278,10 +304,10 @@ test("invalid installed bindings allow ordinary edits and explicit rebinding thr
     for (const [key, value] of Object.entries(binding)) assert.equal(saved[key], value);
     const other = await h.service.dispatchDomain("character.create", { values: { name: "Working unaffected role" } });
     assert.equal((await h.resolve(request("card:" + other.id))).profile.id, other.id);
-    const failure = binding.chatModelBindingMode === "UNRECOGNIZED_MODE" ? /模型绑定模式无效/ : /profile.fixedModelId|Fixed model provider must be explicitly selected/;
+    const failure = binding.chatModelBindingMode === "UNRECOGNIZED_MODE" ? /invalid model binding mode/ : /profile.fixedModelId|Fixed model provider must be explicitly selected/;
     await assert.rejects(h.resolve(request("card:default")), failure);
     const before = h.disk.stateBytes();
-    await assert.rejects(h.service.dispatchDomain("character.update", { id: "default", changes: { chatModelBindingMode: "FIXED_MODEL", chatProviderId: "explicit-provider", chatModelId: null } }), /固定聊天模型/);
+    await assert.rejects(h.service.dispatchDomain("character.update", { id: "default", changes: { chatModelBindingMode: "FIXED_MODEL", chatProviderId: "explicit-provider", chatModelId: null } }), /Fixed chat model/);
     assert.deepEqual(h.disk.stateBytes(), before);
     const repaired = await h.service.dispatchDomain("character.update", { id: "default", changes: {
       chatModelBindingMode: "FIXED_MODEL", chatProviderId: model.providerId, chatModelId: model.modelId,
@@ -313,8 +339,8 @@ test("missing primary memory libraries stay editable and never block execution",
     const before = h.disk.stateBytes();
     await assert.rejects(h.service.dispatchDomain("character.create", { values: {
       name: "Invalid new role", memoryBindingMode: "SHARED", sharedMemoryId: sharedId,
-    } }), /共享记忆库/);
-    await assert.rejects(h.service.dispatchDomain("character.update", { id: "default", changes: { sharedMemoryId: "another-deleted-store" } }), /共享记忆库/);
+    } }), /Shared memory library/);
+    await assert.rejects(h.service.dispatchDomain("character.update", { id: "default", changes: { sharedMemoryId: "another-deleted-store" } }), /Shared memory library/);
     assert.deepEqual(h.disk.stateBytes(), before);
     const store = await h.service.dispatchDomain("memory.shared.create", { name: "Explicitly selected library" });
     const repaired = await h.service.dispatchDomain("character.update", { id: "default", changes: { sharedMemoryId: store.id } });

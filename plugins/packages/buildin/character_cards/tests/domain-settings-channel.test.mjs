@@ -70,8 +70,9 @@ test("static: ordinary Theme/TTS SDK methods have real typed bindings and canoni
   assert.match(runtime, /runtimeThemeConfigManager\(\)\?\.list\(\)/);
   assert.match(runtime, /runtimeThemeConfigManager\(\)\?\.apply\(id\)/);
   assert.match(runtime, /hostManager\.runtimeStorageHost\.clone\(\)/);
-  assert.match(runtime, /TtsConfigManager::getInstance\(\)\.getCurrentTtsConfigId\(\)/);
-  assert.match(runtime, /TtsConfigManager::getInstance\(\)\.setCurrentTtsConfigId\(&id\)/);
+  assert.match(runtime, /TtsConfigManager::TtsConfigManager::newWithStorage\(/);
+  assert.match(runtime, /ttsConfigManager\(\)\.getCurrentTtsConfigId\(\)/);
+  assert.match(runtime, /ttsConfigManager\(\)\.setCurrentTtsConfigId\(&id\)/);
 });
 
 /** Preserves the exact host-supplied named-theme JSON through the actual directory callback helper. */

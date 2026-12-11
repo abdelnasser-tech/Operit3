@@ -19,6 +19,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 pub const PLUGIN_ID: &str = "com.operit.character_cards";
+/// Space id of the Memory Base package, which owns the memory store after the Memory Base split.
+pub const MEMORY_PLUGIN_ID: &str = "com.operit.memory_base";
 pub const LEGACY_BINDING_NAMESPACE: &str = "com.operit.character_cards.migration";
 const META_COLLECTION: &str = "meta";
 
@@ -45,15 +47,20 @@ pub struct CharacterPluginWriter {
     handle: String,
     preferences: BTreeMap<String, String>,
     pub directory: String,
+    /// Space directory of the Memory Base package, which owns memory.sqlite and the stores prefs.
+    pub memory_directory: String,
 }
 
 impl CharacterPluginWriter {
-    /// Opens the stable Space namespace independently of the package installation scope.
+    /// Opens the stable Space namespaces independently of the package installation scope.
+    /// Character records live in the character_cards space; memory records live in the
+    /// memory_base space, which owns the memory store after the Memory Base split.
     pub fn open(
         sqlite: Arc<dyn RuntimeSqliteHost>,
         storage: Arc<dyn RuntimeStorageHost>,
     ) -> Result<Self, String> {
         let directory = operit_store::ExtensionStore::ExtensionStore::spaceDataPath(PLUGIN_ID)?;
+        let memory_directory = operit_store::ExtensionStore::ExtensionStore::spaceDataPath(MEMORY_PLUGIN_ID)?;
         let device_id = SyncOperationStore::new(storage.clone(), RUNTIME_SYNC_DIR_PATH)
             .localDeviceId()
             .map_err(|error| error.to_string())?;
@@ -63,11 +70,11 @@ impl CharacterPluginWriter {
                 sqlite.clone(),
                 storage.clone(),
                 StorageRequest::Open {
-                    path: format!("{directory}/memory.sqlite"),
+                    path: format!("{memory_directory}/memory.sqlite"),
                     kind: StorageKind::Objects,
                     merge: Some(serde_json::from_str(include_str!(concat!(
                         env!("CARGO_MANIFEST_DIR"),
-                        "/../../../../plugins/packages/buildin/character_cards/src/storage/memory-merge.json"
+                        "/../../../../plugins/packages/buildin/memory_base/src/storage/memory-merge.json"
                     ))).map_err(|error| error.to_string())?),
                 },
                 &device_id,
@@ -80,6 +87,9 @@ impl CharacterPluginWriter {
         let declarations: BTreeMap<String, operit_host_api::PluginStorage::StoragePreferencesMergeDescriptor> = serde_json::from_str(include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"), "/../../../../plugins/packages/buildin/character_cards/src/storage/merge.json"
         ))).map_err(|error| error.to_string())?;
+        let mut memory_declarations: BTreeMap<String, operit_host_api::PluginStorage::StoragePreferencesMergeDescriptor> = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"), "/../../../../plugins/packages/buildin/memory_base/src/storage/merge.json"
+        ))).map_err(|error| error.to_string())?;
         let mut preferences = BTreeMap::new();
         for (name, merge) in declarations {
             let response = session.requestPreferences(storage.clone(), StorageRequest::OpenPreferences {
@@ -88,6 +98,20 @@ impl CharacterPluginWriter {
             let StorageResponse::Open(response) = response else { return Err("Preference open returned an unexpected result".into()); };
             preferences.insert(name, response.handle);
         }
+        let stores_merge = memory_declarations.remove("stores")
+            .ok_or("Memory Base merge has no stores declaration")?;
+        let response = session.requestPreferences(storage.clone(), StorageRequest::OpenPreferences {
+            path: format!("{memory_directory}/stores.preferences.json"), merge: Some(stores_merge),
+        }).map_err(|error| error.to_string())?;
+        let StorageResponse::Open(response) = response else { return Err("Preference open returned an unexpected result".into()); };
+        preferences.insert("stores".to_string(), response.handle);
+        let memory_meta_merge = memory_declarations.remove("meta")
+            .ok_or("Memory Base merge has no meta declaration")?;
+        let response = session.requestPreferences(storage.clone(), StorageRequest::OpenPreferences {
+            path: format!("{memory_directory}/meta.preferences.json"), merge: Some(memory_meta_merge),
+        }).map_err(|error| error.to_string())?;
+        let StorageResponse::Open(response) = response else { return Err("Preference open returned an unexpected result".into()); };
+        preferences.insert("memory_meta".to_string(), response.handle);
         let result = Self {
             session,
             sqlite,
@@ -96,6 +120,7 @@ impl CharacterPluginWriter {
             handle,
             preferences,
             directory,
+            memory_directory,
         };
         Ok(result)
     }
@@ -118,6 +143,7 @@ impl CharacterPluginWriter {
         let (owner, key) = match collection {
             "cards" | "groups" | "tags" | "stores" | "conversationGroups" => (collection, format!("record_{key}")),
             "meta" => ("meta", key.to_string()),
+            "memory_meta" => ("memory_meta", key.to_string()),
             "imports" => ("meta", format!("import_{key}")),
             "chat_bindings" => ("chats", format!("binding_{key}")),
             "chat_drafts" => ("chats", format!("draft_{key}")),
@@ -282,11 +308,20 @@ impl CharacterPluginWriter {
         if metadata["migrationStatus"] == "writing" && metadata["migrationSource"] != source {
             return Err("Another character migration is incomplete".to_string());
         }
+        let existing_memory = self.get("memory_meta", "state")?;
+        let mut memory_metadata = match existing_memory {
+            Some(entry) => entry["value"].clone(),
+            None => json!({"version":1}),
+        };
+        if memory_metadata["version"] != 1 { return Err("Unsupported memory schema version".into()); }
+        if memory_metadata["migrationStatus"] == "writing" && memory_metadata["migrationSource"] != source {
+            return Err("Another memory migration is incomplete".to_string());
+        }
         if let Some(preferences) = data.memory_preferences {
             validateGlobalMemoryPreferences(&preferences)?;
-            metadata["memoryPreferences"] = preferences;
+            memory_metadata["memoryPreferences"] = preferences;
         }
-        validateGlobalMemoryPreferences(&metadata["memoryPreferences"])?;
+        validateGlobalMemoryPreferences(&memory_metadata["memoryPreferences"])?;
         if let Some(active) = data.active {
             metadata["active"] = active;
         }
@@ -335,13 +370,14 @@ impl CharacterPluginWriter {
         }
         metadata["migrationStatus"] = json!("writing");
         metadata["migrationSource"] = json!(source);
-        self.commit(vec![self.mutation(
-            META_COLLECTION,
-            "state",
-            metadata.clone(),
-        )?])?;
+        memory_metadata["migrationStatus"] = json!("writing");
+        memory_metadata["migrationSource"] = json!(source);
+        self.commit(vec![
+            self.mutation(META_COLLECTION, "state", metadata.clone())?,
+            self.mutation("memory_meta", "state", memory_metadata.clone())?,
+        ])?;
         for (owner, bytes) in data.documents {
-            let target = format!("{}/{}", self.directory, ownerDocumentPath(&owner));
+            let target = format!("{}/{}", self.memory_directory, ownerDocumentPath(&owner));
             operit_store::RuntimeFileSyncStore::RuntimeFileSyncStore::new(
                 self.storage.clone(),
                 RUNTIME_SYNC_DIR_PATH,
@@ -354,18 +390,22 @@ impl CharacterPluginWriter {
                 mutations.push(self.mutation(collection, key, value.clone())?);
             }
             mutations.push(self.mutation(META_COLLECTION, "state", metadata.clone())?);
+            mutations.push(self.mutation("memory_meta", "state", memory_metadata.clone())?);
             self.commit(mutations)?;
         }
         metadata["migrationStatus"] = json!("complete");
+        memory_metadata["migrationStatus"] = json!("complete");
         self.commit(vec![
             self.mutation(META_COLLECTION, "state", metadata)?,
+            self.mutation("memory_meta", "state", memory_metadata)?,
             self.mutation(
                 "imports",
                 source,
                 json!({"complete":true}),
             )?,
         ])?;
-        super::CharacterPluginLayout::prepareMetadata(self.storage.clone(),&format!("{}/meta.preferences.json",self.directory))
+        super::CharacterPluginLayout::prepareMetadata(self.storage.clone(),&format!("{}/meta.preferences.json",self.directory))?;
+        super::CharacterPluginLayout::prepareMetadata(self.storage.clone(),&format!("{}/meta.preferences.json",self.memory_directory))
     }
 }
 

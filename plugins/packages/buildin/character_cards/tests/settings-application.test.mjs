@@ -162,7 +162,7 @@ test("deleted Theme or TTS IDs reject registered active, binding and native sele
         const operation = entry === "active" ? runtime.api("activePrompt.setCard", { id: card.id })
           : entry === "binding" ? runtime.api("chat.configuration.binding.write", { chatId: "selector-chat", selection: "card:" + card.id })
           : ui.dispatch(keyedNode(ui.render().tree, "card:" + card.id).props.onClick);
-        await assert.rejects(operation, missing === "theme" ? /主题配置不存在/ : /TTS 配置不存在/);
+        await assert.rejects(operation, missing === "theme" ? /Theme config does not exist/ : /TTS config does not exist/);
         assert.equal(Buffer.compare(await stateBytes(runtime), before), 0); assert.equal(writes(runtime).length, 0);
         assert.equal((await runtime.binding("selector-chat")), null);
         assert.deepEqual(settings.calls.map(
@@ -175,7 +175,7 @@ test("deleted Theme or TTS IDs reject registered active, binding and native sele
         ).length, 0);
         if (ui !== null) {
           const tree = ui.render().tree; assert.equal(tree.type, "Dialog"); assert.equal(keyedNode(tree, "selector-close").props.enabled, true);
-          assert.match(keyedNode(tree, "selector-commit-error").props.text, /配置不存在/);
+          assert.match(keyedNode(tree, "selector-commit-error").props.text, /config does not exist/);
           const cancelled = await ui.dispatch(keyedNode(tree, "selector-close").props.onClick);
           assert.equal(cancelled.actionResult.type, "toolpkg.presentation.cancel");
         }
@@ -258,7 +258,7 @@ test("registered selector apply failures retain partial selection state and do n
       assert.equal((await runtime.binding("selector-chat")).selection, "card:" + card.id); assert.equal(writes(runtime).length, 1);
       assert.equal(settings.current.theme, themeId); assert.equal(settings.current.tts, method === "Theme.applyConfig" ? "tts-one" : speechId);
       const tree = ui.render().tree; assert.equal(tree.type, "Dialog"); assert.equal(keyedNode(tree, "selector-close").props.enabled, true);
-      assert.match(keyedNode(tree, "selector-commit-error").props.text, /选择已提交.*实际存储状态待核对.*未自动撤销或重试.*Controlled post-write rejection/);
+      assert.match(keyedNode(tree, "selector-commit-error").props.text, /Selection submitted.*The actual stored state of this config needs to be verified.*Nothing was automatically reverted or retried.*Controlled post-write rejection/);
       const audit = plain(settings.calls); ui.render(); assert.deepEqual(settings.calls, audit);
       const result = await ui.dispatch(keyedNode(tree, "selector-close").props.onClick);
       assert.equal(result.actionResult.type, "toolpkg.presentation.cancel"); assert.deepEqual(settings.calls, audit); assert.equal(writes(runtime).length, 1);
@@ -276,7 +276,7 @@ test("registered binding application rejects contradictory Theme, TTS setter and
       await assert.rejects(runtime.api("chat.configuration.binding.write", { chatId: "selector-chat", selection: "card:" + card.id }),
         /** Rejects exact receipt mismatch while retaining confirmed selection and every genuinely acknowledged earlier apply. */
         failure => {
-          assert.equal(failure.name, "SelectionApplicationFailure"); assert.match(String(failure.cause), /ID 与请求不一致|未确认请求的 ID/);
+          assert.equal(failure.name, "SelectionApplicationFailure"); assert.match(String(failure.cause), /does not match the request|did not confirm the requested ID/);
           assert.equal(failure.failedStep.type, method === "Theme.applyConfig" ? "theme" : "tts"); return true;
         },
       );

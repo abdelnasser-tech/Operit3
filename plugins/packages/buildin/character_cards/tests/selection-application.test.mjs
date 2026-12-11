@@ -106,7 +106,7 @@ test("theme apply rejection reports committed selection and the original error w
       assert.equal(failure.name, "SelectionApplicationFailure"); assert.equal(failure.cause, original);
       assert.deepEqual(plain(failure.completed), [{ type: "selection", selection: "card:" + env.card.id }]);
       assert.deepEqual(plain(failure.failedStep), { type: "theme", id: "theme-two" });
-      assert.match(failure.message, /选择已提交/); assert.match(failure.message, /实际存储状态待核对/); assert.match(failure.message, /acknowledgement failed/);
+      assert.match(failure.message, /Selection submitted/); assert.match(failure.message, /needs to be verified/); assert.match(failure.message, /acknowledgement failed/);
       return true;
     },
   );
@@ -125,7 +125,7 @@ test("speech apply rejection reports actual earlier theme success and does not c
       assert.equal(failure.cause, original);
       assert.deepEqual(plain(failure.completed), [{ type: "selection", selection: "card:" + env.card.id }, { type: "theme", id: "theme-two" }]);
       assert.deepEqual(plain(failure.failedStep), { type: "tts", id: "tts-two" });
-      assert.match(failure.message, /主题已确认应用/); assert.match(failure.message, /TTS应用失败/);
+      assert.match(failure.message, /Theme confirmed applied/); assert.match(failure.message, /TTS failed to apply/);
       return true;
     },
   );
@@ -175,5 +175,5 @@ test("malformed reference plans and mismatched record identities are rejected be
   await assert.rejects(application.readSelectionReferences({
     /** Supplies an intentionally wrong controlled read identity without defining a production repository. */
     async getCharacter() { return { ...plain(drafts.createCharacterDraft()), id: "other-record" }; },
-  }, "card:actual"), /读取结果与选择标识不一致/);
+  }, "card:actual"), /does not match the selected ID/);
 });

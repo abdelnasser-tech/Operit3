@@ -274,6 +274,7 @@ export interface DomainOperations {
   "chat.configuration.binding.read": { input: { chatId: string }; output: ChatBindingRecord };
   "chat.configuration.binding.write": { input: ChatBindingRecord; output: ChatBindingRecord };
   "chat.configuration.binding.delete": { input: { chatId: string }; output: { chatId: string; deleted: boolean } };
+  "chat.configuration.binding.chatsForOwner": { input: OwnerParams; output: string[] };
   snapshot: { input: EmptyParams; output: SnapshotRecord };
   "character.list": { input: EmptyParams; output: CharacterRecord[] };
   "character.get": { input: IdParams; output: CharacterRecord };
@@ -311,7 +312,8 @@ export interface DomainOperations {
   "memory.shared.list": { input: EmptyParams; output: StoreRecord[] };
   "memory.shared.create": { input: { name: string }; output: StoreRecord };
   "memory.shared.rename": { input: { id: string; name: string }; output: StoreRecord };
-  "memory.shared.delete": { input: IdParams; output: { sharedId: string; deleted: boolean; cleanedCharacters: number } };
+  "memory.shared.delete": { input: IdParams; output: { sharedId: string; deleted: boolean } };
+  "memory.shared.detach": { input: { sharedId: string }; output: { sharedId: string; detached: number } };
   "memory.mount": { input: { characterId: string; sharedId: string; readable: boolean; writable: boolean }; output: { characterId: string; sharedId: string; mount: { sharedMemoryId: string; readable: boolean; writable: boolean }; mounted: boolean } };
   "memory.unmount": { input: { characterId: string; sharedId: string }; output: { characterId: string; sharedId: string; unmounted: boolean } };
   "memory.user.read": { input: OwnerParams; output: { ownerKey: string; content: string } };
@@ -374,6 +376,8 @@ export const characterCards = {
         write: (payload: ChatBindingRecord): Promise<ChatBindingRecord> => call("chat.configuration.binding.write", payload),
         /** Deletes an existing selection without inventing another actor. */
         delete: (payload: { chatId: string }): Promise<{ chatId: string; deleted: boolean }> => call("chat.configuration.binding.delete", payload),
+        /** Lists chats bound to one memory owner. Used by Memory Base to find a participant's chats. */
+        chatsForOwner: (payload: OwnerParams): Promise<string[]> => call("chat.configuration.binding.chatsForOwner", payload),
       },
     },
   },
@@ -495,6 +499,8 @@ export const characterCards = {
       rename: (payload: DomainInput<"memory.shared.rename">): Promise<StoreRecord> => call("memory.shared.rename", payload),
       /** Deletes a library and cleans character mounts. */
       delete: (payload: IdParams): Promise<DomainOutput<"memory.shared.delete">> => call("memory.shared.delete", payload),
+      /** Detaches one deleted library from every character that referenced it. Called by Memory Base after it deletes a store. */
+      detach: (payload: { sharedId: string }): Promise<DomainOutput<"memory.shared.detach">> => call("memory.shared.detach", payload),
     },
     /** Mounts a shared library with explicit permissions. */
     mount: (payload: DomainInput<"memory.mount">): Promise<DomainOutput<"memory.mount">> => call("memory.mount", payload),

@@ -9,11 +9,11 @@ test("the installation card retains the Operit template and exact packaged avata
   const card = state.createInstalledCharacter(123);
   assert.match(card.id, /^[0-9a-f-]{36}$/); assert.equal(card.name, "Operit");
   assert.equal(Object.hasOwn(card, "isDefault"), false);
-  assert.equal(card.description, "系统默认的角色卡配置");
-  assert.equal(card.characterSetting, "你是Operit，一个全能AI助手，旨在解决用户提出的任何任务。");
-  assert.equal(card.otherContentChat, "保持有帮助的语气，并清楚地传达限制。");
-  assert.match(card.otherContentVoice, /^1\. 身份锚定\n/);
-  assert.match(card.otherContentVoice, /一次性输出大段独白（超过三句必须停顿或交互）$/);
+  assert.equal(card.description, "System default character card");
+  assert.equal(card.characterSetting, "You are Operit, a versatile AI assistant built to handle any task the user brings.");
+  assert.equal(card.otherContentChat, "Keep a helpful tone and communicate limits clearly.");
+  assert.match(card.otherContentVoice, /^1\. Identity anchor\n/);
+  assert.match(card.otherContentVoice, /Outputting a long monologue in one go \(stop or interact after more than three sentences\)$/);
   assert.equal(card.openingStatement, ""); assert.equal(card.avatarUri, null);
   assert.deepEqual(plain(card.attachedTagIds), []);
   const resource = await readFile(new URL("../resources/operit-avatar.png", import.meta.url));
@@ -24,7 +24,7 @@ test("initial state installs the template card as an ordinary card", () => {
   const initial = state.createInitialState(123);
   assert.equal(initial.cards[0].name, "Operit");
   assert.deepEqual(plain(initial.active), { CharacterCard: { id: initial.cards[0].id } });
-  assert.equal(initial.owners[0].ownerKey, "shared:global");
+  assert.equal(Object.hasOwn(initial, "owners"), false);
   assert.equal(state.decodeCharacterState, undefined);
 });
 
@@ -34,8 +34,8 @@ test("avatar import validates picker bytes without accessing the source file or 
   const file = { size: image.length, contentBase64: image.toString("base64") };
   assert.equal(source.readAvatarImport(file), file.contentBase64);
   assert.equal(source.readAvatarImport(file), file.contentBase64);
-  assert.throws(() => source.readAvatarImport({ size: 5 }), /没有返回头像图片内容/);
-  assert.throws(() => source.readAvatarImport({ ...file, size: file.size + 1 }), /内容不完整/);
-  assert.throws(() => source.readAvatarImport({ ...file, size: 8 * 1024 * 1024 + 1 }), /不能超过 8 MB/);
-  assert.throws(() => source.readAvatarImport({ size: 4, contentBase64: "dGV4dA==" }), /请选择 PNG/);
+  assert.throws(() => source.readAvatarImport({ size: 5 }), /Picker did not return avatar image content/);
+  assert.throws(() => source.readAvatarImport({ ...file, size: file.size + 1 }), /Avatar image content is incomplete/);
+  assert.throws(() => source.readAvatarImport({ ...file, size: 8 * 1024 * 1024 + 1 }), /Avatar image cannot exceed 8 MB/);
+  assert.throws(() => source.readAvatarImport({ size: 4, contentBase64: "dGV4dA==" }), /Please select a PNG, JPEG, GIF, WebP, or BMP image/);
 });

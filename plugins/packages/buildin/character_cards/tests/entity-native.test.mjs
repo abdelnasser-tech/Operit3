@@ -25,6 +25,17 @@ async function environment(t, themes = [], runtimeGlobals = {}) {
   const plugin = await selectorEnvironment(t, {Theme: { async listConfigs() { return { configs: themes }; }
   }}, { getLang: () => "zh-CN", ...runtimeGlobals }, composeModules);
   plugin.tools.Chat.listAll = async () => ({ totalCount: plugin.records.size, chats: [...plugin.records.keys()].map(id => ({ id, title: "Controlled native conversation", messageCount: 0, createdAt: "2026-10-08T12:00:00Z", updatedAt: "2026-10-08T12:00:00Z", isCurrent: true, inputTokens: 0, outputTokens: 0 })) });
+  const stores = [{ id: "global", name: "Memory", createdAt: 0, updatedAt: 0 }];
+  let created = 0;
+  plugin.disk.setDependencyHandler("com.operit.memory_base", (operation, payload) => {
+    switch (operation) {
+      case "snapshot": return { memoryPreferences: { userDescriptionEnabled: true, autoUpdateEnabled: true }, memoryRecall: { enabled: true, limit: 3, allowRepeated: false }, stores: stores.map(store => ({ ...store })), memoryOwnerKeys: stores.map(store => "shared:" + store.id) };
+      case "memory.shared.list": return stores.map(store => ({ ...store }));
+      case "memory.shared.create": { const store = { id: "store-" + (++created), name: payload.name, createdAt: 0, updatedAt: 0 }; stores.push(store); return { ...store }; }
+      case "memory.user.read": return { ownerKey: payload.ownerKey, content: "" };
+      default: throw new Error("Test Memory Base has no handler for " + operation);
+    }
+  });
   return plugin;
 }
 
@@ -77,7 +88,7 @@ test("native preview reads saved content in one page and expands named configura
   await click(ui, "entity-preview-config-toggle"); const expanded = ui.render().tree;
   assert.equal(keyedNode(expanded, "entity-preview-config-details").type, "Column");
   const texts = composeNodes(expanded, node => node.type === "Text").map(node => node.props.text);
-  for (const value of ["DashScope · qwen-plus", "测试语音", "日常对话记忆", "日常对话记忆（可读）"]) assert.ok(texts.includes(value), value);
+  for (const value of ["DashScope · qwen-plus", "测试语音", "Memory", "日常对话记忆 (Readable)"]) assert.ok(texts.includes(value), value);
   assert.ok(!texts.includes(store.id)); assert.ok(!texts.some(value => typeof value === "string" && value.includes('"allowedBuiltinTools"')));
   assert.deepEqual(await plugin.disk.stateBytes(), before);
   if (process.env.CHARACTER_CARDS_WRITE_NATIVE_FIXTURE === "1") {
@@ -125,7 +136,7 @@ test("native group preview shows ordered member portraits and descriptions in th
   const rows = composeNodes(tree, node => String(node.props.key ?? "").startsWith("entity-preview-member-"));
   assert.deepEqual(rows.map(node => node.props.key), ["entity-preview-member-" + first.id, "entity-preview-member-" + second.id]);
   assert.equal(composeNodes(tree, node => node.type === "Image").length, 2);
-  for (const value of ["2 位角色", first.description, second.description]) assert.ok(composeNodes(tree, node => node.props.text === value).length);
+  for (const value of ["2 characters", first.description, second.description]) assert.ok(composeNodes(tree, node => node.props.text === value).length);
   if (process.env.CHARACTER_CARDS_WRITE_NATIVE_FIXTURE === "1") {
     const { writeFile } = await import("node:fs/promises");
     await writeFile(new URL("../../../../../apps/flutter/app/test/fixtures/native_group_preview.json", import.meta.url), JSON.stringify(plain(tree), null, 2) + "\n");
@@ -171,7 +182,7 @@ test("native edit roots save/cancel/delete through the real generic terminal con
 });
 
 test("deletion confirmation follows the application language", async t => {
-  for (const [locale, expected] of [["zh-CN", "绑定它的聊天将解除绑定"], ["en-US", "Chats bound to it will be unbound"]]) {
+  for (const [locale, expected] of [["zh-CN", "Chats bound to it will be unbound"], ["en-US", "Chats bound to it will be unbound"]]) {
     const plugin = await environment(t, [], { getLang: () => locale });
     const card = await plugin.api("character.create", { values: { name: "Test" } });
     const ui = mount(plugin, "edit", "card", card.id); await ui.load();
@@ -185,7 +196,7 @@ test("invalid native drafts remain visible and cancellable without writes or pre
   const ui = mount(plugin, "edit", "card", card.id); await ui.load();
   const before = await plugin.disk.stateBytes();
   await click(ui, "entity-field-name", "onValueChange", ""); assert.equal((await click(ui, "entity-primary")).actionResult, null);
-  assert.match(keyedNode(ui.render().tree, "entity-error").props.text, /角色名称不能为空/);
+  assert.match(keyedNode(ui.render().tree, "entity-error").props.text, /Character name cannot be empty/);
   assert.deepEqual(await plugin.disk.stateBytes(), before); oneSurface(ui.render().tree);
   assert.equal((await click(ui, "entity-cancel")).actionResult.type, "toolpkg.presentation.cancel");
 });
@@ -261,7 +272,7 @@ test("native editor geometry follows main's scaffold field tabs and binding sect
   }
   assert.equal(keyedNode(tree, "entity-expand-characterSetting").props.width, 28);
   assert.deepEqual(plain(keyedNode(tree, "entity-expand-characterSetting").props.contentPadding), { horizontal: 0, vertical: 0 });
-  assert.equal(composeNodes(tree, node => node.type === "InputDecorator" && node.props.label === "角色头像").length, 1);
+  assert.equal(composeNodes(tree, node => node.type === "InputDecorator" && node.props.label === "Character avatar").length, 1);
   assert.equal(composeNodes(tree, node => node.type === "Image" && node.props.key === "entity-edit-avatar")[0].props.width, 44);
   for (const key of ["entity-model", "entity-theme", "entity-tts", "entity-tool"]) assert.equal(keyedNode(tree, key + "-switch").type, "Switch");
   assert.equal(composeNodes(tree, node => node.props.text === "Memory is shared by all characters in one library.").length, 1);
@@ -484,7 +495,7 @@ test("installed invalid model bindings keep preview content edits and rebinding 
     plugin.disk.storage.inspectPreferences("cards", values => Object.assign(values.record_default, binding));
     const before = plugin.disk.stateBytes(), ui = mount(plugin, "preview", "card", "default");
     await ui.load(); await click(ui, "entity-preview-config-toggle");
-    assert.ok(composeNodes(ui.render().tree, node => node.type === "Text" && /请重新绑定/.test(node.props.text)).length);
+    assert.ok(composeNodes(ui.render().tree, node => node.type === "Text" && /please rebind/i.test(node.props.text)).length);
     assert.deepEqual(plugin.disk.stateBytes(), before);
     await click(ui, "entity-primary");
     assert.ok(keyedNode(ui.render().tree, "entity-model-binding-error"));
@@ -543,7 +554,7 @@ test("native editor opens missing shared libraries and saves content without cha
     }));
     const before = plugin.disk.stateBytes(), ui = mount(plugin, "preview", "card", "default");
     await ui.load(); await click(ui, "entity-preview-config-toggle");
-    assert.equal(composeNodes(ui.render().tree, node => node.props.text === "Memory").length, 1);
+    assert.equal(composeNodes(ui.render().tree, node => node.props.text === "Memory library").length, 1);
     assert.equal(composeNodes(ui.render().tree, node => node.props.text === "Memory library unavailable").length, 0);
     assert.deepEqual(plugin.disk.stateBytes(), before);
     await click(ui, "entity-primary");

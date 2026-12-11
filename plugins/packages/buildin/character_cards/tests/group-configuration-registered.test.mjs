@@ -8,6 +8,26 @@ import { loadModule, plain } from "./runtime.mjs";
 
 const directories = plain(loadModule("tests/host-directories-input.ts").hostDirectoriesTestInput), markers = loadModule("src/chat-markers.ts");
 
+/** Installs an explicit in-test Memory Base: the global library, per-owner USER.md text and live global preferences. */
+function installMemoryBase(disk) {
+  const stores = [{ id: "global", name: "Memory", createdAt: 0, updatedAt: 0 }];
+  const users = new Map([["shared:global", ""]]);
+  const preferences = { userDescriptionEnabled: true, autoUpdateEnabled: true };
+  let created = 0;
+  disk.setDependencyHandler("com.operit.memory_base", (operation, payload) => {
+    switch (operation) {
+      case "snapshot": return { memoryOwnerKeys: stores.map(store => "shared:" + store.id), stores: stores.map(store => ({ ...store })), memoryPreferences: { ...preferences }, memoryRecall: { enabled: true, limit: 3, allowRepeated: false } };
+      case "memory.shared.list": return stores.map(store => ({ ...store }));
+      case "memory.shared.create": { const store = { id: "store-" + (++created), name: payload.name, createdAt: 0, updatedAt: 0 }; stores.push(store); users.set("shared:" + store.id, ""); return { ...store }; }
+      case "memory.user.read": return { ownerKey: payload.ownerKey, content: users.get(payload.ownerKey) ?? "" };
+      case "memory.user.write": users.set(payload.ownerKey, payload.content); return { ownerKey: payload.ownerKey, contentLength: payload.content.length, updated: true };
+      case "memory.user.path": return { ownerKey: payload.ownerKey, path: "memory/" + encodeURIComponent(payload.ownerKey) + "/USER.md" };
+      default: throw new Error("Test Memory Base has no handler for " + operation);
+    }
+  });
+  return { stores, users, preferences };
+}
+
 /** Builds the actual generic host request without a persisted draft query or Core-owned selection token. */
 function request(purpose, selection, participantId = null) {
   return { purpose, chatId: "unpersisted-creation-draft", chatExtension: { version: 1, selection }, participantId, promptFunctionType: "CHAT",
@@ -26,7 +46,7 @@ async function resolveDraft(plugin, input) {
 
 /** Calls only a real main-registered API and real disk service; the explicit directory values remain a controlled SDK boundary. */
 test("registered configuration: actual main handler resolves a multi-group display without profiles or directory reads", async t => {
-  const disk = await createDiskHarness(t, { legacyIdentity: "default" }), settings = createHostDirectoriesFixture(disk, directories), plugin = openPlugin(settings.harness);
+  const disk = await createDiskHarness(t, { legacyIdentity: "default" }); installMemoryBase(disk); const settings = createHostDirectoriesFixture(disk, directories), plugin = openPlugin(settings.harness);
   assert.equal(settings.calls.length, 0); assert.equal(disk.calls.length, 0);
   assert.equal(plugin.apis.get("chat.configuration.resolve").function, plugin.main.chatConfigurationResolveApi);
   const a = await plugin.api("character.create", { values: { name: "Registered participant A", openingStatement: "Not group initialization" } });
@@ -41,7 +61,7 @@ test("registered configuration: actual main handler resolves a multi-group displ
 
 /** A real initial message is authored by an explicit single participant and stores only the author identity. */
 test("registered configuration: an actual card opening has an explicit author identity, never a group member default", async t => {
-  const disk = await createDiskHarness(t, { legacyIdentity: "default" }), settings = createHostDirectoriesFixture(disk, directories), plugin = openPlugin(settings.harness);
+  const disk = await createDiskHarness(t, { legacyIdentity: "default" }); installMemoryBase(disk); const settings = createHostDirectoriesFixture(disk, directories), plugin = openPlugin(settings.harness);
   const card = await plugin.api("character.create", { values: { name: "Explicit opening author", avatarUri: "actual-author.png", openingStatement: "Actual opening content" } });
   const result = plain(await resolveDraft(plugin, request("display", "card:" + card.id)));
   assert.equal(Object.hasOwn(result, "profile"), false); assert.equal(result.initialMessages.length, 1);
@@ -54,7 +74,7 @@ test("registered configuration: an actual card opening has an explicit author id
 
 /** The existing registered resolver keeps its actual authenticated host boundary rather than creating an unguarded parallel provider. */
 test("registered configuration: rejects non-host callers before file/domain reads", async t => {
-  const disk = await createDiskHarness(t, { legacyIdentity: "default" }), plugin = openPlugin(disk), registered = plugin.apis.get("chat.configuration.resolve");
+  const disk = await createDiskHarness(t, { legacyIdentity: "default" }); installMemoryBase(disk); const plugin = openPlugin(disk), registered = plugin.apis.get("chat.configuration.resolve");
   await assert.rejects(() => registered.function({ callerPackage: "untrusted-plugin", payload: request("display", "group:unread") }), /authenticated host caller/);
   assert.equal(disk.calls.length, 0);
 });
@@ -68,7 +88,7 @@ async function committedConfiguration(plugin, selection, participantId = null, c
 
 /** Exercises retained USER.md through the actual registered resolver and discards it on a fresh plugin runtime. */
 test("registered configuration: conversation profiles survive file updates until the plugin runtime restarts", async t => {
-  const disk = await createDiskHarness(t, { legacyIdentity: "default" }), settings = createHostDirectoriesFixture(disk, directories), plugin = openPlugin(settings.harness);
+  const disk = await createDiskHarness(t, { legacyIdentity: "default" }); installMemoryBase(disk); const settings = createHostDirectoriesFixture(disk, directories), plugin = openPlugin(settings.harness);
   const ownerKey = "shared:global", selection = "card:default", chatId = "profile-snapshot-chat";
   await plugin.api("memory.user.write", { ownerKey, content: "Before first execution" });
   await resolveDraft(plugin, { ...request("display", selection), chatId });
@@ -85,7 +105,7 @@ test("registered configuration: conversation profiles survive file updates until
 
 /** The actual registered resolver authors group constraints before native storage freezes the execution snapshot. */
 test("registered configuration: group prompts preserve each speaker and saved member order across historical execution", async t => {
-  const disk = await createDiskHarness(t, { legacyIdentity: "default" }), settings = createHostDirectoriesFixture(disk, directories), plugin = openPlugin(settings.harness);
+  const disk = await createDiskHarness(t, { legacyIdentity: "default" }); installMemoryBase(disk); const settings = createHostDirectoriesFixture(disk, directories), plugin = openPlugin(settings.harness);
   const a = await plugin.api("character.create", { values: { name: "Prompt speaker A", characterSetting: "Exact A setting" } });
   const b = await plugin.api("character.create", { values: { name: "Prompt speaker B", characterSetting: "Exact B setting" } });
   const group = await plugin.api("group.create", { values: { name: "Prompt group", avatarUri: "prompt-group.png", members: [{ characterCardId: a.id, orderIndex: 9 }, { characterCardId: b.id, orderIndex: 2 }] } });
@@ -107,7 +127,7 @@ test("registered configuration: group prompts preserve each speaker and saved me
 
 /** Single cards share assistant history, while even a one-member group isolates its speakers. */
 test("registered configuration: single cards and single-member groups retain their own prompt scope", async t => {
-  const disk = await createDiskHarness(t, { legacyIdentity: "default" }), settings = createHostDirectoriesFixture(disk, directories), plugin = openPlugin(settings.harness);
+  const disk = await createDiskHarness(t, { legacyIdentity: "default" }); installMemoryBase(disk); const settings = createHostDirectoriesFixture(disk, directories), plugin = openPlugin(settings.harness);
   const card = await plugin.api("character.create", { values: { name: "Solo prompt speaker", characterSetting: "Exact solo setting" } });
   const single = await committedConfiguration(plugin, "card:" + card.id);
   assert.deepEqual(single.historyPolicy, { isolateParticipants: false, labelUserMessages: false });
@@ -121,7 +141,7 @@ test("registered configuration: single cards and single-member groups retain the
 
 /** Recomputes history policy from the persisted chat selection across role changes and runtime reopen. */
 test("registered configuration: history policy follows model, card and group switches in the same chat", async t => {
-  const plugin = await selectorEnvironment(t);
+  const plugin = await selectorEnvironment(t); installMemoryBase(plugin.disk);
   const first = await plugin.api("character.create", { values: { name: "First role", characterSetting: "First role setting" } });
   const second = await plugin.api("character.create", { values: { name: "Second role", characterSetting: "Second role setting" } });
   const group = await plugin.api("group.create", { values: { name: "Switching group", members: [{ characterCardId: first.id, orderIndex: 0 }] } });
@@ -150,7 +170,7 @@ test("registered configuration: history policy follows model, card and group swi
 
 /** Authenticated generic deletion removes the real binding and removes the current binding. */
 test("registered configuration: generic deletion checks its owner, acknowledges real cleanup and preserves history", async t => {
-  const disk = await createDiskHarness(t, { legacyIdentity: "default" }), settings = createHostDirectoriesFixture(disk, directories), plugin = openPlugin(settings.harness);
+  const disk = await createDiskHarness(t, { legacyIdentity: "default" }); installMemoryBase(disk); const settings = createHostDirectoriesFixture(disk, directories), plugin = openPlugin(settings.harness);
   const card = await plugin.api("character.create", { values: { name: "Deletion speaker" } });
   const selection = "card:" + card.id; await committedConfiguration(plugin, selection);
   const registered = plugin.apis.get("chat.configuration.delete");
@@ -165,7 +185,7 @@ test("registered configuration: generic deletion checks its owner, acknowledges 
 
 /** The registered owner propagates storage errors and leaves its binding intact on failure. */
 test("registered configuration: deletion fails explicitly when the binding store rejects the write", async t => {
-  const disk = await createDiskHarness(t, { legacyIdentity: "default" }), settings = createHostDirectoriesFixture(disk, directories), plugin = openPlugin(settings.harness);
+  const disk = await createDiskHarness(t, { legacyIdentity: "default" }); installMemoryBase(disk); const settings = createHostDirectoriesFixture(disk, directories), plugin = openPlugin(settings.harness);
   const card = await plugin.api("character.create", { values: { name: "Deletion failure speaker" } });
   const selection = "card:" + card.id;
   await committedConfiguration(plugin, selection);
@@ -178,7 +198,7 @@ test("registered configuration: deletion fails explicitly when the binding store
 
 /** Existing chats without role associations use a real model profile and read their current model configuration. */
 test("registered configuration: no role association executes the configured model and provider identity", async t => {
-  const disk = await createDiskHarness(t, { legacyIdentity: "default" }), settings = createHostDirectoriesFixture(disk, directories), plugin = openPlugin(settings.harness);
+  const disk = await createDiskHarness(t, { legacyIdentity: "default" }); installMemoryBase(disk); const settings = createHostDirectoriesFixture(disk, directories), plugin = openPlugin(settings.harness);
   const input = request("execution", "model:chat");
   const result = plain(await plugin.api("chat.configuration.resolve", input));
   assert.equal(result.profile.name, input.defaultModelBinding.modelId);
@@ -203,7 +223,7 @@ test("registered configuration: no role association executes the configured mode
 
 /** The genuine global model selection persists without referencing any stored character or group. */
 test("registered configuration: explicit model selection persists and produces role-free drafts", async t => {
-  const disk = await createDiskHarness(t, { legacyIdentity: "default" }), settings = createHostDirectoriesFixture(disk, directories), plugin = openPlugin(settings.harness);
+  const disk = await createDiskHarness(t, { legacyIdentity: "default" }); installMemoryBase(disk); const settings = createHostDirectoriesFixture(disk, directories), plugin = openPlugin(settings.harness);
   assert.deepEqual(plain(await plugin.api("activePrompt.setModel", {})), { type: "model", id: "chat", active: true });
   assert.deepEqual(plain(await plugin.api("activePrompt.get", {})), { Model: { id: "chat" } });
   const result = await committedConfiguration(plugin, "model:chat");

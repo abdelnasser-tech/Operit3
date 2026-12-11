@@ -124,9 +124,9 @@ test("full importer keeps model speech preferences chat token and resources with
   assert.doesNotMatch(importer, /\b(?:CharacterCardManager|CharacterGroupCardManager|SharedMemoryStoreManager|MemoryRepository)\b|importUserMarkdownPreferences\(|importObjectBoxMemoryStore\(/);
   assert.doesNotMatch(restore, /buildOperit2CharacterCards|buildOperit2CharacterGroups|buildOperit2PromptTags|validateOperit1MemorySpaces|registerApi|ToolPkg/);
   const models = rustFunction(importer, "importModelConfigFromParsed");
-  assert.match(models, /ModelConfigManager::default\(\)/);
+  assert.match(models, /ModelConfigManager::withStorage\(self\.storageHost\.clone\(\)\)/);
   assert.match(models, /replaceDefaultProviderProfile\(provider\.clone\(\)\)[\s\S]*?\.map_err\([\s\S]*?\)\?/);
-  assert.match(models, /FunctionalConfigManager::default/);
+  assert.match(models, /FunctionalConfigManager::withStorage\(self\.storageHost\.clone\(\)\)/);
   assert.match(models, /setModelForFunction\([\s\S]*?FunctionType::CHAT/);
   const allModels = rustFunction(source(backup + "operit1/Operit1ModelMigration.rs"), "importAllModelConfigsFromParsed");
   assert.match(allModels, /importAllProvidersFromBackupContent\(&content\)\?/);
@@ -135,13 +135,13 @@ test("full importer keeps model speech preferences chat token and resources with
   assert.match(speech, /buildOperit2TtsConfig\(parsed\)\?/);
   assert.match(speech, /importOperit1TtsConfig\(&manager, config\)\?/);
   const chats = rustFunction(importer, "importChatDatabase");
-  assert.match(chats, /buildChatArchiveFromOperit1ToOperit2DatabaseBridge/);
-  assert.match(chats, /ChatHistoryManager::new\(self\.paths\.clone\(\)\)/);
+  assert.match(chats, /buildChatArchiveFromOperit1Database\(/);
+  assert.match(chats, /ChatHistoryManager::getInstanceWithStorage\(self\.storageHost\.clone\(\), self\.sqliteHost\.clone\(\), self\.paths\.clone\(\)\)/);
   assert.match(chats, /importChatArchiveWithProgress/);
   const stats = rustFunction(importer, "importTokenStatistics");
-  assert.match(stats, /UsageStatisticsStore::new\(\)/);
+  assert.match(stats, /UsageStatisticsStore::new\(self\.storageHost\.clone\(\), self\.sqliteHost\.clone\(\)\)/);
   assert.match(stats, /upsertTokenStatsModel\(TokenStatsModel/);
-  assert.match(stats, /Operit1RoomV21ToOperit2SqliteV30/);
+  assert.match(stats, /Operit1RoomSchemaVersion::V21/);
   const files = rustFunction(importer, "importSnapshotFiles");
   assert.match(files, /buildSnapshotFileCopyPlan\(parsed\)\?/);
   assert.match(files, /\.copyEntriesTo\(&sourceEntries/);
@@ -204,21 +204,24 @@ test("file copy plan excludes legacy memory storage but still streams workspace 
   for (const prefix of ["ENTRY_FILES_PREFIX", "ENTRY_EXTERNAL_FILES_PREFIX"]) assert.match(plan, new RegExp("entryMatchesCopyPrefix\\(entry, " + prefix + "\\)"));
 });
 
-/** Keeps the explicit target bridge strict and up to date without rewriting or rejecting the supported original Room source versions. */
-test("Room 10 20 and 21 bridge targets match current SQLite 30 without source-schema mutation", () => {
+/** Keeps the explicit source readers strict and up to date without a target bridge or source-schema mutation. */
+test("Room 10 20 and 21 source readers resolve without a target bridge or source-schema mutation", () => {
   const schema = source(backup + "Operit1RoomSchemaMigration.rs");
   const version = source("core/crates/persistence/store/src/db/AppDatabase.rs").match(/pub const DATABASE_VERSION: i32 = (\d+);/);
   assert.ok(version);
-  assert.equal(Number(version[1]), 30);
+  assert.equal(Number(version[1]), 33);
+  assert.match(schema, /Target SQLite migrations belong to the store and do not select the source reader/);
+  assert.match(schema, /pub\(crate\) enum Operit1RoomSchemaVersion \{\s*V10,\s*V20,\s*V21,\s*\}/);
+  const prepare = rustFunction(schema, "prepareOperit1RoomImport");
   for (const room of [10, 20, 21]) {
-    assert.match(schema, new RegExp(`Self::Operit1RoomV${room}ToOperit2SqliteV30 => 30`));
-    assert.match(schema, new RegExp(`${room} => Operit1RoomSchemaVersion::V${room}`));
+    assert.match(prepare, new RegExp(`${room} => Ok\\(Operit1RoomSchemaVersion::V${room}\\)`));
   }
-  const select = rustFunction(schema, "selectOperit1ToOperit2ChatArchiveBridge");
-  assert.match(select, /targetSchemaVersion != OPERIT2_SQLITE_CURRENT_SCHEMA_VERSION/);
-  assert.match(select, /return Err/);
-  assert.doesNotMatch(select, /execute|PRAGMA user_version\s*=/);
-  for (const file of ["Operit1RoomSchemaMigration.rs", "Operit1SnapshotImportManager.rs", "operit1/Operit1ChatMigration.rs"]) assert.doesNotMatch(source(backup + file), /SqliteV27/);
+  assert.match(prepare, /version => Err\(/);
+  assert.doesNotMatch(schema, /ToOperit2SqliteV|selectOperit1ToOperit2ChatArchiveBridge|OPERIT2_SQLITE_CURRENT_SCHEMA_VERSION/);
+  const reader = rustFunction(schema, "readOperit1RoomSchemaVersion");
+  assert.match(reader, /\.query\("PRAGMA user_version", Vec::new\(\)\)/);
+  assert.doesNotMatch(reader, /execute|PRAGMA user_version\s*=/);
+  for (const file of ["Operit1RoomSchemaMigration.rs", "Operit1SnapshotImportManager.rs", "operit1/Operit1ChatMigration.rs"]) assert.doesNotMatch(source(backup + file), /SqliteV27|SqliteV30/);
 });
 
 /** Checks direct plugin adoption and source counters while leaving historical message profiles explicit. */

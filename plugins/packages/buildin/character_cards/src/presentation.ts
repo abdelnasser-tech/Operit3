@@ -4,18 +4,16 @@ import type { ActivePrompt, JsonValue, Snapshot, Theme } from "./model";
 export type EntityKind = "card" | "group";
 /** Identifies the selector's exact allowed categories. */
 export type SelectionKind = EntityKind | "all";
-/** Identifies the management route, which has no presentation result channel. */
-export interface ManageScreen { readonly mode: "manage"; readonly view?: "characters" | "memory" }
+/** Identifies the management route, which has no presentation result channel. Memory screens live in Memory Base. */
+export interface ManageScreen { readonly mode: "manage"; readonly view?: "characters" }
 /** Supplies readonly selector parameters rather than mutable editor state. */
 export interface SelectScreen { readonly mode: "select"; readonly kind: SelectionKind; readonly selected: ActivePrompt | null }
 /** Supplies the exact entity to preview without permitting a different target. */
 export interface PreviewScreen { readonly mode: "preview"; readonly entity: EntityKind; readonly id: string }
 /** Supplies the exact entity to edit without permitting a different target. */
 export interface EditScreen { readonly mode: "edit"; readonly entity: EntityKind; readonly id: string }
-/** Supplies the exact attachment scope or an explicitly unselected scope. */
-export interface AttachmentScreen { readonly mode: "memory-attachment"; readonly ownerKey: string | null; readonly folderPath: string | null }
 /** Defines every screen understood by the plugin-owned WebView. */
-export type ScreenInput = ManageScreen | SelectScreen | PreviewScreen | EditScreen | AttachmentScreen;
+export type ScreenInput = ManageScreen | SelectScreen | PreviewScreen | EditScreen;
 /** Defines screens that require a real host presentation request. */
 export type PresentedScreen = Exclude<ScreenInput, ManageScreen>;
 /** Carries a known plugin screen input inside the generic host presentation envelope. */
@@ -26,8 +24,7 @@ export interface ScreenBootstrap { readonly theme: Theme; readonly screen: Curre
 export type ScreenResult =
   | { mode: "select"; selection: ActivePrompt }
   | { mode: "preview"; entity: EntityKind; id: string }
-  | { mode: "edit"; entity: EntityKind; id: string; operation: "saved" | "deleted" }
-  | { mode: "memory-attachment"; ownerKey: string; folderPath: string; content: string };
+  | { mode: "edit"; entity: EntityKind; id: string; operation: "saved" | "deleted" };
 /** Connects package-owned views to an explicitly supplied presentation receiver. */
 export interface ScreenReceiver {
   /** Delivers the package result through the active presentation action. */
@@ -107,7 +104,7 @@ export function parseScreenInput(value: unknown): ScreenInput {
     case "manage": {
       if (object.view === undefined) { fields(object, ["mode"], "screen.input"); return { mode: "manage" }; }
       fields(object, ["mode", "view"], "screen.input");
-      if (object.view !== "characters" && object.view !== "memory") throw new Error("screen.view must be characters or memory");
+      if (object.view !== "characters") throw new Error("screen.view must be characters");
       return { mode: "manage", view: object.view };
     }
     case "select": {
@@ -119,13 +116,6 @@ export function parseScreenInput(value: unknown): ScreenInput {
     }
     case "preview":
     case "edit": fields(object, ["mode", "entity", "id"], "screen.input"); return { mode: object.mode, entity: entityKind(object.entity), id: identity(object.id, "screen.id") };
-    case "memory-attachment": {
-      fields(object, ["mode", "ownerKey", "folderPath"], "screen.input");
-      const ownerKey = object.ownerKey === null ? null : identity(object.ownerKey, "screen.ownerKey");
-      const folderPath = object.folderPath === null ? null : text(object.folderPath, "screen.folderPath");
-      if (ownerKey === null && folderPath !== null) throw new Error("screen.folderPath requires an explicitly selected ownerKey");
-      return { mode: "memory-attachment", ownerKey, folderPath };
-    }
     default: throw new Error("screen.input has an unknown mode");
   }
 }
@@ -149,12 +139,6 @@ export function parseScreenResult(value: unknown, input: PresentedScreen): Scree
       if (input.mode === "preview") return { mode: "preview", entity: input.entity, id: input.id };
       if (object.operation !== "saved" && object.operation !== "deleted") throw new Error("screen.result.operation must be saved or deleted");
       return { mode: "edit", entity: input.entity, id: input.id, operation: object.operation };
-    }
-    case "memory-attachment": {
-      fields(object, ["mode", "ownerKey", "folderPath", "content"], "screen.result");
-      const ownerKey = identity(object.ownerKey, "screen.result.ownerKey"), folderPath = text(object.folderPath, "screen.result.folderPath");
-      if ((input.ownerKey !== null && ownerKey !== input.ownerKey) || (input.folderPath !== null && folderPath !== input.folderPath)) throw new Error("screen.result does not match the presented attachment scope");
-      return { mode: "memory-attachment", ownerKey, folderPath, content: text(object.content, "screen.result.content") };
     }
   }
 }

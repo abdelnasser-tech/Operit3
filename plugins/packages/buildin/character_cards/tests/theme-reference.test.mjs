@@ -90,7 +90,7 @@ test("new role-group draft explicitly declares its own nullable themeConfigId wi
     const invalid = { ...group, themeConfigId: value }; if (value === undefined) delete invalid.themeConfigId;
     assert.throws(
       /** Requires the group record's own declared field; member roles cannot supply it. */
-      () => validation.assertGroup(invalid), /group.themeConfigId|群组主题配置/,
+      () => validation.assertGroup(invalid), /group\.themeConfigId|Group theme config is invalid/,
     );
   }
 });

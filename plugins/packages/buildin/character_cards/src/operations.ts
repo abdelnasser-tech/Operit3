@@ -4,22 +4,14 @@ import type { DomainInput, DomainOperation, DomainOutput } from "./api";
 import { parseDomainPayload } from "./domain";
 import { combineCharacterPrompt } from "./character-prompt";
 import { listBindableChats } from "./chat-binding-catalog";
-import { parseChatSelection } from "./chat-bindings";
-import { enqueueCandidate, startMemoryRebuild } from "./memory-jobs/scheduler";
-import { memoryJobProducer } from "./memory-jobs/producer";
-import { listMemoryChats, pruneMissingMemoryChats, requireChat } from "./memory-jobs/chat";
 import type { CharacterRepository } from "./canonical";
-import type { Card, Group, GroupValues, Memory, MemoryOwner, MemorySearchOptions, MemorySettings, MemorySearchConfig, Request, RequestOutput, Snapshot, Store, StoreValues, Tag, TagChanges, TagEdit, TagValues, MemoryLink } from "./model";
-import { GLOBAL_MEMORY_OWNER_KEY } from "./model";
-import { assertBoolean, assertGroup, assertGroupValues, assertMemory, assertMemorySettings, assertObject, assertSearchConfig, assertSearchOptions, assertString, assertStrings, assertTag, assertTagValues, normalizeNames, requireId, requireName, assertNumber } from "./validation";
+import type { Card, Group, GroupValues, Request, RequestOutput, Snapshot, Store, Tag, TagChanges, TagEdit, TagValues } from "./model";
+import { GLOBAL_MEMORY_OWNER_KEY, GLOBAL_MEMORY_STORE_ID } from "./model";
+import { assertBoolean, assertGroup, assertGroupValues, assertInteger, assertObject, assertString, assertStrings, assertTag, assertTagValues, normalizeNames, requireId, requireName } from "./validation";
 import { decodeCharacterImport, decodeGroupImport, encodeCharacterExport } from "./serialization";
 import { readThemeChoices } from "./selection-application";
 import { independentConfigurations } from "./selection-settings";
-import { uuid } from "./identity";
-import { autoCategorizeMemory, updateChatMemory } from "./memory-jobs/analysis";
-import { rebuildMemoryEmbeddings } from "./memory-jobs/embeddings";
-import { MEMORY_SEARCH_THRESHOLD } from "./memory-search";
-import { decodeCharacterBackup, decodeGroupBackup, decodeMemoryBackup, exportCharacterBackup, exportGroupBackup, exportMemoryBackup } from "./backup";
+import { decodeCharacterBackup, decodeGroupBackup, exportCharacterBackup, exportGroupBackup } from "./backup";
 
 interface TagPlan {
   created: { draftId: string; values: TagValues }[];
@@ -27,33 +19,28 @@ interface TagPlan {
   deleted: string[];
   attachedIds: string[];
 }
-/** Builds the editor aggregate exclusively from independent real canonical reads. */
+/** Builds the editor aggregate exclusively from independent real canonical reads. Stores are read live from Memory Base, which owns them; an unavailable Memory Base degrades to an empty store list so character management keeps working. */
 export async function snapshot(host: CharacterRepository): Promise<Snapshot> {
   const [
     cards,
     groups,
-    stores,
     tags,
     active,
     models,
     ttsConfigs,
     toolCatalog,
-    memoryPreferences,
-    memoryOwnerKeys,
+    stores,
   ] = await Promise.all([
     host.listCharacters(),
     host.listGroups(),
-    host.listStores(),
     host.listTags(),
     host.readActive(),
     Promise.resolve().then(() => host.listModels()),
     Promise.resolve().then(() => host.listTtsConfigs()),
     Promise.resolve().then(() => host.readToolCatalog()),
-    host.readGlobalMemoryPreferences(),
-    host.listMemoryOwnerKeys(),
+    listMemoryStores(),
   ]);
   return {
-    memoryOwnerKeys,
     cards,
     groups,
     stores,
@@ -62,9 +49,24 @@ export async function snapshot(host: CharacterRepository): Promise<Snapshot> {
     models,
     ttsConfigs,
     toolCatalog,
-    memoryPreferences,
   };
 }
+
+/** Reads the shared-library registry from Memory Base. A missing, paused, or suspended Memory Base degrades to an empty list so character management keeps working. */
+export async function listMemoryStores(): Promise<Store[]> {
+  try {
+    const stores = await ToolPkg.callDependency<Record<string, never>, Store[]>("com.operit.memory_base", "memory.shared.list", {});
+    return [...stores];
+  } catch {
+    return [];
+  }
+}
+
+/** Requires one shared library to exist in Memory Base before a character binding may reference it. */
+async function requireMemoryStore(sharedId: string): Promise<void> {
+  findRecord(await listMemoryStores(), requireId(sharedId, "Shared memory library ID"), "Shared memory library");
+}
+
 
 /** Requires exactly one canonical record instead of silently choosing an ambiguous identity. */
 function findRecord<T extends { id: string }>(
@@ -273,7 +275,7 @@ export async function saveCharacter(
   }
   const [tags, stores, cards] = await Promise.all([
     host.listTags(),
-    host.listStores(),
+    listMemoryStores(),
     host.listCharacters(),
   ]);
   let retainedName = false;
@@ -377,28 +379,6 @@ export async function saveTag(
   return saved;
 }
 
-/** Creates or renames an authoritative shared store without copying its metadata into plugin config. */
-export async function saveStore(
-  store: StoreValues,
-  create: boolean,
-  host: CharacterRepository,
-): Promise<Store> {
-  assertObject(store, "Shared memory library");
-  assertBoolean(create, "Memory library creation flag");
-  const name = requireName(store.name, "Shared memory library name");
-  let saved: Store;
-  if (create) saved = await host.createStore(name);
-  else {
-    const id = requireId(store.id, "Shared memory library ID");
-    findRecord(
-      await host.listStores(),
-      id,
-      "Shared memory library",
-    );
-    saved = await host.renameStore(id, name);
-  }
-  return saved;
-}
 
 /** Requires a real card or group before changing the canonical active prompt. */
 export async function activate(
@@ -416,91 +396,18 @@ export async function activate(
   } else throw new Error("Invalid current prompt type");
 }
 
-/** Parses the exact Rust character/shared memory namespace without guessing strings. */
-export function parseOwner(ownerKey: string): MemoryOwner {
-  assertString(ownerKey, "Memory library ID");
-  const parts = ownerKey.split(":");
-  if (parts.length !== 2 || !/^[^:\s]+$/.test(parts[1]))
-    throw new Error("Invalid memory library ID format");
-  if (parts[0] === "character") return { kind: "CHARACTER", id: parts[1] };
-  if (parts[0] === "shared") return { kind: "SHARED", id: parts[1] };
-  throw new Error("Invalid memory library namespace");
-}
 
-/** Resolves memory only from an explicitly bound character without assuming an installation card. */
-async function menuMemoryOwner(
-  chatId: string,
-  host: CharacterRepository,
-): Promise<string> {
-  requireId(chatId, "memory menu chat id");
-  const binding = await host.chatBindings.findChatBinding(chatId);
-  const selection =
-    binding === null ? null : parseChatSelection(binding.selection);
-  if (selection?.kind === "model") throw new Error("Model-only conversations have no role memory owner");
-  if (selection?.kind === "card") return resolveMemoryOwner(selection.id, host);
-  throw new Error("Select a character memory owner for this conversation");
-}
 
-/** Requires the selected owner to exist in the canonical character or shared store registry. */
-export async function requireOwner(
-  ownerKey: string,
-  host: Pick<CharacterRepository, "getCharacter" | "listStores">,
-): Promise<MemoryOwner> {
-  const owner = parseOwner(ownerKey);
-  if (owner.kind === "CHARACTER") await host.getCharacter(owner.id);
-  else
-    findRecord(
-      await host.listStores(),
-      owner.id,
-      "Shared memory library",
-    );
-  return owner;
-}
 
 /** Resolves memory to the one shared library for every character. A card binding never redirects memory. */
 export async function resolveMemoryOwner(
   characterId: string,
-  host: Pick<CharacterRepository, "getCharacter" | "listStores">,
+  host: Pick<CharacterRepository, "getCharacter">,
 ): Promise<string> {
   await host.getCharacter(requireId(characterId, "Character card ID"));
-  await requireOwner(GLOBAL_MEMORY_OWNER_KEY, host);
   return GLOBAL_MEMORY_OWNER_KEY;
 }
 
-/** Builds the graph exclusively from one database page and its bounded internal relationships. */
-export async function graph(ownerKey: string, host: CharacterRepository, options: import("./model").MemoryPageOptions = {}): Promise<import("./model").MemoryGraphPage> {
-  await requireOwner(ownerKey, host);
-  const page = await host.readMemoryPage(ownerKey, options), byId = new Map(page.items.map(item => [item.id, item]));
-  const links = page.items.length ? await host.readMemoryLinks(ownerKey, { memoryIds: [...byId.keys()], limit: 1000 }) : [];
-  return { ...page, graph: {
-    nodes: page.items.map(item => ({ id: item.uuid, label: item.title, color: item.isDocumentNode ? 0xFF9575CD : 0xFFD3D3D3, metadata: { memoryId: item.id } })),
-    edges: links.map(link => { const source = byId.get(link.sourceMemoryId)!, target = byId.get(link.targetMemoryId)!; return { id: link.id, sourceId: source.uuid, targetId: target.uuid, label: link.type_, weight: link.weight, metadata: { description: link.description }, isCrossFolderLink: source.folderPath !== target.folderPath }; }),
-  } };
-}
-
-/** Normalizes a user-selected folder using the canonical slash-delimited repository contract. */
-function normalizeFolderPath(value: string | null): string | null {
-  if (value === null) return null;
-  const parts: string[] = [];
-  for (const part of value.replace(/\\/g, "/").split("/")) {
-    const name = part.trim();
-    if (name !== "") parts.push(name);
-  }
-  return parts.length === 0 ? null : parts.join("/");
-}
-
-/** Performs full-record canonical search with explicit owner scope and explicit filters. */
-export async function searchMemories(
-  options: MemorySearchOptions,
-  host: CharacterRepository,
-): Promise<Memory[]> {
-  assertSearchOptions(options);
-  await requireOwner(options.ownerKey, host);
-  return await host.searchMemories({
-      ...options,
-      folderPath: normalizeFolderPath(options.folderPath),
-    });
-}
 
 /** Combines setting, mode-specific content, staged canonical tags, and advanced prompt in source order. */
 export async function combinePrompts(
@@ -513,29 +420,7 @@ export async function combinePrompts(
   return combineCharacterPrompt(card, additionalTagIds, promptFunctionType, host);
 }
 
-/** Saves full settings through the owner service rather than writing preference files. */
-export async function writeMemorySettings(
-  ownerKey: string,
-  settings: MemorySettings,
-  host: CharacterRepository,
-): Promise<MemorySettings> {
-  assertMemorySettings(settings);
-  await requireOwner(ownerKey, host);
-  await host.writeMemorySettings(ownerKey, { ...settings });
-  return host.readMemorySettings(ownerKey);
-}
 
-/** Saves all search configuration fields through the canonical owner service. */
-export async function writeMemorySearchConfig(
-  ownerKey: string,
-  config: MemorySearchConfig,
-  host: CharacterRepository,
-): Promise<MemorySearchConfig> {
-  assertSearchConfig(config);
-  await requireOwner(ownerKey, host);
-  await host.writeMemorySearchConfig(ownerKey, { ...config });
-  return host.readMemorySearchConfig(ownerKey);
-}
 
 /** Dispatches plugin-owned domain operations against the explicitly supplied plugin-local repository. */
 export function dispatch<R extends Request>(
@@ -552,60 +437,6 @@ export async function dispatch(
   switch (request.action) {
     case "snapshot":
       return snapshot(host);
-    case "readGlobalMemoryPreferences":
-      return host.readGlobalMemoryPreferences();
-    case "readChatMemoryAutoSaveStatus":
-      return host.readMemoryAutoSaveStatus(
-        await menuMemoryOwner(request.chatId, host),
-      );
-    case "updateCurrentChatMemory":
-      return executeDomain(
-        "memory.chat.update",
-        {
-          ownerKey: await menuMemoryOwner(request.chatId, host),
-          chatId: request.chatId,
-        },
-        host,
-      );
-    case "retryFailedCandidates":
-    case "clearFailedCandidates":
-      return executeDomain(
-        request.action === "retryFailedCandidates" ? "memory.candidates.retryFailed" : "memory.candidates.clearFailed",
-        { ownerKey: "ownerKey" in request ? request.ownerKey : await menuMemoryOwner(request.chatId, host) },
-        host,
-      );
-    case "writeGlobalMemoryPreference":
-      return host.writeGlobalMemoryPreference(request.key, request.value);
-    case "readMemoryRecallSettings":
-      return host.readMemoryRecallSettings();
-    case "writeMemoryRecallSettings":
-      return host.writeMemoryRecallSettings(request.settings);
-    case "previewMemorySearch": {
-      await requireOwner(request.ownerKey, host);
-      const [config, recall] = await Promise.all([host.readMemorySearchConfig(request.ownerKey), host.readMemoryRecallSettings()]);
-      const result = await host.searchMemoryDebug({ ownerKey: request.ownerKey, query: request.query,
-        folderPath: request.folderPath, relevanceThreshold: MEMORY_SEARCH_THRESHOLD,
-        createdAtStartMs: null, createdAtEndMs: null, limit: recall.limit }, config, false);
-      return { ...result, candidates: result.candidates.filter(hit => hit.passedThreshold) };
-    }
-    case "searchMemoryDebug": {
-      await requireOwner(request.ownerKey, host);
-      assertSearchConfig(request.config);
-      return host.searchMemoryDebug(
-        {
-          ownerKey: request.ownerKey,
-          query: request.query,
-          folderPath: null,
-          relevanceThreshold: request.relevanceThreshold,
-          createdAtStartMs: null,
-          createdAtEndMs: null,
-        },
-        request.config,
-      );
-    }
-    case "readMemoryLink":
-      await requireOwner(request.ownerKey, host);
-      return host.readMemoryLink(request.ownerKey, request.linkId);
     case "listThemeChoices":
       return readThemeChoices(independentConfigurations);
     case "listCharacters":
@@ -619,9 +450,6 @@ export async function dispatch(
         request.tagChanges,
         host,
       );
-      return snapshot(host);
-    case "createMemoryLibrary":
-      await host.createMemoryLibrary(request.ownerKey);
       return snapshot(host);
     case "deleteCharacter":
       await deleteCharacter(request.id, host);
@@ -672,13 +500,7 @@ export async function dispatch(
       await host.deleteTag(requireId(request.id, "Tag ID"));
       return snapshot(host);
     case "listStores":
-      return host.listStores();
-    case "saveStore":
-      await saveStore(request.store, request.create, host);
-      return snapshot(host);
-    case "deleteStore":
-      await host.deleteStore(requireId(request.id, "Shared memory library ID"));
-      return snapshot(host);
+      return executeDomain("memory.shared.list", {}, host);
     case "listModels":
       return host.listModels();
     case "listTtsConfigs":
@@ -687,82 +509,6 @@ export async function dispatch(
       return host.readToolCatalog();
     case "resolveMemoryOwner":
       return resolveMemoryOwner(request.characterId, host);
-    case "readUser":
-      return executeDomain("memory.user.read", { ownerKey: request.ownerKey }, host);
-    case "writeUser":
-      await executeDomain("memory.user.write", { ownerKey: request.ownerKey, content: request.content }, host);
-      return { saved: true };
-    case "graph":
-      return graph(request.ownerKey, host, request);
-    case "memoryPage":
-      await requireOwner(request.ownerKey, host);
-      return host.readMemoryPage(request.ownerKey, request);
-    case "searchMemory":
-      return searchMemories(
-        {
-          ownerKey: request.ownerKey,
-          query: request.query,
-          folderPath: null,
-          relevanceThreshold: 0,
-          createdAtStartMs: null,
-          createdAtEndMs: null,
-        },
-        host,
-      );
-    case "searchMemories":
-      return searchMemories(request.options, host);
-    case "saveMemory": {
-      const values = {
-        title: request.title,
-        content: request.content,
-        contentType: request.contentType.trim(),
-        source: request.source.trim(),
-        credibility: request.credibility,
-        importance: request.importance,
-        folderPath: request.folderPath,
-        tags: normalizeNames(request.tags.split(",")),
-      };
-      if (request.originalTitle === null) await executeDomain("memory.create", { ownerKey: request.ownerKey, values }, host);
-      else await executeDomain("memory.update", { ownerKey: request.ownerKey, originalTitle: request.originalTitle, changes: values }, host);
-      return { saved: true };
-    }
-    case "deleteMemory": {
-      const { item } = await executeDomain("memory.get", { ownerKey: request.ownerKey, title: request.title }, host);
-      await executeDomain("memory.delete", { ownerKey: request.ownerKey, id: item.id }, host);
-      return { saved: true };
-    }
-    case "createLink":
-      await executeDomain("memory.link.create", { ownerKey: request.ownerKey, sourceTitle: request.sourceTitle, targetTitle: request.targetTitle, linkType: request.linkType, weight: request.weight, description: request.description }, host);
-      return { saved: true };
-    case "deleteLink":
-      await executeDomain("memory.link.delete", { ownerKey: request.ownerKey, linkId: request.linkId }, host);
-      return { saved: true };
-    case "updateLink":
-      await executeDomain("memory.link.update", { ownerKey: request.ownerKey, linkId: request.linkId, changes: { linkType: request.linkType, weight: request.weight, description: request.description } }, host);
-      return { saved: true };
-    case "readMemorySettings": {
-      await requireOwner(request.ownerKey, host);
-      const settings = await host.readMemorySettings(request.ownerKey);
-      assertMemorySettings(settings);
-      return settings;
-    }
-    case "writeMemorySettings":
-      return writeMemorySettings(request.ownerKey, request.settings, host);
-    case "readMemorySearchConfig": {
-      await requireOwner(request.ownerKey, host);
-      const config = await host.readMemorySearchConfig(request.ownerKey);
-      assertSearchConfig(config);
-      return config;
-    }
-    case "writeMemorySearchConfig":
-      return writeMemorySearchConfig(request.ownerKey, request.config, host);
-    case "writeMemoryOwnerSettings": {
-      // Validate both drafts before mutation; the repository owner publishes this entire request atomically.
-      assertMemorySettings(request.settings);
-      assertSearchConfig(request.config);
-      await requireOwner(request.ownerKey, host);
-      return host.writeMemoryOwnerSettings(request.ownerKey, request.settings, request.config);
-    }
     case "combinePrompts":
       return combinePrompts(
         request.characterId,
@@ -789,64 +535,6 @@ export async function dispatch(
       assertGroup(group);
       return JSON.stringify(group, null, 2);
     }
-    case "listMemoryFolders":
-      await requireOwner(request.ownerKey, host);
-      return host.listMemoryFolders(request.ownerKey);
-    case "readMemoryAutoSaveStatus":
-      await requireOwner(request.ownerKey, host);
-      return host.readMemoryAutoSaveStatus(request.ownerKey);
-    case "listMemoryChats":
-      return executeDomain(
-        "memory.chat.list",
-        { ownerKey: request.ownerKey },
-        host,
-      );
-    case "pruneMissingChatBindings":
-      return executeDomain(
-        "memory.chat.pruneMissing",
-        { ownerKey: request.ownerKey },
-        host,
-      );
-    case "updateChatMemory":
-      return executeDomain(
-        "memory.chat.update",
-        { ownerKey: request.ownerKey, chatId: request.chatId },
-        host,
-      );
-    case "autoCategorizeMemory":
-      return executeDomain(
-        "memory.categorize",
-        { ownerKey: request.ownerKey },
-        host,
-      );
-    case "startMemoryRebuild":
-      return executeDomain(
-        "memory.rebuild.start",
-        { ownerKey: request.ownerKey, rebuild: request.rebuild },
-        host,
-      );
-    case "readMemoryRebuildProgress":
-      return executeDomain(
-        "memory.rebuild.progress",
-        { ownerKey: request.ownerKey },
-        host,
-      );
-    case "cancelMemoryRebuild":
-      return executeDomain(
-        "memory.rebuild.cancel",
-        { ownerKey: request.ownerKey },
-        host,
-      );
-    case "rebuildMemoryEmbeddings":
-      return executeDomain(
-        "memory.embeddings.rebuild",
-        { ownerKey: request.ownerKey },
-        host,
-      );
-    case "exportMemory":
-      return executeDomain("memory.export", { ownerKey: request.ownerKey }, host);
-    case "importMemory":
-      return executeDomain("memory.import", { ownerKey: request.ownerKey, content: request.content, strategy: request.strategy }, host);
     default: {
       const action: never = request;
       throw new Error(`Unknown character card request: ${JSON.stringify(action)}`);
@@ -856,13 +544,22 @@ export async function dispatch(
 
 
 
-/** Keeps runtime-owned conversation resolution outside repository-only operations. */
-type RepositoryDomainOperation = Exclude<DomainOperation, "chat.configuration.resolve">;
+/** Memory operations handled here instead of forwarded to Memory Base: mounts and store detach write character records, and owner resolution only validates the card. */
+type CharacterMemoryOperation = "memory.mount" | "memory.unmount" | "memory.shared.detach" | "memory.resolveOwner";
+/** Every other memory.* operation is owned by Memory Base and forwarded there by executeDomain. */
+type ForwardedMemoryOperation = Exclude<Extract<DomainOperation, `memory.${string}`>, CharacterMemoryOperation>;
+/** Keeps runtime-owned conversation resolution and forwarded memory operations outside repository-only operations. */
+type RepositoryDomainOperation = Exclude<DomainOperation, "chat.configuration.resolve" | ForwardedMemoryOperation>;
 type DomainHandlers = { [K in RepositoryDomainOperation]: (input: DomainInput<K>, host: CharacterRepository) => Promise<DomainOutput<K>> };
 
 /** Narrows dispatch to operations whose complete dependencies belong to the repository. */
 export function isRepositoryDomainOperation<K extends DomainOperation>(operation: K): operation is K & RepositoryDomainOperation {
-  return operation !== "chat.configuration.resolve";
+  return operation !== "chat.configuration.resolve" && !isForwardedMemoryOperation(operation);
+}
+
+/** Reports whether a domain operation is owned by Memory Base and must be forwarded there. */
+export function isForwardedMemoryOperation(operation: DomainOperation): operation is ForwardedMemoryOperation {
+  return operation.startsWith("memory.") && operation !== "memory.mount" && operation !== "memory.unmount" && operation !== "memory.shared.detach" && operation !== "memory.resolveOwner";
 }
 
 /** Converts canonical deletion lifecycle completion to the public activation-independent result. */
@@ -870,19 +567,23 @@ async function deleteCharacter(id: string, host: CharacterRepository): Promise<{
   await host.deleteCharacter(requireId(id, "Character card ID")); return { id, deleted: true };
 }
 
-/** Applies a complete relationship edit to its existing canonical scope and identity. */
-async function updateLink(input: DomainInput<"memory.link.update">, host: CharacterRepository): Promise<{ ownerKey: string; link: MemoryLink }> {
-  await requireOwner(input.ownerKey, host);
-  const original = await host.readMemoryLink(input.ownerKey, input.linkId);
-  const changes: { type_?: string; weight?: number; description?: string } = {};
-  if (Object.prototype.hasOwnProperty.call(input.changes, "linkType")) changes.type_ = requireName(input.changes.linkType, "Link type");
-  if (Object.prototype.hasOwnProperty.call(input.changes, "weight")) { assertNumber(input.changes.weight, "Link strength", 0, 1); changes.weight = input.changes.weight; }
-  if (Object.prototype.hasOwnProperty.call(input.changes, "description")) changes.description = input.changes.description;
-  const value = { ...original, ...changes };
-  const link = await host.updateLink(input.ownerKey, original.id, { type_: value.type_, weight: value.weight, description: value.description });
-  return { ownerKey: input.ownerKey, link };
+/** Requires exact generic chat-summary fields without inventing unavailable history metadata. */
+function assertChat(value: unknown): void {
+  assertObject(value, "chat"); requireId(value.id, "chat id"); assertString(value.title, "chat title");
+  for (const key of ["messageCount", "inputTokens", "outputTokens"] as const) assertInteger(value[key], key, 0);
+  for (const key of ["createdAt", "updatedAt"] as const) assertString(value[key], key);
+  assertBoolean(value.isCurrent, "current chat");
 }
 
+/** Requires an exact host identity through the existing lookup, without relying on capped title lists. */
+async function requireChat(chatId: string): Promise<void> {
+  requireId(chatId, "chat id");
+  const result = await Tools.Chat.findChat({ query: chatId, match: "exact", index: 0 });
+  assertInteger(result.matchedCount, "matched chat count", 1);
+  assertChat(result.chat);
+  const chat = result.chat;
+  if (result.matchedCount !== 1 || chat === null || chat.id !== chatId) throw new Error("Chat lookup does not identify exactly one host record: " + chatId);
+}
 /** Activates only an explicitly supplied actor; persisted chat bindings use their separate typed APIs. */
 async function activateForChat(input: DomainInput<"activePrompt.activateForChat">, host: CharacterRepository): Promise<DomainOutput<"activePrompt.activateForChat">> {
   if (input.characterGroupId !== null && input.characterCardName !== null) throw new Error("Chat activation cannot select both a card and a group");
@@ -899,43 +600,16 @@ async function activateForChat(input: DomainInput<"activePrompt.activateForChat"
 
 /** Implements repository-owned domain operations through the editor's actual business service. */
 const handlers: DomainHandlers = {
-  /** Ranks persisted document source vectors without writing during retrieval. */
-  "memory.chunks": (input, repository) => repository.searchMemoryChunks(input.ownerKey, input.memoryId, input.query, input.count, input.start),
-  /** Searches bounded records and document chunks with one operation-scoped query vector. */
-  "memory.searchWithOptions": async (input, repository) => {
-    await requireOwner(input.ownerKey, repository);
-    return repository.searchMemoryPage({ ...input, folderPath: normalizeFolderPath(input.folderPath) });
-  },
-  /** Lists actual owner-bound generic chat summaries. */
-  "memory.chat.list": (input, repository) => listMemoryChats(input.ownerKey, repository),
-  "memory.chat.pruneMissing": (input, repository) => pruneMissingMemoryChats(input.ownerKey, repository),
-  /** Extracts real chat messages through the configured functional MEMORY model. */
-  "memory.chat.update": (input, repository) => updateChatMemory(input.ownerKey, input.chatId, repository),
-  /** Performs genuine ten-record functional categorization in the same operation. */
-  "memory.categorize": (input, repository) => autoCategorizeMemory(input.ownerKey, repository),
-  /** Stores a complete requested rebuild plan for real interval execution. */
-  "memory.rebuild.start": (input, repository) => startMemoryRebuild(input.ownerKey, input.rebuild, repository),
-  /** Reads the real durable job counters. */
-  "memory.rebuild.progress": (input, repository) => repository.readMemoryRebuildProgress(input.ownerKey),
-  /** Records an explicit cancellation before another source window may be processed. */
-  "memory.rebuild.cancel": async (input, repository) => { await repository.cancelMemoryRebuild(input.ownerKey); return repository.readMemoryRebuildProgress(input.ownerKey); },
-  /** Rebuilds actual configured provider embeddings using generic HTTP. */
-  "memory.embeddings.rebuild": (input, repository) => rebuildMemoryEmbeddings(input.ownerKey, repository),
-  /** Enqueues only actual persisted message sources and genuine bound owners. */
-  "memory.candidate.enqueue": (input, repository) => enqueueCandidate(input, repository),
-  /** Returns genuine terminal failures to the pending queue for one later interval retry. */
-  "memory.candidates.retryFailed": async (input, repository) => ({ retried: await repository.recoverFailedCandidates(input.ownerKey, await memoryJobProducer()) }),
-  /** Removes genuine terminal failures from the owner queue. */
-  "memory.candidates.clearFailed": async (input, repository) => ({ cleared: await repository.recoverFailedCandidates(input.ownerKey, null) }),
-  /** Requires the chat's persisted selection rather than global active state. */
   "chat.configuration.binding.find": (input, repository) => repository.chatBindings.findChatBinding(input.chatId),
+  /** Lists chats bound to one memory owner. Used by Memory Base to find a participant's chats. */
+  "chat.configuration.binding.chatsForOwner": (input, repository) => repository.chatBindings.chatsForMemoryOwner(input.ownerKey),
   "chat.configuration.binding.read": (input, repository) => repository.chatBindings.readChatBinding(input.chatId),
   /** Stages a genuine selector submission in the shared publication. */
   "chat.configuration.binding.write": async (input, repository) => { await requireChat(input.chatId); return repository.chatBindings.writeChatBinding(input); },
   /** Deletes the requested existing binding through the same file operation. */
   "chat.configuration.binding.delete": (input, repository) => repository.chatBindings.deleteChatBinding(input.chatId),
-  /** Reads the complete real editor directories. */
-  snapshot: (_input, host) => snapshot(host),
+  /** Reads the complete real editor directories. The single shared library is the only memory owner. */
+  snapshot: async (_input, host) => ({ memoryOwnerKeys: [GLOBAL_MEMORY_OWNER_KEY], ...(await snapshot(host)) }),
   /** Reads complete canonical character cards. */
   "character.list": (_input, host) => host.listCharacters(),
   /** Requires the selected canonical character. */
@@ -1006,25 +680,30 @@ const handlers: DomainHandlers = {
   "tag.update": async (input, host) => { const original = await host.getTag(input.id); return saveTag({ ...original, ...input.changes, id: original.id }, false, host); },
   /** Deletes an existing canonical prompt tag. */
   "tag.delete": async (input, host) => { await host.getTag(input.id); await host.deleteTag(input.id); return { id: input.id, deleted: true }; },
-  /** Reads complete canonical shared stores. */
-  "memory.shared.list": (_input, host) => host.listStores(),
-  /** Creates the canonical shared store. */
-  "memory.shared.create": (input, host) => saveStore({ id: "", name: input.name }, true, host),
-  /** Renames the selected canonical shared store. */
-  "memory.shared.rename": (input, host) => saveStore({ id: input.id, name: input.name }, false, host),
-  /** Removes the shared store and counts the actual canonical character bindings affected. */
-  "memory.shared.delete": async (input, host) => {
-    const cards = await host.listCharacters(); let cleanedCharacters = 0;
+  /** Detaches one deleted shared library from every character that referenced it. Called by Memory Base after it deletes a store, so no mount is left dangling. */
+  "memory.shared.detach": async (input, host) => {
+    const cards = await host.listCharacters();
+    let detached = 0;
     for (const card of cards) {
-      let affected = card.sharedMemoryId === input.id;
-      for (const mount of card.sharedMemoryMounts) if (mount.sharedMemoryId === input.id) affected = true;
-      if (affected) cleanedCharacters += 1;
+      const bound = card.sharedMemoryId === input.sharedId;
+      const mounted = card.sharedMemoryMounts.some(mount => mount.sharedMemoryId === input.sharedId);
+      if (!bound && !mounted) continue;
+      const mounts = card.sharedMemoryMounts.filter(mount => mount.sharedMemoryId !== input.sharedId);
+      const sharedMemoryId = bound ? null : card.sharedMemoryId;
+      const memoryBindingMode = bound && card.memoryBindingMode === "SHARED" ? "CHARACTER" : card.memoryBindingMode;
+      await saveCharacter({ ...card, sharedMemoryId, sharedMemoryMounts: mounts, memoryBindingMode }, false, { created: [], updated: [], deleted: [] }, host);
+      detached += 1;
     }
-    await host.deleteStore(input.id); return { sharedId: input.id, deleted: true, cleanedCharacters };
+    return { sharedId: input.sharedId, detached };
+  },
+  /** Resolves the primary canonical memory binding to its real owner enum. Every character resolves to the one shared library. */
+  "memory.resolveOwner": async (input, host) => {
+    await host.getCharacter(requireId(input.characterId, "Character card ID"));
+    return { kind: "SHARED" as const, id: GLOBAL_MEMORY_STORE_ID };
   },
   /** Saves an explicit shared-store mount through the full canonical character writer. */
   "memory.mount": async (input, host) => {
-    await host.getStore(input.sharedId);
+    await requireMemoryStore(input.sharedId);
     const original = await host.getCharacter(input.characterId);
     const mount = { sharedMemoryId: input.sharedId, readable: input.readable, writable: input.writable };
     const mounts = [];
@@ -1040,87 +719,18 @@ const handlers: DomainHandlers = {
     await saveCharacter({ ...original, sharedMemoryMounts: mounts }, false, { created: [], updated: [], deleted: [] }, host);
     return { characterId: input.characterId, sharedId: input.sharedId, unmounted: true };
   },
-  /** Reads the selected real USER.md contents. */
-  "memory.user.read": async (input, host) => { await requireOwner(input.ownerKey, host); return host.readUser(input.ownerKey); },
-  /** Writes owner-scoped USER.md without touching preference files. */
-  "memory.user.write": async (input, host) => { await requireOwner(input.ownerKey, host); await host.writeUser(input.ownerKey, input.content); return { ownerKey: input.ownerKey, contentLength: input.content.length, updated: true }; },
-  /** Reads the real plugin-owned USER.md path accepted by Files. */
-  "memory.user.path": async (input, host) => { await requireOwner(input.ownerKey, host); return { ownerKey: input.ownerKey, path: await host.readUserPath(input.ownerKey) }; },
-  /** Resolves the primary canonical memory binding to its real owner enum. */
-  "memory.resolveOwner": async (input, host) => parseOwner(await resolveMemoryOwner(input.characterId, host)),
-  /** Reads complete canonical owner settings. */
-  "memory.settings.read": async (input, host) => { await requireOwner(input.ownerKey, host); return host.readMemorySettings(input.ownerKey); },
-  /** Writes complete canonical owner settings. */
-  "memory.settings.write": (input, host) => writeMemorySettings(input.ownerKey, input.settings, host),
-  /** Reads the complete persisted search configuration. */
-  "memory.searchConfig.read": async (input, host) => { await requireOwner(input.ownerKey, host); return host.readMemorySearchConfig(input.ownerKey); },
-  /** Writes every persisted search configuration field. */
-  "memory.searchConfig.write": (input, host) => writeMemorySearchConfig(input.ownerKey, input.config, host),
-  /** Reads the actual repository graph with canonical UUID nodes. */
-  "memory.graph": async (input, host) => ({ ownerKey: input.ownerKey, ...await graph(input.ownerKey, host, input) }),
-  /** Reads one bounded filtered page in the selected owner scope. */
-  "memory.list": async (input, host) => { await requireOwner(input.ownerKey, host); return { ownerKey: input.ownerKey, ...await host.readMemoryPage(input.ownerKey, input) }; },
-  /** Resolves exact endpoint filters before querying bounded relationships. */
-  "memory.links": async (input, host) => { await requireOwner(input.ownerKey, host); const source = input.sourceTitle === undefined ? undefined : (await host.readMemoryByTitle(input.ownerKey, input.sourceTitle)).id, target = input.targetTitle === undefined ? undefined : (await host.readMemoryByTitle(input.ownerKey, input.targetTitle)).id; return { links: await host.readMemoryLinks(input.ownerKey, { ...input, sourceMemoryId: source, targetMemoryId: target }) }; },
-  /** Searches complete repository records with the original explicit editor search filters. */
-  "memory.search": async (input, host) => ({ ownerKey: input.ownerKey, query: input.query, items: await searchMemories({ ...input, folderPath: null, relevanceThreshold: 0, createdAtStartMs: null, createdAtEndMs: null }, host) }),
-  /** Resolves an exact title to one complete canonical memory. */
-  "memory.get": async (input, host) => ({ ownerKey: input.ownerKey, item: await host.readMemoryByTitle(input.ownerKey, input.title) }),
-  /** Initializes an intentional full new record and writes all memory metadata in the plugin snapshot. */
-  "memory.create": async (input, host) => {
-    await requireOwner(input.ownerKey, host);
-    const values = { id: "", uuid: "", contentType: "text", source: "", credibility: 0.5, importance: 0.5,
-      documentPath: null, isDocumentNode: false, chunkIndexFilePath: null, folderPath: null, createdAt: 0, updatedAt: 0,
-      lastAccessedAt: 0, tags: [] as string[], properties: [], ...input.values };
-    assertStrings(values.tags, "Memory tags");
-    const tags = []; for (const name of normalizeNames(values.tags)) tags.push({ id: uuid(), name });
-    const memory = { ...values, id: "", uuid: "", title: requireName(values.title, "Memory title"), tags };
-    const item = await host.saveMemory(input.ownerKey, memory); assertMemory(item);
-    return { ownerKey: input.ownerKey, item, created: true };
-  },
-  /** Merges every supplied memory field into its full canonical record while preserving untouched metadata. */
-  "memory.update": async (input, host) => {
-    const original = await host.readMemoryByTitle(input.ownerKey, input.originalTitle);
-    if (input.expectedId !== undefined && input.expectedId !== original.id) throw new Error("Memory identity changed since editing began");
-    const changes = { ...input.changes };
-    const tags = [];
-    if (Object.prototype.hasOwnProperty.call(changes, "tags")) { assertStrings(changes.tags, "Memory tags"); for (const name of normalizeNames(changes.tags)) tags.push({ id: uuid(), name }); }
-    else for (const tag of original.tags) tags.push(tag);
-    const memory = { ...original, ...changes, id: original.id, tags };
-    assertMemory(memory);
-    const item = await host.saveMemory(input.ownerKey, memory); assertMemory(item);
-    return { ownerKey: input.ownerKey, item, updated: true };
-  },
-  /** Deletes the exact owner-scoped canonical memory id. */
-  "memory.delete": async (input, host) => { await requireOwner(input.ownerKey, host); await host.deleteMemory(input.ownerKey, input.id); return { ownerKey: input.ownerKey, id: input.id, deleted: true }; },
-  /** Moves the explicitly selected ids using the canonical repository's bulk operation. */
-  "memory.move": async (input, host) => {
-    await requireOwner(input.ownerKey, host);
-    const selected = new Set(input.ids);
-    await host.moveMemories(input.ownerKey, [...selected], input.folderPath);
-    return { ownerKey: input.ownerKey, ids: [...selected], folder: input.folderPath, moved: selected.size };
-  },
-  /** Resolves exact source and target records before creating a canonical relationship. */
-  "memory.link.create": async (input, host) => {
-    await requireOwner(input.ownerKey, host);
-    const source = await host.readMemoryByTitle(input.ownerKey, input.sourceTitle), target = await host.readMemoryByTitle(input.ownerKey, input.targetTitle);
-    if (source.id === target.id) throw new Error("Cannot create a link from a memory to itself");
-    const link = await host.createLink(input.ownerKey, { sourceMemoryId: source.id, targetMemoryId: target.id, type_: requireName(input.linkType, "Link type"), weight: input.weight, description: input.description });
-    return { ownerKey: input.ownerKey, link };
-  },
-  /** Applies a full canonical relationship edit to the selected id. */
-  "memory.link.update": (input, host) => updateLink(input, host),
-  /** Deletes the exact owner-scoped canonical relationship id. */
-  "memory.link.delete": async (input, host) => { await requireOwner(input.ownerKey, host); await host.deleteLink(input.ownerKey, input.linkId); return { ownerKey: input.ownerKey, linkId: input.linkId, deleted: true }; },
-  /** Serializes the repository's portable backup format in the plugin. */
-  "memory.export": async (input, host) => { await requireOwner(input.ownerKey, host); return { ownerKey: input.ownerKey, content: await exportMemoryBackup(input.ownerKey, host) }; },
-  /** Validates the complete portable backup before notification-preserving canonical restoration. */
-  "memory.import": async (input, host) => { await requireOwner(input.ownerKey, host); const document = decodeMemoryBackup(input.content); const result = await host.importMemorySpace(input.ownerKey, document.space, input.strategy); await host.writeUser(input.ownerKey, document.userMarkdown); return { ownerKey: input.ownerKey, result }; },
 };
 
-/** Validates and invokes one exact typed handler without a CLI, tool alias, or alternate dispatch transport. */
-export function executeDomain<K extends DomainOperation>(operation: K & RepositoryDomainOperation, input: DomainInput<K>, host: CharacterRepository): Promise<DomainOutput<K>>;
+/** Validates and invokes one exact typed handler without a CLI, tool alias, or alternate dispatch transport. Memory operations are forwarded to Memory Base, which owns the memory store; character operations run against the local repository. Runtime-owned conversation resolution is never accepted here. Forwarded operations take no repository, so a null host is accepted and never read. */
+export function executeDomain<K extends DomainOperation>(operation: K & (RepositoryDomainOperation | ForwardedMemoryOperation), input: DomainInput<K>, host: CharacterRepository | null): Promise<DomainOutput<K>> {
+  if (isForwardedMemoryOperation(operation)) {
+    return Promise.resolve().then(() => ToolPkg.callDependency<DomainInput<K>, DomainOutput<K>>("com.operit.memory_base", operation, input));
+  }
+  if (host === null) throw new Error("Repository-owned domain operation requires a character repository: " + operation);
+  return executeRepositoryDomain(operation as RepositoryDomainOperation, input as DomainInput<RepositoryDomainOperation>, host) as Promise<DomainOutput<K>>;
+}
+
 /** Preserves the handler's input and output correlation for repository-owned operations. */
-export function executeDomain<K extends RepositoryDomainOperation>(operation: K, input: DomainInput<K>, host: CharacterRepository): Promise<DomainOutput<K>> {
+function executeRepositoryDomain<K extends RepositoryDomainOperation>(operation: K, input: DomainInput<K>, host: CharacterRepository): Promise<DomainOutput<K>> {
   return handlers[operation](parseDomainPayload(operation, input), host);
 }

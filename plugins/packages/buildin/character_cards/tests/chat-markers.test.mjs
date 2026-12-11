@@ -82,6 +82,11 @@ test("resolver rejects historical configuration inputs before reading current st
 /** Exercises the actual file service with a creation draft and strictly disallowed host chat capabilities. */
 test("draft resolver consumes supplied chatExtension and returns a complete persisted-domain send snapshot without querying a nonexistent chat", async t => {
   const disk = await createDiskHarness(t, { legacyIdentity: "default" }), calls = [], files = loadModule("src/storage/database.ts", disk.globals);
+  disk.setDependencyHandler("com.operit.memory_base", (operation, payload) => {
+    if (operation === "snapshot") return { memoryPreferences: { userDescriptionEnabled: true, autoUpdateEnabled: true } };
+    if (operation === "memory.user.read") return { ownerKey: payload.ownerKey, content: "" };
+    throw new Error("Test Memory Base has no handler for " + operation);
+  });
   const repository = await files.DatabaseCharacterRepository.open(controlledDirectories(calls));
   const service = loadModule("src/service-runtime.ts", disk.globals).createCharacterCardsService(repository);
   const result = plain(await service.dispatchDomain("chat.configuration.resolve", request({ version: 1, selection: "card:default" }, null)));

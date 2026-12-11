@@ -1,8 +1,7 @@
 import { readCharacter } from "./drafts";
 import type { CharacterRepository } from "./canonical";
-import type { Card, ConversationGroupRecord, Group, MemorySpace, Tag } from "./model";
-import { assertConversationGroups, assertGroup, assertInteger, assertObject, assertString, assertTag } from "./validation";
-import { assertMemorySpace } from "./storage/state";
+import type { Card, ConversationGroupRecord, Group, Tag } from "./model";
+import { assertConversationGroups, assertGroup, assertObject, assertString, assertTag } from "./validation";
 
 /** Requires complete character and tag backups without manufacturing absent arrays. */
 export function decodeCharacterBackup(content: string): { version: 2; characterCards: Card[]; promptTags: Tag[]; conversationGroups: ConversationGroupRecord[] } {
@@ -30,18 +29,4 @@ export async function exportCharacterBackup(repository: CharacterRepository): Pr
 /** Exports full group records from the same operation snapshot. */
 export async function exportGroupBackup(repository: CharacterRepository): Promise<string> {
   return JSON.stringify({ characterGroups: await repository.listGroups() }, null, 2);
-}
-/** Preserves document nodes, chunks, relationships, settings, candidate metadata and USER content. */
-export interface MemoryBackup { version: "2.0"; exportDate: number; space: MemorySpace; userMarkdown: string }
-/** Parses the plugin's explicit full-record backup format; legacy migration is not performed. */
-export function decodeMemoryBackup(content: string): MemoryBackup {
-  assertString(content, "memory backup"); const document: unknown = JSON.parse(content); assertObject(document, "memory backup");
-  if (document.version !== "2.0") throw new Error("Unsupported memory backup version; this plugin uses full-record version 2.0");
-  assertInteger(document.exportDate, "exportDate", 0); assertMemorySpace(document.space); assertString(document.userMarkdown, "USER.md backup content");
-  return { version: "2.0", exportDate: document.exportDate, space: document.space, userMarkdown: document.userMarkdown };
-}
-/** Exports the entire memory space, never a graph or portable non-document projection. */
-export async function exportMemoryBackup(ownerKey: string, repository: CharacterRepository): Promise<string> {
-  const backup: MemoryBackup = { version: "2.0", exportDate: Date.now(), space: await repository.readMemorySpace(ownerKey), userMarkdown: (await repository.readUser(ownerKey)).content };
-  return JSON.stringify(backup, null, 2);
 }

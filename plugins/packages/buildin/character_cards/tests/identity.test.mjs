@@ -15,7 +15,7 @@ function assertUuid(id) {
   assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
 }
 
-/** Independent devices must not reuse the same character, group, tag or library counter identity. */
+/** Independent devices must not reuse the same character, group or tag counter identity. Memory libraries live in Memory Base now. */
 test("independent repositories allocate UUIDs for all named records", async () => {
   const { createCharacterDraft, createGroupDraft, createTagDraft } = loadModule("src/drafts.ts");
   const first = repository(), second = repository();
@@ -24,12 +24,9 @@ test("independent repositories allocate UUIDs for all named records", async () =
     const card = await session.createCharacter({ ...plain(createCharacterDraft()), name: "Same role" });
     const group = await session.createGroup({ ...plain(createGroupDraft()), name: "Same group" });
     const tag = await session.createTag({ ...plain(createTagDraft()), name: "Same tag" });
-    const store = await session.createStore("Same library");
-    for (const record of [card, group, tag, store]) { assertUuid(record.id); identities.push(record.id); }
+    for (const record of [card, group, tag]) { assertUuid(record.id); identities.push(record.id); }
     assert.equal(state.version, 1);
     assertUuid(state.cards[0].id); identities.push(state.cards[0].id);
-    assert.ok(state.owners.some(owner => owner.ownerKey === "shared:global"));
-    assert.ok(state.owners.some(owner => owner.ownerKey === "shared:" + store.id));
     const renamed = await session.updateCharacter({ ...card, name: "Renamed" });
     assert.equal(renamed.id, card.id);
   }

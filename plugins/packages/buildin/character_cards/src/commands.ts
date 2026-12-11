@@ -650,8 +650,8 @@ function parseShared(args: readonly string[]): CommandInvocation {
     }
     case "delete": {
       arity(args, 2, 2, "operit2 memory shared delete <shared-id>");
-      /** Preserves both deletion status and character-mount cleanup counts. */
-      return invocation("memory.shared.delete", { id: args[1] }, value => result(lines([`Deleted shared memory store ${value.sharedId}: ${value.deleted}`, `Characters cleaned: ${value.cleanedCharacters}`]), value));
+      /** Returns the deletion status; Memory Base detaches the store from characters separately. */
+      return invocation("memory.shared.delete", { id: args[1] }, value => result(lines([`Deleted shared memory store ${value.sharedId}: ${value.deleted}`]), value));
     }
     default: return parseOwner(`shared:${args[0]}`, args.slice(1), SHARED_MEMORY_USAGE);
   }

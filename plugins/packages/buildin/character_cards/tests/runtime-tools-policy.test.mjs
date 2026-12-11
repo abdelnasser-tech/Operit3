@@ -11,9 +11,30 @@ const authenticatedOwner = "com.operit.character_cards", siblingOwner = "control
 // Explicit settings inputs are isolated host-boundary fixtures, not configured native-host evidence.
 const directoryInput = plain(loadModule("tests/host-directories-input.ts").hostDirectoriesTestInput);
 
+/** Installs an explicit in-test Memory Base: the global library, per-owner USER.md text and live global preferences. */
+function installMemoryBase(disk) {
+  const stores = [{ id: "global", name: "Memory", createdAt: 0, updatedAt: 0 }];
+  const users = new Map([["shared:global", ""]]);
+  const preferences = { userDescriptionEnabled: true, autoUpdateEnabled: true };
+  let created = 0;
+  disk.setDependencyHandler("com.operit.memory_base", (operation, payload) => {
+    switch (operation) {
+      case "snapshot": return { memoryOwnerKeys: stores.map(store => "shared:" + store.id), stores: stores.map(store => ({ ...store })), memoryPreferences: { ...preferences }, memoryRecall: { enabled: true, limit: 3, allowRepeated: false } };
+      case "memory.shared.list": return stores.map(store => ({ ...store }));
+      case "memory.shared.create": { const store = { id: "store-" + (++created), name: payload.name, createdAt: 0, updatedAt: 0 }; stores.push(store); users.set("shared:" + store.id, ""); return { ...store }; }
+      case "memory.user.read": return { ownerKey: payload.ownerKey, content: users.get(payload.ownerKey) ?? "" };
+      case "memory.user.write": users.set(payload.ownerKey, payload.content); return { ownerKey: payload.ownerKey, contentLength: payload.content.length, updated: true };
+      case "memory.user.path": return { ownerKey: payload.ownerKey, path: "memory/" + encodeURIComponent(payload.ownerKey) + "/USER.md" };
+      default: throw new Error("Test Memory Base has no handler for " + operation);
+    }
+  });
+  return { stores, users, preferences };
+}
+
 /** Registers real main callbacks and providers over actual temporary disk IO plus explicit host-boundary inputs. */
 async function environment(t) {
   const disk = await createDiskHarness(t, { legacyIdentity: "default" }), settings = createHostDirectoriesFixture(disk, directoryInput);
+  installMemoryBase(disk);
   const chats = new Map(["policy-chat", "group-chat"].map(
     /** Defines actual controlled host records with an unrelated namespace that must never select this plugin's participant. */
     id => [id, { summary: { id, title: id, messageCount: 0, inputTokens: 0, outputTokens: 0, createdAt: "1760000000000", updatedAt: "1760000000000", isCurrent: false },

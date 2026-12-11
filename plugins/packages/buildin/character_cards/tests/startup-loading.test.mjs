@@ -6,7 +6,7 @@ import { openPlugin } from "./plugin-entry-harness.mjs";
 import { loadModule, runtimeConsole } from "./runtime.mjs";
 
 const sidebar = { input: { view: "characters" }, chatSidebar: { chats: [], currentChatId: null, activeStreamingChatIds: [] } };
-const stores = ["cards", "groups", "tags", "stores", "conversationGroups", "meta", "chats", "memory"];
+const stores = ["cards", "groups", "tags", "conversationGroups", "meta", "chats"];
 
 /** Pauses one real storage opener while keeping all file and SQLite operations in production adapters. */
 function gatedPlugin(disk, boundary) {
@@ -29,10 +29,7 @@ function gatedPlugin(disk, boundary) {
         return open(name, () => disk.storage.dataStore.open(options));
       },
     },
-    objects: {
-      /** Keeps the actual memory database adapter behind the controllable open boundary. */
-      open(options) { return open("memory", () => disk.storage.objects.open(options)); },
-    },
+    objects: disk.storage.objects,
   };
   const globals = { ...disk.globals, Tools: { ...disk.globals.Tools, Storage: storage }, console: {
     ...runtimeConsole,
@@ -89,7 +86,7 @@ for (const boundary of stores) {
 
 test("an opening failure reaches all callers without reopening or replacing its original error", { timeout: 10000 }, async t => {
   const disk = await createDiskHarness(t, { legacyIdentity: "default" });
-  const failure = new Error("Injected memory open failure"), errors = [], logs = [];
+  const failure = new Error("Injected cards open failure"), errors = [], logs = [];
   let opens = 0;
   const plugin = openPlugin({ ...disk, globals: { ...disk.globals, console: {
     ...runtimeConsole,
@@ -97,8 +94,8 @@ test("an opening failure reaches all callers without reopening or replacing its 
     verbose(level, message) { logs.push({ level, message }); },
     /** Records the first original error as it propagates through the shared initializer. */
     error(message) { errors.push(message); },
-  }, Tools: { ...disk.globals.Tools, Storage: { ...disk.storage, objects: {
-    /** Rejects the native open with one exact error shared by every pending business request. */
+  }, Tools: { ...disk.globals.Tools, Storage: { ...disk.storage, dataStore: {
+    /** Rejects the native preferences open with one exact error shared by every pending business request. */
     async open() { opens++; throw failure; },
   } } } } });
   const results = await Promise.allSettled([
@@ -108,13 +105,13 @@ test("an opening failure reaches all callers without reopening or replacing its 
   await assert.rejects(plugin.api("character.list", {}), error => error === failure);
   assert.equal(opens, 1, "A retained initialization rejection must not trigger an implicit retry");
   assert.equal(errors.length, 1);
-  assert.match(errors[0], /operation=storage\.open\.memory.*Injected memory open failure/);
+  assert.match(errors[0], /operation=storage\.open\.cards.*Injected cards open failure/);
   assert.ok(logs.some(log => log.message.includes("operation=repository.open ") && log.message.includes("phase=error")));
 });
 
 test("a failed opener reports its pending handle cleanup before propagating the original failure", { timeout: 10000 }, async t => {
   const disk = await createDiskHarness(t, { legacyIdentity: "default" });
-  const failure = new Error("Memory open failed before cleanup"), logs = [];
+  const failure = new Error("Chats open failed before cleanup"), logs = [];
   let release, entered;
   const gate = new Promise(resolve => { release = resolve; });
   const closing = new Promise(resolve => { entered = resolve; });
@@ -129,6 +126,8 @@ test("a failed opener reports its pending handle cleanup before propagating the 
     dataStore: {
       /** Holds one retained handle's real close operation while the remaining handles close normally. */
       async open(options) {
+        /** Fails after preferences have opened so the actual cleanup path must release their handles. */
+        if (options.path.endsWith("/chats.preferences.json")) throw failure;
         const handle = await disk.storage.dataStore.open(options);
         if (options.path.endsWith("/cards.preferences.json")) {
           const close = handle.close;
@@ -137,10 +136,6 @@ test("a failed opener reports its pending handle cleanup before propagating the 
         }
         return handle;
       },
-    },
-    objects: {
-      /** Fails after preferences have opened so the actual cleanup path must release their handles. */
-      async open() { throw failure; },
     },
   } } } });
   let settled = false;

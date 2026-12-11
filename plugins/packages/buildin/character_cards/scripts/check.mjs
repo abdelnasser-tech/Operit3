@@ -59,13 +59,10 @@ export function checkRouting() {
 function resultLabel(count) { return count === 0 ? "PASS" : "FAIL (" + count + ")"; }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const browserOnly = process.argv[2] === "--web";
-  const architecture = browserOnly ? 0 : checkArchitecture();
-  const host = browserOnly ? 0 : checkProject("tsconfig.json");
-  const browser = checkProject("tsconfig.web.json");
-  const routing = browserOnly ? 0 : checkRouting();
-  if (architecture + host + browser + routing !== 0) process.exitCode = 1;
-  if (browserOnly) console.log("RESULT: browser strict " + resultLabel(browser) + "; browser-only scope, not full acceptance");
-  else console.log("RESULT: architecture " + resultLabel(architecture) + "; host strict " + resultLabel(host) + "; browser strict " + resultLabel(browser) + "; routing static " + resultLabel(routing));
+  const architecture = checkArchitecture();
+  const host = checkProject("tsconfig.json");
+  const routing = checkRouting();
+  if (architecture + host + routing !== 0) process.exitCode = 1;
+  console.log("RESULT: architecture " + resultLabel(architecture) + "; host strict " + resultLabel(host) + "; routing static " + resultLabel(routing) + "; no browser sources in this package (the memory graph web app lives in memory_base)");
   console.log("SCOPE: no Rust or Flutter compilation; Node source/declaration checks only");
 }

@@ -296,10 +296,5 @@ export function createStorageHost(directory, attempted) {
       }
       return result;
     },
-    /** Reads raw collection entries for independent test assertions and deliberate corruption cases. */
-    inspect(callback) {
-      const sql = new DatabaseSync(path.join(directory, "memory.sqlite"));
-      try { return callback(sql); } finally { sql.close(); }
-    },
   };
 }

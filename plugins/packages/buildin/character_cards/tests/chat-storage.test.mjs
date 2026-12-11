@@ -3,9 +3,34 @@ import test from "node:test";
 import { createDiskHarness } from "./disk-files.mjs";
 import { loadModule, plain } from "./runtime.mjs";
 
+/** Installs an explicit in-test Memory Base: the global library, created libraries, per-owner USER.md text, settings and live global preferences. */
+function installMemoryBase(disk) {
+  const stores = [{ id: "global", name: "Memory", createdAt: 0, updatedAt: 0 }];
+  const users = new Map([["shared:global", ""]]);
+  const preferences = { userDescriptionEnabled: true, autoUpdateEnabled: true };
+  const settings = { autoSaveIntervalMinutes: 5, nextAutoSaveRunAtMs: 0, memoryExtractionCustomRules: "", profileAutoUpdateEnabled: true, profileAutoUpdateLocked: false, cloudEmbeddingEnabled: false, cloudEmbeddingEndpoint: "", cloudEmbeddingApiKey: "", cloudEmbeddingModel: "", cloudEmbeddingBatchSize: 20, rebuildWindowMessageCount: 32 };
+  const searchConfig = { scoreMode: "BALANCED", keywordWeight: 10, tagWeight: 0, vectorWeight: 0, edgeWeight: 0.4 };
+  let created = 0;
+  disk.setDependencyHandler("com.operit.memory_base", (operation, payload) => {
+    switch (operation) {
+      case "snapshot": return { memoryOwnerKeys: stores.map(store => "shared:" + store.id), stores: stores.map(store => ({ ...store })), memoryPreferences: { ...preferences }, memoryRecall: { enabled: true, limit: 3, allowRepeated: false } };
+      case "memory.shared.list": return stores.map(store => ({ ...store }));
+      case "memory.shared.create": { const store = { id: "store-" + (++created), name: payload.name, createdAt: 0, updatedAt: 0 }; stores.push(store); users.set("shared:" + store.id, ""); return { ...store }; }
+      case "memory.user.read": return { ownerKey: payload.ownerKey, content: users.get(payload.ownerKey) ?? "" };
+      case "memory.user.write": users.set(payload.ownerKey, payload.content); return { ownerKey: payload.ownerKey, contentLength: payload.content.length, updated: true };
+      case "memory.user.path": return { ownerKey: payload.ownerKey, path: "memory/" + encodeURIComponent(payload.ownerKey) + "/USER.md" };
+      case "memory.settings.read": return { ...settings };
+      case "memory.searchConfig.read": return { ...searchConfig };
+      default: throw new Error("Test Memory Base has no handler for " + operation);
+    }
+  });
+  return { stores, users, preferences, settings, searchConfig };
+}
+
 /** Supplies Core metadata only; plugin binding and snapshot behavior runs against real disk preferences. */
 async function environment(t, count = 3) {
   const disk = await createDiskHarness(t, { legacyIdentity: "default" }), chats = new Map(), messages = new Map(), calls = [];
+  installMemoryBase(disk);
   for (let index = 0; index < count; index++) {
     const id = "chat-" + index;
     chats.set(id, { id, title: id, messageCount: 0, createdAt: "1700000000000", updatedAt: String(1700000000000 + index), isCurrent: false, inputTokens: 0, outputTokens: 0 });
@@ -56,59 +81,31 @@ test("binding CRUD persists in preferences", async t => {
   h.disk.storage.inspectPreferences("chats", values => assert.equal(Object.keys(values).filter(key => key.startsWith("binding_")).length, 0));
 });
 
-test("425 bound chats use three bounded metadata calls without listAll or extension reads", async t => {
+test("425 bound chats are read from one preference snapshot through bindingsForChats", async t => {
   const h = await environment(t, 425), database = await h.disk.storage.dataStore.open({ path: h.disk.directory + "/chats.preferences.json" });
   await database.edit(preferences => { for (const key of h.chats.keys()) preferences.set("binding_" + key, { version: 1, selection: "card:default" }); });
   t.after(() => database.close());
   h.disk.clearCalls();
-  const listing = plain(await h.service.dispatchDomain("memory.chat.list", { ownerKey: "shared:global" }));
-  assert.equal(listing.chats.length, 425);
-  assert.equal(listing.missingChatIds.length, 0);
-  assert.equal(listing.chats[0].id, "chat-424");
-  assert.deepEqual(h.calls.map(call => call.options.chat_ids.length), [200, 200, 25]);
-  for (const query of h.disk.calls.filter(call => call.method === "storage.get")) assert.doesNotMatch(query.args[0], /FROM "(?:memories|embeddings|candidates)"/);
   const bindings = await h.storage.bindingsForChats([...h.chats.keys()]);
   assert.equal(bindings.size, 425);
+  assert.equal(bindings.get("chat-424"), "card:default");
+  assert.equal(bindings.get("chat-0"), "card:default");
+  assert.equal((await h.storage.listChatBindings()).length, 425);
   h.chats.delete("chat-0");
-  const degraded = plain(await h.service.dispatchDomain("memory.chat.list", { ownerKey: "shared:global" }));
-  assert.deepEqual(degraded.missingChatIds, ["chat-0"]);
-  assert.equal(degraded.chats.length, 424);
-  assert.equal((await h.storage.bindingsForChats(["chat-0"])).size, 1);
+  assert.equal((await h.storage.bindingsForChats(["chat-0"])).size, 1, "A binding persists in character storage even when its host chat is gone; listing missing chats is Memory Base work");
 });
 
-test("pruning missing bindings deletes only the dangling ones and keeps the rest", async t => {
+test("deleting a dangling binding keeps the rest", async t => {
   const h = await environment(t, 3), database = await h.disk.storage.dataStore.open({ path: h.disk.directory + "/chats.preferences.json" });
   t.after(() => database.close());
   await database.edit(preferences => {
     for (const key of h.chats.keys()) preferences.set("binding_" + key, { version: 1, selection: "card:default" });
   });
   h.chats.delete("chat-1");
-  assert.deepEqual(plain(await h.service.dispatchDomain("memory.chat.pruneMissing", { ownerKey: "shared:global" })), { removedChatIds: ["chat-1"], removedCandidateIds: [] });
+  assert.deepEqual(plain(await h.storage.deleteChatBinding("chat-1")), { chatId: "chat-1", deleted: true });
   assert.equal(await h.storage.findChatBinding("chat-1"), null);
   assert.deepEqual(plain(await h.storage.findChatBinding("chat-0")), { chatId: "chat-0", selection: "card:default" });
-  assert.deepEqual(plain(await h.service.dispatchDomain("memory.chat.pruneMissing", { ownerKey: "shared:global" })), { removedChatIds: [], removedCandidateIds: [] });
-});
-
-test("pruneMissing also drops extraction candidates whose chat or source message disappeared", async t => {
-  const h = await environment(t, 3);
-  h.chats.set("chat-0", { ...h.chats.get("chat-0"), messageCount: 1 });
-  h.messages.set("chat-0", [{ sender: "ai", content: "Controlled reply", timestamp: 10, variantIndex: 0, variantCount: 1, provider: "p", modelName: "m" }]);
-  h.chats.delete("chat-1");
-  await h.repository.run(async repository => {
-    const space = await repository.readMemorySpace("shared:global");
-    space.candidates.push(
-      { id: "keep-1", chatId: "chat-0", triggerMessageTimestamp: 10, triggerVariantIndex: 0, createdAt: 1, updatedAt: 1, status: "pending", attemptCount: 0, lastError: "", sourceType: "reply_finalized_auto" },
-      { id: "orphan-message", chatId: "chat-0", triggerMessageTimestamp: 99, triggerVariantIndex: 0, createdAt: 1, updatedAt: 1, status: "pending", attemptCount: 0, lastError: "", sourceType: "reply_finalized_auto" },
-      { id: "orphan-chat", chatId: "chat-1", triggerMessageTimestamp: 5, triggerVariantIndex: 0, createdAt: 1, updatedAt: 1, status: "failed", attemptCount: 1, lastError: "stale", sourceType: "reply_finalized_auto" },
-    );
-    await repository.writeMemorySpace("shared:global", space);
-  });
-  assert.deepEqual(plain(await h.service.dispatchDomain("memory.chat.pruneMissing", { ownerKey: "shared:global" })),
-    { removedChatIds: [], removedCandidateIds: ["orphan-chat", "orphan-message"] });
-  await h.repository.run(async repository => {
-    const after = await repository.readMemorySpace("shared:global");
-    assert.deepEqual(plain(after.candidates.map(candidate => candidate.id)), ["keep-1"]);
-  });
+  assert.deepEqual(plain(await h.storage.deleteChatBinding("chat-1")), { chatId: "chat-1", deleted: false });
 });
 
 test("group and writable mount ownership is filtered through relation tables", async t => {
@@ -161,25 +158,23 @@ test("draft commit is atomic and a stale edit publishes neither the new draft no
   assert.equal((await database.data()).get("draft_aborted"), undefined);
 });
 
-test("memory settings and USER reads never query bodies or vectors", async t => {
+test("memory settings and USER reads are forwarded to Memory Base and never query character disk bodies", async t => {
   const h = await environment(t);
   h.disk.clearCalls();
-  await h.service.dispatchDomain("memory.settings.read", { ownerKey: "shared:global" });
-  await h.service.dispatchDomain("memory.searchConfig.read", { ownerKey: "shared:global" });
-  await h.service.dispatchDomain("memory.user.read", { ownerKey: "shared:global" });
-  await h.service.dispatchDomain("memory.user.path", { ownerKey: "shared:global" });
+  assert.deepEqual(plain(await h.service.dispatchDomain("memory.settings.read", { ownerKey: "shared:global" })), { autoSaveIntervalMinutes: 5, nextAutoSaveRunAtMs: 0, memoryExtractionCustomRules: "", profileAutoUpdateEnabled: true, profileAutoUpdateLocked: false, cloudEmbeddingEnabled: false, cloudEmbeddingEndpoint: "", cloudEmbeddingApiKey: "", cloudEmbeddingModel: "", cloudEmbeddingBatchSize: 20, rebuildWindowMessageCount: 32 });
+  assert.deepEqual(plain(await h.service.dispatchDomain("memory.searchConfig.read", { ownerKey: "shared:global" })), { scoreMode: "BALANCED", keywordWeight: 10, tagWeight: 0, vectorWeight: 0, edgeWeight: 0.4 });
+  assert.deepEqual(plain(await h.service.dispatchDomain("memory.user.read", { ownerKey: "shared:global" })), { ownerKey: "shared:global", content: "" });
+  assert.deepEqual(plain(await h.service.dispatchDomain("memory.user.path", { ownerKey: "shared:global" })), { ownerKey: "shared:global", path: "memory/shared%3Aglobal/USER.md" });
   const queries = h.disk.calls.filter(call => call.method === "storage.get");
-  assert.equal(queries.filter(call => call.args[0] === "owners").length, 4);
+  assert.equal(queries.length, 0);
   assert.equal(queries.some(call => ["memories", "embeddings", "candidates"].includes(call.args[0])), false);
   h.disk.clearCalls();
-  assert.deepEqual(plain(await h.service.readGlobalMemoryPreferences()), { userDescriptionEnabled: true, autoUpdateEnabled: true });
+  assert.deepEqual(plain(await h.service.readMemoryPreferences()), { userDescriptionEnabled: true, autoUpdateEnabled: true });
   const flagQueries = h.disk.calls.filter(call => call.method === "storage.preferences.data");
-  assert.equal(flagQueries.length, 1);
-  assert.ok(flagQueries[0].args[0].endsWith("/meta.preferences.json"));
+  assert.equal(flagQueries.length, 0, "Global memory preferences now come from the Memory Base snapshot, not character disk");
 });
 
 
-/** Requires a single persisted preference snapshot for a catalog larger than the former SQL page limit. */
 test("batch binding catalog includes every bound and unbound host conversation using one preference snapshot", async t => {
   const h = await environment(t, 525);
   await h.storage.writeChatBinding({ chatId: "chat-1", selection: "card:default" });
@@ -210,5 +205,5 @@ test("batch picker rejects duplicate histories and binds through the existing va
   assert.equal(rows.filter(row => row.selection === "card:" + role.id).length, 2);
   assert.equal(rows.find(row => row.id === "chat-2").selection, null);
   h.chats.set("chat-2", h.chats.get("chat-0"));
-  await assert.rejects(h.service.dispatch({ action: "listBindableChats" }), /重复/);
+  await assert.rejects(h.service.dispatch({ action: "listBindableChats" }), /Chat list contains duplicate records/);
 });

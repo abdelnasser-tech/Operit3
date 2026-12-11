@@ -26,7 +26,7 @@ test("registered TS input menu reproduces one avatar and two-line character row 
   const ui = menu(runtime, "selector-chat"); await ui.load(); const tree = ui.render().tree;
   assert.equal(tree.type, "Row"); assert.equal(tree.props.paddingHorizontal, 12); assert.equal(tree.props.paddingVertical, 6);
   assert.deepEqual(plain(tree.props.modifier.__modifierOps), [{ name: "heightIn", args: [{ minHeight: 48 }] }]);
-  assert.deepEqual(texts(tree), ["当前角色 / 群组", card.name]);
+  assert.deepEqual(texts(tree), ["Current character / group", card.name]);
   const avatars = composeNodes(tree,
     /** Requires the persisted avatar and circular crop in the actual native menu row. */
     node => node.type === "Image",
@@ -45,7 +45,7 @@ for (const selection of [null, "card:missing", "group:missing"]) test("model-onl
   const runtime = await selectorEnvironment(t), card = await runtime.api("character.create", { values: { name: "User-selected role" } });
   if (selection !== null) await runtime.seedBinding("selector-chat", { version: 1, selection });
   const ui = menu(runtime, "selector-chat"); await ui.load(); const tree = ui.render().tree;
-  assert.deepEqual(texts(tree), ["当前角色 / 群组", "仅使用模型"]);
+  assert.deepEqual(texts(tree), ["Current character / group", "Model only"]);
   assert.equal(runtime.records.get("selector-chat").extension, null);
   const response = await ui.dispatch(keyedNode(tree, "current-character").props.onClick);
   assert.deepEqual(plain(response.actionResult.input.selected), { Model: { id: "chat" } });
@@ -62,7 +62,7 @@ test("group-bound TS menu opens the shared selector with its group selected", as
   const group = await runtime.api("group.create", { values: { name: "Actual group", members: [{ characterCardId: participant.id, orderIndex: 0 }] } });
   await runtime.api("chat.configuration.binding.write", { chatId: "selector-chat", selection: "group:" + group.id });
   const ui = menu(runtime, "selector-chat"); await ui.load(); const tree = ui.render().tree;
-  assert.deepEqual(texts(tree), ["当前角色 / 群组", group.name]);
+  assert.deepEqual(texts(tree), ["Current character / group", group.name]);
   assert.equal(composeNodes(tree,
     /** Counts genuine native menu rows that can issue a presentation request. */
     node => node.props.onClick !== undefined,
@@ -80,7 +80,7 @@ test("new-session TS menu reads global active and requests a selector with an ex
   const runtime = await selectorEnvironment(t), card = await runtime.api("character.create", { values: { name: "New-session role" } });
   await runtime.api("activePrompt.setCard", { id: card.id });
   const ui = menu(runtime, null); await ui.load(); const tree = ui.render().tree;
-  assert.deepEqual(texts(tree), ["当前角色 / 群组", card.name]);
+  assert.deepEqual(texts(tree), ["Current character / group", card.name]);
   const response = await ui.dispatch(tree.props.onClick);
   assert.equal(response.actionResult.input.chatId, null);
   assert.equal(runtime.records.get("selector-chat").extension, null);
@@ -116,7 +116,7 @@ test("input menu labels and selector action do not wait for any avatar resource"
   };
   const ui = menu(runtime, "selector-chat");
   const loaded = await ui.load();
-  assert.deepEqual(texts(loaded.tree), ["当前角色 / 群组", "仅使用模型"]);
+  assert.deepEqual(texts(loaded.tree), ["Current character / group", "Model only"]);
   const response = await ui.dispatch(keyedNode(loaded.tree, "current-character").props.onClick);
   assert.equal(response.actionResult.type, "toolpkg.ui.present");
   complete();
