@@ -30,10 +30,16 @@ void main() {
   _TestItem item(
     core_proxy.ModelConnectionTestType type, {
     required bool success,
+    core_proxy.ModelConnectionTestOutcome? outcome,
   }) {
     return _TestItem(
       type: type,
       success: success,
+      outcome:
+          outcome ??
+          (success
+              ? core_proxy.ModelConnectionTestOutcome.passed
+              : core_proxy.ModelConnectionTestOutcome.failed),
       error: success ? null : 'failed',
     );
   }
@@ -113,6 +119,7 @@ void main() {
       _TestItem(
         type: core_proxy.ModelConnectionTestType.image,
         success: false,
+        outcome: core_proxy.ModelConnectionTestOutcome.failed,
         error: 'request failed: 402 Payment Required',
       ),
       item(core_proxy.ModelConnectionTestType.toolCall, success: false),
@@ -135,5 +142,21 @@ void main() {
       connectionTestRestriction('request failed: 500 Internal Server Error'),
       isNull,
     );
+  });
+
+  test('an unverified media check is not a failure and leaves flags alone', () {
+    final report = reportFor([
+      item(core_proxy.ModelConnectionTestType.chat, success: true),
+      item(
+        core_proxy.ModelConnectionTestType.image,
+        success: false,
+        outcome: core_proxy.ModelConnectionTestOutcome.unverified,
+      ),
+    ]);
+    final next = capabilitiesFromConnectionTest(report, current);
+    expect(connectionTestHasUnverified(report), isTrue);
+    expect(connectionTestHasFailures(report), isFalse);
+    expect(connectionTestHasRestrictions(report), isFalse);
+    expect(next.directImage, isTrue);
   });
 }

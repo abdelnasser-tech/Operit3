@@ -194,32 +194,38 @@ class _WorkspaceBrowserUrlBarState extends State<WorkspaceBrowserUrlBar> {
                                             ),
                                       ),
                                     ),
-                                    IconButton(
-                                      tooltip: widget.isBookmarked
-                                          ? l10n.removeBookmark
-                                          : l10n.addBookmark,
-                                      onPressed: widget.onToggleBookmark,
-                                      icon: Icon(
-                                        widget.isBookmarked
-                                            ? Icons.star
-                                            : Icons.star_border,
-                                        size: 20,
+                                    // Private tabs save no bookmarks,
+                                    // so the star is hidden instead of
+                                    // offering a toggle that does nothing.
+                                    if (!widget.tab.isPrivate)
+                                      IconButton(
+                                        tooltip: widget.isBookmarked
+                                            ? l10n.removeBookmark
+                                            : l10n.addBookmark,
+                                        onPressed: widget.onToggleBookmark,
+                                        icon: Icon(
+                                          widget.isBookmarked
+                                              ? Icons.star
+                                              : Icons.star_border,
+                                          size: 20,
+                                        ),
+                                        color: widget.isBookmarked
+                                            ? theme.colorScheme.primary
+                                            : theme
+                                                  .colorScheme
+                                                  .onSurfaceVariant,
+                                        style: const ButtonStyle(
+                                          tapTargetSize:
+                                              MaterialTapTargetSize.shrinkWrap,
+                                        ),
+                                        visualDensity: VisualDensity.compact,
+                                        constraints:
+                                            const BoxConstraints.tightFor(
+                                              width: 30,
+                                              height: 30,
+                                            ),
+                                        padding: EdgeInsets.zero,
                                       ),
-                                      color: widget.isBookmarked
-                                          ? theme.colorScheme.primary
-                                          : theme.colorScheme.onSurfaceVariant,
-                                      style: const ButtonStyle(
-                                        tapTargetSize:
-                                            MaterialTapTargetSize.shrinkWrap,
-                                      ),
-                                      visualDensity: VisualDensity.compact,
-                                      constraints:
-                                          const BoxConstraints.tightFor(
-                                            width: 30,
-                                            height: 30,
-                                          ),
-                                      padding: EdgeInsets.zero,
-                                    ),
                                   ],
                                 ),
                               ),

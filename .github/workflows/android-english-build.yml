@@ -220,6 +220,10 @@ jobs:
   #   cross-environment copy, Linux open/share limits).
   # - Voice Studio node tests (Dec 10, 2026): 35/35 (cloud TTS,
   #   audiobooks, stem separation).
+  # - Extended File Tools node tests, remote suite (Dec 10, 2026): 17/17
+  #   (all eight Operit 1 tools, android/linux/repo mount-catalog mapping,
+  #   cross-environment copy, repo-to-linux rejection, Linux open/share
+  #   refusal). Both suites run against the merged hybrid source.
   # - cargo test -p operit-util --lib as a Rust smoke test, plus the
   #   operit-plugin-sdk api_compatibility tests covering the v1 toolpkg
   #   optional-requirements change.
@@ -317,7 +321,7 @@ jobs:
         run: |
           export PATH="$PWD/.fvm/flutter_sdk/bin:$PATH"
           flutter pub get
-          flutter test test/stale_ime_inset_guard_test.dart test/chat_message_lookup_requests_test.dart test/app_switch_keyboard_resume_test.dart test/back_press_outcome_test.dart test/settings_search_test.dart test/model_search_test.dart test/model_filter_test.dart test/preference_store_crash_test.dart test/message_copy_preview_test.dart test/message_context_menu_test.dart test/skill_markdown_import_test.dart test/skill_import_dialog_test.dart test/worldbook_manager_toggle_test.dart test/extra_settings_store_test.dart test/extra_settings_panels_test.dart test/link_preview_test.dart test/references_display_test.dart
+          flutter test test/stale_ime_inset_guard_test.dart test/chat_message_lookup_requests_test.dart test/app_switch_keyboard_resume_test.dart test/back_press_outcome_test.dart test/settings_search_test.dart test/model_search_test.dart test/model_filter_test.dart test/preference_store_crash_test.dart test/message_copy_preview_test.dart test/message_context_menu_test.dart test/skill_markdown_import_test.dart test/skill_import_dialog_test.dart test/worldbook_manager_toggle_test.dart test/extra_settings_store_test.dart test/extra_settings_panels_test.dart test/link_preview_test.dart test/references_display_test.dart test/browser_standalone_test.dart
       - name: World Book node tests
         working-directory: plugins/packages/buildin/worldbook
         run: node --test tests-dist/worldbook.integration.test.js tests-dist/toolpkg_hook_runner.test.js tests-dist/worldbook_character_cards_optional.test.js tests-dist/worldbook_manager_toggle.test.js
@@ -339,6 +343,9 @@ jobs:
       - name: Voice Studio node tests
         working-directory: plugins/packages/buildin/voice_studio
         run: node --test tests-dist/tests/voice_studio.test.js tests-dist/tests/voice_studio_tools.test.js
+      - name: Extended File Tools node tests (remote suite)
+        working-directory: plugins/packages/buildin
+        run: node --test tests-dist/tests/extended_file_tools.test.js
       - name: Rust smoke test
         working-directory: core
         run: cargo test -p operit-util --lib

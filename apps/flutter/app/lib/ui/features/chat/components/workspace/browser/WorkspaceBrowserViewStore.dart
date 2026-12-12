@@ -14,7 +14,9 @@ import 'package:operit2/core/proxy/generated/CoreProxyModels.g.dart';
 import 'WorkspaceBrowserStores.dart';
 import 'WorkspaceBrowserUrlUtils.dart';
 import 'downloads/WorkspaceBrowserDownloadStore.dart';
+import 'find/BrowserFindScript.dart';
 import 'permissions/WorkspaceBrowserPermissionStore.dart';
+import 'tabs/WorkspaceBrowserPrivateSessions.dart';
 import 'tabs/WorkspaceBrowserTabModels.dart';
 import 'userscripts/WorkspaceUserscriptModels.dart';
 import '../WorkspaceArtifactOwner.dart';
@@ -192,6 +194,7 @@ class WorkspaceBrowserViewStore extends ChangeNotifier {
     String? url,
     String? userAgent,
     Map<String, String>? headers,
+    bool isPrivate = false,
   }) async {
     _openingCount += 1;
     try {
@@ -205,10 +208,19 @@ class WorkspaceBrowserViewStore extends ChangeNotifier {
         userAgent: userAgent,
         headers: headers ?? const <String, String>{},
       );
-      return await _attachSession(info, select: true);
+      if (isPrivate) {
+        WorkspaceBrowserPrivateSessions.markPrivate(info.sessionId);
+      }
+      return await _attachSession(info, select: true, isPrivate: isPrivate);
     } finally {
       _openingCount -= 1;
     }
+  }
+
+  /// Creates a private tab: it writes no history, saves no bookmarks,
+  /// and its cookies and site data are cleared when it closes.
+  Future<WorkspaceBrowserTabState> openPrivateTab({String? url}) {
+    return openTab(url: url, isPrivate: true);
   }
 
   /// Attaches an existing Core browser session to the workspace view.
@@ -263,8 +275,33 @@ class WorkspaceBrowserViewStore extends ChangeNotifier {
 
   /// Closes one browser session through Core.
   void closeSession(String sessionId) {
-    unawaited(_sessions.close(sessionId));
+    final tab = _tabById(sessionId);
+    if (tab != null && tab.isPrivate) {
+      unawaited(_closePrivateSession(sessionId));
+    } else {
+      unawaited(_sessions.close(sessionId));
+    }
     _removeSession(sessionId);
+  }
+
+  /// Clears a private tab's site data before its session closes, then
+  /// closes it. Storage is cleared first because the session is gone
+  /// afterwards. The cookie store is shared by the whole app, so this
+  /// also clears cookies other tabs set; true per-tab isolation needs
+  /// host work. Every step is best effort so a private tab always closes.
+  Future<void> _closePrivateSession(String sessionId) async {
+    try {
+      await _sessions.evaluate(
+        sessionId,
+        'localStorage.clear();sessionStorage.clear();',
+      );
+    } catch (_) {}
+    try {
+      await _sessions.clearCookies(sessionId);
+    } catch (_) {}
+    try {
+      await _sessions.close(sessionId);
+    } catch (_) {}
   }
 
   /// Removes the viewer after an independently awaited owner-side close.
@@ -329,8 +366,12 @@ class WorkspaceBrowserViewStore extends ChangeNotifier {
   }
 
   /// Toggles the current URL in the controller app bookmark store.
+  /// Private tabs save no bookmarks, so the toggle is a no-op there.
   void toggleBookmark() {
     final tab = _requireCurrentTab();
+    if (tab.isPrivate) {
+      return;
+    }
     stores.bookmarks.toggle(url: tab.url, title: tab.title);
     notifyListeners();
   }
@@ -403,6 +444,106 @@ class WorkspaceBrowserViewStore extends ChangeNotifier {
   /// Decodes one JavaScript result returned by the real owner WebView.
   Future<Object?> evaluateValue(String script) async {
     return jsonDecode(await evaluate(script));
+  }
+
+  String _findQuery = '';
+  int _findCount = 0;
+  int _findIndex = -1;
+
+  /// The query the find bar last searched for on the current page.
+  String get findQuery => _findQuery;
+
+  /// How many matches the last find run highlighted on the current page.
+  int get findMatchCount => _findCount;
+
+  /// The zero-based active match, or -1 when there is no match.
+  int get findMatchIndex => _findIndex;
+
+  /// Highlights every match of [query] on the current page and returns
+  /// the match count. A failed evaluation clears the state and returns 0,
+  /// so find never breaks browsing on a page without script support.
+  Future<int> findInPage(String query) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty || _tabs.isEmpty) {
+      await clearFind();
+      return 0;
+    }
+    try {
+      final decoded = await _evaluateJsonObject(browserFindScript(trimmed));
+      _findQuery = trimmed;
+      _findCount = decoded['count'] as int? ?? 0;
+      _findIndex = decoded['index'] as int? ?? -1;
+      notifyListeners();
+      return _findCount;
+    } catch (_) {
+      _findQuery = '';
+      _findCount = 0;
+      _findIndex = -1;
+      notifyListeners();
+      return 0;
+    }
+  }
+
+  /// Moves the active find highlight to the next match and returns its index.
+  Future<int> findNext() async {
+    if (_findCount <= 0 || _tabs.isEmpty) {
+      return _findIndex;
+    }
+    return _stepFind((_findIndex + 1) % _findCount);
+  }
+
+  /// Moves the active find highlight to the previous match and returns
+  /// its index.
+  Future<int> findPrevious() async {
+    if (_findCount <= 0 || _tabs.isEmpty) {
+      return _findIndex;
+    }
+    return _stepFind((_findIndex - 1 + _findCount) % _findCount);
+  }
+
+  Future<int> _stepFind(int index) async {
+    try {
+      final decoded = await _evaluateJsonObject(browserFindStepScript(index));
+      _findIndex = decoded['index'] as int? ?? index;
+      _findCount = decoded['count'] as int? ?? _findCount;
+      notifyListeners();
+      return _findIndex;
+    } catch (_) {
+      return _findIndex;
+    }
+  }
+
+  /// Removes every find highlight from the current page and resets the
+  /// find state. Best effort: a page without script support just clears
+  /// the counters.
+  Future<void> clearFind() async {
+    _findQuery = '';
+    _findCount = 0;
+    _findIndex = -1;
+    notifyListeners();
+    if (_tabs.isEmpty) {
+      return;
+    }
+    try {
+      await _sessions.evaluate(
+        _requireCurrentTab().id,
+        browserFindClearScript(),
+      );
+    } catch (_) {}
+  }
+
+  /// Decodes one find script result, which the page returns as a JSON
+  /// string holding a JSON object.
+  Future<Map<String, Object?>> _evaluateJsonObject(String script) async {
+    final value = await evaluateValue(script);
+    if (value is! String) {
+      throw StateError('Find in page did not return a JSON string');
+    }
+    final decoded = jsonDecode(value);
+    if (decoded is! Map<String, Object?>) {
+      throw StateError('Find in page did not return a JSON object');
+    }
+    return decoded;
   }
 
   /// Clears cookies in the real owner WebView through Core.
@@ -502,6 +643,7 @@ class WorkspaceBrowserViewStore extends ChangeNotifier {
   Future<WorkspaceBrowserTabState> _attachSession(
     RuntimeBrowserSessionInfo info, {
     required bool select,
+    bool isPrivate = false,
   }) async {
     final existing = _tabById(info.sessionId);
     if (existing != null) {
@@ -523,6 +665,7 @@ class WorkspaceBrowserViewStore extends ChangeNotifier {
         javaScriptDialogs: false,
       ),
       preferredUserAgent: info.userAgent,
+      isPrivate: isPrivate,
     );
     _applySessionInfo(tab, info);
     _tabs.add(tab);
@@ -649,6 +792,7 @@ class WorkspaceBrowserViewStore extends ChangeNotifier {
     if (index < 0) {
       return;
     }
+    WorkspaceBrowserPrivateSessions.unmark(sessionId);
     final tab = _tabs.removeAt(index);
     sessionCount.value = _tabs.length;
     unawaited(_subscriptions.remove(sessionId)?.cancel());

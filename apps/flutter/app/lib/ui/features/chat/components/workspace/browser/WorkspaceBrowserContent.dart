@@ -21,6 +21,7 @@ import 'downloads/WorkspaceBrowserDownloadStore.dart';
 import 'history/WorkspaceBrowserHistorySheet.dart';
 import 'permissions/WorkspaceBrowserPermissionSheet.dart';
 import 'surface/WorkspaceBrowserSurface.dart';
+import 'userscripts/WorkspaceBrowserContentBlocker.dart';
 import 'userscripts/WorkspaceUserscriptSheet.dart';
 import '../WorkspaceArtifactOwner.dart';
 
@@ -35,6 +36,9 @@ class WorkspaceBrowserContent extends StatefulWidget {
     this.initialFilePath,
     this.initialWorkspaceHtmlPath,
     this.workspacePath,
+    this.skipInitialTab = false,
+    this.onFindInPage,
+    this.onSendPageToChat,
     required this.onReadWorkspaceTextFile,
     required this.onReadWorkspaceFileBytes,
     required this.onWriteWorkspaceFileBytes,
@@ -51,6 +55,9 @@ class WorkspaceBrowserContent extends StatefulWidget {
   final String? initialFilePath;
   final String? initialWorkspaceHtmlPath;
   final String? workspacePath;
+  final bool skipInitialTab;
+  final VoidCallback? onFindInPage;
+  final VoidCallback? onSendPageToChat;
   final Future<String> Function(String path) onReadWorkspaceTextFile;
   final Future<Uint8List> Function(String path) onReadWorkspaceFileBytes;
   final Future<void> Function(String path, Uint8List bytes)
@@ -109,7 +116,10 @@ class _WorkspaceBrowserContentState extends State<WorkspaceBrowserContent> {
       return;
     }
     _initialized = true;
-    if (widget.sessionId == null || widget.sessionId!.isEmpty) {
+    // A standalone host owns tab creation itself, so it can open a chat
+    // link in a new tab instead of racing the content's initial tab.
+    if (!widget.skipInitialTab &&
+        (widget.sessionId == null || widget.sessionId!.isEmpty)) {
       unawaited(_initialize());
     }
   }
@@ -377,6 +387,34 @@ class _WorkspaceBrowserContentState extends State<WorkspaceBrowserContent> {
                         constraints: BoxConstraints(maxHeight: maxHeight),
                         child: WorkspaceBrowserMenuSheet(
                           onOpenExternal: _openCurrentExternally,
+                          onFindInPage: widget.onFindInPage == null
+                              ? null
+                              : () {
+                                  _dismissMenuPopup();
+                                  widget.onFindInPage!();
+                                },
+                          onSendPageToChat: widget.onSendPageToChat == null
+                              ? null
+                              : () {
+                                  _dismissMenuPopup();
+                                  widget.onSendPageToChat!();
+                                },
+                          onNewPrivateTab: () {
+                            _dismissMenuPopup();
+                            unawaited(_sessionStore.openPrivateTab());
+                          },
+                          contentBlockingEnabled:
+                              isContentBlockerEnabled(
+                                _sessionStore.stores.userscripts,
+                              ),
+                          onContentBlockingChanged: (enabled) {
+                            _dismissMenuPopup();
+                            setContentBlockerEnabled(
+                              _sessionStore.stores.userscripts,
+                              enabled,
+                            );
+                            if (mounted) setState(() {});
+                          },
                           onHistory: () {
                             _dismissMenuPopup();
                             _openHistorySheet();

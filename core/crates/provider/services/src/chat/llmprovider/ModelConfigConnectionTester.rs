@@ -7,9 +7,11 @@ use serde_json::{json, Value};
 
 use crate::chat::enhance::MultiServiceManager::MultiServiceManager;
 use crate::chat::llmprovider::AIService::{collect_response_text, AIService, SendMessageRequest};
+use crate::chat::llmprovider::MediaCapabilityProbe::MediaCapabilityProbe;
 use crate::chat::llmprovider::StructuredToolCallBridge::StructuredToolCallBridge;
 use crate::chat::llmprovider::ThinkingDialect::RequestThinking;
 use crate::runtime_support::ProviderRuntimeContext;
+use operit_model::FunctionType::FunctionType;
 use operit_model::ModelConfigData::{ApiProviderType, ModelCapabilities, ResolvedModelConfig};
 use operit_model::ModelParameter::{ModelParameter, ParameterCategory, ParameterValueType};
 use operit_model::PromptTurn::{PromptTurn, PromptTurnKind};
@@ -29,10 +31,33 @@ pub enum ModelConnectionTestType {
     VIDEO,
 }
 
+/// Closed-form probe outcome, ported from Operit 1. A media probe passes
+/// only on an exact code match; a response that arrives but does not match
+/// is UNVERIFIED, not a failure, and does not fail the report.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ModelConnectionTestOutcome {
+    PASSED,
+    UNVERIFIED,
+    FAILED,
+}
+
+impl Default for ModelConnectionTestOutcome {
+    /// Stored reports from before the probe existed carry no outcome; they
+    /// keep their stored `success` value, and the outcome is only ever read
+    /// to detect UNVERIFIED, so PASSED is the safe default.
+    fn default() -> Self {
+        ModelConnectionTestOutcome::PASSED
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelConnectionTestItem {
     pub r#type: ModelConnectionTestType,
+    /// True exactly when `outcome` is PASSED; kept so existing clients that
+    /// read `success` keep working.
     pub success: bool,
+    #[serde(default)]
+    pub outcome: ModelConnectionTestOutcome,
     pub error: Option<String>,
 }
 
@@ -95,6 +120,37 @@ impl ModelConfigConnectionTester {
         runtimeContext: ProviderRuntimeContext,
         stream: bool,
     ) -> Result<ModelConnectionTestReport, String> {
+        Self::run_inner(providerId, modelId, runtimeContext, stream, None).await
+    }
+
+    /// Runs model connection checks for one runtime function, forcing the
+    /// media probe that function needs. This is the Functional Config live
+    /// test: a recognition binding is probed with the media asset even when
+    /// the bound model does not declare direct media capability, like
+    /// Operit 1, which always sent the probe to the bound model.
+    pub async fn run_for_function(
+        providerId: &str,
+        modelId: &str,
+        runtimeContext: ProviderRuntimeContext,
+        stream: bool,
+        function_type: FunctionType,
+    ) -> Result<ModelConnectionTestReport, String> {
+        let forced_media = match function_type {
+            FunctionType::IMAGE_RECOGNITION => Some(ModelConnectionTestType::IMAGE),
+            FunctionType::AUDIO_RECOGNITION => Some(ModelConnectionTestType::AUDIO),
+            FunctionType::VIDEO_RECOGNITION => Some(ModelConnectionTestType::VIDEO),
+            _ => None,
+        };
+        Self::run_inner(providerId, modelId, runtimeContext, stream, forced_media).await
+    }
+
+    async fn run_inner(
+        providerId: &str,
+        modelId: &str,
+        runtimeContext: ProviderRuntimeContext,
+        stream: bool,
+        forced_media: Option<ModelConnectionTestType>,
+    ) -> Result<ModelConnectionTestReport, String> {
         let config =
             runtimeContext
                 .support()
@@ -110,6 +166,7 @@ impl ModelConfigConnectionTester {
                 items.push(ModelConnectionTestItem {
                     r#type: ModelConnectionTestType::CHAT,
                     success: false,
+                    outcome: ModelConnectionTestOutcome::FAILED,
                     error: Some(error.to_string()),
                 });
                 return Ok(Self::report(config, items));
@@ -117,8 +174,14 @@ impl ModelConfigConnectionTester {
         };
         let protocol = Self::testProtocol(&configForTest)?;
         let parameters = Self::testParameters(&protocol, parameters);
-        let items =
-            Self::testService(serviceHandle, &configForTest.capabilities, parameters, stream).await;
+        let items = Self::testService(
+            serviceHandle,
+            &configForTest.capabilities,
+            parameters,
+            stream,
+            forced_media,
+        )
+        .await;
 
         Ok(Self::report(configForTest, items))
     }
@@ -147,11 +210,14 @@ impl ModelConfigConnectionTester {
     }
 
     /// Runs every supported probe with the same user-selected response mode.
+    /// `forced_media` runs one media probe even when the model does not
+    /// declare that direct capability, for function tests.
     async fn testService(
         mut service: Box<dyn AIService>,
         capabilities: &ModelCapabilities,
         parameters: Vec<ModelParameter<Value>>,
         stream: bool,
+        forced_media: Option<ModelConnectionTestType>,
     ) -> Vec<ModelConnectionTestItem> {
         let mut items = Vec::new();
         {
@@ -171,17 +237,20 @@ impl ModelConfigConnectionTester {
                     },
                 )
                 .await
+                .map(|_| ModelConnectionTestOutcome::PASSED)
             })
             .await;
 
             if capabilities.toolCall {
                 Self::runCase(&mut items, ModelConnectionTestType::TOOL_CALL, || async {
-                    Self::testToolCall(&mut service, &parameters, stream).await
+                    Self::testToolCall(&mut service, &parameters, stream)
+                        .await
+                        .map(|_| ModelConnectionTestOutcome::PASSED)
                 })
                 .await;
             }
 
-            if capabilities.directImage {
+            if capabilities.directImage || forced_media == Some(ModelConnectionTestType::IMAGE) {
                 Self::runCase(&mut items, ModelConnectionTestType::IMAGE, || async {
                     let imageId = ImagePoolManager::add_image_bytes(
                         include_bytes!("../../../assets/test/1.jpg"),
@@ -192,10 +261,11 @@ impl ModelConfigConnectionTester {
                         return Err("Failed to create test image".to_string());
                     }
                     let prompt = format!(
-                        "{}\n\nPlease analyze this image briefly.",
-                        MediaLinkBuilder::image(&imageId)
+                        "{}\n{}",
+                        MediaLinkBuilder::image(&imageId),
+                        MediaCapabilityProbe::IMAGE_PROMPT
                     );
-                    let result = Self::executeTestRequest(
+                    let response = Self::collectTestResponse(
                         &mut service,
                         SendMessageRequest {
                             chat_history: vec![PromptTurn::new(PromptTurnKind::USER, prompt)],
@@ -211,12 +281,17 @@ impl ModelConfigConnectionTester {
                     )
                     .await;
                     ImagePoolManager::remove_image(&imageId);
-                    result
+                    let response = response?;
+                    if MediaCapabilityProbe::matches_image(&response) {
+                        Ok(ModelConnectionTestOutcome::PASSED)
+                    } else {
+                        Ok(ModelConnectionTestOutcome::UNVERIFIED)
+                    }
                 })
                 .await;
             }
 
-            if capabilities.directAudio {
+            if capabilities.directAudio || forced_media == Some(ModelConnectionTestType::AUDIO) {
                 Self::runCase(&mut items, ModelConnectionTestType::AUDIO, || async {
                     let audioId = MediaPoolManager::add_media_bytes(
                         include_bytes!("../../../assets/test/1.mp3"),
@@ -226,10 +301,11 @@ impl ModelConfigConnectionTester {
                         return Err("Failed to create test audio".to_string());
                     }
                     let prompt = format!(
-                        "{}\n\nPlease analyze this audio briefly.",
-                        MediaLinkBuilder::audio(&audioId)
+                        "{}\n{}",
+                        MediaLinkBuilder::audio(&audioId),
+                        MediaCapabilityProbe::AUDIO_PROMPT
                     );
-                    let result = Self::executeTestRequest(
+                    let response = Self::collectTestResponse(
                         &mut service,
                         SendMessageRequest {
                             chat_history: vec![PromptTurn::new(PromptTurnKind::USER, prompt)],
@@ -245,12 +321,17 @@ impl ModelConfigConnectionTester {
                     )
                     .await;
                     MediaPoolManager::remove_media(&audioId);
-                    result
+                    let response = response?;
+                    if MediaCapabilityProbe::matches_audio(&response) {
+                        Ok(ModelConnectionTestOutcome::PASSED)
+                    } else {
+                        Ok(ModelConnectionTestOutcome::UNVERIFIED)
+                    }
                 })
                 .await;
             }
 
-            if capabilities.directVideo {
+            if capabilities.directVideo || forced_media == Some(ModelConnectionTestType::VIDEO) {
                 Self::runCase(&mut items, ModelConnectionTestType::VIDEO, || async {
                     let videoId = MediaPoolManager::add_media_bytes(
                         include_bytes!("../../../assets/test/1.mp4"),
@@ -260,10 +341,11 @@ impl ModelConfigConnectionTester {
                         return Err("Failed to create test video".to_string());
                     }
                     let prompt = format!(
-                        "{}\n\nPlease analyze this video briefly.",
-                        MediaLinkBuilder::video(&videoId)
+                        "{}\n{}",
+                        MediaLinkBuilder::video(&videoId),
+                        MediaCapabilityProbe::VIDEO_PROMPT
                     );
-                    let result = Self::executeTestRequest(
+                    let response = Self::collectTestResponse(
                         &mut service,
                         SendMessageRequest {
                             chat_history: vec![PromptTurn::new(PromptTurnKind::USER, prompt)],
@@ -279,7 +361,12 @@ impl ModelConfigConnectionTester {
                     )
                     .await;
                     MediaPoolManager::remove_media(&videoId);
-                    result
+                    let response = response?;
+                    if MediaCapabilityProbe::matches_video(&response) {
+                        Ok(ModelConnectionTestOutcome::PASSED)
+                    } else {
+                        Ok(ModelConnectionTestOutcome::UNVERIFIED)
+                    }
                 })
                 .await;
             }
@@ -399,17 +486,19 @@ impl ModelConfigConnectionTester {
         block: F,
     ) where
         F: FnOnce() -> Fut,
-        Fut: Future<Output = Result<(), String>>,
+        Fut: Future<Output = Result<ModelConnectionTestOutcome, String>>,
     {
         match block().await {
-            Ok(()) => items.push(ModelConnectionTestItem {
+            Ok(outcome) => items.push(ModelConnectionTestItem {
                 r#type,
-                success: true,
+                success: outcome == ModelConnectionTestOutcome::PASSED,
+                outcome,
                 error: None,
             }),
             Err(error) => items.push(ModelConnectionTestItem {
                 r#type,
                 success: false,
+                outcome: ModelConnectionTestOutcome::FAILED,
                 error: Some(error),
             }),
         }
@@ -419,12 +508,18 @@ impl ModelConfigConnectionTester {
         config: ResolvedModelConfig,
         items: Vec<ModelConnectionTestItem>,
     ) -> ModelConnectionTestReport {
+        // Like Operit 1, UNVERIFIED does not fail the report; only a failed
+        // check does. Callers that need a fully confirmed result read the
+        // per-item outcomes instead of `success`.
+        let success = items
+            .iter()
+            .all(|item| item.outcome != ModelConnectionTestOutcome::FAILED);
         ModelConnectionTestReport {
             providerId: config.providerId,
             modelId: config.modelId,
             providerName: config.providerName,
             providerType: config.apiProviderTypeId,
-            success: items.iter().all(|item| item.success),
+            success,
             items,
         }
     }

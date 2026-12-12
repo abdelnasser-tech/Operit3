@@ -1,13 +1,11 @@
 import type { DomainInput, DomainOperation, DomainOutput } from "./api";
-import { executeDomain, isRepositoryDomainOperation, dispatch as executeRequest, combinePrompts, resolveMemoryOwner, parseOwner } from "./operations";
+import { executeDomain, isForwardedMemoryOperation, isRepositoryDomainOperation, dispatch as executeRequest, combinePrompts } from "./operations";
 import type { ChatConfigurationService } from "./domain";
 import { parseDomainPayload, resolveChatConfiguration } from "./domain";
 import { listBindableChats } from "./chat-binding-catalog";
 import { parseChatSelection } from "./chat-bindings";
-import { MemoryJobRunner } from "./memory-jobs/scheduler";
-import { listMemoryChats, pruneMissingMemoryChats } from "./memory-jobs/chat";
 import type { CharacterRepositoryOwner } from "./canonical";
-import type { Request, RequestOutput, Snapshot } from "./model";
+import type { GlobalMemoryPreferences, Request, RequestOutput, Snapshot, Store } from "./model";
 import { requireId } from "./validation";
 import type { IndependentConfigurationAccess } from "./selection-application";
 import { createSelectionApplication, readSelectionReferences, readThemeChoices, domainSelection, editorSelection, isSelectionOperation, isSelectionRequest } from "./selection-application";
@@ -21,15 +19,6 @@ export { connectDirectorySources } from "./repository-runtime";
 export interface CharacterCardsService extends ChatConfigurationService {
   /** Activates the opened chat's persisted selection through the shared configuration application queue. */
   activateChatSelection(chatId: string): Promise<void>;
-  readGlobalMemoryPreferences(): Promise<
-    import("./model").GlobalMemoryPreferences
-  >;
-  /** Advances genuine persisted jobs using this service's same repository owner. */
-  runMemoryJobs(): Promise<{
-    owners: number;
-    rebuildWindows: number;
-    candidateBatches: number;
-  }>;
   /** Dispatches an editor or registered domain command through the supplied canonical port. */
   dispatch<R extends Request>(request: R): Promise<RequestOutput<R>>;
   /** Reads independent canonical catalogs without inserting empty substitute collections. */
@@ -48,8 +37,7 @@ export function createCharacterCardsService(
   owner: CharacterRepositoryOwner,
   configurations: IndependentConfigurationAccess = independentConfigurations,
 ): CharacterCardsService {
-  const jobs = new MemoryJobRunner(owner),
-    application = createSelectionApplication(configurations);
+  const application = createSelectionApplication(configurations);
   const conversationUserPreferences = new Map<string, Promise<string>>();
   /** Validates refs before any selection mutation and applies configs only after actual file/native acknowledgement. */
   function dispatchRequest<R extends Request>(
@@ -64,20 +52,6 @@ export function createCharacterCardsService(
         return owner.readConfigurationSnapshot();
       case "listBindableChats":
         return listBindableChats(owner.chatBindings);
-      case "listMemoryChats":
-        return listMemoryChats(request.ownerKey, owner);
-      case "pruneMissingChatBindings":
-        return owner.run((repository) => pruneMissingMemoryChats(request.ownerKey, repository));
-      case "readGlobalMemoryPreferences":
-        return owner.readGlobalMemoryPreferences();
-      case "readMemoryRecallSettings":
-        return owner.readMemoryRecallSettings();
-      case "readMemorySettings":
-        return owner.readMemorySettings(request.ownerKey);
-      case "readMemorySearchConfig":
-        return owner.readMemorySearchConfig(request.ownerKey);
-      case "readUser":
-        return owner.readUser(request.ownerKey);
     }
     if (!isSelectionRequest(request))
       return owner.run(
@@ -114,10 +88,18 @@ export function createCharacterCardsService(
         case "model": await service.dispatchDomain("activePrompt.setModel", {}); break;
       }
     },
-    /** Runs the private job scheduler without constructing another store or business service. */
-    runMemoryJobs: () => jobs.tick(),
-    /** Reads only the metadata flags needed by prompt composition. */
-    readGlobalMemoryPreferences: () => owner.readGlobalMemoryPreferences(),
+    /** Reads one shared memory library from Memory Base, which owns the store registry. */
+    async getMemoryStore(id: string): Promise<Store> {
+      const stores = await service.dispatchDomain("memory.shared.list", {});
+      const found = stores.find(store => store.id === id);
+      if (found === undefined) throw new Error("Shared memory library does not exist: " + id);
+      return found;
+    },
+    /** Reads the shared global memory preferences from Memory Base, which owns them. */
+    async readMemoryPreferences(): Promise<GlobalMemoryPreferences> {
+      const snapshot = await ToolPkg.callDependency<Record<string, never>, { memoryPreferences: GlobalMemoryPreferences }>("com.operit.memory_base", "snapshot", {});
+      return snapshot.memoryPreferences;
+    },
     /** Pins exact USER.md bytes for this runtime's conversation, role and owner; unbound reads stay current. */
     readConversationUserPreferences(chatId, participantId, ownerKey) {
       if (chatId === null) return service.dispatchDomain("memory.user.read", { ownerKey }).then(
@@ -143,8 +125,6 @@ export function createCharacterCardsService(
     getGroup: (id) => owner.getGroup(id),
     /** Reads only one referenced prompt tag. */
     getTag: (id) => owner.getTag(id),
-    /** Reads only one referenced shared memory library. */
-    getStore: (id) => owner.getStore(id),
     /** Reads the model directory independently of role and tool catalogs. */
     listModels: () => owner.listModels(),
     /** Reads the speech directory independently of role and tool catalogs. */
@@ -160,8 +140,10 @@ export function createCharacterCardsService(
       operation: K,
       input: DomainInput<K>,
     ): Promise<DomainOutput<K>> {
-      if (!isRepositoryDomainOperation(operation))
+      if (operation === "chat.configuration.resolve")
         return resolveChatConfiguration(parseDomainPayload("chat.configuration.resolve", input), service) as Promise<DomainOutput<K>>;
+      if (!isRepositoryDomainOperation(operation) && !isForwardedMemoryOperation(operation))
+        throw new Error(`Unsupported character domain operation: ${String(operation)}`);
       switch (operation) {
         case "snapshot":
           return owner.readConfigurationSnapshot() as Promise<DomainOutput<K>>;
@@ -174,14 +156,8 @@ export function createCharacterCardsService(
           return combinePrompts(id, additionalTagIds, promptFunctionType, owner)
             .then(prompt => ({ id, promptFunctionType, additionalTagIds, prompt })) as Promise<DomainOutput<K>>;
         }
-        case "memory.resolveOwner": {
-          const { characterId } = parseDomainPayload("memory.resolveOwner", input);
-          return resolveMemoryOwner(characterId, owner).then(parseOwner) as Promise<DomainOutput<K>>;
-        }
         case "tag.list":
           return owner.listTags() as Promise<DomainOutput<K>>;
-        case "memory.shared.list":
-          return owner.listStores() as Promise<DomainOutput<K>>;
         case "activePrompt.get":
           return owner.readActive() as Promise<DomainOutput<K>>;
         case "character.list":
@@ -196,36 +172,9 @@ export function createCharacterCardsService(
           const { id } = parseDomainPayload("group.get", input);
           return owner.getGroup(id) as Promise<DomainOutput<K>>;
         }
-        case "memory.chat.list":
-          return listMemoryChats(
-            parseDomainPayload("memory.chat.list", input).ownerKey,
-            owner,
-          ) as Promise<DomainOutput<K>>;
-        case "memory.chat.pruneMissing":
-          return owner.run((repository) =>
-            pruneMissingMemoryChats(
-              parseDomainPayload("memory.chat.pruneMissing", input).ownerKey,
-              repository,
-            )) as Promise<DomainOutput<K>>;
-        case "memory.settings.read":
-          return owner.readMemorySettings(
-            parseDomainPayload("memory.settings.read", input).ownerKey,
-          ) as Promise<DomainOutput<K>>;
-        case "memory.searchConfig.read":
-          return owner.readMemorySearchConfig(
-            parseDomainPayload("memory.searchConfig.read", input).ownerKey,
-          ) as Promise<DomainOutput<K>>;
-        case "memory.user.read":
-          return owner.readUser(
-            parseDomainPayload("memory.user.read", input).ownerKey,
-          ) as Promise<DomainOutput<K>>;
-        case "memory.user.path": {
-          const { ownerKey } = parseDomainPayload("memory.user.path", input);
-          return owner
-            .readUserPath(ownerKey)
-            .then((path) => ({ ownerKey, path })) as Promise<DomainOutput<K>>;
-        }
       }
+      if (isForwardedMemoryOperation(operation))
+        return executeDomain(operation, input, null);
       if (!isSelectionOperation(operation))
         return owner.run(
           /** Runs non-selection APIs without touching independent current configurations. */
@@ -283,9 +232,4 @@ export async function dispatch<R extends Request>(request: R): Promise<RequestOu
 /** Executes a typed domain method on the same initialized business service. */
 export async function dispatchDomain<K extends DomainOperation>(operation: K, input: DomainInput<K>): Promise<DomainOutput<K>> {
   return traceCharacterLoad(3, "main.domain." + operation, async () => (await getService()).dispatchDomain(operation, input));
-}
-
-/** Advances genuine memory jobs through the one retained main-runtime business service. */
-export async function runMemoryJobs(): Promise<{ owners: number; rebuildWindows: number; candidateBatches: number }> {
-  return (await getService()).runMemoryJobs();
 }

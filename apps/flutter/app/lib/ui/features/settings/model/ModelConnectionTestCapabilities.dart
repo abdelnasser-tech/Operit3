@@ -28,9 +28,22 @@ bool connectionTestHasRestrictions(
 }
 
 /// Reports unsuccessful checks that reached a result outside those restrictions.
+/// An UNVERIFIED media check is not a failure: the model answered, but the
+/// closed-form probe code did not match.
 bool connectionTestHasFailures(core_proxy.ModelConnectionTestReport report) {
   return report.items.any(
-    (item) => !item.success && connectionTestRestriction(item.error) == null,
+    (item) =>
+        !item.success &&
+        item.outcome != core_proxy.ModelConnectionTestOutcome.unverified &&
+        connectionTestRestriction(item.error) == null,
+  );
+}
+
+/// Reports whether any check answered but could not be confirmed, because
+/// the closed-form media probe code did not match.
+bool connectionTestHasUnverified(core_proxy.ModelConnectionTestReport report) {
+  return report.items.any(
+    (item) => item.outcome == core_proxy.ModelConnectionTestOutcome.unverified,
   );
 }
 
@@ -42,8 +55,9 @@ bool connectionTestSucceeded(
   return report.items.any((item) => item.type == type && item.success);
 }
 
-/// Applies completed capability checks. Skipped and restricted checks do not
-/// change the user's selected capabilities.
+/// Applies completed capability checks. Skipped, restricted, and unverified
+/// checks do not change the user's selected capabilities: an unverified
+/// media check answered, but the probe could not confirm the capability.
 core_proxy.ModelCapabilities capabilitiesFromConnectionTest(
   core_proxy.ModelConnectionTestReport report,
   core_proxy.ModelCapabilities current,
@@ -53,6 +67,9 @@ core_proxy.ModelCapabilities capabilitiesFromConnectionTest(
   var directVideo = current.directVideo;
   var toolCall = current.toolCall;
   for (final item in report.items) {
+    if (item.outcome == core_proxy.ModelConnectionTestOutcome.unverified) {
+      continue;
+    }
     if (!item.success && connectionTestRestriction(item.error) != null) {
       continue;
     }

@@ -2248,6 +2248,60 @@ abstract class AppLocalizations {
   /// **'Unable to open the link. No compatible application is installed, the link is invalid, or the system rejected the request.'**
   String get browserExternalNavigationFailed;
 
+  /// No description provided for @browserFindInPage.
+  ///
+  /// In en, this message translates to:
+  /// **'Find in page'**
+  String get browserFindInPage;
+
+  /// No description provided for @browserSendPageToChat.
+  ///
+  /// In en, this message translates to:
+  /// **'Send page to chat'**
+  String get browserSendPageToChat;
+
+  /// No description provided for @browserNewPrivateTab.
+  ///
+  /// In en, this message translates to:
+  /// **'New private tab'**
+  String get browserNewPrivateTab;
+
+  /// No description provided for @browserPrivateTab.
+  ///
+  /// In en, this message translates to:
+  /// **'Private tab'**
+  String get browserPrivateTab;
+
+  /// No description provided for @browserMinimizeBrowser.
+  ///
+  /// In en, this message translates to:
+  /// **'Minimize browser'**
+  String get browserMinimizeBrowser;
+
+  /// No description provided for @browserPreviousMatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous match'**
+  String get browserPreviousMatch;
+
+  /// No description provided for @browserNextMatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Next match'**
+  String get browserNextMatch;
+
+  /// No description provided for @browserCloseFind.
+  ///
+  /// In en, this message translates to:
+  /// **'Close find'**
+  String get browserCloseFind;
+
+  /// No description provided for @browserContentBlocking.
+  ///
+  /// In en, this message translates to:
+  /// **'Content blocking'**
+  String get browserContentBlocking;
+
   /// No description provided for @open.
   ///
   /// In en, this message translates to:
@@ -4784,6 +4838,12 @@ abstract class AppLocalizations {
   /// **'Custom parameters must be a JSON list of objects with an apiName and a value'**
   String get settingsModelParametersInvalidJson;
 
+  /// No description provided for @settingsModelParameterDroppedByProvider.
+  ///
+  /// In en, this message translates to:
+  /// **'{provider} does not accept this parameter, so it will not be sent.'**
+  String settingsModelParameterDroppedByProvider(Object provider);
+
   /// No description provided for @settingsModelChatParameters.
   ///
   /// In en, this message translates to:
@@ -5237,6 +5297,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Test restricted'**
   String get settingsModelConnectionTestRestricted;
+
+  /// No description provided for @settingsModelConnectionTestUnverified.
+  ///
+  /// In en, this message translates to:
+  /// **'Some checks could not be verified'**
+  String get settingsModelConnectionTestUnverified;
+
+  /// No description provided for @settingsModelFunctionTestUnverified.
+  ///
+  /// In en, this message translates to:
+  /// **'The request connected, but understanding could not be verified.'**
+  String get settingsModelFunctionTestUnverified;
 
   /// No description provided for @settingsModelTestCreditRestricted.
   ///

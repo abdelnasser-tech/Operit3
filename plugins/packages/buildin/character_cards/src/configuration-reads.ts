@@ -22,7 +22,7 @@ export function configurationReadScope(service: ChatConfigurationService): ChatC
   const tags = new Map<string, Promise<Tag>>(), stores = new Map<string, Promise<Store>>();
   let models: ReturnType<ChatConfigurationService["listModels"]> | undefined;
   let tts: ReturnType<ChatConfigurationService["listTtsConfigs"]> | undefined;
-  let preferences: ReturnType<ChatConfigurationService["readGlobalMemoryPreferences"]> | undefined;
+  let preferences: ReturnType<ChatConfigurationService["readMemoryPreferences"]> | undefined;
   return {
     /** Keeps conversation profile snapshots in the runtime service rather than this request-local scope. */
     readConversationUserPreferences: (chatId, participantId, ownerKey) => service.readConversationUserPreferences(chatId, participantId, ownerKey),
@@ -35,7 +35,7 @@ export function configurationReadScope(service: ChatConfigurationService): ChatC
     /** Reads each referenced tag once across all group participants. */
     getTag: id => recordRead(tags, id, service.getTag.bind(service, id)),
     /** Reads each referenced shared library once across bindings and mounts. */
-    getStore: id => recordRead(stores, id, service.getStore.bind(service, id)),
+    getMemoryStore: id => recordRead(stores, id, service.getMemoryStore.bind(service, id)),
     /** Loads the model directory once when required. */
     listModels: () => {
       if (models === undefined) models = service.listModels();
@@ -47,8 +47,8 @@ export function configurationReadScope(service: ChatConfigurationService): ChatC
       return tts;
     },
     /** Shares prompt privacy flags while the caller retains its final live privacy check. */
-    readGlobalMemoryPreferences: () => {
-      if (preferences === undefined) preferences = service.readGlobalMemoryPreferences();
+    readMemoryPreferences: () => {
+      if (preferences === undefined) preferences = service.readMemoryPreferences();
       return preferences;
     },
     /** Preserves typed domain operations on the existing service. */

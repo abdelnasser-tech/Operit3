@@ -1,11 +1,8 @@
 import { uuid } from "./identity";
 import type { CharacterRepository } from "./canonical";
-import type { ActivePrompt, BackupImportResult, Card, CharacterDirectories, CharacterState, ConversationGroupRecord, Group, MemorySpace, ModelSummary, Store, Tag, TagValues, ToolCatalog, TtsConfig, UserDocument, UserDocumentWrite } from "./model";
-import { assertBoolean, assertConversationGroups, assertGroup, assertString, assertTag, assertTagValues, requireId, requireName } from "./validation";
+import type { ActivePrompt, BackupImportResult, Card, CharacterDirectories, CharacterState, ConversationGroupRecord, Group, ModelSummary, Tag, TagValues, ToolCatalog, TtsConfig } from "./model";
+import { assertBoolean, assertConversationGroups, assertGroup, assertTag, assertTagValues, requireId, requireName } from "./validation";
 import { clone } from "./storage/records";
-import { createMemorySpace, normalizeMemoryRecallSettings } from "./storage/state";
-import { DatabaseMemoryRepository } from "./storage/memory-repository";
-import type { CharacterMemoryDatabase } from "./storage/memory";
 
 import type { CharacterChatBindings } from "./chat-bindings";
 
@@ -25,49 +22,15 @@ function get<T extends { id: string }>(records: T[], id: string, label: string):
 function uniqueName(records: { id: string; name: string }[], name: string, id: string): void {
   for (const record of records) if (record.id !== id && record.name === name) throw new Error("Name already exists: " + name);
 }
-/** Edits configuration snapshots and delegates memory operations to the shared database repository. */
-export class RepositorySession extends DatabaseMemoryRepository implements CharacterRepository {
-  private readonly documents = new Map<string, UserDocumentWrite>();
+/** Edits configuration snapshots for character, group, tag, and active prompt records. Memory lives in Memory Base and is never stored here. */
+export class RepositorySession implements CharacterRepository {
   private readonly deletedSelections = new Set<string>();
 
   /** Returns selections whose chat bindings must be removed before publication. */
   selectionsToUnbind(): string[] { return [...this.deletedSelections]; }
 
   /** Receives the operation snapshot and explicitly connected external directory readers. */
-  constructor(private readonly state: CharacterState, private readonly directory: string, readonly chatBindings: CharacterChatBindings, memory: CharacterMemoryDatabase, private readonly directories: CharacterDirectories | null = null) { super(memory); }
-  async readGlobalMemoryPreferences(): Promise<import("./model").GlobalMemoryPreferences> { return copy(this.state.memoryPreferences); }
-  async writeGlobalMemoryPreference(key: keyof import("./model").GlobalMemoryPreferences, value: boolean): Promise<import("./model").GlobalMemoryPreferences> {
-    if (key !== "userDescriptionEnabled" && key !== "autoUpdateEnabled") throw new Error("Unknown global memory preference");
-    assertBoolean(value, key); this.state.memoryPreferences[key] = value; return this.readGlobalMemoryPreferences();
-  }
-  async readMemoryRecallSettings(): Promise<import("./model").MemoryRecallSettings> { return copy(this.state.memoryRecall); }
-  async writeMemoryRecallSettings(settings: import("./model").MemoryRecallSettings): Promise<import("./model").MemoryRecallSettings> {
-    this.state.memoryRecall = normalizeMemoryRecallSettings(settings); return this.readMemoryRecallSettings();
-  }
-  /** Exposes staged owner documents to the sole file publisher without creating another persistent copy. */
-  documentWrites(): UserDocumentWrite[] { return [...this.documents.values()].map(
-    /** Copies the exact staged write envelope. */
-    document => ({ ...document }),
-  ); }
-  /** Initializes a real owner document only during explicit owner creation. */
-  private addSpace(ownerKey: string): void {
-    const space = createMemorySpace(ownerKey); this.state.owners.push(space);
-    this.documents.set(ownerKey, { ownerKey, path: this.directory + "/" + space.userDocumentPath, content: "", newDocument: true });
-  }
-  /** Requires an actual owner and its existing complete space. */
-  private space(ownerKey: string): MemorySpace {
-    const parts = ownerKey.split(":");
-    if (parts.length !== 2) throw new Error("Invalid memory owner namespace");
-    if (parts[0] === "character") get(this.state.cards, parts[1], "character");
-    else if (parts[0] === "shared") get(this.state.stores, parts[1], "shared store");
-    else throw new Error("Invalid memory owner namespace");
-    const spaces = this.state.owners.filter(
-      /** Selects the persisted exact owner key. */
-      space => space.ownerKey === ownerKey,
-    );
-    if (spaces.length !== 1) throw new Error("Missing or duplicate memory space: " + ownerKey);
-    return spaces[0];
-  }
+  constructor(private readonly state: CharacterState, readonly chatBindings: CharacterChatBindings, private readonly directories: CharacterDirectories | null = null) { }
   /** Resolves only explicitly connected real external directory readers. */
   private external(): CharacterDirectories {
     if (this.directories === null) throw new Error("External model, TTS and full tool-source directory readers have not been connected");
@@ -77,22 +40,11 @@ export class RepositorySession extends DatabaseMemoryRepository implements Chara
   async listCharacters(): Promise<Card[]> { return copy(this.state.cards); }
   /** Reads one complete stored character. */
   async getCharacter(id: string): Promise<Card> { return copy(get(this.state.cards, id, "character")); }
-  /** Initializes a missing library only after the user's explicit request. */
-  async createMemoryLibrary(ownerKey: string): Promise<void> {
-    const [kind, id, extra] = ownerKey.split(":");
-    if (extra !== undefined || (kind !== "character" && kind !== "shared")) throw new Error("Invalid memory owner namespace");
-    get(kind === "character" ? this.state.cards : this.state.stores, id, "memory owner");
-    if (await this.hasMemoryOwner(ownerKey)) return;
-    const space = createMemorySpace(ownerKey);
-    if ((await Tools.Files.exists(this.directory + "/" + space.userDocumentPath)).exists) {
-      this.state.owners.push(space);
-    } else this.addSpace(ownerKey);
-  }
-  /** Creates all character fields and its genuine initialized memory space. */
+  /** Creates all character fields; memory lives in the one shared library, not a per-character space. */
   async createCharacter(card: Card): Promise<Card> {
     const name = requireName(card.name, "character name"); uniqueName(this.state.cards, name, "");
     const now = Date.now(), saved = { ...copy(card), id: uuid(), name, createdAt: now, updatedAt: now };
-    this.state.cards.push(saved); this.addSpace("character:" + saved.id); return copy(saved);
+    this.state.cards.push(saved); return copy(saved);
   }
   /** Writes the full editable character while preserving its stable creation identity. */
   async updateCharacter(card: Card): Promise<Card> {
@@ -101,16 +53,12 @@ export class RepositorySession extends DatabaseMemoryRepository implements Chara
     const saved = { ...copy(card), name, createdAt: original.createdAt, updatedAt: Date.now() };
     Object.assign(original, saved); return copy(original);
   }
-  /** Removes a non-active character and all of its owned records. */
+  /** Removes a non-active character; its memories stay in the shared library. */
   async deleteCharacter(id: string): Promise<void> {
     const card = get(this.state.cards, id, "character");
     if ("CharacterCard" in this.state.active && this.state.active.CharacterCard.id === id) this.state.active = { Model: { id: "chat" } };
     this.deletedSelections.add("card:" + id);
-    this.state.cards.splice(this.state.cards.indexOf(card), 1); this.documents.delete("character:" + id);
-    this.state.owners = this.state.owners.filter(
-      /** Removes this exact deleted owner's full space. */
-      space => space.ownerKey !== "character:" + id,
-    );
+    this.state.cards.splice(this.state.cards.indexOf(card), 1);
     for (const group of this.state.groups) {
       const members = group.members.filter(
         /** Removes the deleted actor from actual group memberships. */
@@ -180,39 +128,6 @@ export class RepositorySession extends DatabaseMemoryRepository implements Chara
       if (attached.length !== card.attachedTagIds.length) { card.attachedTagIds = attached; card.updatedAt = Date.now(); }
     }
   }
-  /** Lists real shared libraries. */
-  async listStores(): Promise<Store[]> { return copy(this.state.stores); }
-  /** Reads one exact shared library. */
-  async getStore(id: string): Promise<Store> { return copy(get(this.state.stores, id, "shared store")); }
-  /** Creates the shared library and all of its real initial settings. */
-  async createStore(name: string): Promise<Store> {
-    name = requireName(name, "library name"); uniqueName(this.state.stores, name, ""); const now = Date.now();
-    const store = { id: uuid(), name, createdAt: now, updatedAt: now };
-    this.state.stores.push(store); this.addSpace("shared:" + store.id); return copy(store);
-  }
-  /** Renames one stored shared library. */
-  async renameStore(id: string, name: string): Promise<Store> {
-    const store = get(this.state.stores, id, "shared store"); name = requireName(name, "library name"); uniqueName(this.state.stores, name, id);
-    store.name = name; store.updatedAt = Date.now(); return copy(store);
-  }
-  /** Deletes the library and explicitly detaches all existing bindings and mounts. */
-  async deleteStore(id: string): Promise<void> {
-    const store = get(this.state.stores, id, "shared store"); this.state.stores.splice(this.state.stores.indexOf(store), 1); this.documents.delete("shared:" + id);
-    this.state.owners = this.state.owners.filter(
-      /** Removes the deleted library's owned data, not another namespace. */
-      space => space.ownerKey !== "shared:" + id,
-    );
-    for (const card of this.state.cards) {
-      let changed = false;
-      if (card.sharedMemoryId === id) { card.sharedMemoryId = null; card.memoryBindingMode = "CHARACTER"; changed = true; }
-      const mounts = card.sharedMemoryMounts.filter(
-        /** Detaches only this deleted library. */
-        mount => mount.sharedMemoryId !== id,
-      );
-      if (mounts.length !== card.sharedMemoryMounts.length) { card.sharedMemoryMounts = mounts; changed = true; }
-      if (changed) card.updatedAt = Date.now();
-    }
-  }
   /** Delegates only to a genuinely supplied external model reader. */
   listModels(): Promise<ModelSummary[]> { return this.external().listModels(); }
   /** Delegates only to a genuinely supplied external speech reader. */
@@ -228,32 +143,7 @@ export class RepositorySession extends DatabaseMemoryRepository implements Chara
     else if (active.Model.id !== "chat") throw new Error("Invalid model selection");
     this.state.active = copy(active);
   }
-  /** Reads the actual owner USER.md file or the edit staged within this same operation. */
-  async readUser(ownerKey: string): Promise<UserDocument> {
-    if (!(await this.hasMemoryOwner(ownerKey))) return { ownerKey, content: "" };
-    const path = await this.readUserPath(ownerKey), document = this.documents.get(ownerKey);
-    if (document !== undefined) return { ownerKey, content: document.content };
-    const result = await Tools.Files.read(path); assertString(result.content, "USER.md content");
-    return { ownerKey, content: result.content };
-  }
-  /** Requires the existing document before staging a save; missing files are never repaired. */
-  async writeUser(ownerKey: string, content: string): Promise<void> {
-    assertString(content, "USER.md"); await this.readUser(ownerKey);
-    const document = this.documents.get(ownerKey);
-    this.documents.set(ownerKey, { ownerKey, path: await this.readUserPath(ownerKey), content, newDocument: document !== undefined && document.newDocument });
-  }
-  /** Returns a genuine file path accepted by Tools.Files.read/write. */
-  async readUserPath(ownerKey: string): Promise<string> { return this.directory + "/" + this.space(ownerKey).userDocumentPath; }
-  /** Schedules initialized owners only after their independently synchronized configuration arrives. */
-  async listMemoryOwnerKeys(): Promise<string[]> {
-    const configured = new Set([
-      ...this.state.cards.map(card => "character:" + card.id),
-      ...this.state.stores.map(store => "shared:" + store.id),
-    ]);
-    // Missing configuration can be temporary during sync; only explicit deletion may remove memory.
-    return this.state.owners.filter(space => configured.has(space.ownerKey)).map(space => space.ownerKey);
-  }
-  /** Creates one device-independent identity for a private persisted job or candidate. */
+  /** Creates one device-independent identity for a private persisted record. */
   async allocateRecordId(): Promise<string> { return uuid(); }
   /** Restores explicit complete character/tag backup records through this snapshot. */
   async restoreCharacters(cards: Card[], tags: Tag[]): Promise<BackupImportResult> {
@@ -270,7 +160,7 @@ export class RepositorySession extends DatabaseMemoryRepository implements Chara
         /** Resolves the imported character by exact identity. */
         existing => existing.id === card.id,
       );
-      if (matches.length === 0) { this.state.cards.push(copy(card)); this.addSpace("character:" + card.id); result.new += 1; }
+      if (matches.length === 0) { this.state.cards.push(copy(card)); result.new += 1; }
       else { Object.assign(matches[0], copy(card)); result.updated += 1; }
     }
     return result;

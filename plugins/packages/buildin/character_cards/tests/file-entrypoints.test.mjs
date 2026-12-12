@@ -25,8 +25,8 @@ function assertCompleteSnapshot(snapshot, state) {
   const actual = plain(snapshot);
   assert.deepEqual(
     { ...actual, cards: byId(actual.cards), groups: byId(actual.groups), stores: byId(actual.stores), tags: byId(actual.tags) },
-    { cards: byId(state.cards), groups: byId(state.groups), stores: byId(state.stores), tags: byId(state.tags), active: state.active,
-      memoryOwnerKeys: state.owners.map(owner => owner.ownerKey), memoryPreferences: state.memoryPreferences, models: directoryInput.models, ttsConfigs: directoryInput.ttsConfigs, toolCatalog: directoryInput.toolCatalog },
+    { cards: byId(state.cards), groups: byId(state.groups), stores: [], tags: byId(state.tags), active: state.active,
+      models: directoryInput.models, ttsConfigs: directoryInput.ttsConfigs, toolCatalog: directoryInput.toolCatalog },
   );
 }
 
@@ -60,8 +60,8 @@ test("registered API command and Web IPC share actual file-backed character reco
   assert.deepEqual(plain(await reopened.web({ action: "getCharacter", id: created.id })), plain(viaApi));
 });
 
-/** An incomplete synchronized peer must not prevent edits to a healthy character. */
-test("registered service isolates a missing peer memory owner and refreshes external changes", async t => {
+/** An unadopted peer card must not prevent edits to a healthy character. */
+test("registered service lists an unadopted peer card and refreshes external changes", async t => {
   const disk = await createDiskHarness(t, { legacyIdentity: "default" });
   await loadModule("src/storage/database.ts", disk.globals).DatabaseCharacterRepository.open();
   disk.storage.inspectPreferences("cards", values => {
@@ -73,8 +73,6 @@ test("registered service isolates a missing peer memory owner and refreshes exte
   assertNoMutations(disk);
   assert.equal((await plugin.api("character.update", { id: "default", changes: { name: "Healthy edit" } })).name, "Healthy edit");
   disk.clearCalls();
-  assert.equal((await plugin.api("memory.settings.read", { ownerKey: "character:pending" })).autoSaveIntervalMinutes, 5);
-  assertNoMutations(disk);
   disk.storage.inspectPreferences("cards", values => { delete values.record_pending; });
   assert.deepEqual(plain(await plugin.api("character.list", {})).map(card => card.id), ["default"]);
   assert.equal((await plugin.api("character.update", { id: "default", changes: { name: "Synchronized" } })).name, "Synchronized");
@@ -106,21 +104,17 @@ test("registered management Web IPC preserves a full file-backed snapshot with e
   const disk = await createDiskHarness(t, { legacyIdentity: "default" }), settings = createHostDirectoriesFixture(disk, directoryInput), plugin = openPlugin(settings.harness);
   assert.equal(settings.calls.length, 0, "Registration must not read configured directories");
   assert.equal(disk.calls.length, 0, "Registration must not open plugin files");
-  const managementRoute = "toolpkg:com.operit.character_cards:ui:main", attachmentRoute = "toolpkg:com.operit.character_cards:ui:memory-attachment";
-  assert.equal(plugin.routes.length, 9);
+  const managementRoute = "toolpkg:com.operit.character_cards:ui:main";
+  assert.equal(plugin.routes.length, 5);
   assert.deepEqual(plain(plugin.routes.map(
     /** Inspects the actual route identities and lifetimes without rendering either screen or synthesizing a host. */
     route => ({ id: route.id, route: route.route, runtime: route.runtime, keepAlive: route.keepAlive }),
   )), [
     { id: "main", route: managementRoute, runtime: "compose_dsl", keepAlive: true },
-    { id: "memory-attachment", route: attachmentRoute, runtime: "compose_dsl", keepAlive: false },
     { id: "chat-sidebar", route: "toolpkg:com.operit.character_cards:ui:chat-sidebar", runtime: "compose_dsl", keepAlive: true },
     { id: "chat-input-menu", route: "toolpkg:com.operit.character_cards:ui:chat-input-menu", runtime: "compose_dsl", keepAlive: false },
     { id: "selection", route: "toolpkg:com.operit.character_cards:ui:selection", runtime: "compose_dsl", keepAlive: false },
     { id: "group-execution", route: "toolpkg:com.operit.character_cards:ui:group-execution", runtime: "compose_dsl", keepAlive: false },
-    { id: "memory", route: "toolpkg:com.operit.character_cards:ui:memory", runtime: "compose_dsl", keepAlive: true },
-    { id: "chat-input-memory", route: "toolpkg:com.operit.character_cards:ui:chat-input-memory", runtime: "compose_dsl", keepAlive: false },
-    { id: "memory-status", route: "toolpkg:com.operit.character_cards:ui:memory-status", runtime: "compose_dsl", keepAlive: false },
   ]);
   assert.equal(typeof plugin.routes[0].screen, "function"); assert.equal(typeof plugin.routes[1].screen, "function");
   assert.notEqual(plugin.routes[0].screen, plugin.routes[1].screen);
@@ -128,20 +122,13 @@ test("registered management Web IPC preserves a full file-backed snapshot with e
   assert.equal(new Set(plugin.routes.map(
     /** Requires actual independent screen identity rather than accepting a reused editor callback. */
     entry => entry.screen,
-   )).size, 9);
-  assert.equal(plugin.navigation.length, 7);
+   )).size, 5);
+  assert.equal(plugin.navigation.length, 4);
   const sidebar = plugin.navigation.filter(
     /** Requires one actual sidebar entry rather than accepting any route that happens to match it. */
     entry => entry.surface === "main_sidebar_plugins",
   );
-  assert.equal(sidebar.length, 2); assert.equal(sidebar[0].route, managementRoute);
-  const attachment = plugin.navigation.filter(
-    /** Requires exactly one formal attachment registration published by the actual main module. */
-    entry => entry.surface === "chat_attachments",
-  );
-  assert.equal(attachment.length, 1);
-  assert.deepEqual(plain(attachment[0]), { id: "memory-attachment", route: attachmentRoute, surface: "chat_attachments", title: { zh: "记忆附件", en: "Memory attachment" }, icon: "Memory", order: 150, params: { mode: "memory-attachment", ownerKey: null, folderPath: null } });
-  assert.equal(Object.hasOwn(attachment[0], "action"), false);
+  assert.equal(sidebar.length, 1); assert.equal(sidebar[0].route, managementRoute);
   const snapshot = await plugin.web({ action: "snapshot" });
   assert.ok(Array.isArray(snapshot.cards)); assert.ok(Array.isArray(snapshot.models)); assert.ok(Array.isArray(snapshot.ttsConfigs));
   assert.ok(snapshot.cards.length > 0);
@@ -245,7 +232,7 @@ test("explicit host directory test inputs preserve values and reject undeclared 
   assert.deepEqual(await api.Catalog.readToolSources(), directoryInput.toolCatalog);
   assertDirectoryCalls(settings, [...snapshotDirectoryMethods, ...snapshotDirectoryMethods]);
   assert.equal(disk.calls.length, 0, "Directory test inputs must not initialize or manufacture plugin records");
-  assert.deepEqual(await disk.entries(), ["local"]);
+  assert.deepEqual(await disk.entries(), ["config", "local"]);
   assert.deepEqual((await disk.files.list(disk.directory + "/local")).entries, []);
 });
 

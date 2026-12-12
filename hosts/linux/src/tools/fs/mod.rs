@@ -320,7 +320,7 @@ impl FileSystemHost for LinuxFileSystemHost {
         operit_host_native_common::grepCode(request)
     }
 
-    fn zipFiles(&self, source: &str, destination: &str) -> HostResult<()> {
+    fn zipFiles(&self, source: &str, destination: &str, include_root_directory: bool) -> HostResult<()> {
         self.validatePath(source, "source")?;
         self.validatePath(destination, "destination")?;
         let sourcePath = Path::new(source);
@@ -338,7 +338,11 @@ impl FileSystemHost for LinuxFileSystemHost {
                 .file_name()
                 .map(|value| value.to_string_lossy().to_string())
                 .unwrap_or_else(|| "root".to_string());
-            zip_directory(sourcePath, sourcePath, &baseName, &mut zipWriter, options)?;
+            // With include_root_directory false only the directory contents
+            // are archived, so the prefix is empty and entries are relative
+            // paths with no leading slash.
+            let zipPrefix = if include_root_directory { baseName } else { String::new() };
+            zip_directory(sourcePath, sourcePath, &zipPrefix, &mut zipWriter, options)?;
         } else {
             let fileName = sourcePath
                 .file_name()
@@ -492,6 +496,8 @@ fn zip_directory(
         .map_err(|error| HostError::new(format!("Error building zip path: {error}")))?;
     let entryName = if relative.as_os_str().is_empty() {
         zipPrefix.to_string()
+    } else if zipPrefix.is_empty() {
+        relative.to_string_lossy().replace('\\', "/")
     } else {
         format!(
             "{zipPrefix}/{}",
@@ -512,10 +518,14 @@ fn zip_directory(
             let fileRelative = path
                 .strip_prefix(root)
                 .map_err(|error| HostError::new(format!("Error building zip path: {error}")))?;
-            let fileName = format!(
-                "{zipPrefix}/{}",
+            let fileName = if zipPrefix.is_empty() {
                 fileRelative.to_string_lossy().replace('\\', "/")
-            );
+            } else {
+                format!(
+                    "{zipPrefix}/{}",
+                    fileRelative.to_string_lossy().replace('\\', "/")
+                )
+            };
             zip_file(&path, &fileName, zipWriter, options)?;
         }
     }

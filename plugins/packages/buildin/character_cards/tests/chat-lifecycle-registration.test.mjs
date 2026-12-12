@@ -139,18 +139,15 @@ test("lifecycle Rust registration pipeline preserves capture and runtime handler
   assert.match(parser, /let chatLifecycleHooks = validateFunctionHooks\(\s*&mainRegistration\.chatLifecycleHooks,\s*TOOLPKG_REGISTRATION_CHAT_LIFECYCLE_HOOK/);
 });
 
-/** Verifies the ready registry is awaited outside locks, preserving the application's explicit replacement semantics on restart. */
-test("lifecycle bridge awaits a real ready catalog snapshot and app installs the current runtime explicitly", () => {
-  const bridge = source(bridgePath), snapshot = rustFunction(bridge, "snapshot"), register = rustFunction(bridge, "register");
-  assert.match(snapshot, /pub async fn snapshot\(\) -> Result<ToolPkgChatLifecycleDispatchContext, String>/);
-  assert.match(snapshot, /RuntimePackageManager::readySnapshot\(\s*runtime\.tool_handler\(\)\.getOrCreatePackageManager\(\),?\s*\)\s*\.await\?/);
-  assert.match(snapshot, /let runtime = \{[\s\S]*?current\s*\.as_ref\(\)\s*\.cloned\(\)\s*\.ok_or_else[\s\S]*?\};\s*let manager = RuntimePackageManager::readySnapshot/);
-  assert.match(register, /\*current = Some\(runtime\)/);
-  assert.doesNotMatch(register, /get_or_init|\.set\(/);
+/** Verifies the ready registry is awaited per call from the tool handler that owns the chat operation; the bridge keeps no shared current runtime. */
+test("lifecycle bridge awaits a real ready catalog snapshot from the owning tool handler", () => {
+  const bridge = source(bridgePath), snapshot = rustFunction(bridge, "snapshot");
+  assert.match(snapshot, /pub async fn snapshot\(toolHandler: &operit_tools::tools::AIToolHandler::AIToolHandler\) -> Result<ToolPkgChatLifecycleDispatchContext, String>/);
+  assert.match(snapshot, /RuntimePackageManager::readySnapshot\(\s*toolHandler\.getOrCreatePackageManager\(\)\s*\)\s*\.await\?/);
+  assert.doesNotMatch(bridge, /\*current|get_or_init|\.set\(/);
   assert.match(bridge, /pub fn packageManager\(&self\) -> &RuntimePackageManager/);
-  const app = source("core/crates/runtime/application/src/core/application/OperitApplication.rs");
-  assert.equal(app.split("ToolPkgChatLifecycleHookBridge::register(self.toolPkgBridgeRuntime.clone())?").length, 2);
   assert.match(source("core/crates/runtime/application/src/plugins/toolpkg/mod.rs"), /pub mod ToolPkgChatLifecycleHookBridge;/);
+  assert.doesNotMatch(source("core/crates/runtime/application/src/core/application/OperitApplication.rs"), /ToolPkgChatLifecycleHookBridge::register/);
 });
 
 /** Statically verifies formal event routing and hard failure propagation, never using a fake successful dispatcher as acceptance. */
@@ -188,7 +185,7 @@ test("rollback and edit-resend await lifecycle and native cancellation before wo
   const core = source("core/crates/runtime/application/src/services/ChatServiceCore.rs");
   const prepare = rustFunction(core, "captureHistoryTruncate");
   assert.match(prepare, /Future<Output = Result<ChatMessage, String>> \+ 'static/);
-  assert.match(prepare, /dispatchBeforeHistoryTruncate\(&chatId, messageTimestamp\)\.await\?/);
+  assert.match(prepare, /dispatchBeforeHistoryTruncate\(&toolHandler, &chatId, messageTimestamp\)\.await\?/);
   assert.match(prepare, /cancelMessageForDestructiveMutation\(chatId\.clone\(\)\)\.await\?/);
   assert.ok(prepare.indexOf("dispatchBeforeHistoryTruncate") < prepare.indexOf("cancelMessageForDestructiveMutation"));
   assert.ok(prepare.indexOf("cancelMessageForDestructiveMutation") < prepare.indexOf(".restoreWorkspaceForMessage("));
@@ -210,7 +207,7 @@ test("rollback and edit-resend await lifecycle and native cancellation before wo
   const cli = rustFunction(source("core/crates/command/core/src/commands/chat.rs"), "rollback_chat");
   assert.match(cli, /let \(chatId, pending\) = \{[\s\S]*?lock\(\)\.await[\s\S]*?rollbackToMessage\([\s\S]*?\(chatId, pending\)\s*\};\s*let rolledBack = pending\.await\?/);
   const dispatch = rustFunction(source(bridgePath), "dispatchBeforeHistoryTruncate");
-  assert.match(dispatch, /Self::snapshot\(\)\.await\?/);
+  assert.match(dispatch, /Self::snapshot\(toolHandler\)\.await\?/);
   assert.match(dispatch, /CHAT_LIFECYCLE_BEFORE_HISTORY_TRUNCATE[\s\S]*?firstDeletedMessageTimestamp[\s\S]*?\.await\?/);
   assert.match(dispatch, /parseCreationResult\(raw\)\?\.is_some\(\)/);
   const processing = source("core/crates/runtime/application/src/services/core/MessageProcessingDelegate.rs");

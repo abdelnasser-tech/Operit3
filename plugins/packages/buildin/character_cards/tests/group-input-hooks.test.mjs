@@ -5,6 +5,26 @@ import path from "node:path";
 import { selectorEnvironment } from "./selector-environment.mjs";
 import { mountRegisteredComposeRoute, keyedNode } from "./selector-render.mjs";
 import { plain, runtimeConsole } from "./runtime.mjs";
+/** Installs an explicit in-test Memory Base: the global library, per-owner USER.md text and live global preferences. */
+function installMemoryBase(disk) {
+  const stores = [{ id: "global", name: "Memory", createdAt: 0, updatedAt: 0 }];
+  const users = new Map([["shared:global", ""]]);
+  const preferences = { userDescriptionEnabled: true, autoUpdateEnabled: true };
+  let created = 0;
+  disk.setDependencyHandler("com.operit.memory_base", (operation, payload) => {
+    switch (operation) {
+      case "snapshot": return { memoryOwnerKeys: stores.map(store => "shared:" + store.id), stores: stores.map(store => ({ ...store })), memoryPreferences: { ...preferences }, memoryRecall: { enabled: true, limit: 3, allowRepeated: false } };
+      case "memory.shared.list": return stores.map(store => ({ ...store }));
+      case "memory.shared.create": { const store = { id: "store-" + (++created), name: payload.name, createdAt: 0, updatedAt: 0 }; stores.push(store); users.set("shared:" + store.id, ""); return { ...store }; }
+      case "memory.user.read": return { ownerKey: payload.ownerKey, content: users.get(payload.ownerKey) ?? "" };
+      case "memory.user.write": users.set(payload.ownerKey, payload.content); return { ownerKey: payload.ownerKey, contentLength: payload.content.length, updated: true };
+      case "memory.user.path": return { ownerKey: payload.ownerKey, path: "memory/" + encodeURIComponent(payload.ownerKey) + "/USER.md" };
+      default: throw new Error("Test Memory Base has no handler for " + operation);
+    }
+  });
+  return { stores, users, preferences };
+}
+
 
 /** Holds only an explicit controlled host ABI operation, never a production execution implementation. */
 function barrier() {
@@ -36,6 +56,7 @@ async function environment(t) {
     clearTimeout(id) { timers.cleared += 1; clearTimeout(id); },
   });
   assert.equal(runtime.chatInputHooks.length, 1); assert.equal(runtime.chatInputHooks[0].function, runtime.main.onGroupInputSubmit);
+  installMemoryBase(runtime.disk);
   return { ...runtime, failures, diagnostics, timers,
     /** Invokes only the actually registered exported submission hook. */
     submit(input = event()) { return runtime.chatInputHooks[0].function(input); },
@@ -84,8 +105,8 @@ test("registered group input leaves unassociated, card, and native sequence inpu
   runtime.diagnostics.length = 0;
   assert.equal(await runtime.submit(), null);
   assert.equal(runtime.diagnostics.length, 2);
-  assert.match(runtime.diagnostics[0], /检查发送/);
-  assert.match(runtime.diagnostics[1], /放行/);
+  assert.match(runtime.diagnostics[0], /Checking send/);
+  assert.match(runtime.diagnostics[1], /Allowed through/);
   await runtime.seedBinding("selector-chat", { version: 1, selection: "card:outside-group" });
   runtime.disk.clearCalls();
   assert.equal(await runtime.submit(), null);
@@ -334,7 +355,7 @@ test("registered group failure is visible in production controls and never autom
 /** Ensures a closed or retargeted modal cannot acquire a different conversation and empty state is read-only. */
 test("registered group controls expose true empty state, explicit V1 close, and reject presentation retargeting", async t => {
   const runtime = await environment(t), ui = controls(runtime); await ui.load();
-  assert.equal(keyedNode(ui.render().tree, "group-execution-status").props.text, "当前会话没有已提交的群组任务");
+  assert.equal(keyedNode(ui.render().tree, "group-execution-status").props.text, "No submitted group task in the current session");
   assert.equal(runtime.disk.calls.length, 0);
   const stale = keyedNode(ui.render().tree, "group-execution-refresh").props.onClick;
   assert.throws(
@@ -358,7 +379,7 @@ test("registered group input awaits persistence and preserves the composer on st
     decision => { returned = true; return decision; },
   );
   await started.promise; assert.equal(returned, false); assert.equal(plans, 0);
-  const waiting = runtime.diagnostics.filter(line => line.includes("保存群聊消息"));
+  const waiting = runtime.diagnostics.filter(line => line.includes("Saving group chat message"));
   assert.equal(waiting.length, 1, "pending native persistence should have one compact start line");
   assert.match(waiting[0], /chat=selector task=group-input-1/);
   assert.ok(runtime.diagnostics.length <= 3, "pending admission should not dump nested await traces");

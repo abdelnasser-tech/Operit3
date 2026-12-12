@@ -5,6 +5,7 @@ import 'downloads/WorkspaceBrowserDownloadStore.dart';
 import 'history/WorkspaceBrowserHistoryStore.dart';
 import '../../../../../../core/bridge/ProxyCoreRuntimeBridge.dart';
 import '../../../../../../core/proxy/generated/CoreProxyClients.g.dart';
+import 'userscripts/WorkspaceBrowserContentBlocker.dart';
 import 'userscripts/WorkspaceUserscriptRuntime.dart';
 import 'userscripts/WorkspaceUserscriptStore.dart';
 
@@ -53,5 +54,8 @@ class WorkspaceBrowserStores {
       downloads.load(),
       userscripts.load(),
     ]);
+    // The built-in blocker is a userscript, so it is installed here,
+    // next to the user scripts, and injected by the same runtime.
+    ensureContentBlockerInstalled(userscripts);
   }
 }

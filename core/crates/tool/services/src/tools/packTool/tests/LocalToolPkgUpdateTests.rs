@@ -141,7 +141,7 @@ impl FileSystemHost for FaultFileSystem {
         Ok(info)
     }
     fn grepCode(&self, request: GrepCodeRequest) -> HostResult<GrepCodeResult> { self.inner.grepCode(request) }
-    fn zipFiles(&self, source: &str, destination: &str) -> HostResult<()> { self.inner.zipFiles(source, destination) }
+    fn zipFiles(&self, source: &str, destination: &str, include_root_directory: bool) -> HostResult<()> { self.inner.zipFiles(source, destination, include_root_directory) }
     fn unzipFiles(&self, source: &str, destination: &str) -> HostResult<()> { self.inner.unzipFiles(source, destination) }
     async fn openFile(&self, path: &str) -> HostResult<()> { self.inner.openFile(path).await }
     async fn shareFile(&self, path: &str, title: &str) -> HostResult<()> { self.inner.shareFile(path, title).await }

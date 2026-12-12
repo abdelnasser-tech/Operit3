@@ -1159,6 +1159,33 @@ class AppLocalizationsZh extends AppLocalizations {
       '无法打开此链接。可能未安装对应应用、链接无效，或系统拒绝了打开请求。';
 
   @override
+  String get browserFindInPage => '在页面中查找';
+
+  @override
+  String get browserSendPageToChat => '将页面发送到聊天';
+
+  @override
+  String get browserNewPrivateTab => '新建无痕标签页';
+
+  @override
+  String get browserPrivateTab => '无痕标签页';
+
+  @override
+  String get browserMinimizeBrowser => '最小化浏览器';
+
+  @override
+  String get browserPreviousMatch => '上一个匹配';
+
+  @override
+  String get browserNextMatch => '下一个匹配';
+
+  @override
+  String get browserCloseFind => '关闭查找';
+
+  @override
+  String get browserContentBlocking => '内容拦截';
+
+  @override
   String get open => '打开';
 
   @override
@@ -2540,6 +2567,11 @@ class AppLocalizationsZh extends AppLocalizations {
       '自定义参数必须是包含 apiName 和值的 JSON 对象列表';
 
   @override
+  String settingsModelParameterDroppedByProvider(Object provider) {
+    return '$provider 不接受此参数，因此不会发送。';
+  }
+
+  @override
   String get settingsModelChatParameters => '此对话的模型参数';
 
   @override
@@ -2791,6 +2823,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsModelConnectionTestRestricted => '检测受限';
+
+  @override
+  String get settingsModelConnectionTestUnverified => '部分检查未能验证';
+
+  @override
+  String get settingsModelFunctionTestUnverified => '请求已连通，但未能验证理解能力。';
 
   @override
   String get settingsModelTestCreditRestricted => '账户额度或输出预算受限';

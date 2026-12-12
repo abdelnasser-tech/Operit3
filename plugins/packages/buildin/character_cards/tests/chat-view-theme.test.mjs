@@ -91,7 +91,7 @@ test("opening a chat propagates missing themes and owner failures without changi
   const { runtime, settings } = await environment(t), binding = await runtime.binding("second-chat");
   const before = await runtime.api("activePrompt.get", {});
   settings.themes.delete("independent-theme-two");
-  await assert.rejects(view(runtime, "view_opened", "second-chat"), /主题配置不存在/);
+  await assert.rejects(view(runtime, "view_opened", "second-chat"), /Theme config does not exist: independent-theme-two/);
   assert.deepEqual(settings.calls, [{ method: "Theme.listConfigs", args: [] }]);
   assert.deepEqual(await runtime.api("activePrompt.get", {}), before);
   const failure = new Error("Theme owner write rejected");

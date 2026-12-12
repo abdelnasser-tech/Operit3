@@ -48,7 +48,7 @@ test("group avatars preserve custom sources and order at most nine actual member
   assert.deepEqual(plain(portrait.members.map(member => member.id)), [...cards].reverse().slice(0, 9).map(card => card.id));
   group.avatarUri = "/custom/group.png";
   assert.equal(groupPortrait(group, cards).uri, group.avatarUri);
-  assert.throws(() => groupPortrait(group, []), /角色不存在/);
+  assert.throws(() => groupPortrait(group, []), /Character referenced by the group avatar does not exist/);
 });
 
 /** Checks every supported grid size, centered partial rows, consistent crop sizes and non-overlapping cells. */

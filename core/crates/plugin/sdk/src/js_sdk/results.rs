@@ -56,6 +56,7 @@ pub enum ToolResultData {
     BinaryResultData(BinaryResultData),
     FilePartContentData(FilePartContentData),
     DirectoryListingData(DirectoryListingData),
+    VfsMountListData(VfsMountListData),
     FileContentData(FileContentData),
     BinaryFileContentData(BinaryFileContentData),
     FileExistsData(FileExistsData),
@@ -231,6 +232,7 @@ impl ToolResultData {
             Self::BinaryResultData(data) => format!("Binary data ({} bytes)", data.value.len()),
             Self::FilePartContentData(data) => data.toString(),
             Self::DirectoryListingData(data) => data.toString(),
+            Self::VfsMountListData(data) => data.toString(),
             Self::FileContentData(data) => data.toString(),
             Self::BinaryFileContentData(data) => data.toString(),
             Self::FileExistsData(data) => data.toString(),
@@ -1003,6 +1005,24 @@ pub struct DirectoryListingData {
     pub path: String,
     #[serde(rename = "entries")]
     pub entries: Vec<FileEntry>,
+}
+#[derive(Clone, Serialize, Deserialize)]
+/// Identifies one registered VFS mount by its human name and VFS path.
+pub struct VfsMountData {
+    #[serde(rename = "name")]
+    pub name: String,
+    #[serde(rename = "vfsPath")]
+    pub vfsPath: String,
+    #[serde(rename = "backend")]
+    pub backend: String,
+    #[serde(rename = "namespace")]
+    pub namespace: String,
+}
+#[derive(Clone, Serialize, Deserialize)]
+/// Contains every VFS mount registered in the mount catalog.
+pub struct VfsMountListData {
+    #[serde(rename = "mounts")]
+    pub mounts: Vec<VfsMountData>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 /// Contains the complete text and byte size read from a file.
@@ -2343,6 +2363,21 @@ impl DirectoryListingData {
             sb.push_str(&format!(
                 "{typeIndicator}{} {:>8} {} name={:?}\n",
                 entry.permissions, entry.size, entry.lastModified, entry.name
+            ));
+        }
+        sb
+    }
+}
+impl VfsMountListData {
+    /// Formats registered mounts as name, backend, and VFS path lines.
+    #[allow(non_snake_case)]
+    pub fn toString(&self) -> String {
+        let mut sb = String::new();
+        sb.push_str("VFS mounts:\n");
+        for mount in &self.mounts {
+            sb.push_str(&format!(
+                "name={:?} backend={:?} vfsPath={:?}\n",
+                mount.name, mount.backend, mount.vfsPath
             ));
         }
         sb

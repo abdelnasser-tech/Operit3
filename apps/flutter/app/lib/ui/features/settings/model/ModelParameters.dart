@@ -449,6 +449,109 @@ List<ModelParameterData>? parseCustomParametersJson(
   return parsed;
 }
 
+/// Standard model parameters a provider silently drops, by provider type id.
+///
+/// The single source of truth for the dropped-parameter warning in
+/// [ModelParametersEditor]. It mirrors the filtering the Rust providers
+/// already do when they build a request, it does not change what any
+/// provider sends:
+/// - OpenAIProvider.rs `apply_model_parameters` drops non-custom `top_k`
+///   and `repetition_penalty` for every provider type except
+///   `OPENROUTER_PARENT`. OpenRouterProvider.rs wraps it with that type,
+///   and NousPortalProvider.rs wraps OpenRouter, so both keep them.
+///   Every other OpenAI-compatible type routes through OpenAIProvider
+///   (AIServiceFactory.rs), including Mistral, Kimi, Qwen, FourRouter,
+///   Doubao, Nvidia, Ollama and LocalModel.
+/// - DeepseekProvider.rs `apply_model_parameters` drops non-custom
+///   `top_k` and `repetition_penalty`.
+/// - ClaudeProvider.rs `add_parameters` drops non-custom
+///   `frequency_penalty`, `presence_penalty`, `repetition_penalty` and
+///   `seed`; `stop` is renamed to `stop_sequences`, not dropped.
+/// - GeminiProvider.rs `apply_model_parameters` drops non-custom
+///   `frequency_penalty`, `presence_penalty` and `repetition_penalty`;
+///   `stop` is renamed to `stopSequences`, not dropped.
+/// Custom parameters pass through untouched in all four providers, so
+/// they are never in the returned set. A provider type id with no
+/// verified drop rule (OPENCODE, whose protocol varies, LOCAL_GATEWAY,
+/// or an unknown type) returns an empty set rather than guessing.
+Set<String> droppedModelParameterApiNames(String? providerTypeId) {
+  final typeId = providerTypeId?.trim().toUpperCase();
+  if (typeId == null || typeId.isEmpty) return const <String>{};
+  if (typeId == 'ANTHROPIC' || typeId == 'ANTHROPIC_GENERIC') {
+    return const <String>{
+      'frequency_penalty',
+      'presence_penalty',
+      'repetition_penalty',
+      'seed',
+    };
+  }
+  if (typeId == 'GOOGLE' || typeId == 'GEMINI_GENERIC') {
+    return const <String>{
+      'frequency_penalty',
+      'presence_penalty',
+      'repetition_penalty',
+    };
+  }
+  if (typeId == 'DEEPSEEK') {
+    return const <String>{'top_k', 'repetition_penalty'};
+  }
+  if (typeId == 'OPENROUTER' ||
+      typeId == 'NOUS_PORTAL' ||
+      typeId == 'OPENCODE' ||
+      typeId == 'LOCAL_GATEWAY') {
+    return const <String>{};
+  }
+  if (_openAiFamilyProviderTypeIds.contains(typeId)) {
+    return const <String>{'top_k', 'repetition_penalty'};
+  }
+  return const <String>{};
+}
+
+/// Provider type ids whose requests go through OpenAIProvider with a
+/// provider type other than `OPENROUTER_PARENT`, so the OpenAI drop rule
+/// for `top_k` and `repetition_penalty` applies to them. See
+/// [droppedModelParameterApiNames].
+const Set<String> _openAiFamilyProviderTypeIds = <String>{
+  'OPENAI',
+  'XAI',
+  'OPENAI_GENERIC',
+  'OPENAI_LOCAL',
+  'OPENAI_RESPONSES',
+  'OPENAI_RESPONSES_GENERIC',
+  'OPENAI_CODEX',
+  'LMSTUDIO',
+  'OLLAMA',
+  'BAIDU',
+  'ALIYUN',
+  'XUNFEI',
+  'ZHIPU',
+  'BAICHUAN',
+  'INFINIAI',
+  'ALIPAY_BAILING',
+  'PPINFRA',
+  'NOVITA',
+  'MINIMAX',
+  'STEPFUN',
+  'LONGCAT',
+  'TENCENT_CLOUD',
+  'HUAWEICLOUD',
+  'QWEN_TOKEN_PLAN',
+  'BAILIAN_TOKEN_PLAN',
+  'ALIBABA_TOKEN_PLAN',
+  'QWEN_CLOUD',
+  'GROQ',
+  'OLLAMA_CLOUD',
+  'OTHER',
+  'MOONSHOT',
+  'MIMO',
+  'MISTRAL',
+  'SILICONFLOW',
+  'FOUR_ROUTER',
+  'DOUBAO',
+  'NVIDIA',
+  'LOCAL_MODEL',
+};
+
 /// Edits model parameters: every standard option with its range and help
 /// text, plus custom parameters as JSON. Reports the full updated list on
 /// every committed change; the parent owns persistence.
@@ -458,6 +561,8 @@ class ModelParametersEditor extends StatefulWidget {
     required this.parameters,
     required this.onChanged,
     this.onReset,
+    this.providerTypeId,
+    this.providerName,
   });
 
   /// Parameters already merged with defaults, in definition order.
@@ -468,6 +573,16 @@ class ModelParametersEditor extends StatefulWidget {
 
   /// Called by the reset button; null hides the button.
   final VoidCallback? onReset;
+
+  /// Provider type id the parameters are edited for, such as `DEEPSEEK`.
+  /// When null, no dropped-parameter warning is shown. The per-chat
+  /// overrides sheet does not resolve the provider, so it leaves this
+  /// null; the model settings form passes its provider.
+  final String? providerTypeId;
+
+  /// Display name of the provider, shown in the dropped-parameter
+  /// warning. Falls back to [providerTypeId] when null.
+  final String? providerName;
 
   @override
   State<ModelParametersEditor> createState() => _ModelParametersEditorState();
@@ -615,6 +730,9 @@ class _ModelParametersEditorState extends State<ModelParametersEditor> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
+    final dropped = droppedModelParameterApiNames(widget.providerTypeId);
+    final providerName =
+        widget.providerName ?? widget.providerTypeId ?? '';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -632,6 +750,14 @@ class _ModelParametersEditorState extends State<ModelParametersEditor> {
             parameter: parameter,
             title: _titleFor(l10n, parameter),
             description: _descriptionFor(l10n, parameter),
+            droppedWarning:
+                parameter.isEnabled &&
+                        !parameter.isCustom &&
+                        dropped.contains(parameter.apiName)
+                    ? l10n.settingsModelParameterDroppedByProvider(
+                        providerName,
+                      )
+                    : null,
             numberError: _numberErrorId == parameter.id
                 ? l10n.settingsModelParametersInvalidNumber
                 : null,
@@ -647,6 +773,7 @@ class _ModelParametersEditorState extends State<ModelParametersEditor> {
               final index = _indexOf(parameter);
               if (index < 0) return;
               setState(() {
+                _numberErrorId = null;
                 _updateAt(
                   index,
                   parameter.copyWith(currentValue: value).clamped(),
@@ -664,7 +791,7 @@ class _ModelParametersEditorState extends State<ModelParametersEditor> {
                 _updateAt(index, clamped);
               });
             },
-            onIntInvalid: () {
+            onNumberInvalid: () {
               setState(() {
                 _numberErrorId = parameter.id;
               });
@@ -760,12 +887,13 @@ class _StandardParameterRow extends StatefulWidget {
     required this.parameter,
     required this.title,
     required this.description,
+    required this.droppedWarning,
     required this.numberError,
     required this.onToggle,
     required this.onFloatChanged,
     required this.onFloatCommitted,
     required this.onIntCommitted,
-    required this.onIntInvalid,
+    required this.onNumberInvalid,
     required this.stopController,
     required this.stopFocus,
     required this.onStopSubmitted,
@@ -774,12 +902,16 @@ class _StandardParameterRow extends StatefulWidget {
   final ModelParameterData parameter;
   final String title;
   final String description;
+
+  /// Warning that this enabled parameter is dropped by the provider,
+  /// null when the provider sends it or the provider is unknown.
+  final String? droppedWarning;
   final String? numberError;
   final ValueChanged<bool> onToggle;
   final ValueChanged<double> onFloatChanged;
   final ValueChanged<double> onFloatCommitted;
   final ValueChanged<int> onIntCommitted;
-  final VoidCallback onIntInvalid;
+  final VoidCallback onNumberInvalid;
   final TextEditingController? stopController;
   final FocusNode? stopFocus;
   final VoidCallback onStopSubmitted;
@@ -791,12 +923,20 @@ class _StandardParameterRow extends StatefulWidget {
 class _StandardParameterRowState extends State<_StandardParameterRow> {
   late TextEditingController _numberController;
   final FocusNode _numberFocus = FocusNode();
+  late TextEditingController _floatController;
+  final FocusNode _floatFocus = FocusNode();
+  // A numeric field commits on submit and again on blur with the same
+  // text; remember the last committed text so one edit saves once.
+  String? _lastCommittedNumberText;
+  String? _lastCommittedFloatText;
 
   @override
   void initState() {
     super.initState();
     _numberController = TextEditingController(text: _numberText);
     _numberFocus.addListener(_commitNumberOnBlur);
+    _floatController = TextEditingController(text: _floatText);
+    _floatFocus.addListener(_commitFloatOnBlur);
   }
 
   @override
@@ -807,6 +947,11 @@ class _StandardParameterRowState extends State<_StandardParameterRow> {
         !_numberFocus.hasFocus) {
       _numberController.text = _numberText;
     }
+    if (oldWidget.parameter.currentValue !=
+            widget.parameter.currentValue &&
+        !_floatFocus.hasFocus) {
+      _floatController.text = _floatText;
+    }
   }
 
   @override
@@ -814,6 +959,9 @@ class _StandardParameterRowState extends State<_StandardParameterRow> {
     _numberFocus.removeListener(_commitNumberOnBlur);
     _numberController.dispose();
     _numberFocus.dispose();
+    _floatFocus.removeListener(_commitFloatOnBlur);
+    _floatController.dispose();
+    _floatFocus.dispose();
     super.dispose();
   }
 
@@ -824,17 +972,67 @@ class _StandardParameterRowState extends State<_StandardParameterRow> {
         '';
   }
 
+  /// The float value as typed text, up to four decimals with trailing zeros
+  /// trimmed, so 0.15 and 1.25 show exactly and slider float noise such as
+  /// 0.15000000000000002 does not. Values typed with more than four decimals
+  /// are stored exactly as parsed; only this display rounds them.
+  String get _floatText {
+    final value = widget.parameter.doubleValue;
+    if (value == null) return '';
+    return _formatFloat(value);
+  }
+
+  static String _formatFloat(double value) {
+    final fixed = value.toStringAsFixed(4);
+    if (!fixed.contains('.')) return fixed;
+    var trimmed = fixed.replaceAll(RegExp(r'0+$'), '');
+    if (trimmed.endsWith('.')) {
+      trimmed = trimmed.substring(0, trimmed.length - 1);
+    }
+    return trimmed;
+  }
+
   void _commitNumberOnBlur() {
     if (!_numberFocus.hasFocus) _commitNumber();
   }
 
   void _commitNumber() {
-    final value = int.tryParse(_numberController.text.trim());
-    if (value == null) {
-      widget.onIntInvalid();
+    final text = _numberController.text.trim();
+    if (text == _lastCommittedNumberText) return;
+    _lastCommittedNumberText = text;
+    final intValue = int.tryParse(text);
+    if (intValue != null) {
+      widget.onIntCommitted(intValue);
       return;
     }
-    widget.onIntCommitted(value);
+    // Accept a whole-number decimal such as "4096.0": the value is an int,
+    // the user only typed it with a decimal point. Anything with a real
+    // fractional part, such as "4096.5", is still invalid for an int field.
+    final doubleValue = double.tryParse(text);
+    if (doubleValue != null &&
+        doubleValue.isFinite &&
+        doubleValue == doubleValue.truncateToDouble() &&
+        doubleValue.abs() < 9223372036854775808.0) {
+      widget.onIntCommitted(doubleValue.toInt());
+      return;
+    }
+    widget.onNumberInvalid();
+  }
+
+  void _commitFloatOnBlur() {
+    if (!_floatFocus.hasFocus) _commitFloat();
+  }
+
+  void _commitFloat() {
+    final text = _floatController.text.trim();
+    if (text == _lastCommittedFloatText) return;
+    _lastCommittedFloatText = text;
+    final value = double.tryParse(text);
+    if (value == null || !value.isFinite) {
+      widget.onNumberInvalid();
+      return;
+    }
+    widget.onFloatCommitted(value);
   }
 
   @override
@@ -862,6 +1060,28 @@ class _StandardParameterRowState extends State<_StandardParameterRow> {
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
+                    if (widget.droppedWarning != null) ...<Widget>[
+                      const SizedBox(height: 2),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Icon(
+                            Icons.warning_rounded,
+                            size: 14,
+                            color: theme.colorScheme.error,
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              widget.droppedWarning!,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.error,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -920,12 +1140,26 @@ class _StandardParameterRowState extends State<_StandardParameterRow> {
               onChangeEnd: widget.onFloatCommitted,
             ),
           ),
+          // Numeric entry next to the slider: the slider steps are coarse
+          // (presence and frequency penalty step 0.1), so values such as
+          // 0.15 or 1.25 can only be typed. The field stays in sync with
+          // the slider while it is not being edited.
           SizedBox(
-            width: 56,
-            child: Text(
-              value.toStringAsFixed(2),
+            width: 76,
+            child: TextField(
+              controller: _floatController,
+              focusNode: _floatFocus,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+                signed: true,
+              ),
               textAlign: TextAlign.end,
-              style: Theme.of(context).textTheme.bodyMedium,
+              decoration: InputDecoration(
+                border: const OutlineInputBorder(),
+                errorText: widget.numberError,
+                isDense: true,
+              ),
+              onSubmitted: (_) => _commitFloat(),
             ),
           ),
         ],

@@ -58,7 +58,7 @@ export function initializationRecoveryUi(ctx: ComposeDslContext, onRecovered: ()
     ctx.UI.Text({ text: "Detected an interrupted first install from an older version. This character’s ID and all content will be kept, and it will be set as the current character:" }),
     ctx.UI.Text({ text: inspection.source.card.name, fontWeight: "700" }),
     ctx.UI.Text({ text: inspection.source.card.id, style: "bodySmall" }),
-    ctx.UI.Text({ text: "Only the missing initialization info, memory space, and USER.md will be added. Existing memory settings and files stay unchanged; missing global memory toggles and recall settings use their initial values. No character card will be deleted or reset." }),
+    ctx.UI.Text({ text: "Only the missing initialization info will be added. No character card will be deleted or reset." }),
   );
   if (inspection?.status === "planned") lines.push(ctx.UI.Text({ text: `There is already an initialization plan for “${inspection.cardName}”. That plan will continue, keeping the original ID and existing files, without reinstalling.` }));
   if (repairable) lines.push(

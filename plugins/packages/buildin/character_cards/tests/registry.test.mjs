@@ -86,26 +86,6 @@ test("full-record character update parses to one typed domain invocation", () =>
   assert.deepEqual(plain(parsed.payload), { id, changes }); assert.equal(typeof parsed.execute, "function");
 });
 
-/** Verifies memory provider parsing keeps the exact selected owner and title-addressed repository query. */
-test("memory command provider retains exact shared owner scope", () => {
-  const api = loadModule("src/commands.ts");
-  const parsed = api.parseMemoryCommand(["shared", "shared-main", "item", "search", "不需要子串命中"]);
-  assert.equal(parsed.kind, "domain"); assert.equal(parsed.operation, "memory.search");
-  assert.deepEqual(plain(parsed.payload), { ownerKey: "shared:shared-main", query: "不需要子串命中" });
-  assert.throws(() => api.parseMemoryCommand(["character", "wrong:id", "graph"]), /character:<id> or shared:<id>/);
-});
-
-/** Verifies the import command keeps pasted JSON inline and defers a file path without reading it during parsing. */
-test("memory import accepts pasted JSON or a file path", () => {
-  const api = loadModule("src/commands.ts");
-  const inline = api.parseMemoryCommand(["character", "operit", "import", "SKIP", '{"version":"2.0"}']);
-  assert.equal(inline.kind, "domain"); assert.equal(inline.operation, "memory.import");
-  assert.deepEqual(plain(inline.payload), { ownerKey: "character:operit", strategy: "SKIP", content: '{"version":"2.0"}' });
-  const file = api.parseMemoryCommand(["character", "operit", "import", "UPDATE", "/home/test/backup.json"]);
-  assert.equal(file.kind, "deferred"); assert.equal(typeof file.execute, "function");
-  assert.throws(() => api.parseMemoryCommand(["character", "operit", "import", "REPLACE", "/home/test/backup.json"]), /SKIP \| UPDATE \| CREATE_NEW/);
-});
-
 /** Verifies invalid host command events remain explicit failures in text and structured outputs. */
 test("invalid command events report errors instead of empty successful results", async () => {
   const api = loadModule("src/commands.ts");
@@ -117,8 +97,8 @@ test("invalid command events report errors instead of empty successful results",
   assert.equal(Object.hasOwn(args.json, "items"), false);
 });
 
-/** Verifies four distinct route handlers and exact registered surfaces without launching UI or opening storage. */
-test("one character-and-memory package registers native selection, embedded sidebar, management and attachment routes", () => {
+/** Verifies five distinct route handlers and exact registered surfaces without launching UI or opening storage. Memory routes live in the memory_base package. */
+test("one character package registers native selection, embedded sidebar, management and group execution routes", () => {
   const routes = [], navigation = [], ipc = [];
   const registry = {
     /** Captures the route without constructing a browser host. */
@@ -133,71 +113,57 @@ test("one character-and-memory package registers native selection, embedded side
   const api = loadModule("src/host.ts", { ToolPkg: registry });
   /** Provides only a named management screen callback for registration metadata inspection. */
   const screen = () => { throw new Error("Registration tests do not render production UI"); };
-  /** Supplies a distinct attachment callback so its registration cannot accidentally reuse the management screen. */
-  const attachmentScreen = () => { throw new Error("Registration tests do not render production attachment UI"); };
   /** Supplies the independently embedded sidebar handler instead of reusing the editor. */
   const sidebarScreen = () => { throw new Error("Registration tests do not render the embedded sidebar"); };
-  /** Supplies the compact native selector handler instead of a management or attachment WebView. */
+  /** Supplies the compact native selector handler instead of a management WebView. */
   const selectionScreen = () => { throw new Error("Registration tests do not render the native selector"); };
   /** Supplies a distinct native execution-controls screen for its actual route registration. */
   const groupExecutionScreen = () => { throw new Error("Registration tests do not render group controls"); };
-  const memoryScreen = () => { throw new Error("Registration tests do not render memory UI"); };
   /** Supplies the independent embedded input-menu renderer. */
   const inputMenuScreen = () => { throw new Error("Registration tests do not render input-menu UI"); };
-  const memoryMenuScreen = () => { throw new Error("Registration does not render memory controls"); };
-  const memoryStatusScreen = () => { throw new Error("Registration does not render memory status"); };
-  assert.equal(api.register({ id: "com.operit.character_cards", title: "角色卡", icon: "Badge", order: 150 }, screen, attachmentScreen, sidebarScreen, selectionScreen, groupExecutionScreen, memoryScreen, inputMenuScreen, memoryMenuScreen, memoryStatusScreen), true);
+  assert.equal(api.register({ id: "com.operit.character_cards", title: "角色卡", icon: "Badge", order: 150 }, screen, sidebarScreen, selectionScreen, groupExecutionScreen, inputMenuScreen), true);
   api.registerUiRequestChannel();
   const managementRoute = "toolpkg:com.operit.character_cards:ui:main";
-  const attachmentRoute = "toolpkg:com.operit.character_cards:ui:memory-attachment";
-  assert.equal(routes.length, 9);
+  assert.equal(routes.length, 5);
   assert.deepEqual(plain(routes), [
     { id: "main", route: managementRoute, runtime: "compose_dsl", keepAlive: true, title: { zh: "角色卡", en: "Characters" } },
-    { id: "memory-attachment", route: attachmentRoute, runtime: "compose_dsl", keepAlive: false, title: { zh: "记忆附件", en: "Memory attachment" } },
-    { id: "chat-sidebar", route: "toolpkg:com.operit.character_cards:ui:chat-sidebar", runtime: "compose_dsl", keepAlive: true, title: { zh: "会话侧边栏", en: "Chat sidebar" } },
-    { id: "chat-input-menu", route: "toolpkg:com.operit.character_cards:ui:chat-input-menu", runtime: "compose_dsl", keepAlive: false, title: { zh: "当前角色卡", en: "Current character" } },
-    { id: "selection", route: "toolpkg:com.operit.character_cards:ui:selection", runtime: "compose_dsl", keepAlive: false, title: { zh: "切换角色卡或群组", en: "Switch character or group" } },
-    { id: "group-execution", route: "toolpkg:com.operit.character_cards:ui:group-execution", runtime: "compose_dsl", keepAlive: false, title: { zh: "群组执行", en: "Group execution" } },
-    { id: "memory", route: "toolpkg:com.operit.character_cards:ui:memory", runtime: "compose_dsl", keepAlive: true, title: { zh: "记忆", en: "Memory" } },
-    { id: "chat-input-memory", route: "toolpkg:com.operit.character_cards:ui:chat-input-memory", runtime: "compose_dsl", keepAlive: false, title: { zh: "记忆", en: "Memory" } },
-    { id: "memory-status", route: "toolpkg:com.operit.character_cards:ui:memory-status", runtime: "compose_dsl", keepAlive: false, title: { zh: "记忆状态", en: "Memory status" } },
+    { id: "chat-sidebar", route: "toolpkg:com.operit.character_cards:ui:chat-sidebar", runtime: "compose_dsl", keepAlive: true, title: { zh: "Chat sidebar", en: "Chat sidebar" } },
+    { id: "chat-input-menu", route: "toolpkg:com.operit.character_cards:ui:chat-input-menu", runtime: "compose_dsl", keepAlive: false, title: { zh: "Current character", en: "Current character" } },
+    { id: "selection", route: "toolpkg:com.operit.character_cards:ui:selection", runtime: "compose_dsl", keepAlive: false, title: { zh: "Switch character or group", en: "Switch character or group" } },
+    { id: "group-execution", route: "toolpkg:com.operit.character_cards:ui:group-execution", runtime: "compose_dsl", keepAlive: false, title: { zh: "Group execution", en: "Group execution" } },
   ]);
-  assert.equal(routes[0].screen, screen); assert.equal(routes[1].screen, attachmentScreen);
-  assert.equal(routes[2].screen, sidebarScreen); assert.equal(routes[3].screen, inputMenuScreen); assert.equal(routes[4].screen, selectionScreen); assert.equal(routes[5].screen, groupExecutionScreen); assert.equal(routes[6].screen, memoryScreen);
+  assert.equal(routes[0].screen, screen); assert.equal(routes[1].screen, sidebarScreen);
+  assert.equal(routes[2].screen, inputMenuScreen); assert.equal(routes[3].screen, selectionScreen); assert.equal(routes[4].screen, groupExecutionScreen);
   assert.equal(new Set(routes.map(
     /** Requires five independent real screen callbacks, not aliases of the management page. */
     entry => entry.screen,
-  )).size, 9);
-  assert.equal(navigation.length, 7);
+  )).size, 5);
+  assert.equal(navigation.length, 4);
   assert.deepEqual(plain(navigation.filter(
     /** Requires exactly one directly embedded input-menu registration. */
     entry => entry.surface === "chat_input_menu",
-  )), [{ id: "current-character", route: "toolpkg:com.operit.character_cards:ui:chat-input-menu", surface: "chat_input_menu", title: { zh: "当前角色卡", en: "Current character" }, order: 150, params: {} }]);
+  )), [{ id: "current-character", route: "toolpkg:com.operit.character_cards:ui:chat-input-menu", surface: "chat_input_menu", title: { zh: "Current character", en: "Current character" }, order: 150, params: {} }]);
   assert.deepEqual(plain(navigation.filter(
     /** Validates the single legacy role tab and their exact opaque input on the shared registered sidebar route. */
     entry => entry.surface === "chat_sidebar_tabs",
   )), [
-    { id: "sidebar-characters", route: "toolpkg:com.operit.character_cards:ui:chat-sidebar", surface: "chat_sidebar_tabs", title: { zh: "角色卡", en: "Characters" }, icon: "Badge", order: 150, params: { view: "characters" } },
+    { id: "sidebar-characters", route: "toolpkg:com.operit.character_cards:ui:chat-sidebar", surface: "chat_sidebar_tabs", title: { zh: "Characters", en: "Characters" }, icon: "Badge", order: 150, params: { view: "characters" } },
   ]);
   const sidebar = navigation.filter(
     /** Requires exactly the host's sidebar extension surface. */
     definition => definition.surface === "main_sidebar_plugins",
   );
-  assert.equal(sidebar.length, 2);
+  assert.equal(sidebar.length, 1);
   assert.deepEqual(plain(sidebar[0]), { id: "sidebar", route: managementRoute, surface: "main_sidebar_plugins", title: { zh: "角色卡", en: "Characters" }, icon: "Badge", order: 150 });
-  assert.deepEqual(plain(sidebar[1]), { id: "memory-settings", route: "toolpkg:com.operit.character_cards:ui:memory", surface: "main_sidebar_plugins", title: { zh: "记忆", en: "Memory" }, icon: "Memory", order: 151 });
   const toolbox = navigation.filter(
-    /** Keeps the existing toolbox entry separate from attachment registration. */
+    /** Keeps the existing toolbox entry separate from the management route registration. */
     definition => definition.surface === "toolbox",
   );
   assert.equal(toolbox.length, 1); assert.equal(toolbox[0].route, managementRoute);
-  const attachments = navigation.filter(
-    /** Selects the formal plus-menu registration rather than a public API source. */
+  assert.equal(navigation.some(
+    /** Memory attachment and memory sidebar entries now register in the memory_base package. */
     definition => definition.surface === "chat_attachments",
-  );
-  assert.equal(attachments.length, 1);
-  assert.deepEqual(plain(attachments[0]), { id: "memory-attachment", route: attachmentRoute, surface: "chat_attachments", title: { zh: "记忆附件", en: "Memory attachment" }, icon: "Memory", order: 150, params: { mode: "memory-attachment", ownerKey: null, folderPath: null } });
-  assert.equal(Object.hasOwn(attachments[0], "action"), false);
+  ), false);
   assert.deepEqual(ipc.map(
     /** Requires UI, domain and independent initialization recovery channels exactly once. */
     entry => entry.name,

@@ -1639,4 +1639,6 @@ mod relative_attachment_tests {
         ConversationService::use_relative_attachment_paths(&mut history, "/app/workspaces/project");
         assert_eq!(history[0].content, content);
     }
+
+
 }

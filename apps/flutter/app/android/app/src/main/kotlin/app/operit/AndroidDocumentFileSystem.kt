@@ -107,7 +107,12 @@ class AndroidDocumentFileSystem(
                 val source = node(request.getString("source"))
                 val destination = node(request.getString("destination"))
                 require(!destination.isWithin(source)) { "Archive destination must be outside its source" }
-                ZipOutputStream(destination.output(false)).use { zip -> archive(source, "", zip, 0, HashSet()) }
+                // Default true, matching Operit 1 and the Rust tool: the
+                // source directory itself is the top-level folder in the
+                // archive unless the caller opts out.
+                val includeRootDirectory = request.optBoolean("includeRootDirectory", true)
+                val rootPrefix = if (includeRootDirectory) source.name() else ""
+                ZipOutputStream(destination.output(false)).use { zip -> archive(source, rootPrefix, zip, 0, HashSet()) }
                 JSONObject.NULL
             }
             "unzipFiles" -> {

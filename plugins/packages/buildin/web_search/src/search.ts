@@ -45,8 +45,28 @@ export interface SearchOptions {
   freshness?: Freshness;
   /** "basic" | "advanced" for Tavily; deep Linkup/Exa runs when true. */
   deep?: boolean;
+  /** Tavily search depth: "basic" or "advanced". Overrides deep for Tavily. */
+  searchDepth?: "basic" | "advanced";
+  /** Tavily topic: "general" or "news". */
+  topic?: "general" | "news";
+  /** Tavily: number of past days to include in results. */
+  days?: number;
+  /** Tavily: include a list of images related to the query in the response. */
+  includeImages?: boolean;
   /** Exa/Tavily also return full page text when true. */
   includeRawContent?: boolean;
+  /** Tavily: domain list to specifically include in results. */
+  includeDomains?: string[];
+  /** Tavily: domain list to specifically exclude from results. */
+  excludeDomains?: string[];
+  /** Tavily: include a generated answer in the response. */
+  includeAnswer?: boolean;
+  /** Zhipu search engine: search_std, search_pro, search_pro_sogou, search_pro_quark. */
+  engine?: string;
+  /** Zhipu content size: medium or high. */
+  contentSize?: "medium" | "high";
+  /** Zhipu per-call API key override. Settings and env keys are used when this is not set. */
+  apiKey?: string;
 }
 
 export interface HttpRequest {
@@ -260,17 +280,28 @@ async function fetchKeyed(runtime: SearchRuntime, request: HttpRequest, timeoutM
   return response;
 }
 
-type KeyedFetcher = (ctx: SearchContext, options: SearchOptions, key: string) => Promise<WebSearchResult[]>;
+/** What one keyed fetcher returns: results, plus a generated answer when the provider supplies one (Tavily include_answer). */
+export interface KeyedFetchOutcome {
+  results: WebSearchResult[];
+  answer?: string;
+}
+
+type KeyedFetcher = (ctx: SearchContext, options: SearchOptions, key: string) => Promise<KeyedFetchOutcome>;
 
 const KEYED_FETCHERS: Record<string, KeyedFetcher> = {
   async tavily(ctx, options, key) {
     const body: Record<string, any> = {
       query: options.query,
-      search_depth: options.deep ? "advanced" : "basic",
+      search_depth: options.searchDepth ?? (options.deep ? "advanced" : "basic"),
+      topic: options.topic === "news" ? "news" : "general",
       max_results: Math.min(Math.max(options.maxResults ?? ctx.config.maxResults, 1), 20),
-      include_answer: false,
+      include_answer: options.includeAnswer ?? false,
+      include_images: options.includeImages ?? false,
       include_raw_content: options.includeRawContent ?? ctx.config.includeRawContent,
     };
+    if (options.days !== undefined && Number.isFinite(options.days) && options.days > 0) body.days = Math.floor(options.days);
+    if (options.includeDomains && options.includeDomains.length > 0) body.include_domains = options.includeDomains;
+    if (options.excludeDomains && options.excludeDomains.length > 0) body.exclude_domains = options.excludeDomains;
     // Harness tavilyTimeRange: freshness maps to a time_range, not a date filter.
     const freshness = options.freshness ?? ctx.config.freshness;
     if (freshness === "day") body.time_range = "day";
@@ -284,7 +315,8 @@ const KEYED_FETCHERS: Record<string, KeyedFetcher> = {
     }, ctx.config.timeoutMs, "Tavily");
     const data = parseJsonObject(response.body);
     const list = Array.isArray(data?.results) ? data.results : [];
-    return list.map((o: any) => resultFromFields(o, "title", "url", ["content"], "published_date")).filter((r): r is WebSearchResult => r !== null);
+    const answer = typeof data?.answer === "string" && data.answer.trim() ? data.answer.trim() : undefined;
+    return { results: list.map((o: any) => resultFromFields(o, "title", "url", ["content"], "published_date")).filter((r): r is WebSearchResult => r !== null), answer };
   },
 
   async brave_api(ctx, options, key) {
@@ -304,7 +336,7 @@ const KEYED_FETCHERS: Record<string, KeyedFetcher> = {
     const data = parseJsonObject(response.body);
     const web = data?.web;
     const list = Array.isArray(web?.results) ? web.results : Array.isArray(data?.results) ? data.results : [];
-    return list.map((o: any) => resultFromFields(o, "title", "url", ["description"], "age")).filter((r): r is WebSearchResult => r !== null);
+    return { results: list.map((o: any) => resultFromFields(o, "title", "url", ["description"], "age")).filter((r): r is WebSearchResult => r !== null) };
   },
 
   async serper(ctx, options, key) {
@@ -320,7 +352,7 @@ const KEYED_FETCHERS: Record<string, KeyedFetcher> = {
     }, ctx.config.timeoutMs, "Serper");
     const data = parseJsonObject(response.body);
     const list = Array.isArray(data?.organic) ? data.organic : [];
-    return list.map((o: any) => resultFromFields(o, "title", "link", ["snippet"], "date")).filter((r): r is WebSearchResult => r !== null);
+    return { results: list.map((o: any) => resultFromFields(o, "title", "link", ["snippet"], "date")).filter((r): r is WebSearchResult => r !== null) };
   },
 
   async serpapi(ctx, options, key) {
@@ -332,7 +364,7 @@ const KEYED_FETCHERS: Record<string, KeyedFetcher> = {
     }, ctx.config.timeoutMs, "SerpApi");
     const data = parseJsonObject(response.body);
     const list = Array.isArray(data?.organic_results) ? data.organic_results : [];
-    return list.map((o: any) => resultFromFields(o, "title", "link", ["snippet"], "date")).filter((r): r is WebSearchResult => r !== null);
+    return { results: list.map((o: any) => resultFromFields(o, "title", "link", ["snippet"], "date")).filter((r): r is WebSearchResult => r !== null) };
   },
 
   async linkup(ctx, options, key) {
@@ -351,8 +383,10 @@ const KEYED_FETCHERS: Record<string, KeyedFetcher> = {
     }, ctx.config.timeoutMs, "Linkup");
     const data = parseJsonObject(response.body);
     const list = Array.isArray(data?.results) ? data.results : [];
-    return list.filter((o: any) => String(o?.type ?? "").toLowerCase() !== "image")
-      .map((o: any) => resultFromFields(o, "name", "url", ["content"], "publishedAt")).filter((r): r is WebSearchResult => r !== null);
+    return {
+      results: list.filter((o: any) => String(o?.type ?? "").toLowerCase() !== "image")
+        .map((o: any) => resultFromFields(o, "name", "url", ["content"], "publishedAt")).filter((r): r is WebSearchResult => r !== null),
+    };
   },
 
   async exa(ctx, options, key) {
@@ -373,16 +407,18 @@ const KEYED_FETCHERS: Record<string, KeyedFetcher> = {
     }, ctx.config.timeoutMs, "Exa");
     const data = parseJsonObject(response.body);
     const list = Array.isArray(data?.results) ? data.results : [];
-    return list.map((o: any): WebSearchResult | null => {
-      const url = pickText(o, "url");
-      if (!url) return null;
-      const highlights = Array.isArray(o.highlights) ? o.highlights.filter((h: any) => typeof h === "string").join(" ") : "";
-      const snippet = highlights || pickText(o, "summary", "text") || "";
-      const result: WebSearchResult = { title: pickText(o, "title") ?? url, url, snippet: shortSnippet(snippet) };
-      const date = pickText(o, "publishedDate");
-      if (date) result.date = date.slice(0, 10);
-      return result;
-    }).filter((r): r is WebSearchResult => r !== null);
+    return {
+      results: list.map((o: any): WebSearchResult | null => {
+        const url = pickText(o, "url");
+        if (!url) return null;
+        const highlights = Array.isArray(o.highlights) ? o.highlights.filter((h: any) => typeof h === "string").join(" ") : "";
+        const snippet = highlights || pickText(o, "summary", "text") || "";
+        const result: WebSearchResult = { title: pickText(o, "title") ?? url, url, snippet: shortSnippet(snippet) };
+        const date = pickText(o, "publishedDate");
+        if (date) result.date = date.slice(0, 10);
+        return result;
+      }).filter((r): r is WebSearchResult => r !== null),
+    };
   },
 
   async jina(ctx, options, key) {
@@ -398,7 +434,7 @@ const KEYED_FETCHERS: Record<string, KeyedFetcher> = {
     const code = typeof data?.code === "number" ? data.code : null;
     if (code !== null && code >= 400) throw new Error(`Jina Search answered ${code}`);
     const list = Array.isArray(data?.data) ? data.data : [];
-    return list.map((o: any) => resultFromFields(o, "title", "url", ["description", "content"], "date")).filter((r): r is WebSearchResult => r !== null);
+    return { results: list.map((o: any) => resultFromFields(o, "title", "url", ["description", "content"], "date")).filter((r): r is WebSearchResult => r !== null) };
   },
 
   async langsearch(ctx, options, key) {
@@ -417,7 +453,7 @@ const KEYED_FETCHERS: Record<string, KeyedFetcher> = {
     const code = typeof data?.code === "number" ? data.code : null;
     if (code !== null && code >= 400) throw new Error(`LangSearch answered ${code}`);
     const list = Array.isArray(data?.data?.webPages?.value) ? data.data.webPages.value : [];
-    return list.map((o: any) => resultFromFields(o, "name", "url", ["snippet", "summary"], "datePublished")).filter((r): r is WebSearchResult => r !== null);
+    return { results: list.map((o: any) => resultFromFields(o, "name", "url", ["snippet", "summary"], "datePublished")).filter((r): r is WebSearchResult => r !== null) };
   },
 
   async firecrawl(ctx, options, key) {
@@ -437,16 +473,21 @@ const KEYED_FETCHERS: Record<string, KeyedFetcher> = {
     const data = parseJsonObject(response.body);
     const nested = data?.data;
     const list = Array.isArray(nested?.web) ? nested.web : Array.isArray(nested) ? nested : [];
-    return list.map((o: any) => resultFromFields(o, "title", "url", ["description", "snippet"])).filter((r): r is WebSearchResult => r !== null);
+    return { results: list.map((o: any) => resultFromFields(o, "title", "url", ["description", "snippet"])).filter((r): r is WebSearchResult => r !== null) };
   },
 
   async zhipu(ctx, options, key) {
+    // Operit 1 zhipu_search defaults: engine search_std, content_size medium.
+    const engine = ["search_std", "search_pro", "search_pro_sogou", "search_pro_quark"].includes(options.engine ?? "")
+      ? options.engine as string
+      : "search_std";
+    const contentSize = options.contentSize === "high" ? "high" : "medium";
     const body: Record<string, any> = {
       search_query: options.query,
-      search_engine: "search_pro",
+      search_engine: engine,
       search_intent: true,
       count: Math.min(Math.max(options.maxResults ?? ctx.config.maxResults, 1), 50),
-      content_size: "medium",
+      content_size: contentSize,
     };
     const freshness = options.freshness ?? ctx.config.freshness;
     if (freshness === "day") body.search_recency_filter = "oneDay";
@@ -460,7 +501,7 @@ const KEYED_FETCHERS: Record<string, KeyedFetcher> = {
     }, ctx.config.timeoutMs, "Zhipu Search");
     const data = parseJsonObject(response.body);
     const list = Array.isArray(data?.search_result) ? data.search_result : [];
-    return list.map((o: any) => resultFromFields(o, "title", "link", ["content"], "publish_date")).filter((r): r is WebSearchResult => r !== null);
+    return { results: list.map((o: any) => resultFromFields(o, "title", "link", ["content"], "publish_date")).filter((r): r is WebSearchResult => r !== null) };
   },
 
   async marginalia(ctx, options, key) {
@@ -471,7 +512,7 @@ const KEYED_FETCHERS: Record<string, KeyedFetcher> = {
     }, ctx.config.timeoutMs, "Marginalia");
     const data = parseJsonObject(response.body);
     const list = Array.isArray(data?.results) ? data.results : [];
-    return list.map((o: any) => resultFromFields(o, "title", "url", ["description"])).filter((r): r is WebSearchResult => r !== null);
+    return { results: list.map((o: any) => resultFromFields(o, "title", "url", ["description"])).filter((r): r is WebSearchResult => r !== null) };
   },
 };
 
@@ -603,7 +644,7 @@ export function buildSearchChain(config: WebSearchConfig, getEnv: (name: string)
   return [...configuredKeyedProviders(config, getEnv), ...fallback];
 }
 
-interface CacheEntry { at: number; results: WebSearchResult[]; via: string[]; }
+interface CacheEntry { at: number; results: WebSearchResult[]; via: string[]; answer?: string; }
 const SEARCH_CACHE = new Map<string, CacheEntry>();
 const MAX_CACHE_ENTRIES = 64;
 
@@ -616,17 +657,18 @@ function cacheKey(options: SearchOptions, chain: string[], config: WebSearchConf
   // Before this fix it was only query/count/freshness/chain, so changing
   // safe search, region, language, or include-page-text returned the old
   // cached results and looked like the setting had not saved.
-  return JSON.stringify({ q: options.query.trim().toLowerCase(), n: options.maxResults, f: options.freshness ?? "", chain, s: config.safeSearch, r: config.region, l: config.language, raw: config.includeRawContent });
+  return JSON.stringify({ q: options.query.trim().toLowerCase(), n: options.maxResults, f: options.freshness ?? "", chain, s: config.safeSearch, r: config.region, l: config.language, raw: config.includeRawContent, deep: options.deep ?? false, sd: options.searchDepth ?? "", t: options.topic ?? "", days: options.days ?? 0, img: options.includeImages ?? false, idom: options.includeDomains ?? [], xdom: options.excludeDomains ?? [], ans: options.includeAnswer ?? false, eng: options.engine ?? "", cs: options.contentSize ?? "" });
 }
 
-/** Harness WebSearchText format: numbered title, URL, optional [date] snippet. */
-export function renderSearchResults(query: string, results: WebSearchResult[], via: string[]): string {
+/** Harness WebSearchText format: numbered title, URL, optional [date] snippet. A Tavily answer, when present, is rendered first, like Operit 1 tavily formatSearchResults. */
+export function renderSearchResults(query: string, results: WebSearchResult[], via: string[], answer?: string): string {
   if (results.length === 0) return `No web search results found for "${query}". Try rephrasing the query.`;
   const lines = results.map((r, i) => {
     const date = r.date ? `[${r.date}] ` : "";
     return `${i + 1}. ${r.title}\n   ${r.url}\n   ${date}${r.snippet}`;
   });
-  return `Search results for "${query}" (via ${via.join("+") || "web search"}):\n${lines.join("\n")}`;
+  const body = `Search results for "${query}" (via ${via.join("+") || "web search"}):\n${lines.join("\n")}`;
+  return answer ? `Answer: ${answer}\n${body}` : body;
 }
 
 export function parseRenderedSearchResults(text: string): WebSearchResult[] {
@@ -649,21 +691,26 @@ export interface SearchOutcome {
   via: string[];
   errors: Record<string, string>;
   cached: boolean;
+  /** Generated answer from a provider that supplies one (Tavily include_answer). */
+  answer?: string;
 }
 
-async function runOneEngine(ctx: SearchContext, engine: string, options: SearchOptions): Promise<WebSearchResult[]> {
+async function runOneEngine(ctx: SearchContext, engine: string, options: SearchOptions): Promise<{ results: WebSearchResult[]; answer?: string }> {
   const info = providerInfo(engine);
   if (!info) throw new Error(`Unknown search provider: ${engine}`);
   if (info.kind === "keyed") {
     const fetcher = KEYED_FETCHERS[engine];
     if (!fetcher) throw new Error(`${info.label} has no fetcher yet`);
-    const key = resolveApiKey(ctx.config, engine, ctx.getEnv);
+    // A per-call api_key (Zhipu, Operit 1 zhipu_search) overrides the stored and env key for this call.
+    const key = engine === "zhipu" && options.apiKey && options.apiKey.trim()
+      ? options.apiKey.trim()
+      : resolveApiKey(ctx.config, engine, ctx.getEnv);
     if (!key) throw new Error(`${info.label} has no API key configured. Add one in Web Search settings.`);
-    const results = await fetcher(ctx, options, key);
-    return results.map((r) => ({ ...r, source: engine }));
+    const outcome = await fetcher(ctx, options, key);
+    return { results: outcome.results.map((r) => ({ ...r, source: engine })), answer: outcome.answer };
   }
   const results = await fetchKeylessEngine(ctx, engine, options);
-  return results.map((r) => ({ ...r, source: engine }));
+  return { results: results.map((r) => ({ ...r, source: engine })) };
 }
 
 export async function searchWeb(options: SearchOptions, ctx: SearchContext): Promise<SearchOutcome> {
@@ -675,17 +722,20 @@ export async function searchWeb(options: SearchOptions, ctx: SearchContext): Pro
   if (ctx.config.cacheEnabled) {
     const hit = SEARCH_CACHE.get(key);
     if (hit && ctx.runtime.now() - hit.at < ctx.config.cacheTtlMs) {
-      return { results: hit.results.slice(0, maxResults), via: hit.via, errors: {}, cached: true };
+      return { results: hit.results.slice(0, maxResults), via: hit.via, errors: {}, cached: true, answer: hit.answer };
     }
   }
   const collected: WebSearchResult[] = [];
   const seen = new Set<string>();
   const used: string[] = [];
   const errors: Record<string, string> = {};
+  let answer: string | undefined;
   for (const engine of chain) {
     if (collected.length >= maxResults) break;
     try {
-      const results = await runOneEngine(ctx, engine, { ...options, maxResults: maxResults - collected.length });
+      const outcome = await runOneEngine(ctx, engine, { ...options, maxResults: maxResults - collected.length });
+      const results = outcome.results;
+      if (!answer && outcome.answer) answer = outcome.answer;
       if (results.length === 0) { errors[engine] = "returned no results"; continue; }
       used.push(engine);
       for (const result of results) {
@@ -699,9 +749,9 @@ export async function searchWeb(options: SearchOptions, ctx: SearchContext): Pro
       errors[engine] = error instanceof Error ? error.message : String(error);
     }
   }
-  const outcome: SearchOutcome = { results: collected.slice(0, maxResults), via: used, errors, cached: false };
+  const outcome: SearchOutcome = { results: collected.slice(0, maxResults), via: used, errors, cached: false, answer };
   if (ctx.config.cacheEnabled && collected.length > 0) {
-    SEARCH_CACHE.set(key, { at: ctx.runtime.now(), results: outcome.results, via: used });
+    SEARCH_CACHE.set(key, { at: ctx.runtime.now(), results: outcome.results, via: used, answer });
     while (SEARCH_CACHE.size > MAX_CACHE_ENTRIES) {
       const first = SEARCH_CACHE.keys().next().value;
       if (first === undefined) break;
@@ -791,7 +841,7 @@ export async function renderWebSearch(options: SearchOptions, ctx: SearchContext
     const details = Object.entries(outcome.errors).map(([engine, message]) => `${engine}: ${message}`).join("; ");
     return `Web search found no results for "${query}". Tried: ${tried}. ${details ? `Details: ${details}. ` : ""}If every engine failed, check the connection, or add a search API key in Web Search settings (Tavily, Brave, Serper) and try again.`;
   }
-  return renderSearchResults(query, outcome.results, outcome.via);
+  return renderSearchResults(query, outcome.results, outcome.via, outcome.answer);
 }
 
 /**
@@ -823,7 +873,7 @@ export async function deepSearch(params: { query: string; subQueries?: string[];
       collected.push(result);
       mine.push(result);
     }
-    if (mine.length > 0) sections.push(renderSearchResults(queries[index], mine, outcome.via));
+    if (mine.length > 0) sections.push(renderSearchResults(queries[index], mine, outcome.via, outcome.answer));
   });
   if (collected.length === 0) return `Deep search found no results for "${params.query}". Try rephrasing, or add a search API key in Web Search settings.`;
   return `Deep search results for "${params.query}" (via ${[...used].join("+") || "web search"}):\n\n${sections.join("\n\n")}`;

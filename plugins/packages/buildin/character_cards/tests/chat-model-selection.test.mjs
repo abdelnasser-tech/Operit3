@@ -2,10 +2,30 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { selectorEnvironment } from "./selector-environment.mjs";
 import { plain } from "./runtime.mjs";
+/** Installs an explicit in-test Memory Base: the global library, per-owner USER.md text and live global preferences. */
+function installMemoryBase(disk) {
+  const stores = [{ id: "global", name: "Memory", createdAt: 0, updatedAt: 0 }];
+  const users = new Map([["shared:global", ""]]);
+  const preferences = { userDescriptionEnabled: true, autoUpdateEnabled: true };
+  let created = 0;
+  disk.setDependencyHandler("com.operit.memory_base", (operation, payload) => {
+    switch (operation) {
+      case "snapshot": return { memoryOwnerKeys: stores.map(store => "shared:" + store.id), stores: stores.map(store => ({ ...store })), memoryPreferences: { ...preferences }, memoryRecall: { enabled: true, limit: 3, allowRepeated: false } };
+      case "memory.shared.list": return stores.map(store => ({ ...store }));
+      case "memory.shared.create": { const store = { id: "store-" + (++created), name: payload.name, createdAt: 0, updatedAt: 0 }; stores.push(store); users.set("shared:" + store.id, ""); return { ...store }; }
+      case "memory.user.read": return { ownerKey: payload.ownerKey, content: users.get(payload.ownerKey) ?? "" };
+      case "memory.user.write": users.set(payload.ownerKey, payload.content); return { ownerKey: payload.ownerKey, contentLength: payload.content.length, updated: true };
+      case "memory.user.path": return { ownerKey: payload.ownerKey, path: "memory/" + encodeURIComponent(payload.ownerKey) + "/USER.md" };
+      default: throw new Error("Test Memory Base has no handler for " + operation);
+    }
+  });
+  return { stores, users, preferences };
+}
+
 
 /** Compares real registered presentation and execution APIs after durable role binding changes. */
 test("composer model selection matches execution for fixed, global, model-only and grouped conversations", async t => {
-  const runtime = await selectorEnvironment(t);
+  const runtime = await selectorEnvironment(t); installMemoryBase(runtime.disk);
   const { models } = await runtime.tools.Models.listSummaries();
   const { configs } = await runtime.tools.Tts.listConfigs();
   models.push({ ...models[0], providerId: "fixed-provider", providerName: "Fixed provider", modelId: "fixed-model" });
@@ -45,7 +65,7 @@ test("composer model selection matches execution for fixed, global, model-only a
 
 /** Presentation reads only the demanded role records and never requires speech, memory or tool catalogs. */
 test("registered model presentation avoids execution catalogs and shares ordinary model mode for unassociated chats", async t => {
-  const runtime = await selectorEnvironment(t);
+  const runtime = await selectorEnvironment(t); installMemoryBase(runtime.disk);
   const { models } = await runtime.tools.Models.listSummaries();
   const global = { providerId: models[0].providerId, modelId: models[0].modelId };
   await runtime.seedBinding("selector-chat", { version: 1, selection: "card:default" });
@@ -57,7 +77,7 @@ test("registered model presentation avoids execution catalogs and shares ordinar
   assert.equal(selection.participants.length, 1);
 
   assert.deepEqual(plain(await runtime.api("chat.model.selection", { chatId: "unbound-chat", defaultModelBinding: global })), {
-    participants: [{ id: "model:chat", name: "仅使用模型", binding: global, followsGlobal: true }],
+    participants: [{ id: "model:chat", name: "Model only", binding: global, followsGlobal: true }],
   });
   await runtime.seedBinding("selector-chat", { version: 999, selection: "card:default" });
   await assert.rejects(runtime.api("chat.model.selection", { chatId: "selector-chat", defaultModelBinding: global }), /version/);
@@ -65,7 +85,7 @@ test("registered model presentation avoids execution catalogs and shares ordinar
 
 /** Exercises real send admission, execution, presentation and branching for missing role associations. */
 test("unbound and unavailable role bindings behave as model-only without rewriting history", async t => {
-  const runtime = await selectorEnvironment(t), global = (await runtime.tools.Models.listSummaries()).models[0];
+  const runtime = await selectorEnvironment(t); installMemoryBase(runtime.disk); const global = (await runtime.tools.Models.listSummaries()).models[0];
   const defaults = { providerId: global.providerId, modelId: global.modelId }, tts = (await runtime.tools.Tts.listConfigs()).configs[0].id;
   const empty = await runtime.api("group.create", { values: { name: "Empty association", members: [] } });
   for (const selection of [null, "card:missing", "group:missing", "group:" + empty.id]) {

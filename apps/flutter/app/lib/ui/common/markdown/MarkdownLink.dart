@@ -3,10 +3,10 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/logging/ClientLogger.dart';
 import '../../../core/proxy/generated/CoreProxyClients.g.dart';
+import '../../features/browser/BrowserNavigation.dart';
 import '../../features/packages/screens/ComposeDslImageSource.dart';
 
 /// Supplies the workspace preview opener to Markdown rendered in either pane.
@@ -61,7 +61,10 @@ String? markdownFileLinkPath(String source) {
   return null;
 }
 
-/// Opens a Markdown link. A caller-supplied handler replaces the external opener.
+/// Opens a Markdown link. A caller-supplied handler replaces the internal
+/// browser opener. Without one, http and https links open in the internal
+/// browser; opening the page in an external application stays available
+/// from the browser menu.
 void activateMarkdownLink(String url, void Function(String url)? onLinkClick) {
   final destination = url.trim();
   if (destination.isEmpty) {
@@ -75,23 +78,7 @@ void activateMarkdownLink(String url, void Function(String url)? onLinkClick) {
   if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
     return;
   }
-  unawaited(_launchMarkdownLink(uri));
-}
-
-Future<void> _launchMarkdownLink(Uri uri) async {
-  try {
-    final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
-    if (!launched) {
-      ClientLogger.w('Cannot open link: $uri', tag: 'MarkdownLink');
-    }
-  } catch (error, stackTrace) {
-    ClientLogger.w(
-      'Cannot open link: $uri',
-      tag: 'MarkdownLink',
-      error: error,
-      stackTrace: stackTrace,
-    );
-  }
+  openBrowser(url: destination);
 }
 
 /// Uses the same file service for downloaded outputs as the chat's renderer.

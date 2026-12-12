@@ -127,7 +127,7 @@ export function nativeUi(ctx: ComposeDslContext, enabled = true) {
     if (compact) return ctx.UI.MenuAnchor({ key, tooltip: label, items: options.map(() => ({ enabled })), anchor: ctx.UI.Row({ height: 32, paddingHorizontal: 10, spacing: 8, verticalAlignment: "center", modifier: ctx.Modifier.border(1, colors.outlineVariant, { cornerRadius: 8 }) }, [ctx.UI.Icon({ name: "FolderOutlined", size: 16 }), ctx.UI.Text({ text: options.find(option => option.id === selected)!.label, fontSize: 13 }), ctx.UI.Icon({ name: "KeyboardArrowDown", size: 16 })]), onSelect: index => { if (enabled && options[index] !== undefined) return change(options[index].id); } }, options.map(option => ctx.UI.Text({ text: option.label, fontSize: 13 })) );
     return ctx.UI.Box({ key: key + "-box", fillMaxWidth: true, paddingTop: 8, paddingBottom: 8 }, ctx.UI.DropdownMenu({ key, label, text: options.find(option => option.id === selected)?.label ?? selected, enabled, fillMaxWidth: true, onClick: index => { if (enabled && options[index] !== undefined) return change(options[index].id); } }, options.map(option => ctx.UI.Text({ text: option.label, paddingVertical: 8 }))));
   }
-  /** Preserves the memory editor's 0.01 precision score slider. */
+  /** Preserves a 0.01 precision score slider. */
   function score(key: string, label: string, value: string, change: (value: string) => void): ComposeNode {
     return ctx.UI.Column({ fillMaxWidth: true, spacing: 4 }, [text(label + " " + Number(value).toFixed(2)), ctx.UI.Slider({ key, fillMaxWidth: true, enabled, min: 0, max: 1, divisions: 100, value: Number(value), label: Number(value).toFixed(2), onValueChange: number => change(number.toFixed(2)) })]);
   }

@@ -156,6 +156,75 @@ void main() {
     });
   });
 
+  group('droppedModelParameterApiNames', () {
+    test('DeepSeek drops top_k and repetition_penalty, keeps the rest', () {
+      expect(
+        droppedModelParameterApiNames('DEEPSEEK'),
+        {'top_k', 'repetition_penalty'},
+      );
+      expect(
+        droppedModelParameterApiNames('deepseek'),
+        {'top_k', 'repetition_penalty'},
+      );
+    });
+
+    test('OpenAI drops top_k and repetition_penalty, keeps penalties', () {
+      expect(
+        droppedModelParameterApiNames('OPENAI'),
+        {'top_k', 'repetition_penalty'},
+      );
+      expect(
+        droppedModelParameterApiNames('XAI'),
+        {'top_k', 'repetition_penalty'},
+      );
+    });
+
+    test('Claude drops penalties and seed, keeps top_k and stop', () {
+      expect(
+        droppedModelParameterApiNames('ANTHROPIC'),
+        {
+          'frequency_penalty',
+          'presence_penalty',
+          'repetition_penalty',
+          'seed',
+        },
+      );
+      expect(
+        droppedModelParameterApiNames('ANTHROPIC_GENERIC'),
+        {
+          'frequency_penalty',
+          'presence_penalty',
+          'repetition_penalty',
+          'seed',
+        },
+      );
+    });
+
+    test('Gemini drops penalties, keeps top_k, stop and seed', () {
+      expect(
+        droppedModelParameterApiNames('GOOGLE'),
+        {'frequency_penalty', 'presence_penalty', 'repetition_penalty'},
+      );
+      expect(
+        droppedModelParameterApiNames('GEMINI_GENERIC'),
+        {'frequency_penalty', 'presence_penalty', 'repetition_penalty'},
+      );
+    });
+
+    test('OpenRouter and Nous Portal drop nothing', () {
+      expect(droppedModelParameterApiNames('OPENROUTER'), isEmpty);
+      expect(droppedModelParameterApiNames('NOUS_PORTAL'), isEmpty);
+    });
+
+    test('unknown, empty and null providers warn about nothing', () {
+      expect(droppedModelParameterApiNames('OPENCODE'), isEmpty);
+      expect(droppedModelParameterApiNames('LOCAL_GATEWAY'), isEmpty);
+      expect(droppedModelParameterApiNames('SOMETHING_NEW'), isEmpty);
+      expect(droppedModelParameterApiNames(''), isEmpty);
+      expect(droppedModelParameterApiNames(null), isEmpty);
+    });
+  });
+
   group('parseCustomParametersJson', () {
     test('parses a valid list and infers types', () {
       var error = '';
@@ -347,6 +416,139 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('typing a float value the slider cannot reach saves it', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 1600);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      List<ModelParameterData>? changed;
+      await tester.pumpWidget(
+        _themed(
+          ModelParametersEditor(
+            parameters: ModelParameterData.mergeWithDefaults([
+              _stored('presence_penalty', 0.0),
+            ]),
+            onChanged: (updated) => changed = updated,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final row = find.byKey(
+        const ValueKey<String>('model-parameter-presence_penalty'),
+      );
+      final field = find.descendant(of: row, matching: find.byType(TextField));
+      // 0.15 sits between the slider steps of 0.1, so only typing reaches it.
+      await tester.enterText(field, '0.15');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(changed, isNotNull);
+      expect(
+        changed!
+            .firstWhere((parameter) => parameter.id == 'presence_penalty')
+            .currentValue,
+        0.15,
+      );
+      final slider = find.descendant(of: row, matching: find.byType(Slider));
+      expect(tester.widget<Slider>(slider).value, 0.15);
+      // 1.25 is likewise unreachable from the 0.1-step slider.
+      await tester.enterText(field, '1.25');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(
+        changed!
+            .firstWhere((parameter) => parameter.id == 'presence_penalty')
+            .currentValue,
+        1.25,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('an invalid float is rejected without saving', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 1600);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      var calls = 0;
+      await tester.pumpWidget(
+        _themed(
+          ModelParametersEditor(
+            parameters: ModelParameterData.mergeWithDefaults([
+              _stored('temperature', 1.0),
+            ]),
+            onChanged: (_) => calls++,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final context = tester.element(find.byType(ModelParametersEditor));
+      final l10n = AppLocalizations.of(context)!;
+      final row = find.byKey(const ValueKey<String>('model-parameter-temperature'));
+      final field = find.descendant(of: row, matching: find.byType(TextField));
+      await tester.enterText(field, 'abc');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(calls, 0);
+      expect(
+        find.text(l10n.settingsModelParametersInvalidNumber),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a whole-number decimal is accepted for max tokens', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 1600);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      List<ModelParameterData>? changed;
+      var calls = 0;
+      await tester.pumpWidget(
+        _themed(
+          ModelParametersEditor(
+            parameters: ModelParameterData.mergeWithDefaults([
+              _stored('max_tokens', 1024),
+              _stored('stop', <Object?>[]),
+            ]),
+            onChanged: (updated) {
+              calls++;
+              changed = updated;
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final context = tester.element(find.byType(ModelParametersEditor));
+      final l10n = AppLocalizations.of(context)!;
+      final row = find.byKey(const ValueKey<String>('model-parameter-max_tokens'));
+      final field = find.descendant(of: row, matching: find.byType(TextField));
+      await tester.enterText(field, '4096.0');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(calls, 1);
+      expect(
+        changed!
+            .firstWhere((parameter) => parameter.id == 'max_tokens')
+            .currentValue,
+        4096,
+      );
+      // A real fraction is still not a whole number of tokens.
+      await tester.enterText(field, '4096.5');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(calls, 1);
+      expect(
+        find.text(l10n.settingsModelParametersInvalidNumber),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('an invalid number is rejected without saving', (
       tester,
     ) async {
@@ -470,6 +672,177 @@ void main() {
       await tester.tap(find.text(l10n.settingsModelParametersReset));
       await tester.pumpAndSettle();
       expect(resets, 1);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('warns when DeepSeek drops an enabled top_k', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 1600);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      await tester.pumpWidget(
+        _themed(
+          ModelParametersEditor(
+            parameters: ModelParameterData.mergeWithDefaults([
+              _stored('top_k', 40),
+            ]),
+            onChanged: (_) {},
+            providerTypeId: 'DEEPSEEK',
+            providerName: 'DeepSeek',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final context = tester.element(find.byType(ModelParametersEditor));
+      final l10n = AppLocalizations.of(context)!;
+      expect(
+        find.text(
+          l10n.settingsModelParameterDroppedByProvider('DeepSeek'),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('warns when Claude drops an enabled frequency penalty', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 1600);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      await tester.pumpWidget(
+        _themed(
+          ModelParametersEditor(
+            parameters: ModelParameterData.mergeWithDefaults([
+              _stored('frequency_penalty', 0.5),
+            ]),
+            onChanged: (_) {},
+            providerTypeId: 'ANTHROPIC',
+            providerName: 'Claude',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final context = tester.element(find.byType(ModelParametersEditor));
+      final l10n = AppLocalizations.of(context)!;
+      expect(
+        find.text(
+          l10n.settingsModelParameterDroppedByProvider('Claude'),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('does not warn for a kept parameter on DeepSeek', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 1600);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      await tester.pumpWidget(
+        _themed(
+          ModelParametersEditor(
+            parameters: ModelParameterData.mergeWithDefaults([
+              _stored('temperature', 0.7),
+            ]),
+            onChanged: (_) {},
+            providerTypeId: 'DEEPSEEK',
+            providerName: 'DeepSeek',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final context = tester.element(find.byType(ModelParametersEditor));
+      final l10n = AppLocalizations.of(context)!;
+      expect(
+        find.text(
+          l10n.settingsModelParameterDroppedByProvider('DeepSeek'),
+        ),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('does not warn for a disabled dropped parameter', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 1600);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      await tester.pumpWidget(
+        _themed(
+          ModelParametersEditor(
+            parameters: ModelParameterData.mergeWithDefaults([
+              _stored('top_k', 40, enabled: false),
+            ]),
+            onChanged: (_) {},
+            providerTypeId: 'DEEPSEEK',
+            providerName: 'DeepSeek',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final context = tester.element(find.byType(ModelParametersEditor));
+      final l10n = AppLocalizations.of(context)!;
+      expect(
+        find.text(
+          l10n.settingsModelParameterDroppedByProvider('DeepSeek'),
+        ),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('does not warn when OpenRouter keeps top_k', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 1600);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      await tester.pumpWidget(
+        _themed(
+          ModelParametersEditor(
+            parameters: ModelParameterData.mergeWithDefaults([
+              _stored('top_k', 40),
+            ]),
+            onChanged: (_) {},
+            providerTypeId: 'OPENROUTER',
+            providerName: 'OpenRouter',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final context = tester.element(find.byType(ModelParametersEditor));
+      final l10n = AppLocalizations.of(context)!;
+      expect(
+        find.text(
+          l10n.settingsModelParameterDroppedByProvider('OpenRouter'),
+        ),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('does not warn when the provider is unknown', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 1600);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      await tester.pumpWidget(
+        _themed(
+          ModelParametersEditor(
+            parameters: ModelParameterData.mergeWithDefaults([
+              _stored('top_k', 40),
+            ]),
+            onChanged: (_) {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.warning_rounded), findsNothing);
       expect(tester.takeException(), isNull);
     });
   });

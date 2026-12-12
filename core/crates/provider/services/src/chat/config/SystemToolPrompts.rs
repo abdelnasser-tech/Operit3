@@ -6,6 +6,7 @@ use operit_tools::PackageExecution::{PACKAGE_WAIT_MAX_MS, PACKAGE_WAIT_MS};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::chat::config::SystemPromptConfig::SafBookmark;
 use crate::chat::config::SystemToolPromptsInternal::SystemToolPromptsInternal;
 use crate::chat::hooks::PromptHookRegistry::{PromptHookContext, PromptHookRegistry};
 
@@ -124,6 +125,76 @@ impl Display for SystemToolPromptCategory {
     }
 }
 
+
+/// Builds the attached-repository section Operit 1 appends to `read_file`,
+/// listing each repository as `repo:<name>` with its VFS path so the model
+/// can use it through the extended file tools (`environment="repo:<name>"`)
+/// or address the mount directly with the native file tools. Empty when
+/// no repository is attached.
+fn build_saf_bookmarks_section_en(saf_bookmarks: &[SafBookmark]) -> String {
+    let mut bookmarks: Vec<&SafBookmark> = saf_bookmarks
+        .iter()
+        .filter(|bookmark| !bookmark.name.trim().is_empty())
+        .collect();
+    bookmarks.sort_by(|left, right| left.name.cmp(&right.name));
+    bookmarks.dedup_by(|right, left| left.name == right.name);
+    if bookmarks.is_empty() {
+        return String::new();
+    }
+    let listed = bookmarks
+        .iter()
+        .map(|bookmark| format!("repo:{} ({})", bookmark.name, bookmark.vfs_path))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "\n\n**Attached Local Storage Repository:**\n- environment (optional): you can also use `environment=\"repo:<repositoryName>\"` to operate in an attached local storage repository.\n- Paths are absolute (e.g., `/`, `/work/index.html`).\n- Available repositories: {listed}"
+    )
+}
+
+fn build_saf_bookmarks_section_cn(saf_bookmarks: &[SafBookmark]) -> String {
+    let mut bookmarks: Vec<&SafBookmark> = saf_bookmarks
+        .iter()
+        .filter(|bookmark| !bookmark.name.trim().is_empty())
+        .collect();
+    bookmarks.sort_by(|left, right| left.name.cmp(&right.name));
+    bookmarks.dedup_by(|right, left| left.name == right.name);
+    if bookmarks.is_empty() {
+        return String::new();
+    }
+    let listed = bookmarks
+        .iter()
+        .map(|bookmark| format!("repo:{} ({})", bookmark.name, bookmark.vfs_path))
+        .collect::<Vec<_>>()
+        .join("、");
+    format!(
+        "\n\n**附加本地储存仓库：**\n- environment（可选）：也可以使用 `environment=\"repo:<仓库名>\"` 在附加本地储存仓库中操作。\n- 路径使用绝对路径（例如 `/`、`/work/index.html`）。\n- 当前可用仓库：{listed}"
+    )
+}
+
+/// Appends the attached-repository section to the `read_file` description,
+/// mirroring Operit 1, which appends it after any media-recognition
+/// description adjustment.
+fn append_saf_bookmarks_section(
+    mut category: SystemToolPromptCategory,
+    saf_bookmarks: &[SafBookmark],
+    use_english: bool,
+) -> SystemToolPromptCategory {
+    let section = if use_english {
+        build_saf_bookmarks_section_en(saf_bookmarks)
+    } else {
+        build_saf_bookmarks_section_cn(saf_bookmarks)
+    };
+    if section.is_empty() {
+        return category;
+    }
+    for tool in &mut category.tools {
+        if tool.name == "read_file" {
+            tool.description.push_str(&section);
+        }
+    }
+    category
+}
+
 impl SystemToolPrompts {
     #[allow(non_snake_case)]
     pub fn getAIAllCategoriesEn(
@@ -133,7 +204,7 @@ impl SystemToolPrompts {
         has_backend_video_recognition: bool,
         chat_model_has_direct_audio: bool,
         chat_model_has_direct_video: bool,
-        saf_bookmark_names: &[String],
+        saf_bookmarks: &[SafBookmark],
     ) -> Vec<SystemToolPromptCategory> {
         Self::getAIAllCategoriesEnForHost(
             has_backend_image_recognition,
@@ -142,7 +213,7 @@ impl SystemToolPrompts {
             has_backend_video_recognition,
             chat_model_has_direct_audio,
             chat_model_has_direct_video,
-            saf_bookmark_names,
+            saf_bookmarks,
             &HostEnvironmentDescriptor::android(),
         )
     }
@@ -155,12 +226,11 @@ impl SystemToolPrompts {
         has_backend_video_recognition: bool,
         chat_model_has_direct_audio: bool,
         chat_model_has_direct_video: bool,
-        saf_bookmark_names: &[String],
+        saf_bookmarks: &[SafBookmark],
         host_environment: &HostEnvironmentDescriptor,
     ) -> Vec<SystemToolPromptCategory> {
         let mut file_system = file_system_tools_en();
-        file_system = Self::applyHostEnvironmentToCategory(file_system, host_environment, true);
-        file_system = adjust_file_system_tools_for_media(
+        file_system = Self::adjustReadFileForMediaRecognition(
             file_system,
             has_backend_image_recognition,
             chat_model_has_direct_image,
@@ -170,6 +240,8 @@ impl SystemToolPrompts {
             chat_model_has_direct_video,
             true,
         );
+        file_system = append_saf_bookmarks_section(file_system, saf_bookmarks, true);
+        file_system = Self::applyHostEnvironmentToCategory(file_system, host_environment, true);
         vec![
             basic_tools_en(),
             file_system,
@@ -185,7 +257,7 @@ impl SystemToolPrompts {
         has_backend_video_recognition: bool,
         chat_model_has_direct_audio: bool,
         chat_model_has_direct_video: bool,
-        saf_bookmark_names: &[String],
+        saf_bookmarks: &[SafBookmark],
     ) -> Vec<SystemToolPromptCategory> {
         Self::getAllCategoriesEnForHost(
             has_backend_image_recognition,
@@ -194,7 +266,7 @@ impl SystemToolPrompts {
             has_backend_video_recognition,
             chat_model_has_direct_audio,
             chat_model_has_direct_video,
-            saf_bookmark_names,
+            saf_bookmarks,
             &HostEnvironmentDescriptor::android(),
         )
     }
@@ -207,7 +279,7 @@ impl SystemToolPrompts {
         has_backend_video_recognition: bool,
         chat_model_has_direct_audio: bool,
         chat_model_has_direct_video: bool,
-        saf_bookmark_names: &[String],
+        saf_bookmarks: &[SafBookmark],
         host_environment: &HostEnvironmentDescriptor,
     ) -> Vec<SystemToolPromptCategory> {
         let mut categories = Self::getAIAllCategoriesEnForHost(
@@ -217,7 +289,7 @@ impl SystemToolPrompts {
             has_backend_video_recognition,
             chat_model_has_direct_audio,
             chat_model_has_direct_video,
-            saf_bookmark_names,
+            saf_bookmarks,
             host_environment,
         );
         categories.extend(SystemToolPromptsInternal::internalToolCategoriesEnForHost(
@@ -234,7 +306,7 @@ impl SystemToolPrompts {
         has_backend_video_recognition: bool,
         chat_model_has_direct_audio: bool,
         chat_model_has_direct_video: bool,
-        saf_bookmark_names: &[String],
+        saf_bookmarks: &[SafBookmark],
     ) -> Vec<SystemToolPromptCategory> {
         Self::getAIAllCategoriesCnForHost(
             has_backend_image_recognition,
@@ -243,7 +315,7 @@ impl SystemToolPrompts {
             has_backend_video_recognition,
             chat_model_has_direct_audio,
             chat_model_has_direct_video,
-            saf_bookmark_names,
+            saf_bookmarks,
             &HostEnvironmentDescriptor::android(),
         )
     }
@@ -256,12 +328,11 @@ impl SystemToolPrompts {
         has_backend_video_recognition: bool,
         chat_model_has_direct_audio: bool,
         chat_model_has_direct_video: bool,
-        saf_bookmark_names: &[String],
+        saf_bookmarks: &[SafBookmark],
         host_environment: &HostEnvironmentDescriptor,
     ) -> Vec<SystemToolPromptCategory> {
         let mut file_system = file_system_tools_cn();
-        file_system = Self::applyHostEnvironmentToCategory(file_system, host_environment, false);
-        file_system = adjust_file_system_tools_for_media(
+        file_system = Self::adjustReadFileForMediaRecognition(
             file_system,
             has_backend_image_recognition,
             chat_model_has_direct_image,
@@ -271,6 +342,8 @@ impl SystemToolPrompts {
             chat_model_has_direct_video,
             false,
         );
+        file_system = append_saf_bookmarks_section(file_system, saf_bookmarks, false);
+        file_system = Self::applyHostEnvironmentToCategory(file_system, host_environment, false);
         vec![
             basic_tools_cn(),
             file_system,
@@ -286,7 +359,7 @@ impl SystemToolPrompts {
         has_backend_video_recognition: bool,
         chat_model_has_direct_audio: bool,
         chat_model_has_direct_video: bool,
-        saf_bookmark_names: &[String],
+        saf_bookmarks: &[SafBookmark],
     ) -> Vec<SystemToolPromptCategory> {
         Self::getAllCategoriesCnForHost(
             has_backend_image_recognition,
@@ -295,7 +368,7 @@ impl SystemToolPrompts {
             has_backend_video_recognition,
             chat_model_has_direct_audio,
             chat_model_has_direct_video,
-            saf_bookmark_names,
+            saf_bookmarks,
             &HostEnvironmentDescriptor::android(),
         )
     }
@@ -308,7 +381,7 @@ impl SystemToolPrompts {
         has_backend_video_recognition: bool,
         chat_model_has_direct_audio: bool,
         chat_model_has_direct_video: bool,
-        saf_bookmark_names: &[String],
+        saf_bookmarks: &[SafBookmark],
         host_environment: &HostEnvironmentDescriptor,
     ) -> Vec<SystemToolPromptCategory> {
         let mut categories = Self::getAIAllCategoriesCnForHost(
@@ -318,7 +391,7 @@ impl SystemToolPrompts {
             has_backend_video_recognition,
             chat_model_has_direct_audio,
             chat_model_has_direct_video,
-            saf_bookmark_names,
+            saf_bookmarks,
             host_environment,
         );
         categories.extend(SystemToolPromptsInternal::internalToolCategoriesCnForHost(
@@ -372,7 +445,7 @@ impl SystemToolPrompts {
         has_backend_video_recognition: bool,
         chat_model_has_direct_audio: bool,
         chat_model_has_direct_video: bool,
-        saf_bookmark_names: &[String],
+        saf_bookmarks: &[SafBookmark],
         tool_visibility: &HashMap<String, bool>,
         hook_metadata: HashMap<String, Value>,
     ) -> Result<String, String> {
@@ -385,7 +458,7 @@ impl SystemToolPrompts {
             has_backend_video_recognition,
             chat_model_has_direct_audio,
             chat_model_has_direct_video,
-            saf_bookmark_names,
+            saf_bookmarks,
             &HostEnvironmentDescriptor::android(),
             tool_visibility,
             hook_metadata,
@@ -404,7 +477,7 @@ impl SystemToolPrompts {
         has_backend_video_recognition: bool,
         chat_model_has_direct_audio: bool,
         chat_model_has_direct_video: bool,
-        saf_bookmark_names: &[String],
+        saf_bookmarks: &[SafBookmark],
         host_environment: &HostEnvironmentDescriptor,
         tool_visibility: &HashMap<String, bool>,
         hook_metadata: HashMap<String, Value>,
@@ -416,7 +489,7 @@ impl SystemToolPrompts {
             has_backend_video_recognition,
             chat_model_has_direct_audio,
             chat_model_has_direct_video,
-            saf_bookmark_names,
+            saf_bookmarks,
             host_environment,
         );
         compose_tool_prompt(
@@ -441,7 +514,7 @@ impl SystemToolPrompts {
         has_backend_video_recognition: bool,
         chat_model_has_direct_audio: bool,
         chat_model_has_direct_video: bool,
-        saf_bookmark_names: &[String],
+        saf_bookmarks: &[SafBookmark],
         tool_visibility: &HashMap<String, bool>,
         hook_metadata: HashMap<String, Value>,
     ) -> Result<String, String> {
@@ -454,7 +527,7 @@ impl SystemToolPrompts {
             has_backend_video_recognition,
             chat_model_has_direct_audio,
             chat_model_has_direct_video,
-            saf_bookmark_names,
+            saf_bookmarks,
             &HostEnvironmentDescriptor::android(),
             tool_visibility,
             hook_metadata,
@@ -473,7 +546,7 @@ impl SystemToolPrompts {
         has_backend_video_recognition: bool,
         chat_model_has_direct_audio: bool,
         chat_model_has_direct_video: bool,
-        saf_bookmark_names: &[String],
+        saf_bookmarks: &[SafBookmark],
         host_environment: &HostEnvironmentDescriptor,
         tool_visibility: &HashMap<String, bool>,
         hook_metadata: HashMap<String, Value>,
@@ -485,7 +558,7 @@ impl SystemToolPrompts {
             has_backend_video_recognition,
             chat_model_has_direct_audio,
             chat_model_has_direct_video,
-            saf_bookmark_names,
+            saf_bookmarks,
             host_environment,
         );
         compose_tool_prompt(
@@ -497,6 +570,47 @@ impl SystemToolPrompts {
             hook_metadata,
         )
         .await
+    }
+
+    #[allow(non_snake_case)]
+    /// Adjusts the read_file tool the way Operit 1 does: the direct_* media
+    /// parameters are runtime controlled and never shown to the model, while
+    /// the intent parameter is shown only when a backend recognition model is
+    /// configured for a media kind the chat model cannot read directly.
+    /// The runtime still injects the direct_* values and a recognition intent
+    /// at dispatch time, so hiding them here never removes the capability.
+    pub fn adjustReadFileForMediaRecognition(
+        mut category: SystemToolPromptCategory,
+        has_backend_image_recognition: bool,
+        chat_model_has_direct_image: bool,
+        has_backend_audio_recognition: bool,
+        has_backend_video_recognition: bool,
+        chat_model_has_direct_audio: bool,
+        chat_model_has_direct_video: bool,
+        use_english: bool,
+    ) -> SystemToolPromptCategory {
+        let should_expose_intent = (has_backend_image_recognition && !chat_model_has_direct_image)
+            || (has_backend_audio_recognition && !chat_model_has_direct_audio)
+            || (has_backend_video_recognition && !chat_model_has_direct_video);
+        for tool in &mut category.tools {
+            if tool.name != "read_file" {
+                continue;
+            }
+            tool.parameters_structured.retain(|parameter| {
+                !matches!(
+                    parameter.name.as_str(),
+                    "direct_image" | "direct_audio" | "direct_video"
+                ) && (should_expose_intent || parameter.name != "intent")
+            });
+            if should_expose_intent {
+                tool.description = if use_english {
+                    "Read the content of a file. For media files, you can also provide an 'intent' parameter to use a backend recognition model for analysis. For image files (jpg, jpeg, png, gif, bmp, webp, heic, heif), text is otherwise extracted automatically using OCR. Text output is limited to 2000 lines or 50 KiB, whichever comes first. Use offset/limit for a range; truncated results specify the next offset.".to_string()
+                } else {
+                    "读取文件。对于媒体文件，你也可以提供 intent 参数，使用后端识别模型进行分析。图片文件（jpg、jpeg、png、gif、bmp、webp、heic、heif）默认使用 OCR 自动提取文本。文本输出最多 2000 行或 50 KiB，先达到哪个就截断。通过 offset/limit 读取分段，截断结果会给出下一次 offset。".to_string()
+                };
+            }
+        }
+        category
     }
 
     #[allow(non_snake_case)]
@@ -883,57 +997,10 @@ fn basic_tools_cn() -> SystemToolPromptCategory {
     )
 }
 
-/// Mirrors Operit 1's `SystemToolPrompts.getAIAllCategories` media adjustment.
-///
-/// A model that cannot see images, audio, or video directly can still read
-/// them through `read_file`: the runtime sends the media plus the model's
-/// own question (`intent`) to the backend recognition model, and falls back
-/// to local OCR when no recognition model is available. That only works if
-/// the model is told about `intent`, so `intent` is exposed on `read_file`
-/// exactly when a backend recognition service is configured for a medium
-/// the chat model cannot handle directly. The `direct_*` parameters are
-/// never shown to the model: direct media is a runtime decision, driven by
-/// the chat model's own capabilities, not something the model asks for.
-#[allow(non_snake_case)]
-fn adjust_file_system_tools_for_media(
-    mut file_system: SystemToolPromptCategory,
-    has_backend_image_recognition: bool,
-    chat_model_has_direct_image: bool,
-    has_backend_audio_recognition: bool,
-    has_backend_video_recognition: bool,
-    chat_model_has_direct_audio: bool,
-    chat_model_has_direct_video: bool,
-    use_english: bool,
-) -> SystemToolPromptCategory {
-    let should_expose_intent = (has_backend_image_recognition && !chat_model_has_direct_image)
-        || (has_backend_audio_recognition && !chat_model_has_direct_audio)
-        || (has_backend_video_recognition && !chat_model_has_direct_video);
-    for tool in &mut file_system.tools {
-        if tool.name != "read_file" {
-            continue;
-        }
-        tool.parameters_structured.retain(|param| match param.name.as_str() {
-            "direct_image" | "direct_audio" | "direct_video" => false,
-            "intent" => should_expose_intent,
-            _ => true,
-        });
-        if should_expose_intent {
-            tool.description = if use_english {
-                "Read the content of a file. For media files, you can also provide an 'intent' parameter to use a backend recognition model for analysis. For image files (jpg, jpeg, png, gif, bmp), it automatically extracts text using OCR. Text output is limited to 2000 lines or 50 KiB, whichever comes first. Use offset/limit for a range; truncated results specify the next offset."
-                    .to_string()
-            } else {
-                "读取文件内容。对于媒体文件，你也可以提供 intent 参数，使用后端识别模型进行分析。对于图片文件(jpg, jpeg, png, gif, bmp)，自动使用OCR提取文本。文本输出最多 2000 行或 50 KiB，先达到哪个就截断。通过 offset/limit 读取分段，截断结果会给出下一次 offset。"
-                    .to_string()
-            };
-        }
-    }
-    file_system
-}
-
 fn file_system_tools_en() -> SystemToolPromptCategory {
     category("File System Tools", vec![
         tool("list_files", "List files in a directory.", vec![param("path", "string", "VFS directory path, e.g. \"/operitapp/workspaces/<workspace-id>\" or \"/virtual/android/sdcard/Download\"", true, None)]),
-        tool("read_file", "Read the content of a file. For image files (jpg, jpeg, png, gif, bmp), it automatically extracts text using OCR. Text output is limited to 2000 lines or 50 KiB, whichever comes first. Use offset/limit for a range; truncated results specify the next offset. Media handling is selected by the runtime.", vec![
+        tool("read_file", "Read a file. For image files (jpg, jpeg, png, gif, bmp, webp, heic, heif), it automatically extracts text using OCR. Text output is limited to 2000 lines or 50 KiB, whichever comes first. Use offset/limit for a range; truncated results specify the next offset. Media handling is selected by the runtime.", vec![
             param("path", "string", "VFS file path", true, None),
             param("offset", "integer", "Starting line, 1-indexed. Defaults to 1.", false, Some("1")),
             param("limit", "integer", "Maximum lines to read. Output is capped at 2000 lines or 50 KiB.", false, None),
@@ -947,7 +1014,7 @@ fn file_system_tools_en() -> SystemToolPromptCategory {
         tool("delete_file", "Delete a file or directory.", vec![param("path", "string", "target VFS path", true, None), param("recursive", "boolean", "boolean", false, Some("false"))]),
         tool("make_directory", "Create a directory.", vec![param("path", "string", "VFS directory path", true, None), param("create_parents", "boolean", "boolean", false, Some("false"))]),
         tool("move_file", "Move or rename a file or directory.", vec![param("source", "string", "source VFS path", true, None), param("destination", "string", "destination VFS path", true, None)]),
-        tool("copy_file", "Copy a file or directory.", vec![param("source", "string", "source VFS path", true, None), param("destination", "string", "destination VFS path", true, None), param("recursive", "boolean", "copy directories recursively", false, Some("false"))]),
+        tool("copy_file", "Copy a file or directory.", vec![param("source", "string", "source VFS path", true, None), param("destination", "string", "destination VFS path", true, None), param("recursive", "boolean", "copy directories recursively (default: true)", false, Some("true"))]),
         tool("file_info", "Get detailed file or directory information including type, size, permissions, owner, group, and last modified time.", vec![param("path", "string", "VFS file path", true, None)]),
         tool("find_files", "Search for files matching a pattern.", vec![param("path", "string", "VFS search path", true, None), param("pattern", "string", "search pattern, e.g. \"*.jpg\"", true, None), param("max_depth", "integer", "optional, controls depth of subdirectory search, -1=unlimited", false, None), param("use_path_pattern", "boolean", "boolean", false, Some("false")), param("case_insensitive", "boolean", "boolean", false, Some("false"))]),
         tool("grep_code", "Search code content matching a regex pattern in files. Returns matches with surrounding context lines.", vec![param("path", "string", "VFS search path", true, None), param("pattern", "string", "regex pattern", true, None), param("file_pattern", "string", "file filter", false, Some("\"*\"")), param("case_insensitive", "boolean", "boolean", false, Some("false")), param("context_lines", "integer", "lines of context before/after match", false, Some("3")), param("max_results", "integer", "max matches", false, Some("100"))]),
@@ -958,21 +1025,21 @@ fn file_system_tools_en() -> SystemToolPromptCategory {
 fn file_system_tools_cn() -> SystemToolPromptCategory {
     category("文件系统工具", vec![
         tool("list_files", "列出目录中的文件。", vec![param("path", "string", "VFS 目录路径，例如 \"/operitapp/workspaces/<workspace-id>\" 或 \"/virtual/android/sdcard/Download\"", true, None)]),
-        tool("read_file", "读取文件内容。对于图片文件(jpg, jpeg, png, gif, bmp)，自动使用OCR提取文本。文本输出最多 2000 行或 50 KiB，先达到哪个就截断。通过 offset/limit 读取分段，截断结果会给出下一次 offset。媒体处理方式由运行时决定。", vec![
+        tool("read_file", "读取文件。图片文件（jpg、jpeg、png、gif、bmp、webp、heic、heif）会自动使用 OCR 提取文本。文本输出最多 2000 行或 50 KiB，先达到哪个就截断。通过 offset/limit 读取分段，截断结果会给出下一次 offset。媒体处理方式由运行时决定。", vec![
             param("path", "string", "VFS 文件路径", true, None),
             param("offset", "integer", "起始行号，从 1 开始；默认 1。", false, Some("1")),
             param("limit", "integer", "最多读取的行数；输出上限为 2000 行或 50 KiB。", false, None),
-            param("intent", "string", "可选，你对媒体文件的问题（用于后端识别）", false, None),
-            param("direct_image", "boolean", "可选，为true时：返回<link type=\"image\">标签供支持识图的模型直接查看", false, None),
-            param("direct_audio", "boolean", "可选，为true时：返回<link type=\"audio\">标签供支持音频的模型直接收听", false, None),
-            param("direct_video", "boolean", "可选，为true时：返回<link type=\"video\">标签供支持视频的模型直接观看", false, None),
+            param("intent", "string", "可选, 字符串, 你对媒体/文件的问题（用于后端识别）", false, None),
+            param("direct_image", "boolean", "可选, boolean, 为 true 时返回 <link type=\"image\"> 标签，供支持识图的模型使用", false, None),
+            param("direct_audio", "boolean", "可选, boolean, 为 true 时返回 <link type=\"audio\"> 标签，供支持音频的模型使用", false, None),
+            param("direct_video", "boolean", "可选, boolean, 为 true 时返回 <link type=\"video\"> 标签，供支持视频的模型使用", false, None),
         ]),
         tool("write_file", "写入文件内容。文件不存在则创建；默认全量覆写，append=true 时追加内容。", vec![param("path", "string", "VFS 文件路径", true, None), param("content", "string", "文件内容", true, None), param("append", "boolean", "追加内容而非覆写", false, Some("false"))]),
         tool("edit_file", "精准编辑已存在文件，将唯一匹配的原始内容替换为新内容。", vec![param("path", "string", "VFS 文件路径", true, None), param("old", "string", "用于精确匹配的原始内容，需包含足够上下文以唯一定位", true, None), param("new", "string", "替换后的内容；空字符串表示删除匹配内容", true, None)]),
         tool("delete_file", "删除文件或目录。", vec![param("path", "string", "目标 VFS 路径", true, None), param("recursive", "boolean", "布尔值", false, Some("false"))]),
         tool("make_directory", "创建目录。", vec![param("path", "string", "VFS 目录路径", true, None), param("create_parents", "boolean", "布尔值", false, Some("false"))]),
         tool("move_file", "移动或重命名文件或目录。", vec![param("source", "string", "源 VFS 路径", true, None), param("destination", "string", "目标 VFS 路径", true, None)]),
-        tool("copy_file", "复制文件或目录。", vec![param("source", "string", "源 VFS 路径", true, None), param("destination", "string", "目标 VFS 路径", true, None), param("recursive", "boolean", "是否递归复制目录", false, Some("false"))]),
+        tool("copy_file", "复制文件或目录。", vec![param("source", "string", "源 VFS 路径", true, None), param("destination", "string", "目标 VFS 路径", true, None), param("recursive", "boolean", "是否递归复制目录（默认 true）", false, Some("true"))]),
         tool("file_info", "获取文件或目录的详细信息，包括类型、大小、权限、所有者、所属组和最后修改时间。", vec![param("path", "string", "VFS 文件路径", true, None)]),
         tool("find_files", "搜索匹配模式的文件。", vec![param("path", "string", "VFS 搜索路径", true, None), param("pattern", "string", "搜索模式，例如\"*.jpg\"", true, None), param("max_depth", "integer", "可选，控制子目录搜索深度，-1=无限", false, None), param("use_path_pattern", "boolean", "布尔值", false, Some("false")), param("case_insensitive", "boolean", "布尔值", false, Some("false"))]),
         tool("grep_code", "在文件中搜索匹配正则表达式的代码内容，返回带上下文的匹配结果。", vec![param("path", "string", "VFS 搜索路径", true, None), param("pattern", "string", "正则表达式模式", true, None), param("file_pattern", "string", "文件过滤", false, Some("\"*\"")), param("case_insensitive", "boolean", "布尔值", false, Some("false")), param("context_lines", "integer", "匹配行前后的上下文行数", false, Some("3")), param("max_results", "integer", "最大匹配数", false, Some("100"))]),
@@ -1077,5 +1144,283 @@ mod media_intent_tests {
         assert!(description.contains("OCR"));
         let (_, description) = read_file_params(false, false, false, false, false, false, false);
         assert!(description.contains("OCR"));
+    }
+}
+
+#[cfg(test)]
+mod read_file_media_recognition_tests {
+    use super::*;
+    use operit_host_api::HostEnvironmentDescriptor;
+
+    fn read_file(categories: &[SystemToolPromptCategory]) -> &ToolPrompt {
+        categories
+            .iter()
+            .flat_map(|category| &category.tools)
+            .find(|tool| tool.name == "read_file")
+            .expect("read_file must be listed")
+    }
+
+    fn param_names(tool: &ToolPrompt) -> Vec<&str> {
+        tool.parameters_structured
+            .iter()
+            .map(|parameter| parameter.name.as_str())
+            .collect()
+    }
+
+    /// The base catalog must describe every media parameter the file tools
+    /// already accept, so the conditional adjustment below has something to filter.
+    #[test]
+    fn base_read_file_lists_media_parameters_and_ocr() {
+        let en_categories = [file_system_tools_en()];
+        let tool = read_file(&en_categories);
+        let names = param_names(tool);
+        assert!(names.contains(&"intent"), "intent missing: {:?}", names);
+        assert!(names.contains(&"direct_image"), "direct_image missing: {:?}", names);
+        assert!(names.contains(&"direct_audio"), "direct_audio missing: {:?}", names);
+        assert!(names.contains(&"direct_video"), "direct_video missing: {:?}", names);
+        assert!(
+            tool.description.contains("OCR"),
+            "read_file must tell the model images are OCRed: {}",
+            tool.description
+        );
+        let cn_categories = [file_system_tools_cn()];
+        let tool_cn = read_file(&cn_categories);
+        assert!(param_names(tool_cn).contains(&"intent"));
+        assert!(tool_cn.description.contains("OCR"));
+    }
+
+    /// Native copy_file defaults recursive to true in the implementation
+    /// (`StandardFileSystemTools.rs` `parameterBoolDefaultTrue`, matching
+    /// Operit 1 `?.toBoolean() ?: true`), so the prompt must say so in both
+    /// languages. The rendered line is
+    /// `- recursive (boolean, optional, default=true): ...`.
+    #[test]
+    fn native_copy_file_recursive_default_is_true() {
+        for categories in [file_system_tools_en(), file_system_tools_cn()] {
+            let tool = categories
+                .tools
+                .iter()
+                .find(|tool| tool.name == "copy_file")
+                .expect("copy_file must be listed");
+            let recursive = tool
+                .parameters_structured
+                .iter()
+                .find(|parameter| parameter.name == "recursive")
+                .expect("copy_file must list recursive");
+            assert_eq!(
+                recursive.default.as_deref(),
+                Some("true"),
+                "native copy_file prompt must default recursive to true: {:?}",
+                recursive
+            );
+            assert!(
+                recursive.description.contains("true"),
+                "native copy_file prompt must tell the model recursive defaults to true: {}",
+                recursive.description
+            );
+            assert!(
+                format!("{recursive}").contains("default=true"),
+                "rendered copy_file recursive line must show default=true: {recursive}"
+            );
+        }
+    }
+
+    /// Mirrors Operit 1: intent is shown when a backend image recognition model
+    /// is configured and the chat model cannot see images directly, while the
+    /// runtime controlled direct_* parameters are never shown to the model.
+    #[test]
+    fn intent_exposed_when_backend_image_recognition_configured() {
+        let categories = SystemToolPrompts::getAIAllCategoriesEnForHost(
+            true,
+            false,
+            false,
+            false,
+            false,
+            false,
+            &[],
+            &HostEnvironmentDescriptor::android(),
+        );
+        let tool = read_file(&categories);
+        let names = param_names(tool);
+        assert!(names.contains(&"intent"), "intent missing: {:?}", names);
+        assert!(!names.contains(&"direct_image"));
+        assert!(!names.contains(&"direct_audio"));
+        assert!(!names.contains(&"direct_video"));
+        assert!(
+            tool.description.contains("backend recognition model"),
+            "description must mention backend recognition: {}",
+            tool.description
+        );
+    }
+
+    /// Without a backend recognition model there is nothing for intent to do,
+    /// so it stays hidden and the model falls back to the OCR description.
+    #[test]
+    fn intent_hidden_without_backend_recognition() {
+        let categories = SystemToolPrompts::getAIAllCategoriesEnForHost(
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            &[],
+            &HostEnvironmentDescriptor::android(),
+        );
+        let tool = read_file(&categories);
+        let names = param_names(tool);
+        assert!(!names.contains(&"intent"), "intent must be hidden: {:?}", names);
+        assert!(!names.contains(&"direct_image"));
+        assert!(tool.description.contains("OCR"));
+    }
+
+    /// A chat model that can see images directly needs no backend recognition.
+    #[test]
+    fn intent_hidden_when_chat_model_has_direct_image() {
+        let categories = SystemToolPrompts::getAIAllCategoriesEnForHost(
+            true,
+            true,
+            false,
+            false,
+            false,
+            false,
+            &[],
+            &HostEnvironmentDescriptor::android(),
+        );
+        assert!(!param_names(read_file(&categories)).contains(&"intent"));
+    }
+
+    /// The same rule applies per media kind: a backend audio model exposes
+    /// intent even when no image recognition is configured.
+    #[test]
+    fn intent_exposed_for_audio_recognition() {
+        let categories = SystemToolPrompts::getAIAllCategoriesEnForHost(
+            false,
+            false,
+            true,
+            false,
+            false,
+            false,
+            &[],
+            &HostEnvironmentDescriptor::android(),
+        );
+        assert!(param_names(read_file(&categories)).contains(&"intent"));
+    }
+
+    /// The Chinese catalog follows the same exposure rule.
+    #[test]
+    fn intent_exposed_in_chinese_catalog() {
+        let categories = SystemToolPrompts::getAIAllCategoriesCnForHost(
+            true,
+            false,
+            false,
+            false,
+            false,
+            false,
+            &[],
+            &HostEnvironmentDescriptor::android(),
+        );
+        let tool = read_file(&categories);
+        assert!(param_names(tool).contains(&"intent"));
+        assert!(
+            tool.description.contains("后端识别模型"),
+            "description must mention backend recognition: {}",
+            tool.description
+        );
+    }
+
+    fn repo_bookmarks() -> Vec<SafBookmark> {
+        vec![
+            SafBookmark {
+                name: "MyDrive".to_string(),
+                vfs_path: "/virtual/android/documents/aaa".to_string(),
+            },
+            SafBookmark {
+                name: "Photos".to_string(),
+                vfs_path: "/virtual/android/documents/bbb".to_string(),
+            },
+            SafBookmark {
+                name: "MyDrive".to_string(),
+                vfs_path: "/virtual/android/documents/aaa".to_string(),
+            },
+        ]
+    }
+
+    /// Attached repositories are listed on read_file as repo:<name> with the
+    /// VFS path, sorted and deduped, mirroring Operit 1. No section appears
+    /// when nothing is attached.
+    #[test]
+    fn saf_bookmarks_section_lists_repositories_with_vfs_paths() {
+        let categories = SystemToolPrompts::getAIAllCategoriesEnForHost(
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            &repo_bookmarks(),
+            &HostEnvironmentDescriptor::android(),
+        );
+        let tool = read_file(&categories);
+        assert!(
+            tool.description.contains("repo:MyDrive (/virtual/android/documents/aaa)"),
+            "description must list MyDrive with its VFS path: {}",
+            tool.description
+        );
+        assert!(
+            tool.description.contains("repo:Photos (/virtual/android/documents/bbb)"),
+            "description must list Photos with its VFS path: {}",
+            tool.description
+        );
+        assert!(
+            tool.description
+                .matches("repo:MyDrive")
+                .count()
+                == 1,
+            "duplicate bookmark names must be listed once: {}",
+            tool.description
+        );
+        assert!(
+            tool.description.contains("Paths are absolute"),
+            "description must tell the model repo paths are absolute: {}",
+            tool.description
+        );
+
+        let empty = SystemToolPrompts::getAIAllCategoriesEnForHost(
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            &[],
+            &HostEnvironmentDescriptor::android(),
+        );
+        assert!(
+            !read_file(&empty).description.contains("Attached Local Storage"),
+            "no section when no repository is attached"
+        );
+
+        let categories_cn = SystemToolPrompts::getAIAllCategoriesCnForHost(
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            &repo_bookmarks(),
+            &HostEnvironmentDescriptor::android(),
+        );
+        let tool_cn = read_file(&categories_cn);
+        assert!(
+            tool_cn.description.contains("repo:MyDrive (/virtual/android/documents/aaa)"),
+            "Chinese description must list MyDrive with its VFS path: {}",
+            tool_cn.description
+        );
+        assert!(
+            tool_cn.description.contains("附加本地储存仓库"),
+            "Chinese description must name the repository section: {}",
+            tool_cn.description
+        );
     }
 }

@@ -205,12 +205,12 @@ impl FileSystemHost for AndroidFileSystemHost {
         self.inner.grepCode(request)
     }
 
-    fn zipFiles(&self, source: &str, destination: &str) -> HostResult<()> {
+    fn zipFiles(&self, source: &str, destination: &str, include_root_directory: bool) -> HostResult<()> {
         if isResource(source)? || isResource(destination)? {
-            let value = crate::document_filesystem::call(json!({"operation": "zipFiles", "source": source, "destination": destination}))?;
+            let value = crate::document_filesystem::call(json!({"operation": "zipFiles", "source": source, "destination": destination, "includeRootDirectory": include_root_directory}))?;
             return if value.is_null() { Ok(()) } else { Err(HostError::new("Invalid document operation response")) };
         }
-        self.inner.zipFiles(source, destination)
+        self.inner.zipFiles(source, destination, include_root_directory)
     }
 
     fn unzipFiles(&self, source: &str, destination: &str) -> HostResult<()> {

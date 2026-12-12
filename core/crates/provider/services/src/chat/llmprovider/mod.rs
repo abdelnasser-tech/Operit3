@@ -37,6 +37,8 @@ pub use operit_util::MediaLinkBuilder;
 pub mod MimoProvider;
 #[path = "MistralProvider.rs"]
 pub mod MistralProvider;
+#[path = "MediaCapabilityProbe.rs"]
+pub mod MediaCapabilityProbe;
 #[path = "ModelConfigConnectionTester.rs"]
 pub mod ModelConfigConnectionTester;
 #[path = "ModelListFetcher.rs"]

@@ -554,6 +554,15 @@
   "newTab": "New tab",
   "openExternalApplication": "Open external application",
   "browserExternalNavigationFailed": "Unable to open the link. No compatible application is installed, the link is invalid, or the system rejected the request.",
+  "browserFindInPage": "Find in page",
+  "browserSendPageToChat": "Send page to chat",
+  "browserNewPrivateTab": "New private tab",
+  "browserPrivateTab": "Private tab",
+  "browserMinimizeBrowser": "Minimize browser",
+  "browserPreviousMatch": "Previous match",
+  "browserNextMatch": "Next match",
+  "browserCloseFind": "Close find",
+  "browserContentBlocking": "Content blocking",
   "open": "Open",
   "ok": "OK",
   "webPage": "Web page",
@@ -1242,6 +1251,12 @@
   "settingsModelParametersReset": "Reset parameters",
   "settingsModelParametersInvalidNumber": "Enter a valid number in range",
   "settingsModelParametersInvalidJson": "Custom parameters must be a JSON list of objects with an apiName and a value",
+  "settingsModelParameterDroppedByProvider": "{provider} does not accept this parameter, so it will not be sent.",
+  "@settingsModelParameterDroppedByProvider": {
+    "placeholders": {
+      "provider": {}
+    }
+  },
   "settingsModelChatParameters": "Model parameters for this chat",
   "settingsModelChatParametersDescription": "Overrides apply only to this chat. Clearing them returns the chat to the model settings.",
   "settingsModelChatParametersUseDefaults": "Use model defaults",
@@ -1402,6 +1417,8 @@
   "settingsModelConnectionTestPassed": "All checks passed",
   "settingsModelConnectionTestFailed": "Some checks failed",
   "settingsModelConnectionTestRestricted": "Test restricted",
+  "settingsModelConnectionTestUnverified": "Some checks could not be verified",
+  "settingsModelFunctionTestUnverified": "The request connected, but understanding could not be verified.",
   "settingsModelTestCreditRestricted": "Credit or output budget limit",
   "settingsModelTestRateRestricted": "Upstream rate limit or cooldown",
   "settingsModelCapabilitiesApplied": "Model capability switches were updated from the test result.",

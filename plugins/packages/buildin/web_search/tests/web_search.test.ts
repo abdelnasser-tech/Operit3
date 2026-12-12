@@ -62,6 +62,25 @@ const TAVILY_BODY = JSON.stringify({
   ],
 });
 
+const TAVILY_ANSWER_BODY = JSON.stringify({
+  answer: "The answer is 42.",
+  results: [
+    { title: "Tavily One", url: "https://tavily.example.com/1", content: "tavily snippet one", published_date: "2026-12-01" },
+  ],
+});
+
+const MARGINALIA_BODY = JSON.stringify({
+  results: [
+    { title: "Marginalia One", url: "https://marginalia.example.com/1", description: "marginalia snippet one" },
+  ],
+});
+
+const ZHIPU_BODY = JSON.stringify({
+  search_result: [
+    { title: "Zhipu One", link: "https://zhipu.example.com/1", content: "zhipu snippet one", publish_date: "2026-12-01" },
+  ],
+});
+
 const SERPER_BODY = JSON.stringify({
   organic: [
     { title: "Serper One", link: "https://serper.example.com/1", snippet: "serper snippet", date: "Dec 1, 2026" },
@@ -216,9 +235,11 @@ test("explicit provider order is honoured and dedupes by URL", async () => {
 
 test("buildSearchChain puts configured keyed providers before keyless fallback", () => {
   const config = defaultWebSearchConfig();
-  assert.deepEqual(buildSearchChain(config, () => undefined, "auto"), ["duckduckgo", "bing", "brave", "google"]);
+  // Marginalia counts through its shared "public" key, so Auto tries it
+  // before the keyless engines, last among the keyed providers.
+  assert.deepEqual(buildSearchChain(config, () => undefined, "auto"), ["marginalia", "duckduckgo", "bing", "brave", "google"]);
   assert.deepEqual(buildSearchChain(config, (name) => (name === "SERPER_API_KEY" ? "k" : undefined), "auto"),
-    ["serper", "duckduckgo", "bing", "brave", "google"]);
+    ["serper", "marginalia", "duckduckgo", "bing", "brave", "google"]);
   assert.deepEqual(buildSearchChain(config, () => undefined, "marginalia"),
     ["marginalia", "duckduckgo", "bing", "brave", "google"]);
   assert.deepEqual(buildSearchChain(config, () => undefined, "bing"), ["bing", "duckduckgo", "brave", "google"]);
@@ -465,4 +486,110 @@ test("maskApiKey never reveals more than the last four characters", () => {
   assert.equal(maskApiKey(""), "(none)");
   assert.equal(maskApiKey("fake-tavily-key-for-test"), "…test");
   assert.ok(!maskApiKey("fake-tavily-key-for-test").includes("fake"));
+});
+
+/* --- Dec 10, 2026: Marginalia shared key in Auto, Tavily options, Zhipu options --- */
+
+test("Auto includes Marginalia through its shared key, unless it is disabled", async () => {
+  clearSearchCache();
+  const config = defaultWebSearchConfig();
+  assert.deepEqual(buildSearchChain(config, () => undefined, "auto"), ["marginalia", "duckduckgo", "bing", "brave", "google"]);
+  const disabled = defaultWebSearchConfig();
+  disabled.disabledProviders = ["marginalia"];
+  assert.deepEqual(buildSearchChain(disabled, () => undefined, "auto"), ["duckduckgo", "bing", "brave", "google"]);
+
+  const { ctx, runtime } = fakeContext({});
+  runtime.onHttpUrl("api2.marginalia-search.com", MARGINALIA_BODY);
+  runtime.onHttpUrl("html.duckduckgo.com", DDG_HTML);
+  const outcome = await searchWeb({ query: "small site essays" }, ctx);
+  assert.equal(outcome.via[0], "marginalia");
+  assert.equal(outcome.results[0].title, "Marginalia One");
+  assert.equal(outcome.results[0].source, "marginalia");
+  const marginaliaRequest = runtime.requests.find((r) => r.url.includes("marginalia-search.com"));
+  assert.ok(marginaliaRequest);
+  assert.equal(marginaliaRequest!.headers?.["API-Key"], "public");
+});
+
+test("Tavily per-call options are sent, and its answer is rendered", async () => {
+  clearSearchCache();
+  const { ctx, runtime } = fakeContext({ keys: { tavily: "fake-tavily-key" } });
+  let tavilyBody = "";
+  runtime.onHttp((r) => r.url.includes("api.tavily.com"), (r) => { tavilyBody = r.body ?? ""; return { status: 200, body: TAVILY_ANSWER_BODY, ok: true }; });
+  const text = await renderWebSearch({
+    query: "tavily options",
+    provider: "tavily",
+    searchDepth: "advanced",
+    topic: "news",
+    days: 7,
+    includeImages: true,
+    includeRawContent: true,
+    includeDomains: ["example.com"],
+    excludeDomains: ["bad.example.com"],
+    includeAnswer: true,
+  }, ctx);
+  const sent = JSON.parse(tavilyBody);
+  assert.equal(sent.search_depth, "advanced");
+  assert.equal(sent.topic, "news");
+  assert.equal(sent.days, 7);
+  assert.equal(sent.include_images, true);
+  assert.equal(sent.include_raw_content, true);
+  assert.deepEqual(sent.include_domains, ["example.com"]);
+  assert.deepEqual(sent.exclude_domains, ["bad.example.com"]);
+  assert.equal(sent.include_answer, true);
+  assert.match(text, /Answer: The answer is 42\./);
+  assert.match(text, /Tavily One/);
+});
+
+test("Tavily defaults match upstream when no options are passed", async () => {
+  clearSearchCache();
+  const { ctx, runtime } = fakeContext({ keys: { tavily: "fake-tavily-key" } });
+  let tavilyBody = "";
+  runtime.onHttp((r) => r.url.includes("api.tavily.com"), (r) => { tavilyBody = r.body ?? ""; return { status: 200, body: TAVILY_BODY, ok: true }; });
+  const outcome = await searchWeb({ query: "tavily defaults", provider: "tavily" }, ctx);
+  const sent = JSON.parse(tavilyBody);
+  assert.equal(sent.search_depth, "basic");
+  assert.equal(sent.topic, "general");
+  assert.equal(sent.include_images, false);
+  assert.equal(sent.include_raw_content, false);
+  assert.equal(sent.include_answer, false);
+  assert.equal("days" in sent, false);
+  assert.equal("include_domains" in sent, false);
+  assert.equal("exclude_domains" in sent, false);
+  assert.equal(outcome.answer, undefined);
+});
+
+test("Zhipu engine and content size are per-call, with upstream defaults", async () => {
+  clearSearchCache();
+  const { ctx, runtime } = fakeContext({}, undefined, { ZHIPU_SEARCH_API_KEY: "fake-zhipu-key" });
+  let zhipuBody = "";
+  runtime.onHttp((r) => r.url.includes("open.bigmodel.cn"), (r) => { zhipuBody = r.body ?? ""; return { status: 200, body: ZHIPU_BODY, ok: true }; });
+  const outcome = await searchWeb({ query: "zhipu options", provider: "zhipu", engine: "search_pro_sogou", contentSize: "high" }, ctx);
+  let sent = JSON.parse(zhipuBody);
+  assert.equal(sent.search_engine, "search_pro_sogou");
+  assert.equal(sent.content_size, "high");
+  assert.equal(outcome.results[0].title, "Zhipu One");
+  assert.equal(outcome.via[0], "zhipu");
+
+  clearSearchCache();
+  const { ctx: ctx2, runtime: runtime2 } = fakeContext({}, undefined, { ZHIPU_SEARCH_API_KEY: "fake-zhipu-key" });
+  runtime2.onHttp((r) => r.url.includes("open.bigmodel.cn"), (r) => { zhipuBody = r.body ?? ""; return { status: 200, body: ZHIPU_BODY, ok: true }; });
+  await searchWeb({ query: "zhipu defaults", provider: "zhipu" }, ctx2);
+  sent = JSON.parse(zhipuBody);
+  assert.equal(sent.search_engine, "search_std");
+  assert.equal(sent.content_size, "medium");
+});
+
+test("Zhipu falls back to DEFAULT_API_KEY and honours a per-call api_key", async () => {
+  const empty = defaultWebSearchConfig();
+  assert.equal(resolveApiKey(empty, "zhipu", (name) => (name === "DEFAULT_API_KEY" ? "from-default" : undefined)), "from-default");
+  assert.equal(resolveApiKey(empty, "zhipu", (name) => (name === "ZHIPU_SEARCH_API_KEY" ? "from-search-key" : name === "DEFAULT_API_KEY" ? "from-default" : undefined)), "from-search-key");
+
+  clearSearchCache();
+  const { ctx, runtime } = fakeContext({});
+  let auth = "";
+  runtime.onHttp((r) => r.url.includes("open.bigmodel.cn"), (r) => { auth = r.headers?.Authorization ?? ""; return { status: 200, body: ZHIPU_BODY, ok: true }; });
+  const outcome = await searchWeb({ query: "zhipu per-call key", provider: "zhipu", apiKey: "per-call-key" }, ctx);
+  assert.equal(auth, "Bearer per-call-key");
+  assert.equal(outcome.results.length, 1);
+  assert.equal(outcome.via[0], "zhipu");
 });

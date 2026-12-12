@@ -1,27 +1,15 @@
 import type { ComposeDslContext, ComposeNode } from "../../../../types/v201/compose-dsl";
-import type { BindableChat, Card, Snapshot, StoreValues } from "./model";
+import type { BindableChat, Snapshot } from "./model";
 import { renderManagedEntityScreen, type ManagedEntityRequest, type NativeEntityInput } from "./ui-entity-native";
 import { initializationRecoveryUi } from "./ui-initialization-recovery";
 import { nativeUi, readUiJson, uiRequest, uiState } from "./ui-controls";
-import { renderMemoryWorkspace, type MemoryTarget } from "./ui-memory-workspace";
 import { groupPortrait, renderGroupAvatar } from "./group-avatar";
 import { requireChatSelection } from "./chat-bindings";
 
 interface BindingDraft { selection: string; query: string; unbound: boolean; chats: BindableChat[]; selected: string[]; failures: Record<string, string>; completed: number; total: number }
-type ManagementPanel = { type: "store"; store: StoreValues; create: boolean }
-  | { type: "delete-store"; id: string; name: string }
-  | { type: "import"; entity: "card" | "group"; format: "operit" | "tavern" }
+type ManagementPanel = { type: "import"; entity: "card" | "group"; format: "operit" | "tavern" }
   | { type: "binding"; draft: BindingDraft };
-interface ManagementState { snapshot: Snapshot | null; busy: boolean; error: string; notice: string; panel: ManagementPanel | null; memory: MemoryTarget | null; navigation: number; defaultAvatar: string | null }
-
-/** Resolves the memory owner selected in the persisted character configuration. */
-export function cardMemoryTarget(card: Card): MemoryTarget {
-  if (card.memoryBindingMode === "SHARED") {
-    if (card.sharedMemoryId === null) throw new Error("Please bind a shared memory library to the character first");
-    return { ownerKey: "shared:" + card.sharedMemoryId, name: card.name };
-  }
-  return { ownerKey: "character:" + card.id, name: card.name };
-}
+interface ManagementState { snapshot: Snapshot | null; busy: boolean; error: string; notice: string; panel: ManagementPanel | null; defaultAvatar: string | null }
 
 /** Names a persisted chat binding without substituting the current global role. */
 export function chatBindingLabel(selection: string | null, snapshot: Snapshot): string {
@@ -32,9 +20,9 @@ export function chatBindingLabel(selection: string | null, snapshot: Snapshot): 
   return "Original character no longer valid";
 }
 
-/** Owns both management routes entirely in DSL, reusing the existing entity editor. */
-export function renderManagement(ctx: ComposeDslContext, view: "characters" | "memory"): ComposeNode {
-  const { state, live, update } = uiState<ManagementState>(ctx, "management:" + view, { snapshot: null, busy: false, error: "", notice: "", panel: null, memory: null, navigation: 0, defaultAvatar: null });
+/** Owns the character management route entirely in DSL, reusing the existing entity editor. Memory screens live in Memory Base. */
+export function renderManagement(ctx: ComposeDslContext): ComposeNode {
+  const { state, live, update } = uiState<ManagementState>(ctx, "management:characters", { snapshot: null, busy: false, error: "", notice: "", panel: null, defaultAvatar: null });
   const [managed, setManaged] = ctx.useState<ManagedEntityRequest | null>("managed-entity", null);
   const sequence = ctx.useRef("management-entity-sequence", 0);
   const recovery = initializationRecoveryUi(ctx, () => { void load(); });
@@ -63,8 +51,6 @@ export function renderManagement(ctx: ComposeDslContext, view: "characters" | "m
   function finishEntity(result: { operation: "saved" | "deleted"; id: string } | null): void {
     setManaged(null); if (result !== null) void act(refresh);
   }
-  /** Retains the selected owner explicitly when moving into memory management. */
-  function memory(target: MemoryTarget, initial: "browse" | "profile" | "settings" = "browse"): void { update({ memory: { ...target, initial }, navigation: live.current.navigation + 1, error: "" }); }
   /** Opens a batch picker only after the canonical conversation list is available. */
   async function bindings(selection: string): Promise<void> {
     await act(async () => { update({ panel: { type: "binding", draft: { selection, query: "", unbound: false, chats: await uiRequest({ action: "listBindableChats" }), selected: [], failures: {}, completed: 0, total: 0 } } }); });
@@ -101,8 +87,6 @@ export function renderManagement(ctx: ComposeDslContext, view: "characters" | "m
   /** Renders draft controls without mounting an HTML page behind them. */
   function panelBody(panel: ManagementPanel): ComposeNode[] {
     switch (panel.type) {
-      case "store": return [ui.field("store-name", "Name", panel.store.name, name => update({ panel: { ...panel, store: { ...panel.store, name } } })), ui.primary("store-save", "Save", () => act(async () => { const current = live.current.panel; if (current?.type !== "store") return; update({ snapshot: await uiRequest({ action: "saveStore", store: current.store, create: current.create }), panel: null }); }))];
-      case "delete-store": return [ui.text("Delete shared memory library “" + panel.name + "”? This will affect linked characters."), ui.primary("store-delete-confirm", "Confirm deletion", () => act(async () => update({ snapshot: await uiRequest({ action: "deleteStore", id: panel.id }), panel: null })))];
       case "import": return [...(panel.entity === "card" ? [ui.choose("import-format", "Character format", panel.format, [{ id: "operit", label: "Operit JSON" }, { id: "tavern", label: "Tavern JSON" }], format => update({ panel: { ...panel, format: format as "operit" | "tavern" } }))] : []),
         ui.text(panel.entity === "card" ? "Select a character card JSON file. Operit and Tavern formats are supported." : "Select an Operit JSON file exported from a group."),
         ui.primary("import-submit", "Select a JSON file and import", () => act(async () => { const current = live.current.panel; if (current?.type !== "import") return; const content = await readUiJson(ctx); if (content === null) return; update({ snapshot: await uiRequest(current.entity === "card" ? { action: "importCharacter", format: current.format, content } : { action: "importGroup", content }), panel: null, notice: "Import complete" }); }))];
@@ -129,48 +113,26 @@ export function renderManagement(ctx: ComposeDslContext, view: "characters" | "m
   if (state.error !== "") children.push(ctx.UI.Text({ key: "management-error", text: state.error, color: ctx.MaterialTheme.colorScheme.error }));
   if (state.notice !== "") children.push(ui.text(state.notice));
   if (snapshot !== null) {
-    if (view === "characters") {
-      children.push(ctx.UI.Row({ key: "management-actions", fillMaxWidth: true, paddingBottom: 8, horizontalArrangement: "end", verticalAlignment: "center" }, [ui.sectionAction("bind-chats", "Bind chats", "ChatBubbleOutline", () => bindings(""), snapshot.cards.length + snapshot.groups.length > 0)]));
-      const cards = snapshot.cards.map(card => {
-        const active = "CharacterCard" in snapshot.active && snapshot.active.CharacterCard.id === card.id;
-        return ui.tile("card:" + card.id, card.name, card.description, [card.chatModelBindingMode === "FIXED_MODEL" ? "Fixed model config" : "Follow global model", card.memoryBindingMode === "SHARED" ? "Shared memory" : "Character memory", ...snapshot.tags.filter(tag => card.attachedTagIds.includes(tag.id)).map(tag => tag.name)], [
-          ui.iconButton("card-bind:" + card.id, "Bind chats", "ChatBubbleOutline", () => bindings("card:" + card.id)),
-          ui.iconButton("card-memory:" + card.id, "Open memory graph", "AccountTreeOutlined", () => act(async () => memory(cardMemoryTarget(card)))),
-          ui.iconButton("card-user:" + card.id, "Edit user profile", "AccountBoxOutlined", () => act(async () => memory(cardMemoryTarget(card), "profile"))),
-          active ? ui.activePill() : ui.sectionAction("card-activate:" + card.id, "Use", "", () => act(async () => update({ snapshot: await uiRequest({ action: "activate", type: "card", id: card.id }) }))),
-        ], active, () => entity({ mode: "edit", entity: "card", id: card.id }), card.avatarUri ?? state.defaultAvatar);
-      });
-      children.push(ui.section("character-section", "Character cards", "BadgeOutlined", [ui.menu("add-card", "Add", "Add", [{ key: "create-card", label: "Create character card", name: "Add", action: () => entity({ mode: "create", entity: "card", id: "" }) }, { key: "import-card", label: "Import character card", name: "Upload", action: () => update({ panel: { type: "import", entity: "card", format: "operit" } }) }])], cards.length === 0 ? [ui.text("No character cards yet. Tap Create to add one.")] : cards));
-      const groups = snapshot.groups.map(group => {
-        const active = "CharacterGroup" in snapshot.active && snapshot.active.CharacterGroup.id === group.id;
-        return ui.tile("group:" + group.id, group.name, group.members.map(member => snapshot.cards.find(card => card.id === member.characterCardId)?.name ?? "Removed character").join(", "), [`${group.members.length} characters`], [ui.iconButton("group-bind:" + group.id, "Bind chats", "ChatBubbleOutline", () => bindings("group:" + group.id)), active ? ui.activePill() : ui.sectionAction("group-activate:" + group.id, "Use", "", () => act(async () => update({ snapshot: await uiRequest({ action: "activate", type: "group", id: group.id }) })))], active, () => entity({ mode: "edit", entity: "group", id: group.id }), null, "GroupsOutlined", renderGroupAvatar(ctx, groupPortrait(group, snapshot.cards), state.defaultAvatar, 32, "management-avatar:" + group.id));
-      });
-      children.push(ui.section("group-section", "Groups", "GroupsOutlined", [ui.menu("add-group", "Add", "Add", [{ key: "create-group", label: "Create group", name: "Add", action: () => entity({ mode: "create", entity: "group", id: "" }) }, { key: "import-group", label: "Import group", name: "Upload", action: () => update({ panel: { type: "import", entity: "group", format: "operit" } }) }])], groups.length === 0 ? [ui.text("No groups yet. Tap Add to create or import one.")] : groups));
-    } else {
-      const global: ComposeNode[] = [];
-      for (const [key, label, description] of [["userDescriptionEnabled", "Provide user profile to the model", "User profile is provided when running chats; turning this off will not delete USER.md or rewrite history."], ["autoUpdateEnabled", "Auto-update memory library", "Allows automatic candidates to queue and scheduled extraction; turning this off will not cancel manual history rebuilds."]] as const) global.push(ctx.UI.Row({ fillMaxWidth: true, spacing: 16, paddingVertical: 10, verticalAlignment: "center" }, [ctx.UI.Column({ weight: 1, spacing: 4 }, [ctx.UI.Text({ text: label, fontSize: 14 }), ctx.UI.Text({ text: description, fontSize: 12, color: ctx.MaterialTheme.colorScheme.onSurfaceVariant })]), ctx.UI.Switch({ key: "memory-preference:" + key, checked: snapshot.memoryPreferences[key], enabled: !state.busy, onCheckedChange: value => act(async () => { const memoryPreferences = await uiRequest({ action: "writeGlobalMemoryPreference", key, value }); update({ snapshot: { ...live.current.snapshot!, memoryPreferences } }); }) })]));
-      children.push(ui.section("global-memory-section", "Global memory settings", "Tune", [], global));
-      /** Keeps graph, USER.md and settings as three separate original entries. */
-      function ownerActions(target: MemoryTarget, scope = ""): ComposeNode[] {
-        if (!snapshot!.memoryOwnerKeys.includes(target.ownerKey)) return [ui.sectionAction("library-create:" + target.ownerKey + scope, target.ownerKey.startsWith("character:") ? "Create character card memory library" : "Create shared memory library", "Add", () => act(async () => update({ snapshot: await uiRequest({ action: "createMemoryLibrary", ownerKey: target.ownerKey }) })))];
-        return [ui.iconButton("library-open:" + target.ownerKey + scope, "Memory graph", "AccountTreeOutlined", () => memory(target)), ui.iconButton("library-user:" + target.ownerKey + scope, "User profile · USER.md", "AccountBoxOutlined", () => memory(target, "profile")), ui.iconButton("library-settings:" + target.ownerKey + scope, "Memory settings", "Tune", () => memory(target, "settings"))];
-      }
-      const stores = snapshot.stores.map(store => ui.tile("store:" + store.id, store.name, "", [`${snapshot.cards.filter(card => card.memoryBindingMode === "SHARED" && card.sharedMemoryId === store.id).length} characters bound`], [...ownerActions({ ownerKey: "shared:" + store.id, name: store.name }), ui.iconButton("store-edit:" + store.id, "Edit shared memory library", "EditOutlined", () => update({ panel: { type: "store", create: false, store: { id: store.id, name: store.name } } })), ui.iconButton("store-delete:" + store.id, "Delete shared memory library", "DeleteOutline", () => update({ panel: { type: "delete-store", id: store.id, name: store.name } }))], false, undefined, null, "HubOutlined"));
-      children.push(ui.section("shared-memory-section", "Shared memory library", "HubOutlined", [ui.sectionAction("create-store", "Create", "Add", () => update({ panel: { type: "store", create: true, store: { id: "", name: "" } } }))], stores.length === 0 ? [ui.text("No shared memory library yet. Once created, it can be mounted and shared by multiple character cards.")] : stores));
-      const cards = snapshot.cards.map(card => {
-        const missing = card.memoryBindingMode === "SHARED" && !snapshot.stores.some(store => store.id === card.sharedMemoryId);
-        const target = missing ? null : cardMemoryTarget(card);
-        const active = "CharacterCard" in snapshot.active && snapshot.active.CharacterCard.id === card.id;
-        return ui.tile("memory-card:" + card.id, card.name, "", [card.memoryBindingMode === "SHARED" ? "Shared memory" : "Character memory", ...(missing ? ["Memory library needs rebinding"] : target !== null && !snapshot.memoryOwnerKeys.includes(target.ownerKey) ? ["This character has no memory library"] : []), ...(active ? ["Currently in use"] : [])], target === null ? [ui.sectionAction("memory-rebind:" + card.id, "Rebind memory library", "EditOutlined", () => entity({ mode: "edit", entity: "card", id: card.id }))] : ownerActions(target, card.memoryBindingMode === "SHARED" ? ":card:" + card.id : ""), active, undefined, card.avatarUri ?? state.defaultAvatar);
-      });
-      children.push(ui.section("character-memory-section", "Character memory library", "BadgeOutlined", [], cards));
-    }
+    children.push(ctx.UI.Row({ key: "management-actions", fillMaxWidth: true, paddingBottom: 8, horizontalArrangement: "end", verticalAlignment: "center" }, [ui.sectionAction("bind-chats", "Bind chats", "ChatBubbleOutline", () => bindings(""), snapshot.cards.length + snapshot.groups.length > 0)]));
+    const cards = snapshot.cards.map(card => {
+      const active = "CharacterCard" in snapshot.active && snapshot.active.CharacterCard.id === card.id;
+      return ui.tile("card:" + card.id, card.name, card.description, [card.chatModelBindingMode === "FIXED_MODEL" ? "Fixed model config" : "Follow global model", "Shared memory library", ...snapshot.tags.filter(tag => card.attachedTagIds.includes(tag.id)).map(tag => tag.name)], [
+        ui.iconButton("card-bind:" + card.id, "Bind chats", "ChatBubbleOutline", () => bindings("card:" + card.id)),
+        active ? ui.activePill() : ui.sectionAction("card-activate:" + card.id, "Use", "", () => act(async () => update({ snapshot: await uiRequest({ action: "activate", type: "card", id: card.id }) }))),
+      ], active, () => entity({ mode: "edit", entity: "card", id: card.id }), card.avatarUri ?? state.defaultAvatar);
+    });
+    children.push(ui.section("character-section", "Character cards", "BadgeOutlined", [ui.menu("add-card", "Add", "Add", [{ key: "create-card", label: "Create character card", name: "Add", action: () => entity({ mode: "create", entity: "card", id: "" }) }, { key: "import-card", label: "Import character card", name: "Upload", action: () => update({ panel: { type: "import", entity: "card", format: "operit" } }) }])], cards.length === 0 ? [ui.text("No character cards yet. Tap Create to add one.")] : cards));
+    const groups = snapshot.groups.map(group => {
+      const active = "CharacterGroup" in snapshot.active && snapshot.active.CharacterGroup.id === group.id;
+      return ui.tile("group:" + group.id, group.name, group.members.map(member => snapshot.cards.find(card => card.id === member.characterCardId)?.name ?? "Removed character").join(", "), [`${group.members.length} characters`], [ui.iconButton("group-bind:" + group.id, "Bind chats", "ChatBubbleOutline", () => bindings("group:" + group.id)), active ? ui.activePill() : ui.sectionAction("group-activate:" + group.id, "Use", "", () => act(async () => update({ snapshot: await uiRequest({ action: "activate", type: "group", id: group.id }) })))], active, () => entity({ mode: "edit", entity: "group", id: group.id }), null, "GroupsOutlined", renderGroupAvatar(ctx, groupPortrait(group, snapshot.cards), state.defaultAvatar, 32, "management-avatar:" + group.id));
+    });
+    children.push(ui.section("group-section", "Groups", "GroupsOutlined", [ui.menu("add-group", "Add", "Add", [{ key: "create-group", label: "Create group", name: "Add", action: () => entity({ mode: "create", entity: "group", id: "" }) }, { key: "import-group", label: "Import group", name: "Upload", action: () => update({ panel: { type: "import", entity: "group", format: "operit" } }) }])], groups.length === 0 ? [ui.text("No groups yet. Tap Add to create or import one.")] : groups));
   } else children.push(ui.text(state.busy ? "Loading…" : "Not loaded yet, please retry"));
   const overlays: ComposeNode[] = [];
   if (state.panel !== null) {
     const panel = state.panel, fields = panelBody(panel), submit = fields.pop()!;
     const close = (): void => { if (!live.current.busy) update({ panel: null, error: "" }); };
-    const title = panel.type === "binding" ? "Bulk bind chats" : panel.type === "import" ? panel.entity === "card" ? "Import character card" : "Import group" : panel.type === "delete-store" ? "Delete shared memory library" : panel.create ? "Create shared memory library" : "Edit shared memory library";
+    const title = panel.type === "binding" ? "Bulk bind chats" : panel.entity === "card" ? "Import character card" : "Import group";
     const messages = state.error === "" ? [] : [ctx.UI.Text({ text: state.error, color: ctx.MaterialTheme.colorScheme.error })];
     const body = panel.type === "binding" ? ctx.UI.Column({ fillMaxSize: true }, [
       ctx.UI.Column({ fillMaxWidth: true, paddingHorizontal: 18, spacing: 6 }, fields.filter(node => !String(node.props?.key ?? "").startsWith("binding-chat:") && node.props?.key !== "binding-status")),
@@ -182,11 +144,6 @@ export function renderManagement(ctx: ComposeDslContext, view: "characters" | "m
       ? ctx.UI.Column({ fillMaxWidth: true, spacing: 8 }, [status!, ctx.UI.Row({ fillMaxWidth: true, horizontalArrangement: "end", verticalAlignment: "center", spacing: 8 }, [cancel, submit])])
       : ctx.UI.Row({ fillMaxWidth: true, verticalAlignment: "center", spacing: 8 }, [ctx.UI.Box({ weight: 1 }, status!), cancel, submit])];
     overlays.push(ui.dialog("management-dialog", title, body, footer, close, panel.type === "binding" || panel.type === "import" ? "large" : "compact"));
-  }
-  if (state.memory !== null) {
-    const workspace = renderMemoryWorkspace(ctx, state.memory, () => update({ memory: null }), "management-memory:" + state.navigation);
-    if (state.memory.initial === "browse") return ctx.UI.Box({ key: "management-memory-page", fillMaxSize: true, modifier: ui.measure }, workspace);
-    overlays.push(workspace);
   }
   if (managed !== null) overlays.push(renderManagedEntityScreen(ctx, managed, finishEntity));
   return ctx.UI.Box({ key: "management-root", fillMaxSize: true, modifier: ui.measure, onLoad: load }, [ctx.UI.Column({ fillMaxSize: true }, [ctx.UI.LazyColumn({ key: "management-list", weight: 1, fillMaxWidth: true, paddingHorizontal: ui.size.width <= 600 ? 12 : 16, paddingTop: 12, paddingBottom: 20 }, children)]), ...overlays]);

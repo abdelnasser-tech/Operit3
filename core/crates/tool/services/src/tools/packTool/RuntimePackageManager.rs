@@ -1042,8 +1042,10 @@ impl RuntimePackageManager {
             {
                 return false;
             }
+            // Keep the resource directory itself as the top-level folder,
+            // the long-standing behaviour for packaged directory resources.
             self.filesystem
-                .zipFiles(&vfsPathString(&resourceFile), &vfsPathString(destinationFile))
+                .zipFiles(&vfsPathString(&resourceFile), &vfsPathString(destinationFile), true)
                 .is_ok()
         } else {
             if !self

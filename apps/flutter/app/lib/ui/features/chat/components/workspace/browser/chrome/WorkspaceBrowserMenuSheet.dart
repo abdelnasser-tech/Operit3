@@ -25,6 +25,11 @@ class WorkspaceBrowserMenuSheet extends StatefulWidget {
     required this.onRunMenuCommand,
     required this.activeDownloadCount,
     this.onOpenExternal,
+    this.onFindInPage,
+    this.onSendPageToChat,
+    this.onNewPrivateTab,
+    this.contentBlockingEnabled,
+    this.onContentBlockingChanged,
   });
 
   final VoidCallback onHistory;
@@ -45,6 +50,11 @@ class WorkspaceBrowserMenuSheet extends StatefulWidget {
   final ValueChanged<int> onRunMenuCommand;
   final int activeDownloadCount;
   final VoidCallback? onOpenExternal;
+  final VoidCallback? onFindInPage;
+  final VoidCallback? onSendPageToChat;
+  final VoidCallback? onNewPrivateTab;
+  final bool? contentBlockingEnabled;
+  final ValueChanged<bool>? onContentBlockingChanged;
 
   @override
   State<WorkspaceBrowserMenuSheet> createState() =>
@@ -74,6 +84,37 @@ class _WorkspaceBrowserMenuSheetState extends State<WorkspaceBrowserMenuSheet> {
               icon: Icons.open_in_new,
               title: l10n.openExternalApplication,
               onTap: widget.onOpenExternal!,
+            ),
+          if (widget.onFindInPage != null)
+            _MenuTile(
+              icon: Icons.search,
+              title: l10n.browserFindInPage,
+              onTap: widget.onFindInPage!,
+            ),
+          if (widget.onSendPageToChat != null)
+            _MenuTile(
+              icon: Icons.chat_bubble_outline,
+              title: l10n.browserSendPageToChat,
+              onTap: widget.onSendPageToChat!,
+            ),
+          if (widget.onNewPrivateTab != null)
+            _MenuTile(
+              icon: Icons.visibility_off_outlined,
+              title: l10n.browserNewPrivateTab,
+              onTap: widget.onNewPrivateTab!,
+            ),
+          if (widget.contentBlockingEnabled != null &&
+              widget.onContentBlockingChanged != null)
+            _MenuTile(
+              icon: Icons.block_outlined,
+              title: l10n.browserContentBlocking,
+              value: widget.contentBlockingEnabled!
+                  ? l10n.enable
+                  : l10n.disable,
+              selected: widget.contentBlockingEnabled!,
+              onTap: () => widget.onContentBlockingChanged!(
+                !widget.contentBlockingEnabled!,
+              ),
             ),
           _MenuTile(
             icon: Icons.history,

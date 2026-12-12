@@ -1,17 +1,12 @@
 import type { MemoryQueryRequest, MemoryQueryResult, ChatConfigurationRequest, ChatConfigurationResult, ChatIdentityRequest, ChatDisplayIdentity, ChatPresentation, DomainInput, DomainOutput, EmptyParams } from "./api";
 import { parseDomainPayload, parseMemoryQueryRequest } from "./domain";
-import { MemoryTools } from "./runtime-tools/memory";
 import { dispatchDomain, getService } from "./service-runtime";
 import { findChatBinding, chatSelection, readDraftBinding, commitDraftBinding, abortDraftBinding } from "./chat-storage";
 import { parseChatSelection, selectionForActive } from "./chat-bindings";
 import { resolveChatDisplay } from "./group-execution/display";
 import { requireId } from "./validation";
-export { onMemoryMessagePersisted, onMemoryInterval, registerMemoryJobHooks } from "./memory-jobs/hooks";
-
 import { groupTurnApi } from "./group-execution/public-turn";
 export { groupTurnApi } from "./group-execution/public-turn";
-
-const memoryQueries = new MemoryTools(dispatchDomain);
 
 /** Reads role presentation through the same selection and display rules used by chat creation. */
 async function readChatPresentation(input: ChatIdentityRequest, method: string): Promise<ChatPresentation> {
@@ -109,6 +104,11 @@ export async function chatConfigurationBindingDeleteApi(event: ToolPkg.PublicApi
   return dispatchDomain("chat.configuration.binding.delete", parseDomainPayload("chat.configuration.binding.delete", event.payload));
 }
 
+/** Lists chats bound to one memory owner. Used by Memory Base to find a participant's chats. */
+export async function chatConfigurationBindingChatsForOwnerApi(event: ToolPkg.PublicApiEvent<DomainInput<"chat.configuration.binding.chatsForOwner">>): Promise<DomainOutput<"chat.configuration.binding.chatsForOwner">> {
+  return dispatchDomain("chat.configuration.binding.chatsForOwner", parseDomainPayload("chat.configuration.binding.chatsForOwner", event.payload));
+}
+
 /** Registers chat APIs without opening storage or evaluating business reads. */
 export function registerChatConfigurationApis(): void {
   ToolPkg.registerApi({ name: "chat.identity", function: chatIdentityApi });
@@ -120,25 +120,13 @@ export function registerChatConfigurationApis(): void {
   ToolPkg.registerApi({ name: "chat.configuration.binding.read", function: chatConfigurationBindingReadApi });
   ToolPkg.registerApi({ name: "chat.configuration.binding.write", function: chatConfigurationBindingWriteApi });
   ToolPkg.registerApi({ name: "chat.configuration.binding.delete", function: chatConfigurationBindingDeleteApi });
+  ToolPkg.registerApi({ name: "chat.configuration.binding.chatsForOwner", function: chatConfigurationBindingChatsForOwnerApi });
 }
 
-/** Executes participant-bound memory queries through the provider's shared repository and query state. */
+/** Executes participant-bound memory queries through Memory Base, which owns the memory store. */
 export async function memoryQueryApi(event: ToolPkg.PublicApiEvent<MemoryQueryRequest>): Promise<MemoryQueryResult> {
   const input = parseMemoryQueryRequest(event.payload);
-  return memoryQueries.execute("query_memory", {
-    query: input.query,
-    limit: input.limit,
-    ...(input.snapshotId === null ? {} : { snapshot_id: input.snapshotId }),
-  }, { chatId: null, participantId: input.participantId, callerName: event.callerPackage });
-}
-
-/** Executes one built-in recall query through the same participant-bound snapshot state. */
-export async function memoryRecallQuery(participantId: string, query: string, limit: number, snapshotId: string | null): Promise<MemoryQueryResult> {
-  return memoryQueries.execute("query_memory", {
-    query,
-    limit,
-    ...(snapshotId === null ? {} : { snapshot_id: snapshotId }),
-  }, { chatId: null, participantId, callerName: null });
+  return ToolPkg.callDependency<MemoryQueryRequest, MemoryQueryResult>("com.operit.memory_base", "memory.query", input);
 }
 
 /** Executes memory.chat.list through the sole private database-backed service. */
@@ -396,6 +384,11 @@ export async function memorySharedDeleteApi(event: ToolPkg.PublicApiEvent<Domain
   return dispatchDomain("memory.shared.delete", parseDomainPayload("memory.shared.delete", event.payload));
 }
 
+/** Validates and executes the memory.shared.detach public domain method. Called by Memory Base after it deletes a store, so no mount is left dangling. */
+export async function memorySharedDetachApi(event: ToolPkg.PublicApiEvent<DomainInput<"memory.shared.detach">>): Promise<DomainOutput<"memory.shared.detach">> {
+  return dispatchDomain("memory.shared.detach", parseDomainPayload("memory.shared.detach", event.payload));
+}
+
 /** Validates and executes the memory.mount public domain method. */
 export async function memoryMountApi(event: ToolPkg.PublicApiEvent<DomainInput<"memory.mount">>): Promise<DomainOutput<"memory.mount">> {
   return dispatchDomain("memory.mount", parseDomainPayload("memory.mount", event.payload));
@@ -575,6 +568,7 @@ export function registerDomainApis(): void {
   ToolPkg.registerApi<DomainInput<"memory.shared.create">, DomainOutput<"memory.shared.create">>({ name: "memory.shared.create", function: memorySharedCreateApi });
   ToolPkg.registerApi<DomainInput<"memory.shared.rename">, DomainOutput<"memory.shared.rename">>({ name: "memory.shared.rename", function: memorySharedRenameApi });
   ToolPkg.registerApi<DomainInput<"memory.shared.delete">, DomainOutput<"memory.shared.delete">>({ name: "memory.shared.delete", function: memorySharedDeleteApi });
+  ToolPkg.registerApi<DomainInput<"memory.shared.detach">, DomainOutput<"memory.shared.detach">>({ name: "memory.shared.detach", function: memorySharedDetachApi });
   ToolPkg.registerApi<DomainInput<"memory.mount">, DomainOutput<"memory.mount">>({ name: "memory.mount", function: memoryMountApi });
   ToolPkg.registerApi<DomainInput<"memory.unmount">, DomainOutput<"memory.unmount">>({ name: "memory.unmount", function: memoryUnmountApi });
   ToolPkg.registerApi<DomainInput<"memory.user.read">, DomainOutput<"memory.user.read">>({ name: "memory.user.read", function: memoryUserReadApi });

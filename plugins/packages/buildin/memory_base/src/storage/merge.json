@@ -1,0 +1,25 @@
+{
+  "stores": {
+    "version": 1,
+    "catalog": {
+      "keyPrefix": "record_",
+      "keySuffix": "",
+      "identityField": "id",
+      "nameField": "name",
+      "ignoredFields": [
+        "id",
+        "createdAt",
+        "updatedAt"
+      ],
+      "retiredKeys": []
+    },
+    "references": [],
+    "projection": null
+  },
+  "meta": {
+    "version": 1,
+    "catalog": null,
+    "references": [],
+    "projection": null
+  }
+}

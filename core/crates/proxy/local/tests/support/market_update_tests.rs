@@ -81,7 +81,7 @@ impl FileSystemHost for FaultFileSystem {
         findFiles(request: FindFilesRequest) -> HostResult<Vec<String>>;
         fileInfo(path: &str) -> HostResult<FileInfo>;
         grepCode(request: GrepCodeRequest) -> HostResult<GrepCodeResult>;
-        zipFiles(source: &str, destination: &str) -> HostResult<()>;
+        zipFiles(source: &str, destination: &str, include_root_directory: bool) -> HostResult<()>;
         unzipFiles(source: &str, destination: &str) -> HostResult<()>;
     }
 }

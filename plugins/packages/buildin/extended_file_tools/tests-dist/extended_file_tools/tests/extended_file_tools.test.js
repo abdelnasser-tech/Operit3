@@ -36,6 +36,10 @@ function makeFakeFiles() {
 function installFakeRuntime(fake) {
     const completed = [];
     const files = {
+        listMounts: async () => {
+            fake.calls.push({ method: "listMounts", args: [] });
+            return { mounts: [{ name: "my-docs", vfsPath: "/virtual/android/documents/my-docs", backend: "android_documents", namespace: "/virtual/android/documents" }] };
+        },
         exists: async (p) => {
             fake.calls.push({ method: "exists", args: [p] });
             return { ...fake.existsResult, path: p };
@@ -130,7 +134,7 @@ function loadPackage() {
     const pkg = loadPackage();
     await pkg.file_info({ path: "report.pdf", environment: "repo:my-docs" });
     await pkg.file_info({ path: "/archive.zip", environment: "repo:my-docs" });
-    strict_1.default.deepEqual(fake.calls.map((call) => call.args[0]), ["/virtual/android/documents/my-docs/report.pdf", "/virtual/android/documents/my-docs/archive.zip"]);
+    strict_1.default.deepEqual(fake.calls.filter((call) => call.method === "info").map((call) => call.args[0]), ["/virtual/android/documents/my-docs/report.pdf", "/virtual/android/documents/my-docs/archive.zip"]);
 });
 (0, node_test_1.test)("unknown environment is a hard error, not a silent Android fallback", async () => {
     const fake = makeFakeFiles();
@@ -139,7 +143,7 @@ function loadPackage() {
     await pkg.file_exists({ path: "/home/user/x.txt", environment: "windows" });
     strict_1.default.equal(fake.calls.length, 0);
     strict_1.default.equal(completed[0].success, false);
-    strict_1.default.match(String(completed[0].message), /Unknown environment "windows"/);
+    strict_1.default.match(String(completed[0].message), /Invalid environment/);
 });
 (0, node_test_1.test)("move_file moves in the requested environment", async () => {
     const fake = makeFakeFiles();

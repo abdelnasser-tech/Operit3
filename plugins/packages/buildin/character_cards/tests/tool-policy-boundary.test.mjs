@@ -50,7 +50,7 @@ function violations(input) {
     || !/Value::Object\(context\.executionData\.clone\(\)\)/.test(projection)
     || !/Value::Null/.test(projection)) failures.push("owner-only message object or explicit null");
   const intercept = region(input.lifecycle, "fn onToolCallInterceptAsync<'a>(", "fn onToolPermissionChecked");
-  const prompt = region(input.prompt, "impl ToolPromptComposeHook for ToolPromptComposeBridge", "/// Strictly decodes an invoked tool policy");
+  const prompt = region(input.prompt, "impl ToolPromptComposeHook for BridgeToolCompose", "/// Strictly decodes an invoked tool policy");
   const timeout = region(input.timeout, "pub async fn runHook(", "/// Returns the timeout milliseconds");
   if (!/remainingForHook\([\s\S]*?\?;/.test(timeout)
     || !/runToolPkgMainHookWithTimeoutMillis\([\s\S]*?\)\s*\.await\?/.test(timeout)
@@ -62,7 +62,8 @@ function violations(input) {
       || !/ToolPkgPreHookTimeout::runHook\(\s*(?:Some\(&budget\)|budget\.as_ref\(\)),[\s\S]*?\)\s*\.await\?/.test(text)) failures.push(name + " awaited isolated handler failure/timeout");
   }
   if (!/Future<Output\s*=\s*Result<AIToolHookDecision,\s*String>>/.test(input.hook)
-    || !/executeToolInvocation\([\s\S]*?ToolExecutionPolicy::Ai[\s\S]*?\)\s*\.await\?/.test(input.manager)
+    || !/executeToolInvocation\(&call,\s*ToolExecutionPolicy::Ai\)\.await;/.test(input.manager)
+    || !/let collected = outcome\?;/.test(input.manager)
     || !/scope\(async\s*\{\s*hook\.onToolCallInterceptAsync\(tool\)\.await\s*\}\)\.await\?/.test(input.handler)) failures.push("batch aborts original policy error");
   const dispatch = region(input.registry, "pub async fn dispatchToolPromptComposeHooks(", "/// Dispatches prompt-finalize hooks");
   if (!/Result<PromptHookContext,\s*String>/.test(dispatch) || !/hook\.on_event_async\(&current\)\.await\?/.test(dispatch)) failures.push("tool prompt registry error Result");
@@ -86,7 +87,7 @@ test("static: three real tool policy entries retain isolated awaited snapshots a
 test("static negative: removing batch failure propagation is a red item", () => {
   const input = sources();
   const before = input.manager;
-  input.manager = input.manager.replace(".await?;\n            AppLogger::v_with_level(", ".await.unwrap_or_default();\n            AppLogger::v_with_level(");
+  input.manager = input.manager.replace("let collected = outcome?;", "let collected = outcome.unwrap_or_default();");
   assert.notEqual(input.manager, before, "The negative case must change the real awaited tool invocation");
   assert.ok(violations(input).indexOf("batch aborts original policy error") !== -1);
 });

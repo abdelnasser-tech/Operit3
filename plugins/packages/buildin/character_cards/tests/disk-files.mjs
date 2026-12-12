@@ -12,7 +12,7 @@ export async function createDiskHarness(testContext, { legacyIdentity = null } =
   const directory = path.resolve(await mkdtemp(path.join(temporaryRoot, "character-cards-disk-")));
   await mkdir(path.join(directory, "local"));
   await mkdir(path.join(directory, "config"));
-  const calls = [], faults = new Map();
+  const calls = [], faults = new Map(), dependencyHandlers = new Map();
 
   /** Resolves one exact IO path and rejects every escape from the explicitly created plugin directory. */
   function confined(value) {
@@ -144,20 +144,11 @@ export async function createDiskHarness(testContext, { legacyIdentity = null } =
   if (legacyIdentity !== null) {
     const state = loadModule("src/storage/state.ts").createInitialState(123);
     const schema = loadModule("src/storage/records.ts");
-    const ownerKey = "character:" + legacyIdentity;
     state.cards[0].id = legacyIdentity;
     state.active = { CharacterCard: { id: legacyIdentity } };
-    state.owners[0].ownerKey = ownerKey;
-    state.owners[0].userDocumentPath = "owners/" + encodeURIComponent(ownerKey) + "/USER.md";
-    const database = await storage.objects.open({ path: directory + "/memory.sqlite" });
-    const names = ["cards", "groups", "tags", "stores", "conversationGroups"];
+    const names = ["cards", "groups", "tags", "conversationGroups"];
     for (const name of names) writeFileSync(path.join(directory, name + ".preferences.json"), JSON.stringify(Object.fromEntries(schema.records(state).filter(row => row.collection === name).map(row => ["record_" + row.key, row.value]))), "utf8");
-    writeFileSync(path.join(directory, "meta.preferences.json"), JSON.stringify({ __operit_preferences_schema_version: 1, state: { version: 1, active: state.active, memoryPreferences: state.memoryPreferences } }), "utf8");
-    await database.commit(schema.records(state).filter(row => !names.includes(row.collection)).map(row => ({ op: "put", ...row, expectedVersion: null })));
-    await database.close();
-    const profile = path.join(directory, state.owners[0].userDocumentPath);
-    await mkdir(path.dirname(profile), { recursive: true });
-    await writeFile(profile, "");
+    writeFileSync(path.join(directory, "meta.preferences.json"), JSON.stringify({ __operit_preferences_schema_version: 1, state: { version: 1, active: state.active } }), "utf8");
     calls.length = 0;
   }
   const wasmContext = vm.createContext({ Uint8Array, WebAssembly, console,
@@ -186,7 +177,19 @@ export async function createDiskHarness(testContext, { legacyIdentity = null } =
           if (pluginId !== undefined && pluginId !== "com.operit.character_cards") throw new Error("Disk harness cannot expose another plugin directory");
           return directory.replaceAll("\\", "/") + "/config";
         },
+        /** Routes a dependency call to the test-installed handler, or fails loudly when no handler was installed. Memory Base is a separate package now, so tests that exercise forwarded memory operations must install its behavior explicitly. */
+        callDependency(pluginId, operation, payload) {
+          attempted("dependency." + pluginId + "." + operation, [payload]);
+          const handler = dependencyHandlers.get(pluginId + ":" + operation) ?? dependencyHandlers.get(pluginId);
+          if (handler === undefined) throw new Error("Test harness has no dependency handler for " + pluginId + " " + operation);
+          return handler(operation, payload);
+        },
       },
+    },
+    /** Installs an explicit dependency handler for one plugin id, or for one plugin id plus operation. The handler receives (operation, payload) and returns the dependency result. */
+    setDependencyHandler(pluginId, operation, handler) {
+      if (handler === undefined) { dependencyHandlers.set(pluginId, operation); return; }
+      dependencyHandlers.set(pluginId + ":" + operation, handler);
     },
     /** Injects one negative IO event on the Nth call of a method; no successful domain operation is implemented by the harness. */
     failNext(method, failure, occurrence = 1) {
@@ -195,18 +198,14 @@ export async function createDiskHarness(testContext, { legacyIdentity = null } =
       if (!Number.isInteger(occurrence) || occurrence < 1) throw new Error("Disk failure occurrence must be a positive integer");
       faults.set(method, { failure, remaining: occurrence });
     },
-    /** Reconstructs assertion data independently from real preference files and memory SQLite rows. */
+    /** Reconstructs assertion data independently from real preference files. Memory rows live in Memory Base. */
     readState() {
-      const schema = loadModule("src/storage/records.ts"), names = ["cards", "groups", "tags", "stores", "conversationGroups"];
+      const schema = loadModule("src/storage/records.ts"), names = ["cards", "groups", "tags", "conversationGroups"];
       const metadata = storage.inspectPreferences("meta", values => values.state);
       if (metadata === undefined) throw new Error("Test preferences have no metadata");
       const rows = [];
       for (const name of names) storage.inspectPreferences(name, values => {
         for (const [key, value] of Object.entries(values).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) if (key.startsWith("record_")) rows.push({ collection: name, key: key.slice(7), value, version: null });
-      });
-      storage.inspect(sql => {
-        for (const row of sql.prepare("SELECT collection,key,value,version FROM records ORDER BY collection,key").all())
-          if (schema.collections.includes(row.collection)) rows.push({ ...row, value: JSON.parse(row.value) });
       });
       return schema.decodeStateFromRecords(metadata, rows);
     },
@@ -214,17 +213,9 @@ export async function createDiskHarness(testContext, { legacyIdentity = null } =
     stateBytes() { return Buffer.from(JSON.stringify(this.readState())); },
     /** Writes deliberately supplied test records into their actual independent storage owners. */
     replaceState(state) {
-      const schema = loadModule("src/storage/records.ts"), rows = schema.records(state), names = ["cards", "groups", "tags", "stores", "conversationGroups"];
+      const schema = loadModule("src/storage/records.ts"), rows = schema.records(state), names = ["cards", "groups", "tags", "conversationGroups"];
       for (const name of names) writeFileSync(path.join(directory, name + ".preferences.json"), JSON.stringify(Object.fromEntries(rows.filter(row => row.collection === name).map(row => ["record_" + row.key, row.value]))), "utf8");
-      writeFileSync(path.join(directory, "meta.preferences.json"), JSON.stringify({ __operit_preferences_schema_version: 1, state: { version: state.version, active: state.active, memoryPreferences: state.memoryPreferences, memoryRecall: state.memoryRecall } }), "utf8");
-      storage.inspect(sql => {
-        sql.exec("BEGIN");
-        try {
-          sql.exec("DELETE FROM records");
-          for (const row of rows.filter(row => !names.includes(row.collection))) sql.prepare("INSERT INTO records VALUES(?,?,?,?)").run(row.collection, row.key, JSON.stringify(row.value), "test-edit");
-          sql.exec("COMMIT");
-        } catch (error) { sql.exec("ROLLBACK"); throw error; }
-      });
+      writeFileSync(path.join(directory, "meta.preferences.json"), JSON.stringify({ __operit_preferences_schema_version: 1, state: { version: state.version, active: state.active } }), "utf8");
     },
     /** Returns exact native bytes for independent assertions outside the adapted host API. */
     readBytes(file) { return readFile(confined(file)); },

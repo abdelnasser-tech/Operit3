@@ -119,6 +119,7 @@ pub const JS_TOOL_BINDINGS: &[JsToolBinding] = &[
     JsToolBinding { namespace: "Files", method: "grep", target: BuiltinToolName::GrepCode, strict_arguments: false, facade: JsToolFacade::Promise, fixed_parameters: &[] },
     JsToolBinding { namespace: "Files", method: "info", target: BuiltinToolName::FileInfo, strict_arguments: false, facade: JsToolFacade::Promise, fixed_parameters: &[] },
     JsToolBinding { namespace: "Files", method: "list", target: BuiltinToolName::ListFiles, strict_arguments: false, facade: JsToolFacade::Promise, fixed_parameters: &[] },
+    JsToolBinding { namespace: "Files", method: "listMounts", target: BuiltinToolName::ListMounts, strict_arguments: false, facade: JsToolFacade::Promise, fixed_parameters: &[] },
     JsToolBinding { namespace: "Files", method: "mkdir", target: BuiltinToolName::MakeDirectory, strict_arguments: false, facade: JsToolFacade::Promise, fixed_parameters: &[] },
     JsToolBinding { namespace: "Files", method: "move", target: BuiltinToolName::MoveFile, strict_arguments: false, facade: JsToolFacade::Promise, fixed_parameters: &[] },
     JsToolBinding { namespace: "Files", method: "open", target: BuiltinToolName::OpenFile, strict_arguments: false, facade: JsToolFacade::Promise, fixed_parameters: &[] },

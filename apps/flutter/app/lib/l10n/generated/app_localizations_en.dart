@@ -1210,6 +1210,33 @@ class AppLocalizationsEn extends AppLocalizations {
       'Unable to open the link. No compatible application is installed, the link is invalid, or the system rejected the request.';
 
   @override
+  String get browserFindInPage => 'Find in page';
+
+  @override
+  String get browserSendPageToChat => 'Send page to chat';
+
+  @override
+  String get browserNewPrivateTab => 'New private tab';
+
+  @override
+  String get browserPrivateTab => 'Private tab';
+
+  @override
+  String get browserMinimizeBrowser => 'Minimize browser';
+
+  @override
+  String get browserPreviousMatch => 'Previous match';
+
+  @override
+  String get browserNextMatch => 'Next match';
+
+  @override
+  String get browserCloseFind => 'Close find';
+
+  @override
+  String get browserContentBlocking => 'Content blocking';
+
+  @override
   String get open => 'Open';
 
   @override
@@ -2653,6 +2680,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'Custom parameters must be a JSON list of objects with an apiName and a value';
 
   @override
+  String settingsModelParameterDroppedByProvider(Object provider) {
+    return '$provider does not accept this parameter, so it will not be sent.';
+  }
+
+  @override
   String get settingsModelChatParameters => 'Model parameters for this chat';
 
   @override
@@ -2916,6 +2948,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsModelConnectionTestRestricted => 'Test restricted';
+
+  @override
+  String get settingsModelConnectionTestUnverified =>
+      'Some checks could not be verified';
+
+  @override
+  String get settingsModelFunctionTestUnverified =>
+      'The request connected, but understanding could not be verified.';
 
   @override
   String get settingsModelTestCreditRestricted =>

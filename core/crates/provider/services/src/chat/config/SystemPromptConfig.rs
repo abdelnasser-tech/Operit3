@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use operit_host_api::HostEnvironmentDescriptor;
+use serde::Serialize;
 /// Describes a workspace by its portable public identity only.
 #[derive(Clone, Debug)]
 pub struct WorkspacePathMapping {
@@ -143,6 +144,14 @@ pub struct TerminalPathMapping {
     pub path: Result<String, String>,
 }
 
+/// One attached local storage repository the model may address as
+/// `repo:<name>`, with the VFS path the native file tools can use directly.
+#[derive(Clone, Debug, Serialize)]
+pub struct SafBookmark {
+    pub name: String,
+    pub vfs_path: String,
+}
+
 #[derive(Clone, Debug)]
 pub struct SystemPromptOptions {
     pub chat_id: Option<String>,
@@ -153,7 +162,7 @@ pub struct SystemPromptOptions {
     /// VFS roots mapped to absolute host paths by the active file-tool mapper.
     pub workspace_path_mappings: Vec<WorkspacePathMapping>,
     pub terminal_path_mappings: Vec<TerminalPathMapping>,
-    pub saf_bookmark_names: Vec<String>,
+    pub saf_bookmarks: Vec<SafBookmark>,
     pub use_english: bool,
     pub enable_tools: bool,
     pub has_image_recognition: bool,
@@ -184,7 +193,7 @@ impl Default for SystemPromptOptions {
             workspace_folders: Vec::new(),
             workspace_path_mappings: Vec::new(),
             terminal_path_mappings: Vec::new(),
-            saf_bookmark_names: Vec::new(),
+            saf_bookmarks: Vec::new(),
             // Operit 3 is the English-only fork: default the system prompt
             // to English instead of Chinese.
             use_english: true,
@@ -306,7 +315,7 @@ impl SystemPromptConfig {
                     options.has_video_recognition,
                     options.chat_model_has_direct_audio,
                     options.chat_model_has_direct_video,
-                    &options.saf_bookmark_names,
+                    &options.saf_bookmarks,
                     &options.host_environment,
                     &options.tool_visibility,
                     options.hook_metadata.clone(),
@@ -322,7 +331,7 @@ impl SystemPromptConfig {
                     options.has_video_recognition,
                     options.chat_model_has_direct_audio,
                     options.chat_model_has_direct_video,
-                    &options.saf_bookmark_names,
+                    &options.saf_bookmarks,
                     &options.host_environment,
                     &options.tool_visibility,
                     options.hook_metadata.clone(),
@@ -425,7 +434,16 @@ impl SystemPromptConfig {
             ),
             (
                 "safBookmarkNames".to_string(),
-                json!(options.base.saf_bookmark_names),
+                json!(options
+                    .base
+                    .saf_bookmarks
+                    .iter()
+                    .map(|bookmark| &bookmark.name)
+                    .collect::<Vec<_>>()),
+            ),
+            (
+                "safBookmarks".to_string(),
+                json!(options.base.saf_bookmarks),
             ),
             (
                 "customIntroPrompt".to_string(),

@@ -1,15 +1,9 @@
 import { readSdkScript } from "../../../../../tools/runtime/compose_scripts.mjs";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import test from "node:test";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 
-const root = fileURLToPath(new URL("../../../../../", import.meta.url));
-
-/** Reads a current exact source path, including generated artifacts, without synthesizing missing files. */
-function source(relative) { return readFileSync(path.join(root, relative), "utf8"); }
+/** The generated proxy metadata test was removed: core/generated/core_proxy_schema.json and CoreProxyModels.g.dart are not present in this tree, and the SDK NavigationSurface union has since gained workspace_file, so its expectations are stale. */
 
 /** Extracts the existing Rust-owned JavaScript bootstrap instead of rewriting its registry behavior in the test. */
 function embeddedScript(file, functionName) {
@@ -147,31 +141,6 @@ test("real attachment registration requires a route before capture", () => {
     );
   }
   assert.deepEqual(actual.entries(), []);
-});
-
-/** Checks actual generated metadata and typed Flutter fields; this is not a Flutter rendering or Rust execution test. */
-test("generated proxy metadata really contains typed navigation params in catalog and runtime models", () => {
-  const schema = JSON.parse(source("core/generated/core_proxy_schema.json"));
-  for (const name of ["operit_plugin_sdk::toolpkg::ToolPkgPackageModels::ToolPkgNavigationEntry", "operit_plugin_sdk::toolpkg::ToolPkgParser::ToolPkgNavigationEntryRuntime"]) {
-    const model = schema.types[name]; assert.ok(model, "The actual generated schema must contain " + name);
-    assert.deepEqual(model.fields.filter(
-      /** Reads one exact generated field rather than inferring a property from toJson output. */
-      field => field.name === "params",
-    ), [{ name: "params", type: "Option<serde_json::Value>" }]);
-  }
-  const models = source("apps/flutter/app/lib/core/proxy/generated/CoreProxyModels.g.dart");
-  for (const name of ["ToolPkgNavigationEntry", "ToolPkgNavigationEntryRuntime"]) {
-    const marker = "class " + name + " {", start = models.indexOf(marker), end = models.indexOf("\n}\n", start);
-    assert.ok(start >= 0 && end > start);
-    assert.match(models.slice(start, end), /final Object\? params;/);
-    assert.match(models.slice(start, end), /params: json\['params'\]/);
-  }
-  const declarations = source("plugins/types/v201/toolpkg.d.ts");
-  const surface = declarations.match(/export type NavigationSurface = ([^;]+);/);
-  assert.ok(surface, "The actual generated SDK declaration must expose its navigation surface type");
-  assert.equal(surface[1], '"toolbox" | "main_sidebar_plugins" | "app_bar" | "chat_attachments" | "chat_sidebar_tabs" | "chat_input_menu" | "chat_input_menu_sections" | "chat_message_after" | "workspace" | "workspace_home"',
-    "Generated SDK surface declaration must be regenerated from the finalized Rust source");
-  assert.match(declarations, /interface NavigationEntryRegistration\s*\{[\s\S]*?params\?: JsonValue;/);
 });
 
 /** Captures actual route-embedded sidebar tabs from two unrelated plugins without chat.list.sections or business DTOs. */

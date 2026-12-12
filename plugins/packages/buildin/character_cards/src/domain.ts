@@ -1,4 +1,6 @@
 import { characterModelBinding } from "./model-binding";
+import { GLOBAL_MEMORY_OWNER_KEY } from "./model";
+import type { GlobalMemoryPreferences, Store } from "./model";
 import { parseChatSelection } from "./chat-bindings";
 import type { CharacterRepository } from "./canonical";
 import { configurationReadScope } from "./configuration-reads";
@@ -107,9 +109,9 @@ function shape(fields: Fields, nonempty = false): Validator {
     }
   };
 }
-/** Validates an owner using the exact host-supported namespace grammar. */
+/** Validates an owner using the exact host-supported namespace grammar. Only shared libraries exist after the memory split; character owners were retired by the one shared library. */
 function owner(value: unknown, path: string): void {
-  if (typeof value !== "string" || !/^(character|shared):[^:\s]+$/.test(value)) throw new Error(`${path} must be character:<id> or shared:<id>`);
+  if (typeof value !== "string" || !/^shared:[^:\s]+$/.test(value)) throw new Error(`${path} must be shared:<id>`);
 }
 
 const strings = array(text);
@@ -173,6 +175,7 @@ const validators: Record<DomainOperation, Validator> = {
   "chat.configuration.binding.read": shape({ chatId: required(nonblank) }),
   "chat.configuration.binding.write": shape({ chatId: required(nonblank), selection: required(nonblank) }),
   "chat.configuration.binding.delete": shape({ chatId: required(nonblank) }),
+  "chat.configuration.binding.chatsForOwner": ownerOnly,
   snapshot: empty,
   "character.list": empty,
   "character.get": id,
@@ -211,6 +214,7 @@ const validators: Record<DomainOperation, Validator> = {
   "memory.shared.create": shape({ name: required(nonblank) }),
   "memory.shared.rename": shape({ id: required(nonblank), name: required(nonblank) }),
   "memory.shared.delete": id,
+  "memory.shared.detach": shape({ sharedId: required(nonblank) }),
   "memory.mount": shape({ characterId: required(nonblank), sharedId: required(nonblank), readable: required(boolean), writable: required(boolean) }),
   "memory.unmount": shape({ characterId: required(nonblank), sharedId: required(nonblank) }),
   "memory.user.read": ownerOnly,
@@ -279,10 +283,14 @@ export function jsonValue(value: unknown, path = "result"): JsonValue {
   return result;
 }
 
-/** Exposes only the shared business service operations used by resolved chat configuration. */
+/** Exposes only the shared business service operations used by resolved chat configuration. Memory reads go to Memory Base, which owns the memory store. */
 export interface ChatConfigurationService extends Pick<CharacterRepository,
-  "getCharacter" | "getGroup" | "getTag" | "getStore" | "listModels" | "listTtsConfigs" | "readGlobalMemoryPreferences"
+  "getCharacter" | "getGroup" | "getTag" | "listModels" | "listTtsConfigs"
 > {
+  /** Reads one shared memory library from Memory Base. */
+  getMemoryStore(id: string): Promise<Store>;
+  /** Reads the shared global memory preferences from Memory Base. */
+  readMemoryPreferences(): Promise<GlobalMemoryPreferences>;
   /** Reuses a runtime-only user profile for an exact conversation, participant and memory owner. */
   readConversationUserPreferences(chatId: string | null, participantId: string, ownerKey: string): Promise<string>;
   /** Resolves group portrait bytes through the main runtime's existing image services. */
@@ -338,26 +346,17 @@ async function chatParticipant(
   const ttsConfigId = card.ttsConfigId === null ? request.defaultTtsConfigId : card.ttsConfigId;
   nonblank(ttsConfigId, "profile.ttsConfigId");
   chatRecord(await service.listTtsConfigs(), ttsConfigId, "TTS configuration");
-  let primary: string;
-  switch (card.memoryBindingMode) {
-    case "CHARACTER": primary = "character:" + card.id; break;
-    case "SHARED":
-      nonblank(card.sharedMemoryId, "profile.sharedMemoryId");
-      await service.getStore(card.sharedMemoryId as string);
-      primary = "shared:" + card.sharedMemoryId;
-      break;
-    default: throw new Error("Invalid memory binding mode: " + card.memoryBindingMode);
-  }
+  let primary: string = GLOBAL_MEMORY_OWNER_KEY;
   const routes = new Map<string, { key: string; readable: boolean; writable: boolean }>();
   routes.set(primary, { key: primary, readable: true, writable: true });
   for (const mount of card.sharedMemoryMounts) {
-    await service.getStore(mount.sharedMemoryId);
+    await service.getMemoryStore(mount.sharedMemoryId);
     const key = "shared:" + mount.sharedMemoryId;
     const existing = routes.get(key);
     routes.set(key, { key, readable: mount.readable || existing?.readable === true, writable: mount.writable || existing?.writable === true });
   }
   const prompt = await combineCharacterPrompt(card, [], request.promptFunctionType, service);
-  const userPreferencesText = (await service.readGlobalMemoryPreferences()).userDescriptionEnabled
+  const userPreferencesText = (await service.readMemoryPreferences()).userDescriptionEnabled
     ? await service.readConversationUserPreferences(request.chatId, card.id, primary) : "";
   return {
     id: card.id, name: card.name, avatarUri: card.avatarUri,
@@ -376,7 +375,7 @@ export async function resolveChatConfiguration(request: ChatConfigurationRequest
   const reads = configurationReadScope(service);
   if (request.purpose === "display") return resolveChatDisplay(request, reads);
   const result = await resolveChatExecution(request, reads);
-  if ((await service.readGlobalMemoryPreferences()).userDescriptionEnabled) return result;
+  if ((await service.readMemoryPreferences()).userDescriptionEnabled) return result;
   return {
     ...result,
     profile: { ...result.profile, userPreferencesText: "" },
@@ -430,8 +429,8 @@ export async function resolveChatExecution(request: ChatConfigurationRequest, se
     if (participants.length !== 1) throw new Error("A planned conversation requires an explicit execution participant");
     profile = participants[0];
   }
-  const card = chatRecord(cards, profile.id, "selected participant");
-  const primaryOwnerKey = (card.memoryBindingMode === "CHARACTER" ? "character:" + card.id : "shared:" + card.sharedMemoryId);
+  chatRecord(cards, profile.id, "selected participant");
+  const primaryOwnerKey = GLOBAL_MEMORY_OWNER_KEY;
   const executionData = encodeExecutionData({ version: 1, selection: marker.selection, promptFunctionType: request.promptFunctionType, primaryOwnerKey, profile, participants });
   return { contextKey: marker.selection, historyPolicy: { isolateParticipants: selection.kind === "group", labelUserMessages: selection.kind === "group" }, profile, participants, executionData };
 }

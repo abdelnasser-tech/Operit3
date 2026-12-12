@@ -300,11 +300,6 @@ export function createUiScreenSession(presentation: UiPresentation | null): UiSc
             completion = { ...complete, value: { selection, contextKey: selection } };
             break;
           }
-          case "memory-attachment": {
-            const complete = session.completeScreen(result);
-            completion = { ...complete, value: { type: "text", name: "Memory attachment", content: result.content, mediaType: "text/plain" } };
-            break;
-          }
           case "preview":
           case "edit": completion = session.completeScreen(result); break;
         }

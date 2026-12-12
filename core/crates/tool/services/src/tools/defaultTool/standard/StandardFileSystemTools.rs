@@ -28,7 +28,7 @@ use operit_tools::tools::ToolResultDataClasses::{
     stringResultData, BinaryFileContentData, DirectoryListingData, FileApplyResultData,
     FileContentData, FileEntry as ToolFileEntry, FileExistsData, FileInfoData, FileOperationData,
     FilePartContentData, FindFilesResultData, GrepFileMatch, GrepLineMatch, GrepResultData,
-    ToolResultData,
+    ToolResultData, VfsMountData, VfsMountListData,
 };
 use operit_tools::ConversationMarkupManager::ToolResult;
 use operit_tools::ToolExecutionManager::ToolExecutionManager;
@@ -38,6 +38,7 @@ use operit_tools::ToolExecutionManager::{
 };
 use operit_util::ChatUtils::ChatUtils;
 use operit_util::DocumentConversionUtil::DocumentConversionUtil;
+use operit_util::FFmpegUtil::{FFmpegUtil, MediaInfo};
 use operit_util::FileUtils::FileUtils;
 use operit_util::ImageBitmapLimiter::ImageBitmapLimiter;
 use operit_util::ImagePoolManager::ImagePoolManager;
@@ -217,6 +218,34 @@ impl StandardFileSystemTools {
     }
 
     #[allow(non_snake_case)]
+    /// Lists the registered VFS mounts so a package can resolve a
+    /// `repo:<name>` environment to the mount it names. The catalog is
+    /// identity-local, so a missing storage host simply yields no mounts.
+    pub async fn listMounts(&self, tool: &AITool) -> ToolResult {
+        let mounts = operit_vfs::MountRegistry::MountRegistry::withStorage(
+            self.runtimeStorageHost.clone(),
+        )
+        .list();
+        match mounts {
+            Ok(mounts) => successData(
+                tool,
+                ToolResultData::VfsMountListData(VfsMountListData {
+                    mounts: mounts
+                        .iter()
+                        .map(|mount| VfsMountData {
+                            name: mount.name.clone(),
+                            vfsPath: mount.vfsPath(),
+                            backend: mount.backend.clone(),
+                            namespace: mount.namespace.clone(),
+                        })
+                        .collect(),
+                }),
+            ),
+            Err(error) => toolError(tool, String::new(), error),
+        }
+    }
+
+    #[allow(non_snake_case)]
     /// Reads one bounded model-facing page without changing the plugin's full-read contract.
     pub async fn readFile(&self, tool: &AITool) -> ToolResult {
         let (offset, limit) = match modelReadRange(tool) {
@@ -341,9 +370,11 @@ impl StandardFileSystemTools {
             "pdf" | "doc" | "docx" => self.handleDocumentFileRead(tool, path, fileExt, bytes),
             "mp3" | "wav" | "m4a" | "aac" | "flac" | "ogg" | "opus" => {
                 self.handleMediaFileRead(tool, path, fileExt, bytes, "audio")
+                    .await
             }
             "mp4" | "mkv" | "mov" | "webm" | "avi" | "m4v" => {
                 self.handleMediaFileRead(tool, path, fileExt, bytes, "video")
+                    .await
             }
             _ => toolError(
                 tool,
@@ -380,8 +411,12 @@ impl StandardFileSystemTools {
     }
 
     #[allow(non_snake_case)]
-    /// Returns a pool link or metadata for an audio or video file.
-    fn handleMediaFileRead(
+    /// Reads audio and video files through the same three-stage chain as the
+    /// Kotlin client and the image path: direct media link, backend
+    /// recognition with intent, then media info, with the file-info text as
+    /// the final stage. A failed direct registration falls through to intent
+    /// and media info instead of returning an error immediately.
+    async fn handleMediaFileRead(
         &self,
         tool: &AITool,
         path: &str,
@@ -390,22 +425,54 @@ impl StandardFileSystemTools {
         mediaType: &str,
     ) -> ToolResult {
         let mimeType = mediaMimeType(mediaType, fileExt);
-        let content = if parameterBool(tool, &format!("direct_{mediaType}")) {
+        if parameterBool(tool, &format!("direct_{mediaType}")) {
             let mediaId = MediaPoolManager::add_media_bytes(bytes, mimeType);
-            if mediaId == "error" {
-                return toolError(
+            if mediaId != "error" {
+                let content = MediaLinkBuilder::media(mediaType, &mediaId);
+                return successData(
                     tool,
-                    String::new(),
-                    format!("Error registering {mediaType} file: {path}"),
+                    ToolResultData::FileContentData(FileContentData {
+                        path: path.to_string(),
+                        size: content.len() as i64,
+                        content,
+                    }),
                 );
             }
-            MediaLinkBuilder::media(mediaType, &mediaId)
-        } else {
-            format!(
-                "{} file info:\n- path: {path}\n- size_bytes: {}\n- extension: {fileExt}\n- mime_type: {mimeType}",
-                titleCase(mediaType), bytes.len(),
-            )
-        };
+            operit_util::AppLogger::AppLogger::w(
+                "StandardFileSystemTools",
+                &format!(
+                    "unable to register {mediaType} for direct link, falling through to intent and media info: {path}"
+                ),
+            );
+        }
+
+        let intent = optionalParameterValue(tool, "intent")
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        if !intent.is_empty() {
+            if let Some(recognitionResult) = self
+                .recognizeMediaWithIntent(bytes, path, &intent, mediaType, mimeType)
+                .await
+            {
+                return successData(
+                    tool,
+                    ToolResultData::FileContentData(FileContentData {
+                        path: path.to_string(),
+                        size: recognitionResult.len() as i64,
+                        content: recognitionResult,
+                    }),
+                );
+            }
+        }
+
+        let content = media_file_info_text(
+            path,
+            fileExt,
+            bytes,
+            mediaType,
+            FFmpegUtil::get_media_info(path).as_ref(),
+        );
         successData(
             tool,
             ToolResultData::FileContentData(FileContentData {
@@ -414,6 +481,76 @@ impl StandardFileSystemTools {
                 content,
             }),
         )
+    }
+
+    #[allow(non_snake_case)]
+    /// Sends audio or video plus the caller's intent to the configured
+    /// recognition model. Returns the model result when media registration
+    /// and recognition succeed, and None on any failure so the caller falls
+    /// through to media info, mirroring recognizeImageWithIntent.
+    async fn recognizeMediaWithIntent(
+        &self,
+        bytes: &[u8],
+        path: &str,
+        intent: &str,
+        mediaType: &str,
+        mimeType: &str,
+    ) -> Option<String> {
+        let functionType = match mediaType {
+            "audio" => FunctionType::AUDIO_RECOGNITION,
+            "video" => FunctionType::VIDEO_RECOGNITION,
+            _ => {
+                operit_util::AppLogger::AppLogger::w(
+                    "StandardFileSystemTools",
+                    &format!("unsupported media type for intent recognition: {mediaType}"),
+                );
+                return None;
+            }
+        };
+        let mediaId = MediaPoolManager::add_media_bytes(bytes, mimeType);
+        if mediaId == "error" {
+            operit_util::AppLogger::AppLogger::w(
+                "StandardFileSystemTools",
+                &format!("unable to register {mediaType} for intent recognition: {path}"),
+            );
+            return None;
+        }
+
+        let prompt = format!(
+            "{}\n{}",
+            MediaLinkBuilder::media(mediaType, &mediaId),
+            intent
+        );
+        let request = RuntimeChatCallRequest {
+            functionType,
+            turns: vec![PromptTurn::new(PromptTurnKind::USER, prompt)],
+            recordTokenUsage: false,
+            enableThinking: false,
+        };
+        let result = self.runtimeSupport.callChatModel(request).await;
+        MediaPoolManager::remove_media(&mediaId);
+
+        match result {
+            Ok(output) => {
+                let output = ChatUtils::remove_thinking_content(&output);
+                if !output.trim().is_empty() {
+                    Some(output)
+                } else {
+                    operit_util::AppLogger::AppLogger::w(
+                        "StandardFileSystemTools",
+                        &format!("{mediaType} recognition returned an empty result: {path}"),
+                    );
+                    None
+                }
+            }
+            Err(error) => {
+                operit_util::AppLogger::AppLogger::w(
+                    "StandardFileSystemTools",
+                    &format!("{mediaType} recognition failed for {path}: {error}"),
+                );
+                None
+            }
+        }
     }
 
     #[allow(non_snake_case)]
@@ -1380,8 +1517,22 @@ impl StandardFileSystemTools {
         let tool = &route_file!(self, tool, self.fileRouting.prepare(tool, &["source", "destination"]));
         let source = parameterValue(tool, "source");
         let destination = parameterValue(tool, "destination");
+        // The JS Files.zip facade passes include_root_directory through as a
+        // tool parameter, default true, matching Operit 1. A non-boolean
+        // value is a tool error, not a silent default, like Operit 1.
+        let includeRootDirectory = match optionalParameterValue(tool, "include_root_directory") {
+            None => true,
+            Some(value) => match value.trim().to_ascii_lowercase().as_str() {
+                "true" => true,
+                "false" => false,
+                _ => {
+                    let message = "include_root_directory must be true or false".to_string();
+                    return toolError(tool, fileOperationDataToString(&message), message);
+                }
+            },
+        };
         let vfs = self.vfs();
-        match vfs.zipFiles(&source, &destination) {
+        match vfs.zipFiles(&source, &destination, includeRootDirectory) {
             Ok(()) => successData(
                 tool,
                 fileOperationResult(
@@ -1471,6 +1622,7 @@ pub struct FileSystemToolExecutor {
 /// Operations supported by the standard file-system tool executor.
 pub enum FileSystemToolOperation {
     ListFiles,
+    ListMounts,
     ReadFile,
     ReadFilePart,
     ReadFileFull,
@@ -1503,6 +1655,13 @@ impl AsyncToolExecutor for FileSystemToolExecutor {
 
     /// Declares file ownership and write boundaries before asynchronous execution.
     fn accessSpec(&self, _tool: &AITool) -> Result<ToolAccessSpec, String> {
+        // Listing the mount catalog reads no file path.
+        if self.operation == FileSystemToolOperation::ListMounts {
+            return Ok(ToolAccessSpec {
+                effect: ToolEffect::READ,
+                boundary: ToolBoundary::None,
+            });
+        }
         let spec = match self.operation {
             FileSystemToolOperation::ListFiles
             | FileSystemToolOperation::ReadFile
@@ -1548,6 +1707,11 @@ impl AsyncToolExecutor for FileSystemToolExecutor {
                     effect: ToolEffect::READ,
                 },
             },
+            // Listing the mount catalog reads no file path.
+            FileSystemToolOperation::ListMounts => ToolAccessSpec {
+                effect: ToolEffect::READ,
+                boundary: ToolBoundary::None,
+            },
             FileSystemToolOperation::ApplyFile => ToolAccessSpec {
                 effect: ToolEffect::WRITE,
                 boundary: ToolBoundary::FilePath {
@@ -1578,6 +1742,7 @@ impl AsyncToolExecutor for FileSystemToolExecutor {
                             let tool = &request;
                             let result = match operation {
                                 FileSystemToolOperation::ListFiles => tools.listFiles(tool).await,
+                                FileSystemToolOperation::ListMounts => tools.listMounts(tool).await,
                                 FileSystemToolOperation::ReadFile => tools.readFile(tool).await,
                                 FileSystemToolOperation::ReadFilePart => {
                                     tools.readFilePart(tool).await
@@ -1788,6 +1953,7 @@ fn filePartContent(path: &str, content: &str, start: usize, end: usize) -> Resul
 /// Lists the existing required business arguments for each file operation.
 fn requiredParameters(operation: &FileSystemToolOperation) -> &'static [&'static str] {
     match operation {
+        FileSystemToolOperation::ListMounts => &[],
         FileSystemToolOperation::ListFiles
         | FileSystemToolOperation::ReadFile
         | FileSystemToolOperation::ReadFilePart
@@ -2266,6 +2432,60 @@ fn mediaMimeType(mediaType: &str, extension: &str) -> &'static str {
 }
 
 #[allow(non_snake_case)]
+/// Builds the audio or video file-info text, mirroring Operit 1: the base
+/// path, size, extension, and MIME type lines are always present, and the
+/// format, duration, bitrate, and stream-count lines are appended only when
+/// probe info is available. With no probe info the text is the existing
+/// file-info text, which is the final stage of the read chain.
+fn media_file_info_text(
+    path: &str,
+    file_ext: &str,
+    bytes: &[u8],
+    media_type: &str,
+    media_info: Option<&MediaInfo>,
+) -> String {
+    let mut text = format!(
+        "{} file info:\n- path: {path}\n- size_bytes: {}\n- extension: {file_ext}\n- mime_type: {}",
+        titleCase(media_type),
+        bytes.len(),
+        mediaMimeType(media_type, file_ext),
+    );
+    let Some(info) = media_info else {
+        return text;
+    };
+    text.push_str(&format!(
+        "\n- format: {}\n- duration: {}\n- bitrate: {}",
+        info.format, info.duration, info.bitrate,
+    ));
+    if info.streams.is_empty() {
+        return text;
+    }
+    let count_streams = |stream_type: &str| {
+        info.streams
+            .iter()
+            .filter(|stream| stream.stream_type.eq_ignore_ascii_case(stream_type))
+            .count()
+    };
+    match media_type {
+        "audio" => {
+            text.push_str(&format!(
+                "\n- audio_streams: {}",
+                count_streams("audio")
+            ));
+        }
+        "video" => {
+            text.push_str(&format!(
+                "\n- video_streams: {}\n- audio_streams: {}",
+                count_streams("video"),
+                count_streams("audio")
+            ));
+        }
+        _ => {}
+    }
+    text
+}
+
+#[allow(non_snake_case)]
 /// Capitalizes the first ASCII character for human-readable metadata labels.
 fn titleCase(value: &str) -> String {
     let mut characters = value.chars();
@@ -2367,6 +2587,36 @@ mod parameter_tests {
             assert!(!validateOperationParameters(&operation, &tool).valid);
         }
     }
+
+    /// Native copy_file defaults recursive to true, matching Operit 1
+    /// (`StandardFileSystemTools.kt`, `?.toBoolean() ?: true`), and the
+    /// native prompt in `SystemToolPrompts.rs` must say so too. An explicit
+    /// "false" still wins; only a missing value falls back to true.
+    #[test]
+    fn copy_file_recursive_defaults_to_true() {
+        let tool = AITool {
+            name: "copy_file".into(),
+            parameters: vec![
+                ToolParameter { name: "source".into(), value: "/a".into() },
+                ToolParameter { name: "destination".into(), value: "/b".into() },
+            ],
+        };
+        assert!(parameterBoolDefaultTrue(&tool, "recursive"));
+
+        let mut explicit_false = tool.clone();
+        explicit_false.parameters.push(ToolParameter {
+            name: "recursive".into(),
+            value: "false".into(),
+        });
+        assert!(!parameterBoolDefaultTrue(&explicit_false, "recursive"));
+
+        let mut explicit_true = tool.clone();
+        explicit_true.parameters.push(ToolParameter {
+            name: "recursive".into(),
+            value: "true".into(),
+        });
+        assert!(parameterBoolDefaultTrue(&explicit_true, "recursive"));
+    }
 }
 
 const MAX_MODEL_READ_LINES: usize = 2_000;
@@ -2441,6 +2691,7 @@ fn withReadContinuation(mut output: String, offset: usize, lines: usize, byte_li
 #[cfg(test)]
 mod file_read_tests {
     use super::*;
+    use operit_util::FFmpegUtil::MediaStream;
     use std::io::{BufReader, Cursor};
 
     /// Rejects invalid plugin ranges instead of reading an unrelated last line.
@@ -2523,5 +2774,70 @@ mod file_read_tests {
         let mut reader = BufReader::with_capacity(64, source);
         readModelPage(&mut reader, 1, Some(2)).unwrap();
         assert!(reader.get_ref().position() <= 64);
+    }
+
+    /// Appends Operit 1 media lines for audio when probe info is available.
+    #[test]
+    fn audio_media_info_text_matches_operit1_lines() {
+        let info = MediaInfo {
+            format: "mp3".to_string(),
+            duration: "00:03:12".to_string(),
+            bitrate: "128000".to_string(),
+            streams: vec![
+                MediaStream { stream_type: "audio".to_string() },
+                MediaStream { stream_type: "audio".to_string() },
+            ],
+        };
+        assert_eq!(
+            media_file_info_text("/music/song.mp3", "mp3", &[0u8; 12], "audio", Some(&info)),
+            "Audio file info:\n- path: /music/song.mp3\n- size_bytes: 12\n- extension: mp3\n- mime_type: audio/mpeg\n- format: mp3\n- duration: 00:03:12\n- bitrate: 128000\n- audio_streams: 2",
+        );
+    }
+
+    /// Appends Operit 1 media lines for video, counting video and audio streams.
+    #[test]
+    fn video_media_info_text_matches_operit1_lines() {
+        let info = MediaInfo {
+            format: "mp4".to_string(),
+            duration: "00:01:00".to_string(),
+            bitrate: "2500000".to_string(),
+            streams: vec![
+                MediaStream { stream_type: "video".to_string() },
+                MediaStream { stream_type: "audio".to_string() },
+                MediaStream { stream_type: "audio".to_string() },
+            ],
+        };
+        assert_eq!(
+            media_file_info_text("/videos/clip.mp4", "mp4", &[0u8; 7], "video", Some(&info)),
+            "Video file info:\n- path: /videos/clip.mp4\n- size_bytes: 7\n- extension: mp4\n- mime_type: video/mp4\n- format: mp4\n- duration: 00:01:00\n- bitrate: 2500000\n- video_streams: 1\n- audio_streams: 2",
+        );
+    }
+
+    /// Keeps the existing file-info text when no probe info is available.
+    #[test]
+    fn media_info_text_without_probe_is_the_file_info_text() {
+        assert_eq!(
+            media_file_info_text("/music/song.mp3", "mp3", &[0u8; 12], "audio", None),
+            "Audio file info:\n- path: /music/song.mp3\n- size_bytes: 12\n- extension: mp3\n- mime_type: audio/mpeg",
+        );
+        assert_eq!(
+            media_file_info_text("/videos/clip.mp4", "mp4", &[0u8; 7], "video", None),
+            "Video file info:\n- path: /videos/clip.mp4\n- size_bytes: 7\n- extension: mp4\n- mime_type: video/mp4",
+        );
+    }
+
+    /// Omits stream-count lines when probe info reports no streams.
+    #[test]
+    fn media_info_text_without_streams_omits_stream_lines() {
+        let info = MediaInfo {
+            format: "wav".to_string(),
+            duration: "00:00:30".to_string(),
+            bitrate: "1411000".to_string(),
+            streams: vec![],
+        };
+        assert_eq!(
+            media_file_info_text("/music/tone.wav", "wav", &[0u8; 3], "audio", Some(&info)),
+            "Audio file info:\n- path: /music/tone.wav\n- size_bytes: 3\n- extension: wav\n- mime_type: audio/wav\n- format: wav\n- duration: 00:00:30\n- bitrate: 1411000",
+        );
     }
 }

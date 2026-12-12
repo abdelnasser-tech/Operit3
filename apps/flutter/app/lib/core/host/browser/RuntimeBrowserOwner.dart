@@ -17,6 +17,7 @@ import 'package:operit2/ui/features/chat/components/workspace/browser/WorkspaceB
 import 'package:operit2/ui/features/chat/components/workspace/browser/WorkspaceBrowserUrlUtils.dart';
 import 'package:operit2/ui/features/chat/components/workspace/browser/downloads/WorkspaceBrowserDownloadStore.dart';
 import 'package:operit2/ui/features/chat/components/workspace/browser/permissions/WorkspaceBrowserPermissionStore.dart';
+import 'package:operit2/ui/features/chat/components/workspace/browser/tabs/WorkspaceBrowserPrivateSessions.dart';
 import 'package:operit2/ui/features/chat/components/workspace/browser/tabs/WorkspaceBrowserTabModels.dart';
 import 'package:operit2/ui/features/chat/components/workspace/browser/userscripts/WorkspaceUserscriptModels.dart';
 import 'package:operit2/ui/features/chat/components/workspace/html_preview/WorkspaceHtmlPreviewServer.dart';
@@ -997,7 +998,11 @@ class RuntimeBrowserOwner extends ChangeNotifier {
           if (tab.isDisposed) {
             return;
           }
-          if (!isWorkspaceHtmlPreviewUrl(tab.url)) {
+          // Private tabs write no history. The flag lives in the
+          // shared private-session set because it cannot travel through
+          // the Core session command without a Rust schema change.
+          if (!isWorkspaceHtmlPreviewUrl(tab.url) &&
+              !WorkspaceBrowserPrivateSessions.isPrivate(tab.id)) {
             stores.history.add(url: logicalUrl, title: tab.title);
           }
         },

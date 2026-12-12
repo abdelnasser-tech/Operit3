@@ -7,13 +7,10 @@ import { record } from "./domain";
 import type { DomainMessage } from "./ui-contributions";
 import { parseDomainMessage } from "./ui-contributions";
 
-/** Registers independent character and memory management entries using the same generic route. */
-export function register(definition: Definition, screen: (ctx: ComposeDslContext) => ComposeNode, attachmentScreen: (ctx: ComposeDslContext) => ComposeNode, sidebarScreen: (ctx: ComposeDslContext) => ComposeNode, selectionScreen: (ctx: ComposeDslContext) => ComposeNode, groupExecutionScreen: (ctx: ComposeDslContext) => ComposeNode, memoryScreen: (ctx: ComposeDslContext) => ComposeNode, inputMenuScreen: (ctx: ComposeDslContext) => ComposeNode, memoryMenuScreen: (ctx: ComposeDslContext) => ComposeNode, memoryStatusScreen: (ctx: ComposeDslContext) => ComposeNode): boolean {
+/** Registers independent character management entries using the same generic route. Memory routes and entries live in the memory_base package. */
+export function register(definition: Definition, screen: (ctx: ComposeDslContext) => ComposeNode, sidebarScreen: (ctx: ComposeDslContext) => ComposeNode, selectionScreen: (ctx: ComposeDslContext) => ComposeNode, groupExecutionScreen: (ctx: ComposeDslContext) => ComposeNode, inputMenuScreen: (ctx: ComposeDslContext) => ComposeNode): boolean {
   const route = `toolpkg:${definition.id}:ui:main`;
   ToolPkg.registerUiRoute({ id: "main", route, screen, runtime: "compose_dsl", keepAlive: true, title: { zh: definition.title, en: "Characters" } });
-  const memoryRoute = `toolpkg:${definition.id}:ui:memory`;
-  const attachmentRoute = `toolpkg:${definition.id}:ui:memory-attachment`;
-  ToolPkg.registerUiRoute({ id: "memory-attachment", route: attachmentRoute, screen: attachmentScreen, runtime: "compose_dsl", keepAlive: false, title: { zh: "Memory attachment", en: "Memory attachment" } });
   const sidebarRoute = `toolpkg:${definition.id}:ui:chat-sidebar`;
   ToolPkg.registerUiRoute({ id: "chat-sidebar", route: sidebarRoute, screen: sidebarScreen, runtime: "compose_dsl", keepAlive: true, title: { zh: "Chat sidebar", en: "Chat sidebar" } });
   const inputMenuRoute = `toolpkg:${definition.id}:ui:chat-input-menu`;
@@ -22,16 +19,9 @@ export function register(definition: Definition, screen: (ctx: ComposeDslContext
   const selectionRoute = `toolpkg:${definition.id}:ui:selection`;
   ToolPkg.registerUiRoute({ id: "selection", route: selectionRoute, screen: selectionScreen, runtime: "compose_dsl", keepAlive: false, title: { zh: "Switch character or group", en: "Switch character or group" } });
   ToolPkg.registerUiRoute({ id: "group-execution", route: `toolpkg:${definition.id}:ui:group-execution`, screen: groupExecutionScreen, runtime: "compose_dsl", keepAlive: false, title: { zh: "Group execution", en: "Group execution" } });
-  ToolPkg.registerUiRoute({ id: "memory", route: memoryRoute, screen: memoryScreen, runtime: "compose_dsl", keepAlive: true, title: { zh: "Memory", en: "Memory" } });
   ToolPkg.registerNavigationEntry({ id: "sidebar-characters", route: sidebarRoute, surface: "chat_sidebar_tabs", title: { zh: "Characters", en: "Characters" }, icon: "Badge", order: definition.order, params: { view: "characters" } });
   ToolPkg.registerNavigationEntry({ id: "sidebar", route, surface: "main_sidebar_plugins", title: { zh: definition.title, en: "Characters" }, icon: definition.icon, order: definition.order });
-  ToolPkg.registerNavigationEntry({ id: "memory-settings", route: memoryRoute, surface: "main_sidebar_plugins", title: { zh: "Memory", en: "Memory" }, icon: "Memory", order: definition.order + 1 });
   ToolPkg.registerNavigationEntry({ id: "toolbox", route, surface: "toolbox", title: { zh: definition.title, en: "Characters" }, icon: definition.icon, order: definition.order });
-  ToolPkg.registerNavigationEntry({ id: "memory-attachment", route: attachmentRoute, surface: "chat_attachments", title: { zh: "Memory attachment", en: "Memory attachment" }, icon: "Memory", order: definition.order, params: { mode: "memory-attachment", ownerKey: null, folderPath: null } });
-  const memoryMenuRoute = `toolpkg:${definition.id}:ui:chat-input-memory`;
-  ToolPkg.registerUiRoute({ id: "chat-input-memory", route: memoryMenuRoute, screen: memoryMenuScreen, runtime: "compose_dsl", keepAlive: false, title: { zh: "Memory", en: "Memory" } });
-  ToolPkg.registerNavigationEntry({ id: "memory-menu", route: memoryMenuRoute, surface: "chat_input_menu_sections", title: { zh: "Memory", en: "Memory" }, order: definition.order, params: {} });
-  ToolPkg.registerUiRoute({ id: "memory-status", route: `toolpkg:${definition.id}:ui:memory-status`, screen: memoryStatusScreen, runtime: "compose_dsl", keepAlive: false, title: { zh: "Memory status", en: "Memory status" } });
   return true;
 }
 
@@ -42,7 +32,7 @@ export async function receiveUiRequest(value: unknown): Promise<RequestOutput> {
   return dispatch(request as Request);
 }
 
-/** Validates memory-tool and UI domain IPC using the service's exact operation/input contract. */
+/** Validates character-tool and UI domain IPC using the service's exact operation/input contract. */
 export async function receiveDomainRequest(value: unknown): Promise<DomainOutput<DomainOperation>> {
   const message = parseDomainMessage(value);
   return dispatchDomain(message.operation, message.input);
@@ -61,7 +51,7 @@ export async function receiveInitializationRecovery(value: unknown): Promise<Ini
   if (request.action === "inspect") return inspectCharacterInitialization();
   if (request.action === "repair") {
     const source = record(request.source, "initialization recovery source");
-    if (!("card" in source) || !("owner" in source)) throw new Error("Missing inspected initialization source");
+    if (!("card" in source)) throw new Error("Missing inspected initialization source");
     await recoverService(source as unknown as Extract<InitializationInspection, { status: "repairable" }>["source"]);
   } else if (request.action === "resume") await recoverService(null);
   else throw new Error("Unknown initialization recovery action");

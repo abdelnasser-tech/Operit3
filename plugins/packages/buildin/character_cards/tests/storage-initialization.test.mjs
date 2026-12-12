@@ -64,14 +64,6 @@ function interruptInstallation(disk, step, timing) {
   function interrupt(side) {
     if (armed && timing === side) { armed = false; throw failure; }
   }
-  for (const method of ["mkdir", "write"]) if (step === method) {
-    const original = disk.files[method];
-    disk.files[method] = async (...args) => {
-      interrupt("before");
-      const result = await original(...args);
-      interrupt("after"); return result;
-    };
-  }
   const storage = { ...disk.storage,
     dataStore: { async open(options) {
       const handle = retainedHandle(await disk.storage.dataStore.open(options)), edit = handle.edit;
@@ -89,21 +81,11 @@ function interruptInstallation(disk, step, timing) {
       };
       return handle;
     } },
-    objects: { async open(options) {
-      const handle = retainedHandle(await disk.storage.objects.open(options)), commit = handle.commit;
-      handle.commit = async (...args) => {
-        if (step === "owner") interrupt("before");
-        const result = await commit(...args);
-        if (step === "owner") interrupt("after");
-        return result;
-      };
-      return handle;
-    } },
   };
   return { storage, failure, handles };
 }
 
-for (const step of ["plan", "card", "owner", "mkdir", "write", "completion"]) {
+for (const step of ["plan", "card", "completion"]) {
   for (const timing of ["before", "after"]) {
     test(`first install resumes the persisted identity after ${step}/${timing}`, async t => {
       const disk = await createDiskHarness(t);
@@ -121,9 +103,8 @@ for (const step of ["plan", "card", "owner", "mkdir", "write", "completion"]) {
       if (id !== undefined) assert.equal(cards[0].id, id);
       assert.equal(disk.storage.inspectPreferences("meta", values => values.initialization), undefined);
       const state = disk.readState();
-      assert.equal(state.owners.length, 1);
-      assert.equal(state.owners[0].ownerKey, "character:" + cards[0].id);
-      assert.equal((await disk.files.exists(disk.directory + "/" + state.owners[0].userDocumentPath)).exists, true);
+      assert.equal(state.cards.length, 1);
+      assert.equal(state.active.CharacterCard.id, state.cards[0].id);
     });
   }
 }
@@ -135,7 +116,6 @@ test("resumption uses the saved payload rather than the current default template
   const id = disk.storage.inspectPreferences("meta", values => {
     values.initialization.card.name = "Saved installation template";
     values.initialization.card.characterSetting = "Previous template revision";
-    values.initialization.memory.settings.autoSaveIntervalMinutes = 17;
     return values.initialization.card.id;
   });
   await repositoryOpener(disk)();
@@ -143,25 +123,11 @@ test("resumption uses the saved payload rather than the current default template
   assert.equal(state.cards[0].id, id);
   assert.equal(state.cards[0].name, "Saved installation template");
   assert.equal(state.cards[0].characterSetting, "Previous template revision");
-  assert.equal(state.owners[0].settings.autoSaveIntervalMinutes, 17);
-});
-
-test("a committed USER.md survives resumption without being rewritten", async t => {
-  const disk = await createDiskHarness(t);
-  const { storage } = interruptInstallation(disk, "write", "after");
-  await assert.rejects(repositoryOpener(disk, storage)(), /Interrupted installation/);
-  const id = disk.storage.inspectPreferences("meta", values => values.initialization.card.id);
-  const file = disk.directory + "/owners/" + encodeURIComponent("character:" + id) + "/USER.md";
-  await disk.files.write(file, "# Keep this document");
-  disk.clearCalls();
-  await repositoryOpener(disk)();
-  assert.equal((await disk.files.read(file)).content, "# Keep this document");
-  assert.equal(disk.calls.some(call => call.method === "write"), false);
 });
 
 test("default-looking records without an installation plan are not adopted", async t => {
   const disk = await createDiskHarness(t);
-  const { storage } = interruptInstallation(disk, "owner", "before");
+  const { storage } = interruptInstallation(disk, "card", "after");
   await assert.rejects(repositoryOpener(disk, storage)(), /Interrupted installation/);
   disk.storage.inspectPreferences("meta", values => { delete values.initialization; });
   const cards = disk.storage.inspectPreferences("cards", values => structuredClone(values));
@@ -172,7 +138,7 @@ test("default-looking records without an installation plan are not adopted", asy
 
 test("resumption rejects a changed card without replacing it", async t => {
   const disk = await createDiskHarness(t);
-  const { storage } = interruptInstallation(disk, "owner", "before");
+  const { storage } = interruptInstallation(disk, "card", "after");
   await assert.rejects(repositoryOpener(disk, storage)(), /Interrupted installation/);
   disk.storage.inspectPreferences("cards", values => {
     for (const [key, value] of Object.entries(values)) if (key.startsWith("record_")) value.name = "Keep user edit";
@@ -182,25 +148,7 @@ test("resumption rejects a changed card without replacing it", async t => {
   assert.equal(disk.storage.inspectPreferences("cards", values => Object.values(values)[0].name), "Keep user edit");
 });
 
-test("resumption rejects unexpected owner records before publishing metadata", async t => {
-  const disk = await createDiskHarness(t);
-  const { storage } = interruptInstallation(disk, "mkdir", "before");
-  await assert.rejects(repositoryOpener(disk, storage)(), /Interrupted installation/);
-  disk.storage.inspect(sql => sql.prepare("UPDATE records SET value=json_set(value,'$.settings.autoSaveIntervalMinutes',99) WHERE collection='owners'").run());
-  await assert.rejects(repositoryOpener(disk)(), /unplanned memory records/);
-  assert.equal(disk.storage.inspectPreferences("meta", values => values.state), undefined);
-});
-
-test("invalid installation plans fail before creating records", async t => {
-  const disk = await createDiskHarness(t);
-  const { storage } = interruptInstallation(disk, "plan", "after");
-  await assert.rejects(repositoryOpener(disk, storage)(), /Interrupted installation/);
-  disk.storage.inspectPreferences("meta", values => { values.initialization.version = 99; });
-  await assert.rejects(repositoryOpener(disk)(), /Unsupported character initialization plan/);
-  assert.deepEqual(disk.storage.inspectPreferences("cards", values => values), {});
-});
-
-test("resumption derives owner identity and document path from a remapped planned card", async t => {
+test("resumption derives the active card from a remapped planned card", async t => {
   const disk = await createDiskHarness(t);
   const { storage } = interruptInstallation(disk, "plan", "after");
   await assert.rejects(repositoryOpener(disk, storage)(), /Interrupted installation/);
@@ -210,8 +158,15 @@ test("resumption derives owner identity and document path from a remapped planne
   const state = disk.readState();
   assert.equal(state.cards[0].id, id);
   assert.equal(state.active.CharacterCard.id, id);
-  assert.equal(state.owners[0].ownerKey, "character:" + id);
-  assert.equal(state.owners[0].userDocumentPath, "owners/" + encodeURIComponent("character:" + id) + "/USER.md");
+});
+
+test("invalid installation plans fail before creating records", async t => {
+  const disk = await createDiskHarness(t);
+  const { storage } = interruptInstallation(disk, "plan", "after");
+  await assert.rejects(repositoryOpener(disk, storage)(), /Interrupted installation/);
+  disk.storage.inspectPreferences("meta", values => { values.initialization.version = 99; });
+  await assert.rejects(repositoryOpener(disk)(), /Unsupported character initialization plan/);
+  assert.deepEqual(disk.storage.inspectPreferences("cards", values => values), {});
 });
 
 test("the space-owned initialization plan declares every pending card reference", () => {
@@ -224,13 +179,22 @@ test("the space-owned initialization plan declares every pending card reference"
 });
 
 test("a concurrent plan change cannot be published as successful initialization", async t => {
-  const disk = await createDiskHarness(t), write = disk.files.write;
-  disk.files.write = async (...args) => {
-    const result = await write(...args);
-    disk.storage.inspectPreferences("meta", values => { values.initialization.card.name = "Concurrent installation edit"; });
-    return result;
+  const disk = await createDiskHarness(t);
+  let metaEdits = 0;
+  const storage = { ...disk.storage,
+    dataStore: { async open(options) {
+      const handle = await disk.storage.dataStore.open(options);
+      if (!options.path.endsWith("/meta.preferences.json")) return handle;
+      const edit = handle.edit;
+      handle.edit = async callback => {
+        metaEdits++;
+        if (metaEdits === 2) disk.storage.inspectPreferences("meta", values => { values.initialization.card.name = "Concurrent installation edit"; });
+        return edit(callback);
+      };
+      return handle;
+    } },
   };
-  await assert.rejects(repositoryOpener(disk)(), /Character initialization changed concurrently/);
+  await assert.rejects(repositoryOpener(disk, storage)(), /Character initialization changed concurrently/);
   assert.equal(disk.storage.inspectPreferences("meta", values => values.state), undefined);
   assert.equal(disk.storage.inspectPreferences("meta", values => values.initialization.card.name), "Concurrent installation edit");
 });

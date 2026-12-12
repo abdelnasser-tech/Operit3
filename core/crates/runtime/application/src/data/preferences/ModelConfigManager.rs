@@ -43,6 +43,7 @@ use operit_model::ModelConfigData::{
     ProviderCatalogEntry, ProviderModelSummary, ProviderModelSyncResult, ProviderProfile,
     ResolvedModelConfig,
 };
+use operit_model::FunctionType::FunctionType;
 use operit_model::ModelParameter::ModelParameter;
 use operit_model::StandardModelParameters::StandardModelParameters;
 use operit_model::ModelThinking::{
@@ -1416,16 +1417,59 @@ impl ModelConfigManager {
         modelId: &str,
         providerRuntimeContext: ProviderRuntimeContext,
     ) -> Result<ModelConnectionTestReport, ModelConfigError> {
+        self.testModelConnectionInner(providerId, modelId, None, providerRuntimeContext)
+            .await
+    }
+
+    /// Tests the model bound to one runtime function, forcing the media
+    /// probe that function needs, like Operit 1.
+    pub async fn testModelConnectionForFunction(
+        &self,
+        providerId: &str,
+        modelId: &str,
+        function_type: FunctionType,
+        providerRuntimeContext: ProviderRuntimeContext,
+    ) -> Result<ModelConnectionTestReport, ModelConfigError> {
+        self.testModelConnectionInner(
+            providerId,
+            modelId,
+            Some(function_type),
+            providerRuntimeContext,
+        )
+        .await
+    }
+
+    async fn testModelConnectionInner(
+        &self,
+        providerId: &str,
+        modelId: &str,
+        function_type: Option<FunctionType>,
+        providerRuntimeContext: ProviderRuntimeContext,
+    ) -> Result<ModelConnectionTestReport, ModelConfigError> {
         let (provider, model) = self.findModel(providerId, modelId)?;
         self.validateDynamicProfile(&provider)?;
         let stream = self.connectionTestStreamOutput()?;
-        let outcome = ModelConfigConnectionTester::run(
-            providerId,
-            modelId,
-            providerRuntimeContext,
-            stream,
-        )
-        .await;
+        let outcome = match function_type {
+            Some(function_type) => {
+                ModelConfigConnectionTester::run_for_function(
+                    providerId,
+                    modelId,
+                    providerRuntimeContext,
+                    stream,
+                    function_type,
+                )
+                .await
+            }
+            None => {
+                ModelConfigConnectionTester::run(
+                    providerId,
+                    modelId,
+                    providerRuntimeContext,
+                    stream,
+                )
+                .await
+            }
+        };
         self.saveConnectionTestResult(&provider, &model, stream, &outcome)?;
         outcome.map_err(ModelConfigError::ConnectionTest)
     }
@@ -2287,7 +2331,8 @@ mod tests {
     fn completed_connection_tests_survive_reopen_and_follow_model_lifecycle() {
         use operit_model::ModelConfigData::{ModelProfile, ProviderProfile};
         use operit_providers::chat::llmprovider::ModelConfigConnectionTester::{
-            ModelConnectionTestItem, ModelConnectionTestReport, ModelConnectionTestType,
+            ModelConnectionTestItem, ModelConnectionTestOutcome, ModelConnectionTestReport,
+            ModelConnectionTestType,
         };
 
         let root = unique_test_root("connection_results");
@@ -2319,6 +2364,11 @@ mod tests {
                 items: vec![ModelConnectionTestItem {
                     r#type: ModelConnectionTestType::CHAT,
                     success,
+                    outcome: if success {
+                        ModelConnectionTestOutcome::PASSED
+                    } else {
+                        ModelConnectionTestOutcome::FAILED
+                    },
                     error: if success {
                         None
                     } else {

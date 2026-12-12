@@ -19,7 +19,18 @@
                 { "name": "query", "description": { "zh": "搜索查询", "en": "Search query." }, "type": "string", "required": true },
                 { "name": "max_results", "description": { "zh": "返回结果数（默认按设置，最大 50）", "en": "Number of results to return (default from settings, max 50)." }, "type": "number", "required": false },
                 { "name": "provider", "description": { "zh": "搜索引擎：auto 或 tavily / brave_api / serper / serpapi / linkup / exa / jina / langsearch / firecrawl / zhipu / marginalia / duckduckgo / bing / brave / google / baidu / sogou / quark", "en": "Search provider: auto, or tavily / brave_api / serper / serpapi / linkup / exa / jina / langsearch / firecrawl / zhipu / marginalia / duckduckgo / bing / brave / google / baidu / sogou / quark." }, "type": "string", "required": false },
-                { "name": "freshness", "description": { "zh": "时间范围：day / week / month / year", "en": "Recency filter: day / week / month / year." }, "type": "string", "required": false }
+                { "name": "freshness", "description": { "zh": "时间范围：day / week / month / year", "en": "Recency filter: day / week / month / year." }, "type": "string", "required": false },
+                { "name": "search_depth", "description": { "zh": "Tavily 搜索深度：basic 或 advanced（默认 basic）。仅用于 Tavily。", "en": "Tavily search depth: basic or advanced (default basic). Only used when the provider is Tavily." }, "type": "string", "required": false },
+                { "name": "topic", "description": { "zh": "Tavily 搜索类别：general 或 news（默认 general）。仅用于 Tavily。", "en": "Tavily topic: general or news (default general). Only used when the provider is Tavily." }, "type": "string", "required": false },
+                { "name": "days", "description": { "zh": "Tavily：包含在搜索结果中的过去天数。仅用于 Tavily。", "en": "Tavily: number of past days to include in results. Only used when the provider is Tavily." }, "type": "number", "required": false },
+                { "name": "include_images", "description": { "zh": "Tavily：在响应中包含与查询相关的图像列表（默认 false）。仅用于 Tavily。", "en": "Tavily: include a list of images related to the query in the response (default false). Only used when the provider is Tavily." }, "type": "boolean", "required": false },
+                { "name": "include_raw_content", "description": { "zh": "包含每个搜索结果的已清理和解析的 HTML 内容（默认 false）。用于 Tavily 和 Exa。", "en": "Include cleaned and parsed HTML content for each search result (default false). Used by Tavily and Exa." }, "type": "boolean", "required": false },
+                { "name": "include_domains", "description": { "zh": "Tavily：要专门包含在搜索结果中的域名列表。仅用于 Tavily。", "en": "Tavily: domain list to specifically include in results. Only used when the provider is Tavily." }, "type": "array", "required": false },
+                { "name": "exclude_domains", "description": { "zh": "Tavily：要专门排除的域名列表。仅用于 Tavily。", "en": "Tavily: domain list to specifically exclude from results. Only used when the provider is Tavily." }, "type": "array", "required": false },
+                { "name": "include_answer", "description": { "zh": "Tavily：在响应中包含生成的答案（默认 false）。仅用于 Tavily。", "en": "Tavily: include a generated answer in the response (default false). Only used when the provider is Tavily." }, "type": "boolean", "required": false },
+                { "name": "engine", "description": { "zh": "Zhipu 搜索引擎：search_std / search_pro / search_pro_sogou / search_pro_quark（默认 search_std）。仅用于 Zhipu。", "en": "Zhipu search engine: search_std, search_pro, search_pro_sogou, search_pro_quark (default search_std). Only used when the provider is Zhipu." }, "type": "string", "required": false },
+                { "name": "content_size", "description": { "zh": "Zhipu 内容长度：medium 或 high（默认 medium）。仅用于 Zhipu。", "en": "Zhipu content size: medium or high (default medium). Only used when the provider is Zhipu." }, "type": "string", "required": false },
+                { "name": "api_key", "description": { "zh": "Zhipu API Key（可选，不传则读取设置或环境变量）。仅用于 Zhipu。", "en": "Zhipu API key for this call only (optional, uses the key from Web Search settings or env vars otherwise). Only used when the provider is Zhipu." }, "type": "string", "required": false }
             ]
         },
         {
@@ -29,7 +40,18 @@
                 { "name": "query", "description": { "zh": "搜索查询", "en": "Search query." }, "type": "string", "required": true },
                 { "name": "max_results", "description": { "zh": "返回结果数", "en": "Number of results to return." }, "type": "number", "required": false },
                 { "name": "provider", "description": { "zh": "搜索引擎", "en": "Search provider." }, "type": "string", "required": false },
-                { "name": "freshness", "description": { "zh": "时间范围", "en": "Recency filter." }, "type": "string", "required": false }
+                { "name": "freshness", "description": { "zh": "时间范围", "en": "Recency filter." }, "type": "string", "required": false },
+                { "name": "search_depth", "description": { "zh": "Tavily 搜索深度：basic 或 advanced（默认 basic）。", "en": "Tavily search depth: basic or advanced (default basic)." }, "type": "string", "required": false },
+                { "name": "topic", "description": { "zh": "Tavily 搜索类别：general 或 news（默认 general）。", "en": "Tavily topic: general or news (default general)." }, "type": "string", "required": false },
+                { "name": "days", "description": { "zh": "Tavily：包含在搜索结果中的过去天数。", "en": "Tavily: number of past days to include in results." }, "type": "number", "required": false },
+                { "name": "include_images", "description": { "zh": "Tavily：在响应中包含与查询相关的图像列表（默认 false）。", "en": "Tavily: include a list of images related to the query (default false)." }, "type": "boolean", "required": false },
+                { "name": "include_raw_content", "description": { "zh": "包含每个搜索结果的已清理和解析的 HTML 内容（默认 false）。", "en": "Include cleaned and parsed HTML content for each search result (default false)." }, "type": "boolean", "required": false },
+                { "name": "include_domains", "description": { "zh": "Tavily：要专门包含在搜索结果中的域名列表。", "en": "Tavily: domain list to specifically include in results." }, "type": "array", "required": false },
+                { "name": "exclude_domains", "description": { "zh": "Tavily：要专门排除的域名列表。", "en": "Tavily: domain list to specifically exclude from results." }, "type": "array", "required": false },
+                { "name": "include_answer", "description": { "zh": "Tavily：在响应中包含生成的答案（默认 false）。", "en": "Tavily: include a generated answer in the response (default false)." }, "type": "boolean", "required": false },
+                { "name": "engine", "description": { "zh": "Zhipu 搜索引擎：search_std / search_pro / search_pro_sogou / search_pro_quark（默认 search_std）。", "en": "Zhipu search engine: search_std, search_pro, search_pro_sogou, search_pro_quark (default search_std)." }, "type": "string", "required": false },
+                { "name": "content_size", "description": { "zh": "Zhipu 内容长度：medium 或 high（默认 medium）。", "en": "Zhipu content size: medium or high (default medium)." }, "type": "string", "required": false },
+                { "name": "api_key", "description": { "zh": "Zhipu API Key（可选，不传则读取设置或环境变量）。", "en": "Zhipu API key for this call only (optional, uses the key from Web Search settings or env vars otherwise)." }, "type": "string", "required": false }
             ]
         },
         {
@@ -162,11 +184,46 @@ interface SearchParams {
   max_results?: number;
   provider?: string;
   freshness?: "day" | "week" | "month" | "year";
+  search_depth?: "basic" | "advanced";
+  topic?: "general" | "news";
+  days?: number;
+  include_images?: boolean;
+  include_raw_content?: boolean;
+  include_domains?: string[] | string;
+  exclude_domains?: string[] | string;
+  include_answer?: boolean;
+  engine?: string;
+  content_size?: "medium" | "high";
+  api_key?: string;
+}
+
+/** Accepts a domain list as an array or a comma-separated string. */
+function asStringList(value: string[] | string | undefined): string[] | undefined {
+  if (Array.isArray(value)) return value.map((v) => String(v).trim()).filter(Boolean);
+  if (typeof value === "string" && value.trim()) return value.split(",").map((v) => v.trim()).filter(Boolean);
+  return undefined;
 }
 
 async function webSearch(params: SearchParams): Promise<unknown> {
   const ctx = await context();
-  const text = await renderWebSearch({ query: params.query, maxResults: params.max_results, provider: params.provider, freshness: params.freshness }, ctx);
+  const text = await renderWebSearch({
+    query: params.query,
+    maxResults: params.max_results,
+    provider: params.provider,
+    freshness: params.freshness,
+    deep: params.search_depth === "advanced" ? true : undefined,
+    searchDepth: params.search_depth,
+    topic: params.topic,
+    days: params.days,
+    includeImages: params.include_images,
+    includeRawContent: params.include_raw_content,
+    includeDomains: asStringList(params.include_domains),
+    excludeDomains: asStringList(params.exclude_domains),
+    includeAnswer: params.include_answer,
+    engine: params.engine,
+    contentSize: params.content_size,
+    apiKey: params.api_key,
+  }, ctx);
   return { success: true, results: text };
 }
 

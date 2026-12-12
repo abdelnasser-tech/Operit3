@@ -116,6 +116,21 @@ impl MountRegistry {
         self.save(mounts)?;
         Ok(candidate)
     }
+    /// Finds a registered mount by its human name, for `repo:<name>` environments.
+    /// An exact match wins; otherwise the first case-insensitive match wins,
+    /// matching Operit 1 `SafFileSystemTools` name resolution. Two mounts may
+    /// share a name, so the first match is returned and callers must not rely
+    /// on a name being unique. Returns `Ok(None)` when no mount has the name.
+    pub fn find_by_name(&self, name: &str) -> Result<Option<VfsMount>, String> {
+        let mounts = self.list()?;
+        if let Some(mount) = mounts.iter().find(|mount| mount.name == name) {
+            return Ok(Some(mount.clone()));
+        }
+        Ok(mounts
+            .iter()
+            .find(|mount| mount.name.eq_ignore_ascii_case(name))
+            .cloned())
+    }
     pub fn remove(&self, vfsPath: &str) -> Result<(), String> {
         let _guard = catalogLock().lock().map_err(|_| "VFS mount catalog lock is poisoned")?;
         let mut mounts = self.list()?;
@@ -245,6 +260,23 @@ mod tests {
         assert!(secondMapper.resolve(&secondMount.vfsPath()).is_ok());
         assert!(firstMapper.resolve(&secondMount.vfsPath()).is_err());
         assert!(secondMapper.resolve(&firstMount.vfsPath()).is_err());
+    }
+
+    #[test]
+    fn find_by_name_prefers_exact_match_then_case_insensitive_first_match() {
+        let temp = TempRoot::new();
+        let registry = temp.registry();
+        let first = registry
+            .register("/virtual/test/documents", "test", "opaque-one", "MyDrive")
+            .unwrap();
+        let second = registry
+            .register("/virtual/test/other", "test", "opaque-two", "mydrive")
+            .unwrap();
+        assert_eq!(registry.find_by_name("MyDrive").unwrap(), Some(first.clone()));
+        assert_eq!(registry.find_by_name("mydrive").unwrap(), Some(second.clone()));
+        assert_eq!(registry.find_by_name("MYDRIVE").unwrap(), Some(first.clone()));
+        assert_eq!(registry.find_by_name("Missing").unwrap(), None);
+        assert_eq!(registry.find_by_name("").unwrap(), None);
     }
 
     #[test]

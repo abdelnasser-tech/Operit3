@@ -1245,7 +1245,7 @@ fn object_preference_aliases_rewrite_nested_json_without_new_operations() {
 #[test]
 fn character_memory_contract_uses_native_preference_owner_aliases() {
     let descriptor: Value = serde_json::from_str(include_str!(concat!(env!("CARGO_MANIFEST_DIR"),
-        "/../../../../plugins/packages/buildin/character_cards/src/storage/memory-merge.json"))).unwrap();
+        "/../../../../plugins/packages/buildin/memory_base/src/storage/memory-merge.json"))).unwrap();
     assert_eq!(descriptor["entities"].as_array().unwrap().len(), 1);
     let fixture = Fixture::new("character-memory");
     let handle = fixture.call(json!({"op":"open","path":fixture.path,"kind":"objects","merge":descriptor})).unwrap()["handle"].as_str().unwrap().to_owned();

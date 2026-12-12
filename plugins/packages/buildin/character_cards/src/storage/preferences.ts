@@ -5,11 +5,9 @@ import type { StoragePreferencesMergeDescriptor } from "../../../../../types/v20
 const merge = declarations as Record<keyof typeof declarations, StoragePreferencesMergeDescriptor>;
 import { clone } from "./records";
 import { finishOperit1Import } from "./operit1-import-repair";
-import { CharacterMemoryDatabase } from "./memory";
-import { closeMemoryScheduleStore } from "./device-schedule";
 import { traceCharacterLoad } from "../diagnostics";
 
-export const configurationNames = ["cards", "groups", "tags", "stores", "conversationGroups"] as const;
+export const configurationNames = ["cards", "groups", "tags", "conversationGroups"] as const;
 export type ConfigurationName = typeof configurationNames[number];
 export type ConfigurationSnapshot = Record<ConfigurationName, Storage.Preferences>;
 export const recordPrefix = "record_";
@@ -31,7 +29,6 @@ export class CharacterStorage {
     readonly configuration: Record<ConfigurationName, Storage.DataStore>,
     readonly metadata: Storage.DataStore,
     readonly chats: Storage.DataStore,
-    readonly memory: CharacterMemoryDatabase,
   ) {}
 
   /** Opens the real owners for explicit inspection without migrating or initializing business data. */
@@ -39,7 +36,6 @@ export class CharacterStorage {
     const directory = ToolPkg.getSpaceDataDir();
     if (typeof directory !== "string" || directory.trim() === "") throw new Error("Plugin data directory is unavailable");
     const handles: Storage.DataStore[] = [];
-    let memory: CharacterMemoryDatabase | undefined;
     try {
       /** Opens a declared JSON owner through the native preferences interface. */
       async function open(name: keyof typeof merge): Promise<Storage.DataStore> {
@@ -51,11 +47,10 @@ export class CharacterStorage {
       const configuration = {} as Record<ConfigurationName, Storage.DataStore>;
       for (const name of configurationNames) configuration[name] = await open(name);
       const metadata = await open("meta"), chats = await open("chats");
-      memory = await traceCharacterLoad(1, "storage.open.memory", () => CharacterMemoryDatabase.open());
-      return new CharacterStorage(configuration, metadata, chats, memory);
+      return new CharacterStorage(configuration, metadata, chats);
     } catch (error) {
       const closed = await traceCharacterLoad(1, "storage.open.cleanup",
-        () => Promise.allSettled([...handles.map(handle => handle.close()), ...(memory === undefined ? [] : [memory.close()])]));
+        () => Promise.allSettled([...handles.map(handle => handle.close())]));
       const failures = closed.filter((result): result is PromiseRejectedResult => result.status === "rejected").map(result => result.reason);
       if (failures.length !== 0) throw Object.assign(new Error("Character storage open and handle cleanup failed"), { cause: error, cleanupErrors: failures });
       throw error;
@@ -88,8 +83,7 @@ export class CharacterStorage {
   async close(): Promise<void> {
     const closed = await Promise.allSettled([
       ...Object.values(this.configuration).map(handle => handle.close()),
-      this.metadata.close(), this.chats.close(), this.memory.close(),
-      closeMemoryScheduleStore(),
+      this.metadata.close(), this.chats.close(),
     ]);
     const failures = closed.filter((result): result is PromiseRejectedResult => result.status === "rejected").map(result => result.reason);
     if (failures.length !== 0) throw Object.assign(new Error("Character storage handle cleanup failed"), { cleanupErrors: failures });

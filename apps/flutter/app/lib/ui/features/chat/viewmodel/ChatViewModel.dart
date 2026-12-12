@@ -763,6 +763,13 @@ extension ChatMessagePresentation on core_proxy.ChatMessage {
   /// Returns the current Markdown source visible in the transcript.
   String get copySourceText => displayText;
 
+  /// Returns the source for XML copy: the full assistant protocol markup
+  /// for AI messages, so thinking, tool calls, tool results and status are
+  /// kept like Operit 1, and the visible text for user and summary
+  /// messages, which have no protocol parts.
+  String get xmlCopySourceText =>
+      sender == 'ai' ? assistantProtocolMarkup : displayText;
+
   /// Reconstructs the complete assistant protocol markup from Core parts.
   String get assistantProtocolMarkup {
     final orderedParts = parts.toList(growable: false)

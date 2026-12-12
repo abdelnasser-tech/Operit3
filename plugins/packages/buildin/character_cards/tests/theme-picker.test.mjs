@@ -66,7 +66,7 @@ test("the single native picker receives its pending real catalogue while keeping
   const card = await plugin.api("character.create", { values: { name: "主题异步加载" } });
   const ui = await open(plugin, "card", card.id);
   await click(ui, "entity-theme-switch", "onCheckedChange", true);
-  assert.ok(composeNodes(ui.render().tree, node => node.props.text === "正在读取主题配置…").length);
+  assert.ok(composeNodes(ui.render().tree, node => node.props.text === "Loading theme configs…").length);
   assert.equal(keyedNode(ui.render().tree, "entity-cancel").props.enabled, true);
   resolve({ configs: themes }); await new Promise(resolve => setImmediate(resolve));
   await click(ui, "entity-picker-independent-theme-two"); await click(ui, "entity-primary");

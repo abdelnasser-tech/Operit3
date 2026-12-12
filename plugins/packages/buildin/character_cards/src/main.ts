@@ -1,8 +1,4 @@
-import memoryMenuScreen from "./ui/chat-input-memory/index.ui.js";
-import memoryStatusScreen from "./ui/memory-status/index.ui.js";
-import memoryScreen from "./ui/memory/index.ui.js";
 import screen from "./ui/main/index.ui.js";
-import attachmentScreen from "./ui/memory-attachment/index.ui.js";
 import sidebarScreen from "./ui/chat-sidebar/index.ui.js";
 import selectionScreen from "./ui/selection/index.ui.js";
 import inputMenuScreen from "./ui/chat-input-menu/index.ui.js";
@@ -12,8 +8,6 @@ import { registerDomainCommands } from "./commands";
 import { registerDomainApis } from "./public-api";
 import { connectDirectorySources } from "./service-runtime";
 import { registerUiContributionApis } from "./ui-contributions";
-import { registerMemoryJobHooks } from "./memory-jobs/hooks";
-import { registerMemoryRecallHook } from "./memory-recall";
 import { registerToolPolicies } from "./runtime-tools/policy";
 import { registerChatInitialization } from "./chat-lifecycle";
 import { registerGroupExecutionHooks } from "./group-execution/hooks";
@@ -23,8 +17,6 @@ import { registerSelectionSettingsAccess } from "./selection-settings";
 export * from "./commands";
 export * from "./public-api";
 export { onServiceInitialize } from "./host";
-export { onMemoryMessagePersisted, onMemoryInterval } from "./memory-jobs/hooks";
-export { onMemoryRecallPromptInput } from "./memory-recall";
 export { toolCallPolicy, toolPromptPolicy } from "./runtime-tools/policy";
 export { beforeChatCreate } from "./chat-lifecycle";
 export { onChatViewTheme } from "./chat-view-theme";
@@ -47,18 +39,16 @@ registerSelectionSettingsAccess();
 registerUiRequestChannel();
 /** Registers the actual embedded-sidebar catalog IPC without reading host metadata or opening the business store. */
 registerSidebarChannel();
-/** Registers plugin-owned domain commands, typed public APIs, and independent character/memory/sidebar surfaces. */
+/** Registers plugin-owned domain commands, typed public APIs, and independent character/sidebar surfaces. Memory lives in the memory_base package and is reached through its own package, never through this one. */
 export function registerToolPkg(): boolean {
   registerDomainCommands();
   registerDomainApis();
   registerServiceLifecycle();
-  registerMemoryJobHooks();
-  registerMemoryRecallHook();
   registerToolPolicies();
   registerChatInitialization();
   registerChatViewTheme();
   registerGroupExecutionHooks();
   registerUiContributionApis();
   ToolPkg.registerApi({ name: "chat.sidebar.prepare", function: chatSidebarPrepareApi });
-  return register(definition, screen, attachmentScreen, sidebarScreen, selectionScreen, groupExecutionScreen, memoryScreen, inputMenuScreen, memoryMenuScreen, memoryStatusScreen);
+  return register(definition, screen, sidebarScreen, selectionScreen, groupExecutionScreen, inputMenuScreen);
 }

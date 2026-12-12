@@ -353,11 +353,11 @@ for (const entry of ['longPress', 'popup']) {
     let { tree } = await screen.load();
     ({ tree } = await screen.click(tree, 'sidebar-children-c1'));
     const rootMenu = keyedNode(tree, 'sidebar-chat-menu-c1');
-    assert.equal(rootMenu.props.items.some(item => item.label === '提升为主对话'), false);
+    assert.equal(rootMenu.props.items.some(item => item.label === 'Promote to main chat'), false);
     let result;
     if (entry === 'popup') {
       const menu = keyedNode(tree, 'sidebar-chat-menu-c2');
-      const index = menu.props.items.findIndex(item => item.label === '提升为主对话');
+      const index = menu.props.items.findIndex(item => item.label === 'Promote to main chat');
       assert.ok(index >= 0);
       result = await screen.dispatch(menu.props.onSelected, index);
     } else {
@@ -365,7 +365,7 @@ for (const entry of ['longPress', 'popup']) {
         .find(op => op.name === 'combinedClickable').args[0];
       const opened = await screen.dispatch(combined.onLongClick);
       const tile = composeNodes(opened.tree, node => node.type === 'Surface' && node.props.onClick
-        && composeNodes(node, child => child.type === 'Text' && child.props.text === '提升为主对话').length > 0)[0];
+        && composeNodes(node, child => child.type === 'Text' && child.props.text === 'Promote to main chat').length > 0)[0];
       assert.ok(tile);
       result = await screen.dispatch(tile.props.onClick);
     }
@@ -374,7 +374,7 @@ for (const entry of ['longPress', 'popup']) {
     assert.equal(result.state['native-sidebar-state'].dialog, null);
     assert.equal(chats[1].parentChatId, null);
     assert.equal(chats[2].parentChatId, 'c2');
-    assert.equal(keyedNode(result.tree, 'sidebar-chat-menu-c2').props.items.some(item => item.label === '提升为主对话'), false);
+    assert.equal(keyedNode(result.tree, 'sidebar-chat-menu-c2').props.items.some(item => item.label === 'Promote to main chat'), false);
   });
 }
 
@@ -387,12 +387,12 @@ test('generic long press and swipe callbacks render plugin-owned actions and con
   assert.ok(keyedNode(pressed.tree, 'sidebar-edit-dialog'));
   assert.ok(keyedNode(pressed.tree, 'sidebar-chat-actions-scroll'));
   if (process.env.OPERIT_NATIVE_SIDEBAR_ACTIONS_FIXTURE) await writeFile(process.env.OPERIT_NATIVE_SIDEBAR_ACTIONS_FIXTURE, JSON.stringify(pressed.tree, null, 2) + '\n');
-  for (const label of ['搜索消息', '查看收藏', '编辑名称', '上移', '下移', '置顶', '锁定', '删除'])
+  for (const label of ['Search messages', 'View starred', 'Edit name', 'Move up', 'Move down', 'Pin', 'Lock', 'Delete'])
     assert.ok(composeNodes(pressed.tree, node => node.type === 'Text' && node.props.text === label).length > 0, label);
   const rename = await screen.dispatch(keyedNode(tree, 'sidebar-chat-swipe-c1').props.onStartAction);
   assert.equal(keyedNode(rename.tree, 'sidebar-group-name').props.value, '对话 c1');
   const deletion = await screen.dispatch(keyedNode(tree, 'sidebar-chat-swipe-c1').props.onEndAction);
-  assert.ok(composeNodes(deletion.tree, node => node.type === 'Text' && node.props.text.includes('确认删除对话')).length > 0);
+  assert.ok(composeNodes(deletion.tree, node => node.type === 'Text' && node.props.text.includes('Delete chat')).length > 0);
 });
 
 for (const view of ['characters', 'groups']) {
@@ -408,7 +408,7 @@ for (const view of ['characters', 'groups']) {
     const { tree } = await screen.load();
     const combined = keyedNode(tree, 'sidebar-chat-hit-c2').props.modifier.__modifierOps.find(op => op.name === 'combinedClickable').args[0];
     const pressed = await screen.dispatch(combined.onLongClick);
-    const label = composeNodes(pressed.tree, node => node.type === 'Text' && node.props.text === '在新窗口打开');
+    const label = composeNodes(pressed.tree, node => node.type === 'Text' && node.props.text === 'Open in new window');
     assert.equal(label.length, 1);
     const tile = composeNodes(pressed.tree, node => node.type === 'Surface' && node.props.onClick
       && composeNodes(node, child => child === label[0]).length > 0)[0];
@@ -424,7 +424,7 @@ for (const view of ['characters', 'groups']) {
 
 for (const view of ['characters', 'groups']) {
   for (const entry of ['popup', 'longPress']) {
-    for (const [label, type] of [['搜索消息', 'toolpkg.chat.searchMessages'], ['查看收藏', 'toolpkg.chat.viewFavorites']]) {
+    for (const [label, type] of [['Search messages', 'toolpkg.chat.searchMessages'], ['View starred', 'toolpkg.chat.viewFavorites']]) {
       test(view + ' ' + entry + ' delegates ' + label + ' for the exact conversation to the host', async () => {
         const chats = [summary('c1'), summary('c2')], roles = catalog(chats);
         const data = view === 'characters' ? roles : { view, scopes: roles.sections.map(section => ({
@@ -461,7 +461,7 @@ for (const capabilities of [undefined, { openInWindow: false }]) {
     const { tree } = await screen.load();
     const combined = keyedNode(tree, 'sidebar-chat-hit-c1').props.modifier.__modifierOps.find(op => op.name === 'combinedClickable').args[0];
     const pressed = await screen.dispatch(combined.onLongClick);
-    assert.equal(composeNodes(pressed.tree, node => node.type === 'Text' && node.props.text === '在新窗口打开').length, 0);
+    assert.equal(composeNodes(pressed.tree, node => node.type === 'Text' && node.props.text === 'Open in new window').length, 0);
   });
 }
 
@@ -474,12 +474,12 @@ test('swipe delete waits for confirmation and cancellation leaves the conversati
   const action = keyedNode(tree, 'sidebar-chat-swipe-c1').props.onEndAction;
   const staged = await screen.dispatch(action);
   assert.deepEqual(deleted, []);
-  const cancel = composeNodes(staged.tree, node => node.type === 'TextButton' && node.props.text === '取消')[0];
+  const cancel = composeNodes(staged.tree, node => node.type === 'TextButton' && node.props.text === 'Cancel')[0];
   const cancelled = await screen.dispatch(cancel.props.onClick);
   assert.equal(composeNodes(cancelled.tree, node => node.type === 'Dialog').length, 0);
   assert.deepEqual(deleted, []);
   const second = await screen.dispatch(action);
-  const confirm = composeNodes(second.tree, node => node.type === 'Button' && node.props.text === '确认')[0];
+  const confirm = composeNodes(second.tree, node => node.type === 'Button' && node.props.text === 'Confirm')[0];
   const confirmed = await screen.dispatch(confirm.props.onClick);
   assert.deepEqual(deleted, ['c1']);
   assert.equal(composeNodes(confirmed.tree, node => node.type === 'Dialog').length, 0);
@@ -500,7 +500,7 @@ for (const entry of ['popup', 'longPress']) {
       const combined = hit.props.modifier.__modifierOps.find(op => op.name === 'combinedClickable').args[0];
       const pressed = await screen.dispatch(combined.onLongClick);
       const tile = composeNodes(pressed.tree, node => node.type === 'Surface' && node.props.onClick
-        && composeNodes(node, child => child.type === 'Text' && child.props.text === '删除').length > 0)[0];
+        && composeNodes(node, child => child.type === 'Text' && child.props.text === 'Delete').length > 0)[0];
       result = await screen.dispatch(tile.props.onClick);
     }
     assert.deepEqual(deleted, ['c1']);
@@ -552,7 +552,7 @@ test('long-press pin survives concurrent host reorder and closes the action dial
     .find(op => op.name === 'combinedClickable').args[0].onLongClick;
   const opened = await screen.dispatch(longPress);
   const tile = composeNodes(opened.tree, node => node.type === 'Surface' && node.props.onClick
-    && composeNodes(node, child => child.type === 'Text' && child.props.text === '置顶').length > 0)[0];
+    && composeNodes(node, child => child.type === 'Text' && child.props.text === 'Pin').length > 0)[0];
   assert.ok(tile, 'Long press must expose the genuine plugin pin action');
   const result = await screen.dispatch(tile.props.onClick);
   assert.deepEqual(mutations, [['c2', true]]);
