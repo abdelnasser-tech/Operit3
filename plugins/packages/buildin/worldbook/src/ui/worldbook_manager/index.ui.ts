@@ -83,6 +83,15 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
   const [formName, setFormName] = ctx.useState("formName", "");
   const [formContent, setFormContent] = ctx.useState("formContent", "");
   const [formKeywords, setFormKeywords] = ctx.useState("formKeywords", "");
+  const [formSecondaryKeywords, setFormSecondaryKeywords] = ctx.useState("formSecondaryKeywords", "");
+  const [formSelective, setFormSelective] = ctx.useState("formSelective", false);
+  const [formSelectiveLogic, setFormSelectiveLogic] = ctx.useState("formSelectiveLogic", "and_any");
+  const [formUseProbability, setFormUseProbability] = ctx.useState("formUseProbability", false);
+  const [formProbability, setFormProbability] = ctx.useState("formProbability", "100");
+  const [formExcludeRecursion, setFormExcludeRecursion] = ctx.useState("formExcludeRecursion", false);
+  const [formPreventRecursion, setFormPreventRecursion] = ctx.useState("formPreventRecursion", false);
+  const [formDelayUntilRecursion, setFormDelayUntilRecursion] = ctx.useState("formDelayUntilRecursion", "0");
+  const [formTokenBudget, setFormTokenBudget] = ctx.useState("formTokenBudget", "0");
   const [formIsRegex, setFormIsRegex] = ctx.useState("formIsRegex", false);
   const [formCaseSensitive, setFormCaseSensitive] = ctx.useState("formCaseSensitive", false);
   const [formAlwaysActive, setFormAlwaysActive] = ctx.useState("formAlwaysActive", false);
@@ -111,6 +120,10 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
   const [groupFormName, setGroupFormName] = ctx.useState("groupFormName", "");
   const [groupFormEntryIds, setGroupFormEntryIds] = ctx.useState<string[]>("groupFormEntryIds", []);
   const [groupFormCardIds, setGroupFormCardIds] = ctx.useState<string[]>("groupFormCardIds", []);
+  const [groupFormEnabled, setGroupFormEnabled] = ctx.useState("groupFormEnabled", true);
+  const [groupFormTokenBudget, setGroupFormTokenBudget] = ctx.useState("groupFormTokenBudget", "0");
+  const [groupFormRecursive, setGroupFormRecursive] = ctx.useState("groupFormRecursive", true);
+  const [groupFormScanDepth, setGroupFormScanDepth] = ctx.useState("groupFormScanDepth", "0");
   const [editingGroupId, setEditingGroupId] = ctx.useState("editingGroupId", "");
   const [deletingGroupId, setDeletingGroupId] = ctx.useState("deletingGroupId", "");
   const [copyingEntryId, setCopyingEntryId] = ctx.useState("copyingEntryId", "");
@@ -135,6 +148,15 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
     setFormName("");
     setFormContentValue("");
     setFormKeywords("");
+    setFormSecondaryKeywords("");
+    setFormSelective(false);
+    setFormSelectiveLogic("and_any");
+    setFormUseProbability(false);
+    setFormProbability("100");
+    setFormExcludeRecursion(false);
+    setFormPreventRecursion(false);
+    setFormDelayUntilRecursion("0");
+    setFormTokenBudget("0");
     setFormIsRegex(false);
     setFormCaseSensitive(false);
     setFormAlwaysActive(false);
@@ -246,7 +268,7 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
     }
 
     const characterCardName = resolveCharacterCardName(entry.character_card_id || "");
-    const haystack = [entry.name, ...(entry.keywords || []), characterCardName]
+    const haystack = [entry.name, ...(entry.keywords || []), ...(entry.secondary_keywords || []), characterCardName]
       .map((value) => String(value || "").trim().toLowerCase())
       .filter((value) => value.length > 0);
 
@@ -319,6 +341,15 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
       setFormName(entry.name || "");
       setFormContentValue(entry.content || "");
       setFormKeywords((entry.keywords || []).join("，"));
+      setFormSecondaryKeywords((entry.secondary_keywords || []).join("，"));
+      setFormSelective(entry.selective === true);
+      setFormSelectiveLogic(entry.selective_logic || "and_any");
+      setFormUseProbability(entry.use_probability === true);
+      setFormProbability(String(entry.probability ?? 100));
+      setFormExcludeRecursion(entry.exclude_recursion === true);
+      setFormPreventRecursion(entry.prevent_recursion === true);
+      setFormDelayUntilRecursion(String(entry.delay_until_recursion ?? 0));
+      setFormTokenBudget(String(entry.token_budget ?? 0));
       setFormIsRegex(entry.is_regex === true);
       setFormCaseSensitive(entry.case_sensitive === true);
       setFormAlwaysActive(entry.always_active === true);
@@ -455,6 +486,15 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
       name: formName.trim(),
       content: currentFormContent.trim(),
       keywords: formKeywords.trim(),
+      secondary_keywords: formSecondaryKeywords.trim(),
+      selective: formSelective,
+      selective_logic: formSelectiveLogic,
+      use_probability: formUseProbability,
+      probability: Math.min(100, Math.max(0, Number.parseFloat(formProbability) || 0)),
+      exclude_recursion: formExcludeRecursion,
+      prevent_recursion: formPreventRecursion,
+      delay_until_recursion: Math.max(0, Number.parseInt(formDelayUntilRecursion, 10) || 0),
+      token_budget: Math.max(0, Number.parseInt(formTokenBudget, 10) || 0),
       is_regex: formIsRegex,
       case_sensitive: formCaseSensitive,
       always_active: formAlwaysActive,
@@ -864,6 +904,10 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
     setGroupFormName("");
     setGroupFormEntryIds([]);
     setGroupFormCardIds([]);
+    setGroupFormEnabled(true);
+    setGroupFormTokenBudget("0");
+    setGroupFormRecursive(true);
+    setGroupFormScanDepth("0");
     setEditingGroupId("");
     setView("group_create");
   }
@@ -872,6 +916,10 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
     setGroupFormName(group.name);
     setGroupFormEntryIds([...group.entry_ids]);
     setGroupFormCardIds([...group.character_card_ids]);
+    setGroupFormEnabled(group.enabled !== false);
+    setGroupFormTokenBudget(String(group.token_budget ?? 0));
+    setGroupFormRecursive(group.recursive_scanning !== false);
+    setGroupFormScanDepth(String(group.scan_depth ?? 0));
     setEditingGroupId(group.id);
     setView("group_edit");
   }
@@ -892,14 +940,22 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
           id: editingGroupId,
           name: groupFormName.trim(),
           entry_ids: groupFormEntryIds,
-          character_card_ids: groupFormCardIds
+          character_card_ids: groupFormCardIds,
+          enabled: groupFormEnabled,
+          token_budget: Math.max(0, Number.parseInt(groupFormTokenBudget, 10) || 0),
+          recursive_scanning: groupFormRecursive,
+          scan_depth: Math.max(0, Number.parseInt(groupFormScanDepth, 10) || 0)
         });
         ctx.showToast(t.groupToastUpdated);
       } else {
         await createWorldBookGroup({
           name: groupFormName.trim(),
           entry_ids: groupFormEntryIds,
-          character_card_ids: groupFormCardIds
+          character_card_ids: groupFormCardIds,
+          enabled: groupFormEnabled,
+          token_budget: Math.max(0, Number.parseInt(groupFormTokenBudget, 10) || 0),
+          recursive_scanning: groupFormRecursive,
+          scan_depth: Math.max(0, Number.parseInt(groupFormScanDepth, 10) || 0)
         });
         ctx.showToast(t.groupToastCreated);
       }
@@ -1232,6 +1288,44 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
               color: colors.primary
             })
           : null,
+        renderSettingRow(
+          t.groupEnabledTitle,
+          t.groupEnabledDesc,
+          groupFormEnabled,
+          setGroupFormEnabled
+        ),
+        renderSettingRow(
+          t.groupRecursiveTitle,
+          t.groupRecursiveDesc,
+          groupFormRecursive,
+          setGroupFormRecursive
+        ),
+        UI.TextField({
+          label: t.groupTokenBudgetLabel,
+          placeholder: "0",
+          value: groupFormTokenBudget,
+          onValueChange: setGroupFormTokenBudget,
+          singleLine: true,
+          fillMaxWidth: true
+        }),
+        UI.Text({
+          text: t.groupTokenBudgetHint,
+          style: "bodySmall",
+          color: colors.onSurfaceVariant
+        }),
+        UI.TextField({
+          label: t.groupScanDepthLabel,
+          placeholder: "0",
+          value: groupFormScanDepth,
+          onValueChange: setGroupFormScanDepth,
+          singleLine: true,
+          fillMaxWidth: true
+        }),
+        UI.Text({
+          text: t.groupScanDepthHint,
+          style: "bodySmall",
+          color: colors.onSurfaceVariant
+        }),
         UI.Button({
           text: isEdit ? t.groupSaveButton : t.groupCreateButton,
           onClick: () => doSaveGroup(),
@@ -1640,6 +1734,14 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
                   fillMaxWidth: true
                 }),
                 UI.TextField({
+                  label: t.fieldSecondaryKeywords,
+                  placeholder: t.fieldSecondaryKeywordsPlaceholder,
+                  value: formSecondaryKeywords,
+                  onValueChange: setFormSecondaryKeywords,
+                  singleLine: true,
+                  fillMaxWidth: true
+                }),
+                UI.TextField({
                   label: t.fieldContent,
                   placeholder: t.fieldContentPlaceholder,
                   value: formContent,
@@ -1919,7 +2021,101 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
                   t.settingCaseSensitiveDesc,
                   formCaseSensitive,
                   setFormCaseSensitive
-                )
+                ),
+                UI.HorizontalDivider({
+                  color: colors.outlineVariant,
+                  thickness: 1
+                }),
+                renderSettingRow(
+                  t.settingSelectiveTitle,
+                  t.settingSelectiveDesc,
+                  formSelective,
+                  setFormSelective
+                ),
+                UI.Text({
+                  text: t.selectiveLogicTitle,
+                  style: "labelMedium",
+                  fontWeight: "bold",
+                  color: colors.onSurface
+                }),
+                UI.LazyRow(
+                  { fillMaxWidth: true, spacing: 8 },
+                  [
+                    renderChoiceChip(t.selectiveLogicAndAny, formSelectiveLogic === "and_any", () => setFormSelectiveLogic("and_any")),
+                    renderChoiceChip(t.selectiveLogicNotAll, formSelectiveLogic === "not_all", () => setFormSelectiveLogic("not_all")),
+                    renderChoiceChip(t.selectiveLogicNotAny, formSelectiveLogic === "not_any", () => setFormSelectiveLogic("not_any")),
+                    renderChoiceChip(t.selectiveLogicAndAll, formSelectiveLogic === "and_all", () => setFormSelectiveLogic("and_all"))
+                  ]
+                ),
+                UI.HorizontalDivider({
+                  color: colors.outlineVariant,
+                  thickness: 1
+                }),
+                renderSettingRow(
+                  t.settingUseProbabilityTitle,
+                  t.settingUseProbabilityDesc,
+                  formUseProbability,
+                  setFormUseProbability
+                ),
+                UI.TextField({
+                  label: t.fieldProbability,
+                  placeholder: "100",
+                  value: formProbability,
+                  onValueChange: setFormProbability,
+                  singleLine: true,
+                  fillMaxWidth: true
+                }),
+                UI.Text({
+                  text: t.probabilityHint,
+                  style: "bodySmall",
+                  color: colors.onSurfaceVariant
+                }),
+                UI.HorizontalDivider({
+                  color: colors.outlineVariant,
+                  thickness: 1
+                }),
+                renderSettingRow(
+                  t.settingExcludeRecursionTitle,
+                  t.settingExcludeRecursionDesc,
+                  formExcludeRecursion,
+                  setFormExcludeRecursion
+                ),
+                UI.HorizontalDivider({
+                  color: colors.outlineVariant,
+                  thickness: 1
+                }),
+                renderSettingRow(
+                  t.settingPreventRecursionTitle,
+                  t.settingPreventRecursionDesc,
+                  formPreventRecursion,
+                  setFormPreventRecursion
+                ),
+                UI.TextField({
+                  label: t.fieldDelayUntilRecursion,
+                  placeholder: "0",
+                  value: formDelayUntilRecursion,
+                  onValueChange: setFormDelayUntilRecursion,
+                  singleLine: true,
+                  fillMaxWidth: true
+                }),
+                UI.Text({
+                  text: t.delayUntilRecursionHint,
+                  style: "bodySmall",
+                  color: colors.onSurfaceVariant
+                }),
+                UI.TextField({
+                  label: t.fieldTokenBudget,
+                  placeholder: "0",
+                  value: formTokenBudget,
+                  onValueChange: setFormTokenBudget,
+                  singleLine: true,
+                  fillMaxWidth: true
+                }),
+                UI.Text({
+                  text: t.tokenBudgetHint,
+                  style: "bodySmall",
+                  color: colors.onSurfaceVariant
+                })
               ]
             )
           ]

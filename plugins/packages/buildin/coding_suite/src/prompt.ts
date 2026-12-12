@@ -1,47 +1,125 @@
-import { config, join, memoryPath, type Binding } from "./config";
+import { config, join, memoryPath, type Binding, type CodingSettings } from "./config";
+
+export interface CodingContext {
+    content: string;
+    position: "prepend" | "append";
+    includeCurrentTime: boolean;
+}
+
+function scopeLines(value: string): string[] {
+    return value.split("\n").map((line) => line.trim()).filter((line) => line !== "");
+}
+
+/**
+ * Instruction sections for verification and file scope. These are prompt
+ * instructions to the model, not a sandbox: the settings screen says so, and
+ * tool permissions remain the enforcement layer.
+ */
+export function verificationAndScopeSections(settings: CodingSettings): string[] {
+    const sections: string[] = [];
+    if (settings.verificationEnabled) {
+        const lines = ["Verification requirements for this project:"];
+        if (settings.checkCommand.trim() !== "") {
+            lines.push(`- Run this check command before reporting completion: ${settings.checkCommand.trim()}`);
+            lines.push(`- Give the check up to ${settings.checkTimeoutSeconds} seconds. If it times out, report the timeout instead of claiming it passed.`);
+        } else {
+            lines.push("- Run the smallest relevant existing check before reporting completion and report its actual result.");
+        }
+        if (settings.maxFailedVerifications > 0) {
+            lines.push(`- After ${settings.maxFailedVerifications} failed verification attempts on the same problem, stop, report what failed, and ask instead of retrying the same approach.`);
+        }
+        sections.push(lines.join("\n"));
+    }
+    if (settings.diffReviewEnabled) {
+        sections.push("Before reporting completion, review your own diff for unrelated changes, leftover debug code, and files changed outside the requested scope. Revert anything that does not serve the task.");
+    }
+    const allowlist = scopeLines(settings.fileScopeAllowlist);
+    if (allowlist.length > 0) {
+        sections.push("File scope allowlist. Only create or modify files matching these paths or patterns, and ask before touching anything else:\n"
+            + allowlist.map((line) => `- ${line}`).join("\n"));
+    }
+    const denylist = scopeLines(settings.fileScopeDenylist);
+    if (denylist.length > 0) {
+        sections.push("File scope denylist. Never create or modify files matching these paths or patterns:\n"
+            + denylist.map((line) => `- ${line}`).join("\n"));
+    }
+    return sections;
+}
 
 /** Refreshes project context in the main runtime, including edits made since the last request. */
-export async function composeContext(request: { binding: Binding }): Promise<string> {
+export async function composeContext(request: { binding: Binding }): Promise<CodingContext> {
     const settings = await config();
     const sections: string[] = [];
-    if (settings.prompt.trim() !== "") sections.push(settings.prompt);
-    if (request.binding.workspace !== null) {
-        const path = join(request.binding.workspace, "AGENTS.md");
+    const override = settings.projectPromptOverrides[request.binding.workspace ?? ""]
+        ?? settings.projectPromptOverrides[request.binding.base];
+    const prompt = override !== undefined && override.trim() !== "" ? override : settings.prompt;
+    if (prompt.trim() !== "") sections.push(prompt);
+    sections.push(...verificationAndScopeSections(settings));
+    if (settings.agentsMdEnabled && request.binding.workspace !== null) {
+        const path = join(request.binding.workspace, settings.agentsMdPath);
         const file = await Tools.Files.exists(path);
         if (file.exists) {
-            if (file.isDirectory) throw new Error("Workspace AGENTS.md must be a file");
-            sections.push("Project instructions (" + path + "):\n" + (await Tools.Files.read(path)).content);
+            if (file.isDirectory) throw new Error(`Workspace ${settings.agentsMdPath} must be a file`);
+            let content = (await Tools.Files.read(path)).content;
+            if (settings.agentsMdMaxChars > 0 && content.length > settings.agentsMdMaxChars) {
+                content = content.slice(0, settings.agentsMdMaxChars)
+                    + `\n[Project instructions truncated at ${settings.agentsMdMaxChars} characters by Coding Suite settings. Read ${path} directly for the rest.]`;
+            }
+            sections.push("Project instructions (" + path + "):\n" + content);
         }
     }
     if (settings.memoryEnabled) {
-        const path = memoryPath(request.binding);
+        const path = memoryPath(request.binding, settings.memoryPathLeaf);
         const file = await Tools.Files.exists(path);
         if (file.exists) {
             if (file.isDirectory) throw new Error("Project timeline must be a file");
-            sections.push("Project timeline: " + path
-                + "\nThe background worker appends dated summaries here."
-                + " Search it with grep/rg only when historical context is relevant; read matching sections and verify current facts. Do not load the whole file by default or overwrite past entries.");
+            if (settings.memoryAutoLoad) {
+                const content = (await Tools.Files.read(path)).content;
+                const tail = content.length > settings.memoryAutoLoadMaxChars
+                    ? "[Earlier project timeline omitted by Coding Suite settings. Search the file for older entries.]\n"
+                        + content.slice(-settings.memoryAutoLoadMaxChars)
+                    : content;
+                sections.push("Project timeline (" + path + "), most recent entries:\n" + tail
+                    + "\nVerify current facts before relying on these summaries, and do not overwrite past entries.");
+            } else {
+                sections.push("Project timeline: " + path
+                    + "\nThe background worker appends dated summaries here."
+                    + " Search it with grep/rg only when historical context is relevant; read matching sections and verify current facts. Do not load the whole file by default or overwrite past entries.");
+            }
         }
     }
-    return sections.join("\n\n");
+    return {
+        content: sections.join("\n\n"),
+        position: settings.promptPosition,
+        includeCurrentTime: settings.includeCurrentTime,
+    };
 }
 
-/** Prepends fresh coding instructions to the same system prompt used by character cards. */
+/** Adds fresh coding instructions to the same system prompt used by character cards. */
 export async function onCodingPrompt(event: ToolPkg.SystemPromptComposeHookEvent): Promise<ToolPkg.PromptHookObjectResult | null> {
     const payload = event.eventPayload;
     if (payload.stage !== "compose_system_prompt_sections" || payload.promptFunctionType !== "CHAT" || !payload.chatId) return null;
     if (typeof payload.systemPrompt !== "string") throw new Error("Coding Suite requires the composed system prompt");
     const binding = promptBinding(payload.metadata);
-    const content = await ToolPkg.ipc.call<{ binding: Binding }, string>("coding.context", { binding }, { targetRuntime: "main" });
-    return content === "" ? null : { systemPrompt: content + "\n\n" + payload.systemPrompt };
+    const context = await ToolPkg.ipc.call<{ binding: Binding }, CodingContext>("coding.context", { binding }, { targetRuntime: "main" });
+    if (context.content === "") return null;
+    return {
+        systemPrompt: context.position === "append"
+            ? payload.systemPrompt + "\n\n" + context.content
+            : context.content + "\n\n" + payload.systemPrompt
+    };
 }
 
 /** Records the memory destination and adds the send time to the current model input. */
 export async function onCodingBinding(event: ToolPkg.PromptFinalizeHookEvent): Promise<ToolPkg.PromptHookObjectResult | null> {
     const payload = event.eventPayload;
     if (payload.stage !== "before_send_to_model" || payload.promptFunctionType !== "CHAT" || !payload.chatId) return null;
-    await ToolPkg.ipc.call("coding.binding", { chatId: payload.chatId, binding: promptBinding(payload.metadata) }, { targetRuntime: "main" });
+    const binding = promptBinding(payload.metadata);
+    await ToolPkg.ipc.call("coding.binding", { chatId: payload.chatId, binding }, { targetRuntime: "main" });
     if (!payload.processedInput) return null;
+    const flags = await ToolPkg.ipc.call<Record<string, never>, { includeCurrentTime: boolean }>(
+        "coding.settings.flags", {}, { targetRuntime: "main" });
+    if (!flags.includeCurrentTime) return null;
     return { processedInput: `${payload.processedInput}\n\n[Supplementary information] Current time ${new Date().toISOString()}` };
 }
 

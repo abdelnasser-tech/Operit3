@@ -19,4 +19,7 @@
     <string name="operit_work_summary">%1$d 项正在运行 · %2$d 项待确认</string>
     <string name="operit_work_chip_running">运行中</string>
     <string name="operit_work_chip_waiting">待确认</string>
+    <string name="service_voice_floating_window">语音悬浮窗</string>
+    <string name="service_turn_off_wake">关闭唤醒</string>
+    <string name="service_turn_on_wake">开启唤醒</string>
 </resources>

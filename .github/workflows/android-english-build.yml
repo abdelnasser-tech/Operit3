@@ -343,7 +343,10 @@ jobs:
           flutter test test/stale_ime_inset_guard_test.dart test/chat_message_lookup_requests_test.dart test/app_switch_keyboard_resume_test.dart test/back_press_outcome_test.dart test/settings_search_test.dart test/model_search_test.dart test/model_filter_test.dart test/preference_store_crash_test.dart test/message_copy_preview_test.dart test/message_context_menu_test.dart test/skill_markdown_import_test.dart test/skill_import_dialog_test.dart test/worldbook_manager_toggle_test.dart test/extra_settings_store_test.dart test/extra_settings_panels_test.dart test/link_preview_test.dart test/references_display_test.dart test/browser_standalone_test.dart test/browser_chrome_test.dart test/system_bar_style_test.dart test/startup_conversation_test.dart test/functional_config_panel_test.dart test/subpackages_overview_test.dart test/extension_avatar_test.dart
       - name: World Book node tests
         working-directory: plugins/packages/buildin/worldbook
-        run: node --test tests-dist/worldbook.integration.test.js tests-dist/toolpkg_hook_runner.test.js tests-dist/worldbook_character_cards_optional.test.js tests-dist/worldbook_manager_toggle.test.js
+        run: node --test tests-dist/worldbook.integration.test.js tests-dist/toolpkg_hook_runner.test.js tests-dist/worldbook_character_cards_optional.test.js tests-dist/worldbook_manager_toggle.test.js tests-dist/worldbook_settings.test.js
+      - name: Coding Suite node tests
+        working-directory: plugins/packages/buildin/coding_suite
+        run: node --test tests-dist/coding_settings.test.js
       - name: Web Search node tests
         working-directory: plugins/packages/buildin/web_search
         run: node --test tests-dist/tests/web_search.test.js
@@ -362,6 +365,15 @@ jobs:
       - name: Voice Studio node tests
         working-directory: plugins/packages/buildin/voice_studio
         run: node --test tests-dist/tests/voice_studio.test.js tests-dist/tests/voice_studio_tools.test.js
+      - name: Agent Harness node tests
+        working-directory: plugins/packages/buildin/agent_harness
+        run: node --test tests-dist/tests/agent_harness.test.js
+      - name: AI Providers Hub node tests
+        working-directory: plugins/packages/buildin/ai_providers_hub
+        run: node --test tests-dist/tests/ai_providers_hub.test.js
+      - name: Floating Modes node tests
+        working-directory: plugins/packages/buildin/floating_modes
+        run: node --test tests-dist/tests/floating_modes.test.js
       - name: Extended File Tools node tests (remote suite)
         working-directory: plugins/packages/buildin
         run: node --test tests-dist/tests/extended_file_tools.test.js
@@ -388,12 +400,13 @@ jobs:
       # database whose manifest still named character_cards) and
       # routed_reference_target_move_combines_old_and_current_declarations
       # (chat configuration declaration whose reference target moved to
-      # memory_base). preference_layout is not wired yet: one of its five
-      # tests fails in the Dec 12 tree (scheduler host not configured),
-      # wire it once that is fixed instead of shipping a permanently red gate.
+      # memory_base). preference_layout joined Dec 12, 2026 after its
+      # scheduler-host setup was fixed (the suite now installs the native
+      # runtime task scheduler itself, 5/5 locally).
       - name: Preference and Memory upgrade migration tests
         working-directory: core
         run: |
           cargo test -p operit-store --test plugin_storage
           cargo test -p operit-store --test plugin_preferences
           cargo test -p operit-store --test preferences_upgrade
+          cargo test -p operit-store --test preference_layout

@@ -1,5 +1,5 @@
 import screen from "./settings.ui.js";
-import { config } from "./config";
+import { config, DEFAULT_PROMPT, DEFAULT_SETTINGS, normalizeSettings, validateSettings, type CodingSettings } from "./config";
 import { composeContext, recordBinding, onCodingPrompt, onCodingBinding } from "./prompt";
 import { enqueueMemory, runMemoryJob, retryMemoryJobs } from "./memory";
 
@@ -10,19 +10,53 @@ ToolPkg.ipc.on("coding.binding", recordBinding);
 ToolPkg.ipc.on("coding.memory.enqueue", enqueueMemory);
 ToolPkg.ipc.on("coding.memory.tick", runMemoryJob);
 ToolPkg.ipc.on("coding.settings", settingsRequest);
+ToolPkg.ipc.on("coding.settings.flags", settingsFlags);
 
-/** Reads and edits the plain prompt independently from character-card configuration. */
-export async function settingsRequest(request: { action: "read" | "save" | "retry"; prompt?: string; memoryEnabled?: boolean }) {
+export interface CodingSettingsSnapshot extends CodingSettings {
+    pending: number;
+    errors: (string | null)[];
+    defaultPrompt: string;
+}
+
+/** Small flags read on the send path without loading the whole snapshot. */
+export async function settingsFlags(): Promise<{ includeCurrentTime: boolean }> {
+    const settings = await config();
+    return { includeCurrentTime: settings.includeCurrentTime };
+}
+
+/**
+ * Reads and edits Coding Suite settings independently from character-card
+ * configuration. Save validates every field and range before writing.
+ * Reset restores defaults while preserving chat bindings and the durable
+ * memory queue, so no queued summary is lost.
+ */
+export async function settingsRequest(request: {
+    action: "read" | "save" | "retry" | "reset";
+    settings?: CodingSettings;
+    prompt?: string;
+    memoryEnabled?: boolean;
+}): Promise<CodingSettingsSnapshot> {
     const settings = await config();
     if (request.action === "save") {
-        if (typeof request.prompt !== "string" || typeof request.memoryEnabled !== "boolean") throw new Error("Invalid coding settings");
-        settings.prompt = request.prompt;
-        settings.memoryEnabled = request.memoryEnabled;
+        // Older settings screens sent only prompt and memoryEnabled. Accept
+        // that shape by merging over current settings, never resetting the
+        // newer fields they do not know about.
+        const candidate = request.settings ?? {
+            ...normalizeSettings(settings),
+            prompt: request.prompt,
+            memoryEnabled: request.memoryEnabled,
+        };
+        Object.assign(settings, validateSettings(candidate));
+        await PluginConfig.flush(settings);
+    } else if (request.action === "reset") {
+        Object.assign(settings, { ...DEFAULT_SETTINGS, projectPromptOverrides: {} });
         await PluginConfig.flush(settings);
     } else if (request.action === "retry") await retryMemoryJobs();
     else if (request.action !== "read") throw new Error("Unknown coding settings action");
-    return { prompt: settings.prompt, memoryEnabled: settings.memoryEnabled,
-        pending: settings.jobs.length, errors: settings.jobs.filter(job => job.error !== null).map(job => job.error) };
+    const fresh = await config();
+    return { ...normalizeSettings(fresh), pending: fresh.jobs.length,
+        errors: fresh.jobs.filter(job => job.error !== null).map(job => job.error),
+        defaultPrompt: DEFAULT_PROMPT };
 }
 
 /** Enqueues persisted assistant replies through the single main-runtime storage owner. */

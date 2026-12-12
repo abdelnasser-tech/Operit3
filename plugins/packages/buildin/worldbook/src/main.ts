@@ -1,5 +1,9 @@
 import worldbookManagerScreen from "./ui/worldbook_manager/index.ui.js";
-import { initializeWorldBookStorage, readWorldBookEntries } from "./shared/worldbook_storage.js";
+import {
+  initializeWorldBookStorage,
+  readWorldBookEntries,
+  readWorldBookGroups
+} from "./shared/worldbook_storage.js";
 import {
   renderWorldBookContent,
   syncWorldBookVariableContext,
@@ -13,6 +17,15 @@ interface WorldBookEntry {
   name: string;
   content: string;
   keywords?: string[];
+  secondary_keywords?: string[];
+  selective?: boolean;
+  selective_logic?: string;
+  use_probability?: boolean;
+  probability?: number;
+  exclude_recursion?: boolean;
+  prevent_recursion?: boolean;
+  delay_until_recursion?: number;
+  token_budget?: number;
   is_regex?: boolean;
   case_sensitive?: boolean;
   always_active?: boolean;
@@ -25,36 +38,69 @@ interface WorldBookEntry {
   character_card_id?: string;
 }
 
+interface WorldBookGroup {
+  id: string;
+  name: string;
+  entry_ids?: string[];
+  character_card_ids?: string[];
+  enabled?: boolean;
+  token_budget?: number;
+  recursive_scanning?: boolean;
+  scan_depth?: number;
+}
+
+
+function matchesKeyword(entry: WorldBookEntry, keyword: string, text: string): boolean {
+  if (!keyword) {
+    return false;
+  }
+  try {
+    if (entry.is_regex) {
+      return new RegExp(keyword, entry.case_sensitive ? "g" : "gi").test(text);
+    }
+    if (entry.case_sensitive) {
+      return text.includes(keyword);
+    }
+    return text.toLowerCase().includes(keyword.toLowerCase());
+  } catch (_error) {
+    // Ignore malformed regex entries instead of breaking prompt assembly.
+    return false;
+  }
+}
 
 function matchesEntry(entry: WorldBookEntry, text: string): boolean {
   if (!entry.keywords || entry.keywords.length === 0) {
     return false;
   }
-
-  for (const keyword of entry.keywords) {
-    if (!keyword) {
-      continue;
-    }
-    try {
-      if (entry.is_regex) {
-        if (new RegExp(keyword, entry.case_sensitive ? "g" : "gi").test(text)) {
-          return true;
-        }
-        continue;
-      }
-      if (entry.case_sensitive) {
-        if (text.includes(keyword)) {
-          return true;
-        }
-      } else if (text.toLowerCase().includes(keyword.toLowerCase())) {
-        return true;
-      }
-    } catch (_error) {
-      // Ignore malformed regex entries instead of breaking prompt assembly.
-    }
+  if (!entry.keywords.some((keyword) => matchesKeyword(entry, keyword, text))) {
+    return false;
   }
+  const secondary = (entry.secondary_keywords || []).filter((keyword) => !!keyword);
+  if (entry.selective !== true || secondary.length === 0) {
+    return true;
+  }
+  const matched = secondary.map((keyword) => matchesKeyword(entry, keyword, text));
+  switch (entry.selective_logic) {
+    case "and_all":
+    case "AND_ALL":
+    case 3 as unknown as string:
+      return matched.every(Boolean);
+    case "not_any":
+    case "NOT_ANY":
+    case 2 as unknown as string:
+      return !matched.some(Boolean);
+    case "not_all":
+    case "NOT_ALL":
+    case 1 as unknown as string:
+      return !matched.every(Boolean);
+    default:
+      // and_any, SillyTavern selectiveLogic 0, and the default.
+      return matched.some(Boolean);
+  }
+}
 
-  return false;
+function estimateEntryTokens(entry: WorldBookEntry): number {
+  return Math.max(1, Math.ceil(String(entry.content || "").length / 4));
 }
 
 function buildInjection(entries: WorldBookEntry[]): string {
@@ -178,13 +224,89 @@ async function resolveCurrentCharacterCardId(
 
 type PromptEvent = ToolPkg.SystemPromptComposeHookEvent | ToolPkg.PromptFinalizeHookEvent;
 
+interface PreparationData {
+  enabledEntries: WorldBookEntry[];
+  variableContext: WorldBookVariableRenderContext | null;
+  // Allowing groups per entry id. An entry with no group maps to an empty
+  // list. An entry whose groups all disallow it (disabled book, or a book
+  // bound to other character cards) is removed from enabledEntries.
+  groupsByEntryId: Map<string, WorldBookGroup[]>;
+  // Shared across the system and finalize hooks of one prompt preparation,
+  // so probability rolls once and book budgets span both hooks.
+  probabilityRolls: Map<string, boolean>;
+  budgetSpentByGroupId: Map<string, number>;
+  acceptedEntryIds: Set<string>;
+}
+
 interface PreparationSnapshot {
   chatId: string;
   callerCardId: string;
-  data: Promise<{
-    enabledEntries: WorldBookEntry[];
-    variableContext: WorldBookVariableRenderContext | null;
-  }>;
+  data: Promise<PreparationData>;
+}
+
+function passesProbability(entry: WorldBookEntry, data: PreparationData): boolean {
+  if (entry.use_probability !== true) {
+    return true;
+  }
+  const existing = data.probabilityRolls.get(entry.id);
+  if (existing !== undefined) {
+    return existing;
+  }
+  const probability = Math.min(100, Math.max(0, Number(entry.probability ?? 100) || 0));
+  const passed = Math.random() * 100 < probability;
+  data.probabilityRolls.set(entry.id, passed);
+  return passed;
+}
+
+/**
+ * Accepts an entry against its own token cap and every allowing book budget.
+ * Returns false without spending when it does not fit, so a smaller lower
+ * priority entry can still fill the remaining budget.
+ */
+function tryAcceptEntry(entry: WorldBookEntry, data: PreparationData): boolean {
+  if (data.acceptedEntryIds.has(entry.id)) {
+    return true;
+  }
+  const tokens = estimateEntryTokens(entry);
+  const ownBudget = Math.max(0, Math.floor(Number(entry.token_budget) || 0));
+  if (ownBudget > 0 && tokens > ownBudget) {
+    return false;
+  }
+  const groups = data.groupsByEntryId.get(entry.id) || [];
+  for (const group of groups) {
+    const budget = Math.max(0, Math.floor(Number(group.token_budget) || 0));
+    if (budget > 0 && (data.budgetSpentByGroupId.get(group.id) || 0) + tokens > budget) {
+      return false;
+    }
+  }
+  for (const group of groups) {
+    const budget = Math.max(0, Math.floor(Number(group.token_budget) || 0));
+    if (budget > 0) {
+      data.budgetSpentByGroupId.set(
+        group.id,
+        (data.budgetSpentByGroupId.get(group.id) || 0) + tokens
+      );
+    }
+  }
+  data.acceptedEntryIds.add(entry.id);
+  return true;
+}
+
+function entryRecursiveScanningAllowed(entry: WorldBookEntry, data: PreparationData): boolean {
+  const groups = data.groupsByEntryId.get(entry.id) || [];
+  return groups.length === 0 || groups.some((group) => group.recursive_scanning !== false);
+}
+
+function effectiveScanDepth(entry: WorldBookEntry, data: PreparationData): number {
+  const own = Math.max(0, Math.floor(Number(entry.scan_depth) || 0));
+  if (own > 0) {
+    return own;
+  }
+  const groups = data.groupsByEntryId.get(entry.id) || [];
+  return groups.reduce(
+    (deepest, group) => Math.max(deepest, Math.max(0, Math.floor(Number(group.scan_depth) || 0))),
+    0
+  );
 }
 
 // Successful preparation consumes its snapshot at the final hook. Abandoned
@@ -207,11 +329,51 @@ async function readPreparation(event: PromptEvent, consume: boolean) {
       callerCardId,
       data: (async () => {
         const allEntries = await readWorldBookEntries<WorldBookEntry>();
-        const enabledEntries = allEntries.filter((entry) => entry && entry.enabled !== false);
+        let allGroups: WorldBookGroup[] = [];
+        try {
+          allGroups = await readWorldBookGroups<WorldBookGroup>();
+        } catch (_error) {
+          // A broken groups file must not break prompt assembly. Entries
+          // then behave as ungrouped, as they did before book settings.
+          allGroups = [];
+        }
+        const groupsByEntryId = new Map<string, WorldBookGroup[]>();
+        for (const entry of allEntries) {
+          if (!entry || !entry.id) {
+            continue;
+          }
+          const containing = allGroups.filter(
+            (group) => Array.isArray(group.entry_ids) && group.entry_ids.includes(entry.id)
+          );
+          if (containing.length === 0) {
+            groupsByEntryId.set(entry.id, []);
+            continue;
+          }
+          const allowing = containing.filter(
+            (group) =>
+              group.enabled !== false &&
+              (!Array.isArray(group.character_card_ids) ||
+                group.character_card_ids.length === 0 ||
+                (!!callerCardId && group.character_card_ids.includes(callerCardId)))
+          );
+          if (allowing.length > 0) {
+            groupsByEntryId.set(entry.id, allowing);
+          }
+        }
+        const enabledEntries = allEntries.filter(
+          (entry) => entry && entry.enabled !== false && groupsByEntryId.has(entry.id)
+        );
         enabledEntries.sort((left, right) => (right.priority || 50) - (left.priority || 50));
         // Variable patches and initialization still run even if no entry matches.
         const variableContext = await resolveVariableContext(chatId, callerCardId, allEntries);
-        return { enabledEntries, variableContext };
+        return {
+          enabledEntries,
+          variableContext,
+          groupsByEntryId,
+          probabilityRolls: new Map<string, boolean>(),
+          budgetSpentByGroupId: new Map<string, number>(),
+          acceptedEntryIds: new Set<string>()
+        };
       })()
     };
     if (key && !consume) {
@@ -223,7 +385,8 @@ async function readPreparation(event: PromptEvent, consume: boolean) {
   }
   if (key && consume) preparations.delete(key);
   try {
-    return { callerCardId, ...await snapshot.data };
+    const data = await snapshot.data;
+    return { callerCardId, data, ...data };
   } catch (error) {
     if (key && preparations.get(key) === snapshot) preparations.delete(key);
     throw error;
@@ -261,13 +424,15 @@ export async function systemPromptHook(
     return null;
   }
 
-  const { enabledEntries, callerCardId, variableContext } = await readPreparation(event, false);
+  const { enabledEntries, callerCardId, variableContext, data } = await readPreparation(event, false);
   const hitEntries = enabledEntries.filter(
     (entry) =>
       entry.always_active &&
       entry.inject_target === "system" &&
       normalizeInjectPosition(entry) !== "at_depth" &&
-      matchesCharacterCard(entry, callerCardId)
+      matchesCharacterCard(entry, callerCardId) &&
+      passesProbability(entry, data) &&
+      tryAcceptEntry(entry, data)
   );
   if (hitEntries.length === 0) {
     return null;
@@ -287,7 +452,7 @@ export async function finalizeHook(
     return null;
   }
 
-  const { enabledEntries, callerCardId, variableContext } = await readPreparation(event, true);
+  const { enabledEntries, callerCardId, variableContext, data } = await readPreparation(event, true);
   const promptEntries = enabledEntries.filter(
     (entry) => entry.inject_target === "user" || normalizeInjectPosition(entry) === "at_depth"
   );
@@ -298,25 +463,49 @@ export async function finalizeHook(
   const hitSystemEntries: WorldBookEntry[] = [];
   const hitUserEntries: WorldBookEntry[] = [];
   const hitChatEntries: WorldBookEntry[] = [];
+  const hitIds = new Set<string>();
 
-  for (const entry of promptEntries) {
-    if (!matchesCharacterCard(entry, callerCardId)) {
+  function recordHit(entry: WorldBookEntry): boolean {
+    if (hitIds.has(entry.id)) {
+      return false;
+    }
+    if (!passesProbability(entry, data) || !tryAcceptEntry(entry, data)) {
+      return false;
+    }
+    hitIds.add(entry.id);
+    if (normalizeInjectPosition(entry) === "at_depth" || entry.inject_target === "assistant") {
+      hitChatEntries.push(entry);
+    } else if (entry.inject_target === "user") {
+      hitUserEntries.push(entry);
+    } else if (!entry.always_active) {
+      hitSystemEntries.push(entry);
+    }
+    // Always-active system entries are injected by the system hook. They
+    // still record here so their content can seed recursive scanning and
+    // their budget spend is counted once across both hooks.
+    return true;
+  }
+
+  // Constant entries activate first and consume book budget first, as in
+  // SillyTavern. System constants were already accepted by the system hook
+  // when it ran, so tryAcceptEntry does not spend for them twice.
+  const recursionSeeds: WorldBookEntry[] = [];
+  for (const entry of enabledEntries) {
+    if (!entry.always_active || !matchesCharacterCard(entry, callerCardId)) {
       continue;
     }
-    if (entry.always_active) {
-      if (normalizeInjectPosition(entry) === "at_depth" || entry.inject_target === "assistant") {
-        hitChatEntries.push(entry);
-      } else {
-        hitUserEntries.push(entry);
+    const isPromptEntry = promptEntries.includes(entry);
+    if (recordHit(entry) && entry.prevent_recursion !== true && entryRecursiveScanningAllowed(entry, data)) {
+      recursionSeeds.push(entry);
+    } else if (!isPromptEntry && data.acceptedEntryIds.has(entry.id)) {
+      // Accepted by the system hook in this same preparation.
+      if (entry.prevent_recursion !== true && entryRecursiveScanningAllowed(entry, data)) {
+        recursionSeeds.push(entry);
       }
     }
   }
 
-  for (const entry of keywordEntries) {
-    if (!matchesCharacterCard(entry, callerCardId)) {
-      continue;
-    }
-
+  function initialScanText(entry: WorldBookEntry): string {
     const texts: string[] = [];
     if (payload.rawInput) {
       texts.push(payload.rawInput);
@@ -324,8 +513,7 @@ export async function finalizeHook(
     if (payload.processedInput && payload.processedInput !== payload.rawInput) {
       texts.push(payload.processedInput);
     }
-
-    const depth = entry.scan_depth != null ? entry.scan_depth : 0;
+    const depth = effectiveScanDepth(entry, data);
     if (depth > 0) {
       const userTurns = history.filter((turn) => turn && turn.kind === "USER" && turn.content);
       const startIndex = Math.max(0, userTurns.length - depth);
@@ -336,18 +524,68 @@ export async function finalizeHook(
         }
       }
     }
+    return texts.join("\n");
+  }
 
-    const scanText = texts.join("\n");
-    if (scanText && matchesEntry(entry, scanText)) {
-      if (normalizeInjectPosition(entry) === "at_depth" || entry.inject_target === "assistant") {
-        hitChatEntries.push(entry);
-      } else if (entry.inject_target === "user") {
-        hitUserEntries.push(entry);
-      } else {
-        hitSystemEntries.push(entry);
-      }
+  // Level 0 scans the chat. Each later level scans the content of entries
+  // accepted at the previous level, plus constant entries at level 1.
+  // Every entry hits at most once, so recursion always terminates.
+  let levelHits: WorldBookEntry[] = [];
+  for (const entry of keywordEntries) {
+    if (!matchesCharacterCard(entry, callerCardId)) {
+      continue;
+    }
+    if (Math.max(0, Math.floor(Number(entry.delay_until_recursion) || 0)) > 0) {
+      continue;
+    }
+    const scanText = initialScanText(entry);
+    if (scanText && matchesEntry(entry, scanText) && recordHit(entry)) {
+      levelHits.push(entry);
     }
   }
+
+  let recursionLevel = 1;
+  let seedEntries = [...recursionSeeds, ...levelHits];
+  while (seedEntries.length > 0) {
+    const scanText = seedEntries
+      .filter(
+        (entry) =>
+          entry.prevent_recursion !== true && entryRecursiveScanningAllowed(entry, data)
+      )
+      .map((entry) => entry.content || "")
+      .join("\n");
+    if (!scanText) {
+      break;
+    }
+    const nextLevelHits: WorldBookEntry[] = [];
+    for (const entry of keywordEntries) {
+      if (hitIds.has(entry.id) || !matchesCharacterCard(entry, callerCardId)) {
+        continue;
+      }
+      if (entry.exclude_recursion === true || !entryRecursiveScanningAllowed(entry, data)) {
+        continue;
+      }
+      if (Math.max(0, Math.floor(Number(entry.delay_until_recursion) || 0)) > recursionLevel) {
+        continue;
+      }
+      if (matchesEntry(entry, scanText) && recordHit(entry)) {
+        nextLevelHits.push(entry);
+      }
+    }
+    if (nextLevelHits.length === 0) {
+      break;
+    }
+    seedEntries = nextLevelHits;
+    recursionLevel += 1;
+  }
+
+  // Injection order stays priority order inside each bucket, even though
+  // recursive hits were discovered after initial hits.
+  const byPriority = (left: WorldBookEntry, right: WorldBookEntry) =>
+    (right.priority || 50) - (left.priority || 50);
+  hitSystemEntries.sort(byPriority);
+  hitUserEntries.sort(byPriority);
+  hitChatEntries.sort(byPriority);
 
   if (hitSystemEntries.length === 0 && hitUserEntries.length === 0 && hitChatEntries.length === 0) {
     return null;

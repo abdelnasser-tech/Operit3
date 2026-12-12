@@ -8,6 +8,7 @@ import android.view.Display
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import dev.floating_windows.FloatingWindowsPlugin
+import app.operit.voice.WakeWordChannel
 
 class MainActivity : FlutterActivity() {
     /** Selects the runtime fixed by this APK's build configuration. */
@@ -59,6 +60,8 @@ class MainActivity : FlutterActivity() {
         FloatingWindowsPlugin.setEngineConfigurer { childEngine ->
             val childRouter = RuntimeMethodChannelRouter(this, runtimeHost, ownerSystem)
             childRouter.configure(childEngine.dartExecutor.binaryMessenger)
+            WakeWordChannel(applicationContext, null)
+                .configure(childEngine.dartExecutor.binaryMessenger)
             childEngine.addEngineLifecycleListener(object : FlutterEngine.EngineLifecycleListener {
                 override fun onPreEngineRestart() {}
                 override fun onEngineWillDestroy() { childRouter.clear() }
@@ -67,6 +70,8 @@ class MainActivity : FlutterActivity() {
 
         runtimeRouter = RuntimeMethodChannelRouter(this, runtimeHost, ownerSystem)
         runtimeRouter.configure(flutterEngine.dartExecutor.binaryMessenger)
+        WakeWordChannel(applicationContext, this)
+            .configure(flutterEngine.dartExecutor.binaryMessenger)
         nativeCrashChannel = NativeCrashChannel(this)
         nativeCrashChannel.configure(flutterEngine.dartExecutor.binaryMessenger)
         incomingFileChannel = IncomingFileChannel(this, flutterEngine.dartExecutor.binaryMessenger)

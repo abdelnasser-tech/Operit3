@@ -18,6 +18,16 @@ const DIRECTORY: &str = "runtime/extensions/space/settings";
 struct Fixture { root: PathBuf, host: Arc<NativeRuntimeStorageHost> }
 impl Fixture {
     fn new() -> Self {
+        // Preference writes schedule sync work through the process-wide
+        // runtime task scheduler, which the app bootstrap normally installs.
+        // Install the native scheduler once, like the other store tests, so
+        // this suite does not depend on another test binary having run first.
+        static SCHEDULER: std::sync::Once = std::sync::Once::new();
+        SCHEDULER.call_once(|| {
+            operit_host_api::HostManager::setDefaultHostRuntimeTaskSchedulerHost(Arc::new(
+                operit_host_native_scheduler::NativeHostRuntimeTaskSchedulerHost::new(),
+            ));
+        });
         let root = std::env::temp_dir().join(format!("operit-preference-layout-{}", uuid::Uuid::new_v4()));
         let host = Arc::new(NativeRuntimeStorageHost::new(root.join("runtime"), root.join("workspaces")));
         Self { root, host }

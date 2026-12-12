@@ -30,11 +30,21 @@ public final class KeepAliveServiceHost {
     private static Service service;
     private static PowerManager.WakeLock cpuLock;
     private static WorkNotificationPresenter workPresenter;
+    private static String idleChannelId;
+    private static int idleNotificationId;
+    private static String idleTitle;
+    private static String idleText;
+    private static int idleIcon;
+    private static String idleExitLabel;
+    private static Notification idleNotification;
+    private static boolean microphoneForeground;
     private static WorkKeepAliveOverlay workOverlay;
     private static String workSnapshot;
     public static final String STOP_WORK_ACTION = WorkNotificationPresenter.STOP_ACTION;
     public static final String DISMISS_WORK_ACTION = WorkNotificationPresenter.DISMISS_ACTION;
     public static final String EXIT_ACTION = WorkNotificationPresenter.EXIT_ACTION;
+    public static final String VOICE_FLOATING_ACTION = WorkNotificationPresenter.VOICE_FLOATING_ACTION;
+    public static final String TOGGLE_WAKE_ACTION = WorkNotificationPresenter.TOGGLE_WAKE_ACTION;
     public static final String WORK_ID_EXTRA = WorkNotificationPresenter.WORK_ID;
 
     /** Retains the latest Core revision independently of service and Flutter attachment. */
@@ -116,22 +126,23 @@ public final class KeepAliveServiceHost {
                 manager.createNotificationChannel(new NotificationChannel(
                     channelId, title, NotificationManager.IMPORTANCE_LOW));
             }
-            Intent launch = owner.getPackageManager().getLaunchIntentForPackage(owner.getPackageName());
-            if (launch == null) throw new IllegalStateException("Application has no launch activity");
-            launch.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-            PendingIntent open = PendingIntent.getActivity(owner, 0, launch,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-            Notification.Builder builder;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                builder = new Notification.Builder(owner, channelId);
+            idleChannelId = channelId;
+            idleNotificationId = notificationId;
+            idleTitle = title;
+            idleText = text;
+            idleIcon = icon;
+            idleExitLabel = exitLabel;
+            Notification notification = buildIdleNotification(owner);
+            idleNotification = notification;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                // Declare special use only at attach. Microphone type is added
+                // later by setMicrophoneForeground when wake or voice starts,
+                // because Android requires microphone permission for that type.
+                owner.startForeground(notificationId, notification,
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
             } else {
-                builder = new Notification.Builder(owner);
+                owner.startForeground(notificationId, notification);
             }
-            Notification notification = builder.setContentTitle(title).setContentText(text)
-                .setSmallIcon(icon).setContentIntent(open).setOngoing(true)
-                .setCategory(Notification.CATEGORY_SERVICE)
-                .addAction(WorkNotificationPresenter.exitAction(owner, exitLabel)).build();
-            owner.startForeground(notificationId, notification);
             PowerManager power = owner.getSystemService(PowerManager.class);
             if (power == null) throw new IllegalStateException("Power manager is unavailable");
             if (cpuLock != null) throw new IllegalStateException("Core CPU lease is already attached");
@@ -163,6 +174,69 @@ public final class KeepAliveServiceHost {
         }
     }
 
+    /** Builds the idle notification with Voice, wake toggle, and Exit in Operit 1 order. */
+    private static Notification buildIdleNotification(Service owner) {
+        Intent launch = owner.getPackageManager().getLaunchIntentForPackage(owner.getPackageName());
+        if (launch == null) throw new IllegalStateException("Application has no launch activity");
+        launch.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent open = PendingIntent.getActivity(owner, 0, launch,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification.Builder builder;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            builder = new Notification.Builder(owner, idleChannelId);
+        } else {
+            builder = new Notification.Builder(owner);
+        }
+        builder.setContentTitle(idleTitle).setContentText(idleText)
+            .setSmallIcon(idleIcon).setContentIntent(open).setOngoing(true)
+            .setCategory(Notification.CATEGORY_SERVICE);
+        WorkNotificationPresenter.addOperitActions(builder, owner, idleExitLabel);
+        return builder.build();
+    }
+
+    /**
+     * Reposts the foreground notification after wake listening toggles, so the
+     * Turn on wake and Turn off wake label always matches the persisted state.
+     */
+    public static void refreshNotificationActions() {
+        requireMainThread();
+        if (service == null) return;
+        idleNotification = buildIdleNotification(service);
+        if (workPresenter != null) {
+            workPresenter.setIdle(idleNotification);
+            try { workPresenter.refresh(); }
+            catch (org.json.JSONException error) {
+                throw new IllegalArgumentException("Invalid retained Core work snapshot", error);
+            }
+        } else {
+            NotificationManager manager = service.getSystemService(NotificationManager.class);
+            if (manager != null) manager.notify(idleNotificationId, idleNotification);
+        }
+    }
+
+    /**
+     * Promotes or demotes the foreground service microphone type for wake
+     * listening and the voice floating window. Returns false when Android
+     * rejects the promotion, for example without microphone permission or
+     * outside an eligible foreground state. The caller keeps listening and
+     * reports the limit instead of treating the toggle as dead.
+     */
+    public static boolean setMicrophoneForeground(boolean enabled) {
+        requireMainThread();
+        if (service == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false;
+        if (microphoneForeground == enabled) return true;
+        try {
+            int types = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                | (enabled ? android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE : 0);
+            service.startForeground(idleNotificationId, idleNotification, types);
+            microphoneForeground = enabled;
+            refreshNotificationActions();
+            return true;
+        } catch (RuntimeException error) {
+            return false;
+        }
+    }
+
     /** Releases the CPU resource when the actual Core service is destroyed. */
     public static void detach(Service owner) {
         requireMainThread();
@@ -175,6 +249,8 @@ public final class KeepAliveServiceHost {
         }
         if (workPresenter != null) workPresenter.close();
         workPresenter = null;
+        idleNotification = null;
+        microphoneForeground = false;
         service = null;
         publish();
     }

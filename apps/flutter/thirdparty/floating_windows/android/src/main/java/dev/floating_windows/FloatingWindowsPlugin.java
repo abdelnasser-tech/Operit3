@@ -38,6 +38,65 @@ public final class FloatingWindowsPlugin implements FlutterPlugin, MethodChannel
     public interface EngineConfigurer { void configure(FlutterEngine engine); }
     private static EngineConfigurer engineConfigurer;
     public static void setEngineConfigurer(EngineConfigurer configurer) { engineConfigurer = configurer; }
+    /**
+     * Opens a system overlay window from native code, for the voice floating
+     * window launched by the foreground service notification and wake word.
+     * The arguments use the same encoded launch format the Dart side creates.
+     * Returns the surface id, or null when overlay permission is missing or
+     * no engine configurer has been registered yet. Reopening while a voice
+     * window is already showing returns that surface instead of stacking one.
+     */
+    public static String openVoiceWindow(Context context, String arguments) {
+        for (Surface surface : surfaces.values()) {
+            if (surface.voiceWindow && !surface.closed) return surface.id;
+        }
+        if (!Settings.canDrawOverlays(context) || engineConfigurer == null) return null;
+        Surface surface = createSurface(context.getApplicationContext(), null, arguments);
+        surface.voiceWindow = true;
+        return surface.id;
+    }
+
+    /** Reports whether the native voice floating window is currently open. */
+    public static boolean isVoiceWindowOpen() {
+        for (Surface surface : surfaces.values()) {
+            if (surface.voiceWindow && !surface.closed) return true;
+        }
+        return false;
+    }
+
+    /** Creates and starts one overlay surface. Shared by Dart and native opens. */
+    private static Surface createSurface(Context context, BinaryMessenger owner, String arguments) {
+        FlutterLoader loader = FlutterInjector.instance().flutterLoader();
+        loader.startInitialization(context); loader.ensureInitializationComplete(context,null);
+        Surface surface = new Surface(); surface.id=UUID.randomUUID().toString(); surface.owner=owner;
+        Context windowContext = context;
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.hardware.display.DisplayManager displays = (android.hardware.display.DisplayManager)
+                context.getSystemService(Context.DISPLAY_SERVICE);
+            windowContext = context.createDisplayContext(displays.getDisplay(android.view.Display.DEFAULT_DISPLAY))
+                .createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null);
+        }
+        surface.windowContext = windowContext;
+        surface.engine=new FlutterEngine(windowContext);
+        surface.manager=(WindowManager)windowContext.getSystemService(Context.WINDOW_SERVICE);
+        FlutterTextureView texture = new FlutterTextureView(windowContext);
+        texture.setOpaque(false);
+        DragFlutterView view = new FloatingWindowsPlugin().new DragFlutterView(windowContext,texture,surface);
+        surface.view=view;
+        surface.view.setFitsSystemWindows(false);
+        surface.view.setBackgroundColor(Color.TRANSPARENT);
+        int size = (int)Math.round(240 * context.getResources().getDisplayMetrics().density);
+        surface.params=new WindowManager.LayoutParams(size,size,
+            Build.VERSION.SDK_INT >= 26 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,PixelFormat.TRANSLUCENT);
+        surface.params.gravity=Gravity.TOP|Gravity.LEFT;
+        surfaces.put(surface.id,surface);
+        try {
+            start(surface,loader,arguments);
+        } catch (Exception error) { destroy(surface); throw error; }
+        return surface;
+    }
+
     private static final Map<String, Surface> surfaces = new LinkedHashMap<>();
     private static final Handler handler = new Handler(Looper.getMainLooper());
     private Context context;
@@ -55,6 +114,7 @@ public final class FloatingWindowsPlugin implements FlutterPlugin, MethodChannel
         boolean attached, configured, closed, draggable, pointerDown, dragging;
         boolean fill;
         boolean screenBounded;
+        boolean voiceWindow;
         float downX, downY;
         int windowX, windowY;
         float opacity = 1.0f;
@@ -116,7 +176,6 @@ public final class FloatingWindowsPlugin implements FlutterPlugin, MethodChannel
         throw new IllegalStateException("Only an overlay engine can control its current surface");
     }
     private boolean permitted() { return Settings.canDrawOverlays(context); }
-    private int pixels(double value) { return (int)Math.round(value * context.getResources().getDisplayMetrics().density); }
     private float density(Surface surface) {
         return (surface.windowContext != null ? surface.windowContext : context)
             .getResources().getDisplayMetrics().density;
@@ -272,35 +331,8 @@ public final class FloatingWindowsPlugin implements FlutterPlugin, MethodChannel
             case "create": {
                 if (!permitted()) throw new IllegalStateException("Overlay permission is missing");
                 if (engineConfigurer == null) throw new IllegalStateException("Overlay engine registration callback is missing");
-                FlutterLoader loader = FlutterInjector.instance().flutterLoader();
-                loader.startInitialization(context); loader.ensureInitializationComplete(context,null);
-                Surface surface = new Surface(); surface.id=UUID.randomUUID().toString(); surface.owner=messenger;
-                // A window context supplies overlay-specific density, configuration
-                // and rotation updates rather than the activity's split-screen metrics.
-                Context windowContext = context;
-                if (Build.VERSION.SDK_INT >= 30) {
-                    android.hardware.display.DisplayManager displays = (android.hardware.display.DisplayManager)
-                        context.getSystemService(Context.DISPLAY_SERVICE);
-                    windowContext = context.createDisplayContext(displays.getDisplay(android.view.Display.DEFAULT_DISPLAY))
-                        .createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null);
-                }
-                surface.windowContext = windowContext;
-                surface.engine=new FlutterEngine(windowContext);
-                surface.manager=(WindowManager)windowContext.getSystemService(Context.WINDOW_SERVICE);
-                FlutterTextureView texture = new FlutterTextureView(windowContext);
-                texture.setOpaque(false);
-                surface.view=new DragFlutterView(windowContext,texture,surface);
-                surface.view.setFitsSystemWindows(false);
-                surface.view.setBackgroundColor(Color.TRANSPARENT);
-                surface.params=new WindowManager.LayoutParams(pixels(240),pixels(240),
-                    Build.VERSION.SDK_INT >= 26 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : WindowManager.LayoutParams.TYPE_PHONE,
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,PixelFormat.TRANSLUCENT);
-                surface.params.gravity=Gravity.TOP|Gravity.LEFT;
-                surfaces.put(surface.id,surface);
-                try {
-                    start(surface,loader,call.argument("arguments"));
-                    result.success(surface.id);
-                } catch (Exception error) { destroy(surface); throw error; }
+                Surface surface = createSurface(context, messenger, call.argument("arguments"));
+                result.success(surface.id);
                 return;
             }
             case "list": result.success(new ArrayList<>(surfaces.keySet())); return;

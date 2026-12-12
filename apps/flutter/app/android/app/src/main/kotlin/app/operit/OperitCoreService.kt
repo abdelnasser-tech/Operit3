@@ -4,6 +4,8 @@ import android.app.NotificationManager
 import android.app.Service
 import app.operit.core.tools.system.ScreenCaptureService
 import app.operit.keep_alive.KeepAliveServiceHost
+import app.operit.voice.VoiceFloatingWindowLauncher
+import app.operit.voice.WakeListeningController
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -46,6 +48,7 @@ class OperitCoreService : Service() {
     private val destroyed = AtomicBoolean(false)
     private val exiting = AtomicBoolean(false)
     private lateinit var runtimeHost: AndroidRuntimeHost
+    private var wakeController: WakeListeningController? = null
 
     /** Creates the foreground service and starts the persistent Runtime. */
     override fun onCreate() {
@@ -60,6 +63,7 @@ class OperitCoreService : Service() {
             R.drawable.ic_stat_operit,
             getString(R.string.service_exit),
         )
+        wakeController = WakeListeningController(applicationContext).also { it.start() }
         ensureRuntimeStarted()
     }
 
@@ -70,8 +74,22 @@ class OperitCoreService : Service() {
             return START_NOT_STICKY
         }
         if (exiting.get()) return START_NOT_STICKY
+        wakeController?.apply()
         ensureRuntimeStarted()
         when (intent?.action) {
+            KeepAliveServiceHost.VOICE_FLOATING_ACTION -> {
+                // Operit 1 voice floating window notification action.
+                VoiceFloatingWindowLauncher.open(applicationContext, wakeLaunched = false)
+            }
+            KeepAliveServiceHost.TOGGLE_WAKE_ACTION -> {
+                // Operit 1 Turn on wake or Turn off wake notification action.
+                val controller = wakeController
+                    ?: WakeListeningController(applicationContext).also {
+                        wakeController = it
+                        it.start()
+                    }
+                controller.toggle()
+            }
             KeepAliveServiceHost.STOP_WORK_ACTION -> {
                 val workId = requireNotNull(intent.getStringExtra(KeepAliveServiceHost.WORK_ID_EXTRA))
                 runtimeHost.stopBackgroundWork(workId)
@@ -90,6 +108,8 @@ class OperitCoreService : Service() {
     /** Releases Android event receivers owned by the foreground service. */
     override fun onDestroy() {
         destroyed.set(true)
+        wakeController?.destroy()
+        wakeController = null
         HostEventBridge.clear(applicationContext)
         KeepAliveServiceHost.detach(this)
         super.onDestroy()

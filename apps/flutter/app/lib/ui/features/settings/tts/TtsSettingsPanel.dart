@@ -13,6 +13,7 @@ import '../../../common/components/M3LoadingIndicator.dart';
 import '../../../theme/OperitFormStyles.dart';
 import '../../../theme/OperitGlassSurface.dart';
 import '../../chat/tts/TtsPlaybackController.dart';
+import '../../chat/voice_input/WakeWordSettings.dart';
 import '../components/ApiKeyTextField.dart';
 import '../components/SettingsControlStyles.dart';
 import '../model/ProviderLogo.dart';
@@ -23,6 +24,7 @@ part 'TtsProviderDialogs.dart';
 part 'TtsSettingsModels.dart';
 part 'SttProviderWidgets.dart';
 part 'SttProviderDialogs.dart';
+part 'WakeWordSettingsSection.dart';
 
 
 /// Section widget that manages TTS providers and voices.
@@ -662,8 +664,10 @@ class _SttProviderSectionState extends State<SttProviderSection> {
           );
         }
         final data = snapshot.data!;
-        return _SectionCard(
-          title: l10n.speechSttProviders,
+        return Column(
+          children: <Widget>[
+            _SectionCard(
+              title: l10n.speechSttProviders,
           icon: Icons.mic_outlined,
           initiallyExpanded: widget.initiallyExpanded,
           action: SettingsSectionAddButton(
@@ -679,6 +683,9 @@ class _SttProviderSectionState extends State<SttProviderSection> {
                   _deleteSttProviderConfig(config, data.currentSttConfigId),
               onSetCurrent: _setCurrentSttConfigId,
             ),
+              ],
+            ),
+            const WakeWordSettingsSection(),
           ],
         );
       },

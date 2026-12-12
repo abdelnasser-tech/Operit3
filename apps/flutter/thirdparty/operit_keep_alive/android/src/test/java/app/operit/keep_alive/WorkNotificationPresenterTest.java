@@ -194,36 +194,65 @@ public class WorkNotificationPresenterTest {
         verifyNoInteractions(manager);
     }
 
-    /** Running work keeps Open and Stop and gains the Operit 1 style Exit action last. */
+    /** Running work keeps Open, then Voice, wake, Exit, and Stop last, Operit 1 order. */
     @Test
     public void runningWorkNotificationHasExitActionLast() throws Exception {
         update(1, work("running", "running"));
         org.mockito.ArgumentCaptor<Notification> posted = org.mockito.ArgumentCaptor.forClass(Notification.class);
         verify(manager).notify(eq(NOTIFICATION_ID), posted.capture());
         Notification notification = posted.getValue();
-        assertEquals(3, notification.actions.length);
+        assertEquals(5, notification.actions.length);
         assertEquals(notification.contentIntent, notification.actions[0].actionIntent);
-        Intent stop = shadowOf(notification.actions[1].actionIntent).getSavedIntent();
+        assertEquals("Voice floating window", notification.actions[1].title.toString());
+        Intent voice = shadowOf(notification.actions[1].actionIntent).getSavedIntent();
+        assertEquals(WorkNotificationPresenter.VOICE_FLOATING_ACTION, voice.getAction());
+        assertEquals("Turn on wake", notification.actions[2].title.toString());
+        Intent wake = shadowOf(notification.actions[2].actionIntent).getSavedIntent();
+        assertEquals(WorkNotificationPresenter.TOGGLE_WAKE_ACTION, wake.getAction());
+        assertEquals("Exit", notification.actions[3].title.toString());
+        Intent exit = shadowOf(notification.actions[3].actionIntent).getSavedIntent();
+        Intent stop = shadowOf(notification.actions[4].actionIntent).getSavedIntent();
         assertEquals(WorkNotificationPresenter.STOP_ACTION, stop.getAction());
         assertEquals("running", stop.getStringExtra(WorkNotificationPresenter.WORK_ID));
-        assertEquals("Exit", notification.actions[2].title.toString());
-        Intent exit = shadowOf(notification.actions[2].actionIntent).getSavedIntent();
         assertEquals(WorkNotificationPresenter.EXIT_ACTION, exit.getAction());
         assertEquals(KeepAliveServiceHost.EXIT_ACTION, exit.getAction());
         assertEquals(TestService.class.getName(), exit.getComponent().getClassName());
     }
 
-    /** A completed result keeps Open and Exit, with no Stop action for finished work. */
+    /** A completed result keeps Open, Voice, wake, and Exit, with no Stop. */
     @Test
     public void completedWorkNotificationHasExitWithoutStop() throws Exception {
         update(1, work("completed", "completed"));
         org.mockito.ArgumentCaptor<Notification> posted = org.mockito.ArgumentCaptor.forClass(Notification.class);
         verify(manager).notify(eq(NOTIFICATION_ID), posted.capture());
         Notification notification = posted.getValue();
-        assertEquals(2, notification.actions.length);
-        assertEquals("Exit", notification.actions[1].title.toString());
-        Intent exit = shadowOf(notification.actions[1].actionIntent).getSavedIntent();
+        assertEquals(4, notification.actions.length);
+        assertEquals("Voice floating window", notification.actions[1].title.toString());
+        assertEquals("Turn on wake", notification.actions[2].title.toString());
+        assertEquals("Exit", notification.actions[3].title.toString());
+        Intent exit = shadowOf(notification.actions[3].actionIntent).getSavedIntent();
         assertEquals(WorkNotificationPresenter.EXIT_ACTION, exit.getAction());
+    }
+
+    /** Wake listening on flips the toggle label to Turn off wake. */
+    @Test
+    public void wakeOnNotificationSaysTurnOffWake() throws Exception {
+        service.getSharedPreferences(
+                WorkNotificationPresenter.WAKE_PREFERENCES_NAME,
+                android.content.Context.MODE_PRIVATE)
+            .edit().putBoolean(WorkNotificationPresenter.WAKE_ENABLED_KEY, true).commit();
+        try {
+            update(1, work("running", "running"));
+            org.mockito.ArgumentCaptor<Notification> posted =
+                org.mockito.ArgumentCaptor.forClass(Notification.class);
+            verify(manager).notify(eq(NOTIFICATION_ID), posted.capture());
+            assertEquals("Turn off wake", posted.getValue().actions[2].title.toString());
+        } finally {
+            service.getSharedPreferences(
+                    WorkNotificationPresenter.WAKE_PREFERENCES_NAME,
+                    android.content.Context.MODE_PRIVATE)
+                .edit().clear().commit();
+        }
     }
 
     /** A launch remains valid after the foreground service has already been destroyed. */

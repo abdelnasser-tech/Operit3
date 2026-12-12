@@ -10,6 +10,7 @@ import '../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
 import '../../data/preferences/UserPreferencesManager.dart';
 import '../../l10n/generated/app_localizations.dart';
+import '../features/chat/voice_input/VoiceFloatingWindow.dart';
 import '../features/packages/screens/ToolPkgUiLauncherScreen.dart';
 import '../theme/OperitTheme.dart' show operitColorScheme;
 import 'FloatingWindowFrame.dart';
@@ -129,9 +130,7 @@ class _FloatingWindowAppState extends State<FloatingWindowApp>
     AppLanguage language,
   ) {
     final payload = widget.launch.payload;
-    final plugin = core_proxy.ToolPkgContainerRuntime.fromJson(
-      (payload['plugin'] as Map).cast<String, Object?>(),
-    );
+    final isVoiceWindow = payload['kind'] == 'voice';
 
     /// Matches the main app's colors for either system brightness.
     ThemeData transparentTheme(Brightness brightness) => ThemeData(
@@ -141,15 +140,22 @@ class _FloatingWindowAppState extends State<FloatingWindowApp>
       canvasColor: Colors.transparent,
     );
 
-    final launcher = ToolPkgUiLauncherScreen(
-      clients: widget.clients,
-      plugin: plugin,
-      initialRouteId: payload['route'] as String,
-      showLauncherChrome: false,
-      showLoadingIndicator: false,
-      sessionController: _session,
-      initialState: (payload['state'] as Map).cast<String, Object?>(),
-    );
+    final Widget launcher = isVoiceWindow
+        ? VoiceFloatingWindow(
+            wakeLaunched: payload['wakeLaunched'] == true,
+            clients: widget.clients,
+          )
+        : ToolPkgUiLauncherScreen(
+            clients: widget.clients,
+            plugin: core_proxy.ToolPkgContainerRuntime.fromJson(
+              (payload['plugin'] as Map).cast<String, Object?>(),
+            ),
+            initialRouteId: payload['route'] as String,
+            showLauncherChrome: false,
+            showLoadingIndicator: false,
+            sessionController: _session,
+            initialState: (payload['state'] as Map).cast<String, Object?>(),
+          );
 
     return MaterialApp(
       debugShowCheckedModeBanner: false,

@@ -17,10 +17,207 @@ Completing the code and the checks above completes the task; there is no need to
 export interface Binding { base: string; workspace: string | null; }
 export interface MemoryJob { id: string; chatId: string; timestamp: number; variant: number; path: string; turns: { kind: string; content: string }[]; summary: string | null; error: string | null; }
 
+/**
+ * Every user-facing Coding Suite setting. Defaults preserve the behavior
+ * shipped before these settings existed: prompt prepended, current time
+ * appended, workspace AGENTS.md loaded in full, project memory appended in
+ * the background and not auto-loaded, no extra verification or scope text.
+ */
+export interface CodingSettings {
+    prompt: string;
+    memoryEnabled: boolean;
+    promptPosition: "prepend" | "append";
+    includeCurrentTime: boolean;
+    agentsMdEnabled: boolean;
+    agentsMdPath: string;
+    agentsMdMaxChars: number;
+    projectPromptOverrides: Record<string, string>;
+    verificationEnabled: boolean;
+    checkCommand: string;
+    checkTimeoutSeconds: number;
+    maxFailedVerifications: number;
+    diffReviewEnabled: boolean;
+    fileScopeAllowlist: string;
+    fileScopeDenylist: string;
+    memoryPathLeaf: string;
+    memoryAutoLoad: boolean;
+    memoryAutoLoadMaxChars: number;
+    memoryMaxEntries: number;
+    memoryMaxChars: number;
+    memorySummaryMaxWords: number;
+    memoryExtractionWindowChars: number;
+    memoryHistoryLimit: number;
+}
+
+export const DEFAULT_SETTINGS: CodingSettings = {
+    prompt: DEFAULT_PROMPT,
+    memoryEnabled: true,
+    promptPosition: "prepend",
+    includeCurrentTime: true,
+    agentsMdEnabled: true,
+    agentsMdPath: "AGENTS.md",
+    agentsMdMaxChars: 0,
+    projectPromptOverrides: {},
+    verificationEnabled: false,
+    checkCommand: "",
+    checkTimeoutSeconds: 300,
+    maxFailedVerifications: 3,
+    diffReviewEnabled: false,
+    fileScopeAllowlist: "",
+    fileScopeDenylist: "",
+    memoryPathLeaf: ".operit/coding-memory.md",
+    memoryAutoLoad: false,
+    memoryAutoLoadMaxChars: 8000,
+    memoryMaxEntries: 0,
+    memoryMaxChars: 0,
+    memorySummaryMaxWords: 250,
+    memoryExtractionWindowChars: 24000,
+    memoryHistoryLimit: 12,
+};
+
+/** Numeric ranges enforced on save and clamped on read. 0 means unlimited where noted. */
+export const SETTING_RANGES = {
+    agentsMdMaxChars: [0, 200000],
+    checkTimeoutSeconds: [1, 3600],
+    maxFailedVerifications: [0, 20],
+    memoryAutoLoadMaxChars: [100, 100000],
+    memoryMaxEntries: [0, 10000],
+    memoryMaxChars: [0, 10000000],
+    memorySummaryMaxWords: [10, 2000],
+    memoryExtractionWindowChars: [1000, 200000],
+    memoryHistoryLimit: [1, 100],
+} as const;
+
+function clampNumber(value: unknown, fallback: number, range: readonly [number, number]): number {
+    const numeric = typeof value === "number" && Number.isFinite(value) ? Math.floor(value) : fallback;
+    return Math.min(range[1], Math.max(range[0], numeric));
+}
+
+function boolOr(value: unknown, fallback: boolean): boolean {
+    return typeof value === "boolean" ? value : fallback;
+}
+
+function stringOr(value: unknown, fallback: string): string {
+    return typeof value === "string" ? value : fallback;
+}
+
+/**
+ * A relative path inside the workspace or output directory. Absolute paths,
+ * parent segments, backslashes, and empty segments are rejected so a setting
+ * cannot point project instructions or memory outside the bound directory.
+ */
+export function isValidRelativePath(value: string): boolean {
+    if (value.trim() !== value || value === "" || value.startsWith("/") || value.includes("\\")) {
+        return false;
+    }
+    return value.split("/").every((segment) => segment !== "" && segment !== "." && segment !== "..");
+}
+
+function relativePathOr(value: unknown, fallback: string): string {
+    return typeof value === "string" && isValidRelativePath(value) ? value : fallback;
+}
+
+function normalizeOverrides(value: unknown): Record<string, string> {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+    const overrides: Record<string, string> = {};
+    for (const [key, prompt] of Object.entries(value as Record<string, unknown>)) {
+        if (Object.keys(overrides).length >= 50) break;
+        if (key.trim() !== "" && typeof prompt === "string" && prompt.length <= 20000) {
+            overrides[key] = prompt;
+        }
+    }
+    return overrides;
+}
+
+/** Fills defaults and clamps ranges for stored config from any older version. */
+export function normalizeSettings(raw: Partial<CodingSettings> | null | undefined): CodingSettings {
+    const source = (raw ?? {}) as Partial<CodingSettings>;
+    return {
+        prompt: stringOr(source.prompt, DEFAULT_SETTINGS.prompt),
+        memoryEnabled: boolOr(source.memoryEnabled, DEFAULT_SETTINGS.memoryEnabled),
+        promptPosition: source.promptPosition === "append" ? "append" : "prepend",
+        includeCurrentTime: boolOr(source.includeCurrentTime, DEFAULT_SETTINGS.includeCurrentTime),
+        agentsMdEnabled: boolOr(source.agentsMdEnabled, DEFAULT_SETTINGS.agentsMdEnabled),
+        agentsMdPath: relativePathOr(source.agentsMdPath, DEFAULT_SETTINGS.agentsMdPath),
+        agentsMdMaxChars: clampNumber(source.agentsMdMaxChars, DEFAULT_SETTINGS.agentsMdMaxChars, SETTING_RANGES.agentsMdMaxChars),
+        projectPromptOverrides: normalizeOverrides(source.projectPromptOverrides),
+        verificationEnabled: boolOr(source.verificationEnabled, DEFAULT_SETTINGS.verificationEnabled),
+        checkCommand: stringOr(source.checkCommand, DEFAULT_SETTINGS.checkCommand),
+        checkTimeoutSeconds: clampNumber(source.checkTimeoutSeconds, DEFAULT_SETTINGS.checkTimeoutSeconds, SETTING_RANGES.checkTimeoutSeconds),
+        maxFailedVerifications: clampNumber(source.maxFailedVerifications, DEFAULT_SETTINGS.maxFailedVerifications, SETTING_RANGES.maxFailedVerifications),
+        diffReviewEnabled: boolOr(source.diffReviewEnabled, DEFAULT_SETTINGS.diffReviewEnabled),
+        fileScopeAllowlist: stringOr(source.fileScopeAllowlist, DEFAULT_SETTINGS.fileScopeAllowlist),
+        fileScopeDenylist: stringOr(source.fileScopeDenylist, DEFAULT_SETTINGS.fileScopeDenylist),
+        memoryPathLeaf: relativePathOr(source.memoryPathLeaf, DEFAULT_SETTINGS.memoryPathLeaf),
+        memoryAutoLoad: boolOr(source.memoryAutoLoad, DEFAULT_SETTINGS.memoryAutoLoad),
+        memoryAutoLoadMaxChars: clampNumber(source.memoryAutoLoadMaxChars, DEFAULT_SETTINGS.memoryAutoLoadMaxChars, SETTING_RANGES.memoryAutoLoadMaxChars),
+        memoryMaxEntries: clampNumber(source.memoryMaxEntries, DEFAULT_SETTINGS.memoryMaxEntries, SETTING_RANGES.memoryMaxEntries),
+        memoryMaxChars: clampNumber(source.memoryMaxChars, DEFAULT_SETTINGS.memoryMaxChars, SETTING_RANGES.memoryMaxChars),
+        memorySummaryMaxWords: clampNumber(source.memorySummaryMaxWords, DEFAULT_SETTINGS.memorySummaryMaxWords, SETTING_RANGES.memorySummaryMaxWords),
+        memoryExtractionWindowChars: clampNumber(source.memoryExtractionWindowChars, DEFAULT_SETTINGS.memoryExtractionWindowChars, SETTING_RANGES.memoryExtractionWindowChars),
+        memoryHistoryLimit: clampNumber(source.memoryHistoryLimit, DEFAULT_SETTINGS.memoryHistoryLimit, SETTING_RANGES.memoryHistoryLimit),
+    };
+}
+
+/**
+ * Strict validation for a settings save. Throws with the offending field so
+ * the settings screen can show exactly what to fix. Returns normalized
+ * settings, so what is stored is exactly what later reads return.
+ */
+export function validateSettings(input: unknown): CodingSettings {
+    if (!input || typeof input !== "object" || Array.isArray(input)) {
+        throw new Error("Invalid coding settings: expected an object");
+    }
+    const source = input as Record<string, unknown>;
+    const stringFields = ["prompt", "agentsMdPath", "checkCommand", "fileScopeAllowlist", "fileScopeDenylist", "memoryPathLeaf"] as const;
+    for (const field of stringFields) {
+        if (typeof source[field] !== "string") throw new Error(`Invalid coding settings: ${field} must be text`);
+    }
+    const boolFields = ["memoryEnabled", "includeCurrentTime", "agentsMdEnabled", "verificationEnabled", "diffReviewEnabled", "memoryAutoLoad"] as const;
+    for (const field of boolFields) {
+        if (typeof source[field] !== "boolean") throw new Error(`Invalid coding settings: ${field} must be on or off`);
+    }
+    if (source.promptPosition !== "prepend" && source.promptPosition !== "append") {
+        throw new Error("Invalid coding settings: promptPosition must be prepend or append");
+    }
+    if (!isValidRelativePath(source.agentsMdPath as string)) {
+        throw new Error("Invalid coding settings: agentsMdPath must be a relative path inside the workspace, with no parent segments");
+    }
+    if (!isValidRelativePath(source.memoryPathLeaf as string)) {
+        throw new Error("Invalid coding settings: memoryPathLeaf must be a relative path inside the project, with no parent segments");
+    }
+    for (const [field, range] of Object.entries(SETTING_RANGES)) {
+        const value = source[field];
+        if (typeof value !== "number" || !Number.isFinite(value) || Math.floor(value) !== value || value < range[0] || value > range[1]) {
+            throw new Error(`Invalid coding settings: ${field} must be a whole number from ${range[0]} to ${range[1]}`);
+        }
+    }
+    const overrides = source.projectPromptOverrides;
+    if (!overrides || typeof overrides !== "object" || Array.isArray(overrides)) {
+        throw new Error("Invalid coding settings: projectPromptOverrides must be an object mapping workspace paths to prompts");
+    }
+    const entries = Object.entries(overrides as Record<string, unknown>);
+    if (entries.length > 50) throw new Error("Invalid coding settings: at most 50 project prompt overrides");
+    for (const [key, prompt] of entries) {
+        if (key.trim() === "") throw new Error("Invalid coding settings: project prompt override keys must not be empty");
+        if (typeof prompt !== "string" || prompt.length > 20000) {
+            throw new Error(`Invalid coding settings: project prompt override for ${key} must be text up to 20000 characters`);
+        }
+    }
+    if ((source.checkCommand as string).length > 2000) {
+        throw new Error("Invalid coding settings: checkCommand must be at most 2000 characters");
+    }
+    return normalizeSettings(source as Partial<CodingSettings>);
+}
+
 /** Opens the single main-runtime configuration and durable background queue. */
 export async function config() {
-    return PluginConfig.use("settings", { prompt: DEFAULT_PROMPT, memoryEnabled: true,
+    const stored = await PluginConfig.use("settings", { ...DEFAULT_SETTINGS,
         bindings: {} as Record<string, Binding>, jobs: [] as MemoryJob[] });
+    // Older stored config lacks newer keys. Normalizing on every read fills
+    // defaults and clamps ranges without a migration write.
+    Object.assign(stored, normalizeSettings(stored));
+    return stored;
 }
 
 /** Joins a host-provided VFS base without interpreting it as a physical path. */
@@ -29,6 +226,27 @@ export function join(base: string, leaf: string): string {
 }
 
 /** Returns the sole human-readable timeline owned by this project or output directory. */
-export function memoryPath(binding: Binding): string {
-    return join(binding.base, ".operit/coding-memory.md");
+export function memoryPath(binding: Binding, leaf: string = DEFAULT_SETTINGS.memoryPathLeaf): string {
+    return join(binding.base, isValidRelativePath(leaf) ? leaf : DEFAULT_SETTINGS.memoryPathLeaf);
+}
+
+/**
+ * Prunes oldest timeline entries until entry and character limits hold.
+ * Entries start at a level-2 heading line. Text before the first heading is
+ * kept, and the newest entry is never pruned, so a single oversized entry
+ * stays rather than losing the latest summary. 0 disables each limit.
+ */
+export function pruneMemoryContent(content: string, maxEntries: number, maxChars: number): string {
+    if (maxEntries <= 0 && maxChars <= 0) return content;
+    const headingPattern = /^## /gm;
+    const starts: number[] = [];
+    let match: RegExpExecArray | null;
+    while ((match = headingPattern.exec(content)) !== null) starts.push(match.index);
+    if (starts.length <= 1) return content;
+    const preamble = content.slice(0, starts[0]);
+    let entries = starts.map((start, index) =>
+        content.slice(start, index + 1 < starts.length ? starts[index + 1] : content.length));
+    while (entries.length > 1 && maxEntries > 0 && entries.length > maxEntries) entries.shift();
+    while (entries.length > 1 && maxChars > 0 && preamble.length + entries.join("").length > maxChars) entries.shift();
+    return preamble + entries.join("");
 }

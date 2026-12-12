@@ -127,6 +127,87 @@
           "required": false
         },
         {
+          "name": "secondary_keywords",
+          "description": {
+            "zh": "次要关键词列表，逗号分隔；selective 为 true 时按 selective_logic 参与匹配",
+            "en": "Comma-separated secondary keywords; used with selective_logic when selective is true"
+          },
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "selective",
+          "description": {
+            "zh": "是否启用次要关键词选择性逻辑",
+            "en": "Whether secondary keyword selective logic is enabled"
+          },
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "selective_logic",
+          "description": {
+            "zh": "选择性逻辑：and_any、not_all、not_any 或 and_all，默认 and_any",
+            "en": "Selective logic: and_any, not_all, not_any, or and_all (default and_any)"
+          },
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "use_probability",
+          "description": {
+            "zh": "是否按 probability 百分比概率激活",
+            "en": "Whether activation rolls against probability percent"
+          },
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "probability",
+          "description": {
+            "zh": "激活概率百分比，0 到 100，默认 100",
+            "en": "Activation probability percent, 0 to 100 (default 100)"
+          },
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "exclude_recursion",
+          "description": {
+            "zh": "是否禁止被递归扫描激活",
+            "en": "Whether recursive scanning cannot activate this entry"
+          },
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "prevent_recursion",
+          "description": {
+            "zh": "是否禁止本条目内容触发其他条目",
+            "en": "Whether this entry content cannot trigger other entries"
+          },
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "delay_until_recursion",
+          "description": {
+            "zh": "延迟到第几层递归扫描才可激活，0 表示不延迟",
+            "en": "Recursion level at which this entry may first activate, 0 means no delay"
+          },
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "token_budget",
+          "description": {
+            "zh": "本条目 token 上限，按 4 字符约 1 token 估算，0 表示不限",
+            "en": "Per-entry token cap estimated at 4 characters per token, 0 means unlimited"
+          },
+          "type": "number",
+          "required": false
+        },
+        {
           "name": "inject_target",
           "description": {
             "zh": "注入目标，可选 system 或 user，默认 system",
@@ -239,6 +320,87 @@
           "description": {
             "zh": "扫描深度",
             "en": "Scan depth"
+          },
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "secondary_keywords",
+          "description": {
+            "zh": "次要关键词列表，逗号分隔；selective 为 true 时按 selective_logic 参与匹配",
+            "en": "Comma-separated secondary keywords; used with selective_logic when selective is true"
+          },
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "selective",
+          "description": {
+            "zh": "是否启用次要关键词选择性逻辑",
+            "en": "Whether secondary keyword selective logic is enabled"
+          },
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "selective_logic",
+          "description": {
+            "zh": "选择性逻辑：and_any、not_all、not_any 或 and_all，默认 and_any",
+            "en": "Selective logic: and_any, not_all, not_any, or and_all (default and_any)"
+          },
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "use_probability",
+          "description": {
+            "zh": "是否按 probability 百分比概率激活",
+            "en": "Whether activation rolls against probability percent"
+          },
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "probability",
+          "description": {
+            "zh": "激活概率百分比，0 到 100，默认 100",
+            "en": "Activation probability percent, 0 to 100 (default 100)"
+          },
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "exclude_recursion",
+          "description": {
+            "zh": "是否禁止被递归扫描激活",
+            "en": "Whether recursive scanning cannot activate this entry"
+          },
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "prevent_recursion",
+          "description": {
+            "zh": "是否禁止本条目内容触发其他条目",
+            "en": "Whether this entry content cannot trigger other entries"
+          },
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "delay_until_recursion",
+          "description": {
+            "zh": "延迟到第几层递归扫描才可激活，0 表示不延迟",
+            "en": "Recursion level at which this entry may first activate, 0 means no delay"
+          },
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "token_budget",
+          "description": {
+            "zh": "本条目 token 上限，按 4 字符约 1 token 估算，0 表示不限",
+            "en": "Per-entry token cap estimated at 4 characters per token, 0 means unlimited"
           },
           "type": "number",
           "required": false

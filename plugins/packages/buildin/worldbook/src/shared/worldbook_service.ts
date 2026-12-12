@@ -6,11 +6,30 @@ import {
   writeWorldBookGroups
 } from "./worldbook_storage.js";
 
+export type WorldBookSelectiveLogic = "and_any" | "not_all" | "not_any" | "and_all";
+
 export interface WorldBookEntry {
   id: string;
   name: string;
   content: string;
   keywords: string[];
+  // SillyTavern keysecondary / character_book secondary_keys. Preserved on
+  // import and only consulted when selective is true.
+  secondary_keywords?: string[];
+  selective?: boolean;
+  selective_logic?: WorldBookSelectiveLogic;
+  // Probability is a percent from 0 to 100 and only rolls when
+  // use_probability is true, matching SillyTavern probability/useProbability.
+  use_probability?: boolean;
+  probability?: number;
+  // Recursive scanning controls, matching SillyTavern excludeRecursion,
+  // preventRecursion, and delayUntilRecursion (a level, 0 means no delay).
+  exclude_recursion?: boolean;
+  prevent_recursion?: boolean;
+  delay_until_recursion?: number;
+  // Per-entry token cap, estimated at 4 characters per token. 0 is unlimited.
+  // An entry estimated over its own cap is skipped, never truncated.
+  token_budget?: number;
   is_regex: boolean;
   case_sensitive: boolean;
   always_active: boolean;
@@ -32,6 +51,15 @@ export interface WorldBookListEntry {
   always_active: boolean;
   priority: number;
   keywords: string[];
+  secondary_keywords: string[];
+  selective: boolean;
+  selective_logic: WorldBookSelectiveLogic;
+  use_probability: boolean;
+  probability: number;
+  exclude_recursion: boolean;
+  prevent_recursion: boolean;
+  delay_until_recursion: number;
+  token_budget: number;
   is_regex: boolean;
   scan_depth: number;
   inject_target: "system" | "user" | "assistant";
@@ -45,6 +73,15 @@ export interface WorldBookMutationParams {
   name?: string;
   content?: string;
   keywords?: string;
+  secondary_keywords?: string;
+  selective?: boolean;
+  selective_logic?: string;
+  use_probability?: boolean;
+  probability?: number;
+  exclude_recursion?: boolean;
+  prevent_recursion?: boolean;
+  delay_until_recursion?: number;
+  token_budget?: number;
   is_regex?: boolean;
   case_sensitive?: boolean;
   always_active?: boolean;
@@ -69,6 +106,10 @@ export interface WorldBookImportResult {
   warning_count: number;
   warnings: string[];
   entries: WorldBookEntry[];
+  // Set when the source carried book-level settings (token budget,
+  // recursive scanning off, or scan depth) and a group was created to
+  // hold them with the imported entries.
+  group_id?: string;
 }
 
 export interface WorldBookError {
@@ -95,6 +136,15 @@ interface NormalizedImportEntry {
   name: string;
   content: string;
   keywords: string[];
+  secondary_keywords: string[];
+  selective: boolean;
+  selective_logic: WorldBookSelectiveLogic;
+  use_probability: boolean;
+  probability: number;
+  exclude_recursion: boolean;
+  prevent_recursion: boolean;
+  delay_until_recursion: number;
+  token_budget: number;
   is_regex: boolean;
   case_sensitive: boolean;
   always_active: boolean;
@@ -106,10 +156,38 @@ interface NormalizedImportEntry {
   insertion_depth?: number;
 }
 
+interface ParsedImportBookSettings {
+  name: string;
+  token_budget: number;
+  recursive_scanning: boolean;
+  scan_depth: number;
+}
+
 interface ParsedImportPayload {
   sourceType: string;
   warnings: string[];
   entries: NormalizedImportEntry[];
+  book?: ParsedImportBookSettings;
+}
+
+function parseBookSettings(raw: Record<string, unknown>): ParsedImportBookSettings | undefined {
+  const tokenBudget = normalizeTokenBudget(
+    typeof raw.token_budget === "number" ? raw.token_budget : 0
+  );
+  const recursiveScanning = raw.recursive_scanning !== false;
+  const scanDepth = Math.max(
+    0,
+    Math.floor(normalizeNumber(typeof raw.scan_depth === "number" ? raw.scan_depth : 0, 0))
+  );
+  if (tokenBudget === 0 && recursiveScanning && scanDepth === 0) {
+    return undefined;
+  }
+  return {
+    name: typeof raw.name === "string" && raw.name.trim() ? raw.name.trim() : "Imported world book",
+    token_budget: tokenBudget,
+    recursive_scanning: recursiveScanning,
+    scan_depth: scanDepth
+  };
 }
 
 function generateId(): string {
@@ -149,6 +227,43 @@ function normalizeInjectPosition(value: unknown): "prepend" | "append" | "at_dep
     return "at_depth";
   }
   return "append";
+}
+
+export function normalizeSelectiveLogic(value: unknown): WorldBookSelectiveLogic {
+  // SillyTavern selectiveLogic numbers: AND_ANY 0, NOT_ALL 1, NOT_ANY 2,
+  // AND_ALL 3. Character-book exports use the same numbers or the names.
+  if (value === 1 || value === "not_all" || value === "NOT_ALL") {
+    return "not_all";
+  }
+  if (value === 2 || value === "not_any" || value === "NOT_ANY") {
+    return "not_any";
+  }
+  if (value === 3 || value === "and_all" || value === "AND_ALL") {
+    return "and_all";
+  }
+  return "and_any";
+}
+
+export function normalizeProbability(value: unknown, fallbackValue = 100): number {
+  const numeric = normalizeNumber(value, fallbackValue);
+  return Math.min(100, Math.max(0, numeric));
+}
+
+export function normalizeDelayUntilRecursion(value: unknown): number {
+  // SillyTavern stores a boolean or a recursion level. true means level 1.
+  if (value === true) {
+    return 1;
+  }
+  if (value === false || value == null) {
+    return 0;
+  }
+  const numeric = Math.floor(normalizeNumber(value, 0));
+  return Math.max(0, numeric);
+}
+
+export function normalizeTokenBudget(value: unknown): number {
+  const numeric = Math.floor(normalizeNumber(value, 0));
+  return Math.max(0, numeric);
 }
 
 function worldBookError(code: string, message: string, details?: unknown): WorldBookError {
@@ -374,6 +489,15 @@ function buildImportedEntry(
     name: normalized.name,
     content: normalized.content,
     keywords: normalized.keywords,
+    secondary_keywords: normalized.secondary_keywords,
+    selective: normalized.selective,
+    selective_logic: normalized.selective_logic,
+    use_probability: normalized.use_probability,
+    probability: normalized.probability,
+    exclude_recursion: normalized.exclude_recursion,
+    prevent_recursion: normalized.prevent_recursion,
+    delay_until_recursion: normalized.delay_until_recursion,
+    token_budget: normalized.token_budget,
     is_regex: normalized.is_regex,
     case_sensitive: normalized.case_sensitive,
     always_active: normalized.always_active,
@@ -408,6 +532,15 @@ function parseOperitEntryArray(rawEntries: unknown[]): ParsedImportPayload | nul
       name,
       content,
       keywords: readOptionalKeywordArrayField(rawEntry, "keywords", currentWorldBookI18n().service.field("Operit", "keywords")),
+      secondary_keywords: readOptionalKeywordArrayField(rawEntry, "secondary_keywords", currentWorldBookI18n().service.field("Operit", "secondary_keywords")),
+      selective: readOptionalBooleanField(rawEntry, "selective", false, currentWorldBookI18n().service.field("Operit", "selective")),
+      selective_logic: normalizeSelectiveLogic(rawEntry.selective_logic),
+      use_probability: readOptionalBooleanField(rawEntry, "use_probability", false, currentWorldBookI18n().service.field("Operit", "use_probability")),
+      probability: normalizeProbability(readOptionalNumberField(rawEntry, "probability", 100, currentWorldBookI18n().service.field("Operit", "probability"))),
+      exclude_recursion: readOptionalBooleanField(rawEntry, "exclude_recursion", false, currentWorldBookI18n().service.field("Operit", "exclude_recursion")),
+      prevent_recursion: readOptionalBooleanField(rawEntry, "prevent_recursion", false, currentWorldBookI18n().service.field("Operit", "prevent_recursion")),
+      delay_until_recursion: normalizeDelayUntilRecursion(rawEntry.delay_until_recursion),
+      token_budget: normalizeTokenBudget(readOptionalNumberField(rawEntry, "token_budget", 0, currentWorldBookI18n().service.field("Operit", "token_budget"))),
       is_regex: readOptionalBooleanField(rawEntry, "is_regex", false, currentWorldBookI18n().service.field("Operit", "is_regex")),
       case_sensitive: readOptionalBooleanField(rawEntry, "case_sensitive", false, currentWorldBookI18n().service.field("Operit", "case_sensitive")),
       always_active: readOptionalBooleanField(rawEntry, "always_active", false, currentWorldBookI18n().service.field("Operit", "always_active")),
@@ -457,12 +590,7 @@ function parseSillyTavernRecord(
   }
 
   const secondaryKeys = readOptionalKeywordArrayField(rawEntry, "keysecondary", currentWorldBookI18n().service.field("SillyTavern", "keysecondary"));
-  if (secondaryKeys.length > 0) {
-    addWarning(warnings, currentWorldBookI18n().service.secondaryKeys);
-  }
-  if (readOptionalBooleanField(rawEntry, "selective", false, currentWorldBookI18n().service.field("SillyTavern", "selective"))) {
-    addWarning(warnings, currentWorldBookI18n().service.selective);
-  }
+  const selective = readOptionalBooleanField(rawEntry, "selective", false, currentWorldBookI18n().service.field("SillyTavern", "selective"));
   if (rawEntry.role != null) {
     addWarning(warnings, currentWorldBookI18n().service.unmappedRole);
   }
@@ -471,6 +599,17 @@ function parseSillyTavernRecord(
     name,
     content,
     keywords,
+    secondary_keywords: secondaryKeys,
+    selective,
+    selective_logic: normalizeSelectiveLogic(rawEntry.selectiveLogic),
+    // SillyTavern defaults useProbability to true with probability 100, so
+    // preserving that default changes nothing until probability is lowered.
+    use_probability: readOptionalBooleanField(rawEntry, "useProbability", true, currentWorldBookI18n().service.field("SillyTavern", "useProbability")),
+    probability: normalizeProbability(readOptionalNumberField(rawEntry, "probability", 100, currentWorldBookI18n().service.field("SillyTavern", "probability"))),
+    exclude_recursion: readOptionalBooleanField(rawEntry, "excludeRecursion", false, currentWorldBookI18n().service.field("SillyTavern", "excludeRecursion")),
+    prevent_recursion: readOptionalBooleanField(rawEntry, "preventRecursion", false, currentWorldBookI18n().service.field("SillyTavern", "preventRecursion")),
+    delay_until_recursion: normalizeDelayUntilRecursion(rawEntry.delayUntilRecursion),
+    token_budget: normalizeTokenBudget(readOptionalNumberField(rawEntry, "token_budget", 0, currentWorldBookI18n().service.field("SillyTavern", "token_budget"))),
     is_regex: readOptionalBooleanField(rawEntry, "use_regex", false, currentWorldBookI18n().service.field("SillyTavern", "use_regex")),
     case_sensitive: readOptionalBooleanField(rawEntry, "caseSensitive", false, currentWorldBookI18n().service.field("SillyTavern", "caseSensitive")),
     always_active: alwaysActive,
@@ -513,7 +652,8 @@ function parseSillyTavernWorldBook(raw: Record<string, unknown>): ParsedImportPa
   return {
     sourceType: "sillytavern_worldbook",
     warnings,
-    entries
+    entries,
+    book: parseBookSettings(raw)
   };
 }
 
@@ -543,12 +683,7 @@ function parseCharacterBookEntry(
   }
 
   const secondaryKeys = readOptionalKeywordArrayField(rawEntry, "secondary_keys", currentWorldBookI18n().service.field("character_book", "secondary_keys"));
-  if (secondaryKeys.length > 0) {
-    addWarning(warnings, currentWorldBookI18n().service.cardSecondaryKeys);
-  }
-  if (readOptionalBooleanField(rawEntry, "selective", false, currentWorldBookI18n().service.field("character_book", "selective"))) {
-    addWarning(warnings, currentWorldBookI18n().service.cardSelective);
-  }
+  const selective = readOptionalBooleanField(rawEntry, "selective", false, currentWorldBookI18n().service.field("character_book", "selective"));
 
   const extensions = isRecord(rawEntry.extensions) ? rawEntry.extensions : {};
   const placement = resolveCharacterBookPlacement(rawEntry, extensions, warnings);
@@ -556,6 +691,22 @@ function parseCharacterBookEntry(
     name,
     content,
     keywords,
+    secondary_keywords: secondaryKeys,
+    selective,
+    selective_logic: normalizeSelectiveLogic(
+      hasOwn(rawEntry, "selective_logic") ? rawEntry.selective_logic : extensions.selective_logic
+    ),
+    use_probability: readOptionalBooleanField(
+      extensions,
+      "use_probability",
+      hasOwn(extensions, "probability"),
+      currentWorldBookI18n().service.field("character_book", "extensions.use_probability")
+    ),
+    probability: normalizeProbability(readOptionalNumberField(extensions, "probability", 100, currentWorldBookI18n().service.field("character_book", "extensions.probability"))),
+    exclude_recursion: readOptionalBooleanField(extensions, "exclude_recursion", false, currentWorldBookI18n().service.field("character_book", "extensions.exclude_recursion")),
+    prevent_recursion: readOptionalBooleanField(extensions, "prevent_recursion", false, currentWorldBookI18n().service.field("character_book", "extensions.prevent_recursion")),
+    delay_until_recursion: normalizeDelayUntilRecursion(extensions.delay_until_recursion),
+    token_budget: normalizeTokenBudget(readOptionalNumberField(extensions, "token_budget", 0, currentWorldBookI18n().service.field("character_book", "extensions.token_budget"))),
     is_regex: readOptionalBooleanField(rawEntry, "use_regex", false, currentWorldBookI18n().service.field("character_book", "use_regex")),
     case_sensitive: readOptionalBooleanField(extensions, "case_sensitive", false, currentWorldBookI18n().service.field("character_book", "extensions.case_sensitive")),
     always_active: alwaysActive,
@@ -594,7 +745,8 @@ function parseCharacterBook(rawBook: Record<string, unknown>): ParsedImportPaylo
   return {
     sourceType: "character_book",
     warnings,
-    entries
+    entries,
+    book: parseBookSettings(rawBook)
   };
 }
 
@@ -686,6 +838,15 @@ export function toWorldBookListEntry(entry: WorldBookEntry): WorldBookListEntry 
     always_active: entry.always_active,
     priority: entry.priority,
     keywords: entry.keywords || [],
+    secondary_keywords: entry.secondary_keywords || [],
+    selective: entry.selective === true,
+    selective_logic: normalizeSelectiveLogic(entry.selective_logic),
+    use_probability: entry.use_probability === true,
+    probability: normalizeProbability(entry.probability),
+    exclude_recursion: entry.exclude_recursion === true,
+    prevent_recursion: entry.prevent_recursion === true,
+    delay_until_recursion: normalizeDelayUntilRecursion(entry.delay_until_recursion),
+    token_budget: normalizeTokenBudget(entry.token_budget),
     is_regex: entry.is_regex || false,
     scan_depth: entry.scan_depth ?? 0,
     inject_target: entry.inject_target || "system",
@@ -718,6 +879,15 @@ export async function createWorldBookEntry(params: WorldBookMutationParams): Pro
     name: String(params.name || ""),
     content: String(params.content || ""),
     keywords: splitKeywords(params.keywords),
+    secondary_keywords: splitKeywords(params.secondary_keywords),
+    selective: params.selective === true,
+    selective_logic: normalizeSelectiveLogic(params.selective_logic),
+    use_probability: params.use_probability === true,
+    probability: normalizeProbability(params.probability),
+    exclude_recursion: params.exclude_recursion === true,
+    prevent_recursion: params.prevent_recursion === true,
+    delay_until_recursion: normalizeDelayUntilRecursion(params.delay_until_recursion),
+    token_budget: normalizeTokenBudget(params.token_budget),
     is_regex: params.is_regex === true,
     case_sensitive: params.case_sensitive === true,
     always_active: params.always_active === true,
@@ -778,12 +948,27 @@ export async function importWorldBookEntries(params: WorldBookImportParams): Pro
   entries.push(...importedEntries);
   await saveEntries(entries);
 
+  let groupId: string | undefined;
+  if (parsedPayload.book) {
+    const group = await createWorldBookGroup({
+      name: parsedPayload.book.name,
+      entry_ids: importedEntries.map((entry) => entry.id),
+      character_card_ids: characterCardId ? [characterCardId] : [],
+      enabled: true,
+      token_budget: parsedPayload.book.token_budget,
+      recursive_scanning: parsedPayload.book.recursive_scanning,
+      scan_depth: parsedPayload.book.scan_depth
+    });
+    groupId = group.id;
+  }
+
   return {
     source_type: parsedPayload.sourceType,
     imported_count: importedEntries.length,
     warning_count: parsedPayload.warnings.length,
     warnings: parsedPayload.warnings,
-    entries: importedEntries
+    entries: importedEntries,
+    group_id: groupId
   };
 }
 
@@ -800,6 +985,33 @@ export async function updateWorldBookEntry(params: WorldBookMutationParams): Pro
   }
   if (params.keywords != null) {
     nextEntry.keywords = splitKeywords(params.keywords);
+  }
+  if (params.secondary_keywords != null) {
+    nextEntry.secondary_keywords = splitKeywords(params.secondary_keywords);
+  }
+  if (params.selective != null) {
+    nextEntry.selective = params.selective === true;
+  }
+  if (params.selective_logic != null) {
+    nextEntry.selective_logic = normalizeSelectiveLogic(params.selective_logic);
+  }
+  if (params.use_probability != null) {
+    nextEntry.use_probability = params.use_probability === true;
+  }
+  if (params.probability != null) {
+    nextEntry.probability = normalizeProbability(params.probability, nextEntry.probability ?? 100);
+  }
+  if (params.exclude_recursion != null) {
+    nextEntry.exclude_recursion = params.exclude_recursion === true;
+  }
+  if (params.prevent_recursion != null) {
+    nextEntry.prevent_recursion = params.prevent_recursion === true;
+  }
+  if (params.delay_until_recursion != null) {
+    nextEntry.delay_until_recursion = normalizeDelayUntilRecursion(params.delay_until_recursion);
+  }
+  if (params.token_budget != null) {
+    nextEntry.token_budget = normalizeTokenBudget(params.token_budget);
   }
   if (params.is_regex != null) {
     nextEntry.is_regex = params.is_regex === true;
@@ -908,6 +1120,16 @@ export interface WorldBookGroup {
   name: string;
   entry_ids: string[];
   character_card_ids: string[];
+  // Book-level settings. Older stored groups lack these fields and read as
+  // enabled, unlimited budget, recursive scanning on, scan depth 0.
+  enabled?: boolean;
+  // Total estimated tokens this book may inject per prompt, 4 chars per
+  // token. 0 is unlimited. Lower priority entries are skipped once the
+  // remaining budget cannot fit them.
+  token_budget?: number;
+  recursive_scanning?: boolean;
+  // Default scan depth for entries in this book whose own scan_depth is 0.
+  scan_depth?: number;
   created_at: string;
   updated_at: string;
 }
@@ -917,12 +1139,20 @@ export interface WorldBookGroupMutationParams {
   name?: string;
   entry_ids?: string[];
   character_card_ids?: string[];
+  enabled?: boolean;
+  token_budget?: number;
+  recursive_scanning?: boolean;
+  scan_depth?: number;
 }
 
 export interface WorldBookGroupCreateParams {
   name: string;
   entry_ids: string[];
   character_card_ids: string[];
+  enabled?: boolean;
+  token_budget?: number;
+  recursive_scanning?: boolean;
+  scan_depth?: number;
 }
 
 function generateGroupId(): string {
@@ -950,6 +1180,10 @@ export async function createWorldBookGroup(params: WorldBookGroupCreateParams): 
     name: normalizeWorldBookGroupName(params.name),
     entry_ids: params.entry_ids,
     character_card_ids: params.character_card_ids,
+    enabled: params.enabled !== false,
+    token_budget: normalizeTokenBudget(params.token_budget),
+    recursive_scanning: params.recursive_scanning !== false,
+    scan_depth: Math.max(0, Math.floor(normalizeNumber(params.scan_depth, 0))),
     created_at: now,
     updated_at: now
   };
@@ -1021,6 +1255,18 @@ export async function updateWorldBookGroup(params: WorldBookGroupMutationParams)
   }
   if (params.character_card_ids != null) {
     groups[index].character_card_ids = params.character_card_ids;
+  }
+  if (params.enabled != null) {
+    groups[index].enabled = params.enabled !== false;
+  }
+  if (params.token_budget != null) {
+    groups[index].token_budget = normalizeTokenBudget(params.token_budget);
+  }
+  if (params.recursive_scanning != null) {
+    groups[index].recursive_scanning = params.recursive_scanning !== false;
+  }
+  if (params.scan_depth != null) {
+    groups[index].scan_depth = Math.max(0, Math.floor(normalizeNumber(params.scan_depth, 0)));
   }
   groups[index].updated_at = now;
   await writeWorldBookGroups(groups);

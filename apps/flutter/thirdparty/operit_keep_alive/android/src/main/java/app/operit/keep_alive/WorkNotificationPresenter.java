@@ -22,7 +22,15 @@ final class WorkNotificationPresenter {
     static final String STOP_ACTION = "operit.keep_alive.STOP_WORK";
     static final String DISMISS_ACTION = "operit.keep_alive.DISMISS_WORK";
     static final String EXIT_ACTION = "app.operit.action.EXIT_APP";
+    static final String VOICE_FLOATING_ACTION = "app.operit.action.VOICE_FLOATING_WINDOW";
+    static final String TOGGLE_WAKE_ACTION = "app.operit.action.TOGGLE_WAKE_LISTENING";
     private static final int EXIT_REQUEST_CODE = 9003;
+    private static final int VOICE_FLOATING_REQUEST_CODE = 9005;
+    private static final int TOGGLE_WAKE_REQUEST_CODE = 9006;
+    // Shared contract with the app wake word preferences store. Operit 1 used
+    // the same store name and key for always listening.
+    static final String WAKE_PREFERENCES_NAME = "wake_word_preferences";
+    static final String WAKE_ENABLED_KEY = "always_listening_enabled";
     static final String WORK_ID = "operit.keep_alive.workId";
     static final String ACTIVATION = "operit.keep_alive.activation";
     private static final long RESULT_LIFETIME_MS = 60_000L;
@@ -31,7 +39,7 @@ final class WorkNotificationPresenter {
     private final String channelId;
     private final int notificationId;
     private final int icon;
-    private final Notification idle;
+    private Notification idle;
     private final String exitLabel;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Set<String> dismissed = new HashSet<>();
@@ -61,6 +69,44 @@ final class WorkNotificationPresenter {
             Icon.createWithResource(service, android.R.drawable.ic_menu_close_clear_cancel),
             exitLabel, pendingIntent).build();
     }
+
+    /** Reads the persisted wake toggle so the action label matches the service state. */
+    static boolean wakeListeningEnabled(Service service) {
+        return service.getSharedPreferences(WAKE_PREFERENCES_NAME, android.content.Context.MODE_PRIVATE)
+            .getBoolean(WAKE_ENABLED_KEY, false);
+    }
+
+    /** Builds the Operit 1 Voice floating window action, routed to the foreground service. */
+    static Notification.Action voiceFloatingAction(Service service) {
+        Intent intent = new Intent(service, service.getClass()).setAction(VOICE_FLOATING_ACTION);
+        PendingIntent pendingIntent = PendingIntent.getService(service, VOICE_FLOATING_REQUEST_CODE, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        return new Notification.Action.Builder(
+            Icon.createWithResource(service, android.R.drawable.ic_btn_speak_now),
+            service.getString(R.string.service_voice_floating_window), pendingIntent).build();
+    }
+
+    /** Builds the Operit 1 Turn on wake or Turn off wake action for the current state. */
+    static Notification.Action toggleWakeAction(Service service) {
+        Intent intent = new Intent(service, service.getClass()).setAction(TOGGLE_WAKE_ACTION);
+        PendingIntent pendingIntent = PendingIntent.getService(service, TOGGLE_WAKE_REQUEST_CODE, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        return new Notification.Action.Builder(
+            Icon.createWithResource(service, android.R.drawable.ic_lock_silent_mode_off),
+            service.getString(wakeListeningEnabled(service)
+                ? R.string.service_turn_off_wake : R.string.service_turn_on_wake),
+            pendingIntent).build();
+    }
+
+    /** Adds Voice floating window, Turn on or off wake, and Exit, in Operit 1 order. */
+    static void addOperitActions(Notification.Builder builder, Service service, String exitLabel) {
+        builder.addAction(voiceFloatingAction(service));
+        builder.addAction(toggleWakeAction(service));
+        builder.addAction(exitAction(service, exitLabel));
+    }
+
+    /** Replaces the idle notification after wake state changes its action label. */
+    void setIdle(Notification notification) { idle = notification; }
 
     /** Queries actual system permission without promising promotion by an OEM interface. */
     static boolean canPromote(Service service) {
@@ -189,9 +235,9 @@ final class WorkNotificationPresenter {
         }
         builder.addAction(new Notification.Action.Builder(null,
             service.getString(focus.getString("status").equals("waiting") ? R.string.operit_work_review : R.string.operit_work_open), open).build());
+        addOperitActions(builder, service, exitLabel);
         if (ongoing && focus.getBoolean("canStop")) builder.addAction(new Notification.Action.Builder(null,
             service.getString(R.string.operit_work_stop), serviceAction(STOP_ACTION, focus.getString("workId"))).build());
-        builder.addAction(exitAction(service, exitLabel));
         if (ongoing && progress != null) builder.setProgress(100, (int) Math.round(progress.getDouble("value")), false);
         if (Build.VERSION.SDK_INT >= 36 && ongoing) {
             builder.setShortCriticalText(service.getString(focus.getString("status").equals("waiting")

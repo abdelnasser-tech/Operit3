@@ -338,7 +338,8 @@ test("every foreground service notification has an Exit or Stop action", () => {
   for (const file of foreground) {
     const source = readFileSync(file, "utf8");
     const label = relative(repoRoot, file).split(sep).join("/");
-    const hasExitAction = /\.addAction\s*\([\s\S]{0,600}?(exit|stop)/i.test(source);
+    const hasExitAction = /\.addAction\s*\([\s\S]{0,600}?(exit|stop)/i.test(source)
+      || /addOperitActions\s*\(/.test(source);
     if (hasExitAction) continue;
     assert.ok(foregroundExitExceptions.has(label),
       label + " starts a foreground service whose notification has no Exit or Stop action");

@@ -19,4 +19,7 @@
     <string name="operit_work_summary">%1$d running · %2$d awaiting confirmation</string>
     <string name="operit_work_chip_running">Working</string>
     <string name="operit_work_chip_waiting">Review</string>
+    <string name="service_voice_floating_window">Voice floating window</string>
+    <string name="service_turn_off_wake">Turn off wake</string>
+    <string name="service_turn_on_wake">Turn on wake</string>
 </resources>

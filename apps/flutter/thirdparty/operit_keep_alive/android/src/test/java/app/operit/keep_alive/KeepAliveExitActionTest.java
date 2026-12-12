@@ -37,7 +37,7 @@ public class KeepAliveExitActionTest {
         ReflectionHelpers.setStaticField(KeepAliveServiceHost.class, "workSnapshot", null);
     }
 
-    /** The idle Core notification carries exactly the Operit 1 style Exit action. */
+    /** The idle Core notification carries Voice, wake toggle, and Exit in Operit 1 order. */
     @Test
     public void idleCoreNotificationHasExitAction() {
         ReflectionHelpers.setStaticField(KeepAliveServiceHost.class, "workSnapshot", null);
@@ -52,9 +52,16 @@ public class KeepAliveExitActionTest {
         assertNotNull(notification);
         assertEquals(2401, shadowOf(service).getLastForegroundNotificationId());
         assertEquals("Operit Core", notification.extras.getString(Notification.EXTRA_TITLE));
-        assertEquals(1, notification.actions.length);
-        assertEquals("Exit", notification.actions[0].title.toString());
-        Intent exit = shadowOf(notification.actions[0].actionIntent).getSavedIntent();
+        assertEquals(3, notification.actions.length);
+        assertEquals("Voice floating window", notification.actions[0].title.toString());
+        Intent voice = shadowOf(notification.actions[0].actionIntent).getSavedIntent();
+        assertEquals(KeepAliveServiceHost.VOICE_FLOATING_ACTION, voice.getAction());
+        assertEquals(TestService.class.getName(), voice.getComponent().getClassName());
+        assertEquals("Turn on wake", notification.actions[1].title.toString());
+        Intent wake = shadowOf(notification.actions[1].actionIntent).getSavedIntent();
+        assertEquals(KeepAliveServiceHost.TOGGLE_WAKE_ACTION, wake.getAction());
+        assertEquals("Exit", notification.actions[2].title.toString());
+        Intent exit = shadowOf(notification.actions[2].actionIntent).getSavedIntent();
         assertEquals(KeepAliveServiceHost.EXIT_ACTION, exit.getAction());
         assertEquals(TestService.class.getName(), exit.getComponent().getClassName());
     }

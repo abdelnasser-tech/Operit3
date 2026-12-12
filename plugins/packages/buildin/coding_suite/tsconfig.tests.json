@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": "./tests-dist",
+    "rootDir": "./tests",
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true
+  },
+  "include": [
+    "./tests/**/*.ts",
+    "../../../types/v200/**/*.d.ts"
+  ],
+  "exclude": [
+    "dist",
+    "tests-dist"
+  ]
+}
