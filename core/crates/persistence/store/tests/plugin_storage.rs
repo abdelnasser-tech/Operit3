@@ -2254,3 +2254,51 @@ fn initialization_export_waits_for_history_the_peer_cannot_rebuild() {
     source.dispose();
     covering.dispose();
 }
+
+/// The Memory Base split copied memory.sqlite into the memory_base space while
+/// its manifest still named character_cards. Opening the copy must relocate
+/// the manifest, keep every record, and accept the current merge contract.
+#[test]
+fn copied_memory_database_relocates_to_memory_base_space() {
+    let fixture = Fixture::new("memory-relocation");
+    let old_path = "runtime/plugin_data/space/com.operit.character_cards/memory.sqlite";
+    let new_path = "runtime/plugin_data/space/com.operit.memory_base/memory.sqlite";
+    let current: Value = serde_json::from_str(include_str!(concat!(env!("CARGO_MANIFEST_DIR"),
+        "/../../../../plugins/packages/buildin/memory_base/src/storage/memory-merge.json"))).unwrap();
+    assert_eq!(current["version"], 5);
+    let mut released = current.clone();
+    released["version"] = json!(4);
+    for entity in released["entities"].as_array_mut().unwrap() {
+        for reference in entity["keyReferences"].as_array_mut().unwrap() {
+            if reference["target"]["path"] == "runtime/plugin_data/space/com.operit.memory_base/stores.preferences.json" {
+                reference["target"]["path"] = json!("runtime/plugin_data/space/com.operit.character_cards/stores.preferences.json");
+            }
+        }
+        for reference in entity["references"].as_array_mut().unwrap() {
+            if reference["target"]["path"] == "runtime/plugin_data/space/com.operit.memory_base/stores.preferences.json" {
+                reference["target"]["path"] = json!("runtime/plugin_data/space/com.operit.character_cards/stores.preferences.json");
+            }
+        }
+    }
+    let handle = fixture.call(json!({"op":"open","path":old_path,"kind":"objects","merge":released})).unwrap()["handle"].as_str().unwrap().to_owned();
+    fixture.call(json!({"op":"commit","handle":handle,"mutations":[
+        {"collection":"owners","key":"shared:global","value":{"ownerKey":"shared:global","userDocumentPath":"owners/shared%3Aglobal/USER.md"},"deleted":false,"checkVersion":false,"expectedVersion":null},
+        {"collection":"memories","key":"shared:global/memory-1","value":{"ownerKey":"shared:global","record":{"id":"memory-1","content":"Retained"}},"deleted":false,"checkVersion":false,"expectedVersion":null}
+    ]})).unwrap();
+    fixture.call(json!({"op":"close","handle":handle})).unwrap();
+    // The split migration copies the file bytes, never the marker.
+    let bytes = fixture.host.readBytes(old_path).unwrap();
+    fixture.host.writeBytes(new_path, &bytes).unwrap();
+    let handle = fixture.call(json!({"op":"open","path":new_path,"kind":"objects","merge":current})).unwrap()["handle"].as_str().unwrap().to_owned();
+    let owners = fixture.call(json!({"op":"list","handle":handle,"collection":"owners","limit":100})).unwrap();
+    assert_eq!(owners.as_array().unwrap().len(), 1);
+    assert_eq!(owners[0]["key"], "shared:global");
+    let memories = fixture.call(json!({"op":"list","handle":handle,"collection":"memories","limit":100})).unwrap();
+    assert_eq!(memories[0]["value"]["record"]["content"], "Retained");
+    // Reopening is stable, and the old catalog dataset is gone.
+    fixture.call(json!({"op":"close","handle":handle})).unwrap();
+    let handle = fixture.call(json!({"op":"open","path":new_path,"kind":"objects","merge":current})).unwrap()["handle"].as_str().unwrap().to_owned();
+    assert_eq!(fixture.call(json!({"op":"list","handle":handle,"collection":"owners","limit":100})).unwrap().as_array().unwrap().len(), 1);
+    assert!(!PluginStorage::syncDatasetPaths(fixture.host.clone()).unwrap().iter().any(|path| path == old_path));
+    fixture.dispose();
+}

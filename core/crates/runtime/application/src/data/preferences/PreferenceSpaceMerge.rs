@@ -213,13 +213,13 @@ pub(crate) fn layout(
     use operit_store::PreferencesDataStore::PreferencesDataStoreError;
     use operit_util::RuntimeStorageLayout::{
         CURRENT_CHAT_ID_PREFERENCES_PATH, PACKAGE_MANAGER_PREFERENCES_PATH,
-        SKILL_VISIBILITY_PREFERENCES_PATH,
+        PLUGIN_DATA_SPACE_DIR_PATH, SKILL_VISIBILITY_PREFERENCES_PATH,
     };
     operit_store::PreferenceLayout::PreferenceLayout::new(
         storage,
         operit_util::RuntimeStorageLayout::RUNTIME_SYNC_PREFERENCE_LAYOUT_PATH,
     )
-    .withSchema(3, |from, migration| match from {
+    .withSchema(4, |from, migration| match from {
         0 => {
             let extensions =
                 operit_store::ExtensionStore::ExtensionStore::new(migration.storage.clone());
@@ -247,6 +247,18 @@ pub(crate) fn layout(
         2 => {
             migration.retireFile("runtime/config/preferences/application_zoom.preferences.json");
             Ok(())
+        }
+        3 => {
+            // Memory Base split: the shared memory stores moved from the
+            // character_cards space to the memory_base space. Recording the
+            // route lets declarations written against the old target path
+            // resolve to the moved file instead of conflicting with the
+            // current character_cards declaration on every chat open.
+            let from = format!("{PLUGIN_DATA_SPACE_DIR_PATH}/com.operit.character_cards/stores.preferences.json");
+            let to = format!("{PLUGIN_DATA_SPACE_DIR_PATH}/com.operit.memory_base/stores.preferences.json");
+            migration.moveFile(&from, &operit_store::PreferencesDataStore::PreferencesDataStore::newWithStorage(
+                migration.storage.clone(), &to,
+            ))
         }
         from => Err(PreferencesDataStoreError::MissingMigration { from, to: from + 1 }),
     })
@@ -391,6 +403,27 @@ mod tests {
             manager.setPreference(file, key, value.clone()).unwrap();
             assert_eq!(manager.getPreference(file, key).unwrap(), Some(value));
         }
+    }
+
+    /// The Memory Base split moves the shared stores file and records the route
+    /// that lets pre-split declarations resolve to the moved target.
+    #[test]
+    fn memory_base_split_moves_shared_stores_and_records_route() {
+        let device = Fixture::new();
+        let old = "runtime/plugin_data/space/com.operit.character_cards/stores.preferences.json";
+        let new = "runtime/plugin_data/space/com.operit.memory_base/stores.preferences.json";
+        PreferencesDataStore::newWithStorage(device.host.clone(), old)
+            .edit(|values| values.set(&stringPreferencesKey("record_global"), json!({"id":"global","name":"Global"})))
+            .unwrap();
+        prepareLayout(device.host.clone()).unwrap();
+        let moved = PreferencesDataStore::newWithStorage(device.host.clone(), new).data().unwrap();
+        assert_eq!(moved.get(&stringPreferencesKey("record_global")).unwrap()["name"], "Global");
+        let routes = operit_store::PreferenceLayout::routes(device.host.clone()).unwrap();
+        assert_eq!(routes.get(old).map(String::as_str), Some(new));
+        // A second startup neither moves nor loses the record.
+        prepareLayout(device.host.clone()).unwrap();
+        let moved = PreferencesDataStore::newWithStorage(device.host.clone(), new).data().unwrap();
+        assert_eq!(moved.get(&stringPreferencesKey("record_global")).unwrap()["name"], "Global");
     }
 
     /// Upgrades existing layouts and acknowledges shared selection history without changing either device.

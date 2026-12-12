@@ -133,7 +133,7 @@ fn decodeMergeDescriptor(mut value: Value) -> Result<StorageMergeDescriptor, Sql
         .get("version")
         .and_then(Value::as_u64)
         .ok_or_else(|| failure("Merge contract version is missing"))?;
-    if !(1..=4).contains(&version) {
+    if !(1..=5).contains(&version) {
         return Err(failure("Unsupported database merge contract version"));
     }
     if let Some(entities) = value.get_mut("entities").and_then(Value::as_array_mut) {
@@ -442,7 +442,7 @@ fn mergeDescriptorForOpen(
     requested: Option<StorageMergeDescriptor>,
 ) -> Result<Option<StorageMergeDescriptor>, SqliteStoreError> {
     for descriptor in stored.iter().chain(requested.iter()) {
-        if !(1..=4).contains(&descriptor.version) {
+        if !(1..=5).contains(&descriptor.version) {
             return Err(failure("Unsupported database merge contract version"));
         }
     }
@@ -456,14 +456,33 @@ fn mergeDescriptorForOpen(
     }
 }
 
+/// The one database relocation shipped with the Memory Base split. The memory
+/// database was copied from the character_cards space into the memory_base
+/// space, so its persisted manifest still names the old owner and path.
+const MEMORY_DATABASE_OLD_PATH: &str =
+    "runtime/plugin_data/space/com.operit.character_cards/memory.sqlite";
+const MEMORY_DATABASE_NEW_PATH: &str =
+    "runtime/plugin_data/space/com.operit.memory_base/memory.sqlite";
+
+/// True only for the exact Memory Base relocation, never for arbitrary copies.
+fn isMemoryDatabaseRelocation(storedOwner: &str, storedPath: &str, manifest: &Manifest) -> bool {
+    storedPath == MEMORY_DATABASE_OLD_PATH
+        && storedOwner == "com.operit.character_cards"
+        && manifest.path == MEMORY_DATABASE_NEW_PATH
+        && manifest.owner == "com.operit.memory_base"
+}
+
 /// Opens only a database carrying the same owner, path, kind and synchronization policy.
+/// The single exception is the Memory Base relocation above, whose manifest is
+/// rewritten to the new owner and path on first open.
 fn openDatabase(
     host: Arc<dyn RuntimeSqliteHost>,
     manifest: &Manifest,
     mut origin: String,
 ) -> Result<Database, SqliteStoreError> {
-    let store = SqliteStore::openWithHost(host, &manifest.path)?;
+    let store = SqliteStore::openWithHost(host.clone(), &manifest.path)?;
     store.execute("PRAGMA recursive_triggers = ON", Vec::new())?;
+    let mut relocated = false;
     let effectiveMerge = store.transaction(|tx| {
         let mut effectiveMerge = manifest.merge.clone();
         let tables = tx.queryRows("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'", Vec::new())?;
@@ -482,12 +501,24 @@ fn openDatabase(
             "SELECT owner,path,kind,sync,merge FROM _operit_manifest WHERE id=1",
             Vec::new(),
         )? {
-            if row.get::<_, String>(0)? != manifest.owner
-                || row.get::<_, String>(1)? != manifest.path
-                || row.get::<_, String>(2)? != kindName(&manifest.kind)
+            let storedOwner = row.get::<_, String>(0)?;
+            let storedPath = row.get::<_, String>(1)?;
+            if row.get::<_, String>(2)? != kindName(&manifest.kind)
                 || row.get::<_, i64>(3)? != i64::from(manifest.sync)
+                || (storedOwner != manifest.owner || storedPath != manifest.path)
+                    && !isMemoryDatabaseRelocation(&storedOwner, &storedPath, manifest)
             {
                 return Err(failure("Database identity or storage policy mismatch"));
+            }
+            if storedOwner != manifest.owner || storedPath != manifest.path {
+                tx.execute(
+                    "UPDATE _operit_manifest SET owner=?1,path=?2 WHERE id=1",
+                    vec![
+                        SqliteValue::Text(manifest.owner.clone()),
+                        SqliteValue::Text(manifest.path.clone()),
+                    ],
+                )?;
+                relocated = true;
             }
             let storedEncoding: Option<String> = row.get(4)?;
             let storedMerge = storedEncoding.as_ref()
@@ -556,6 +587,11 @@ fn openDatabase(
         }
         Ok(effectiveMerge)
     })?;
+    if relocated {
+        // The old catalog row would keep syncing the pre-split copy as a
+        // second dataset. The relocated database is the same dataset.
+        unregisterDatabase(host, MEMORY_DATABASE_OLD_PATH)?;
+    }
     Ok(Database {
         store,
         path: manifest.path.clone(),
@@ -1323,7 +1359,9 @@ pub fn ownsFile(host: Arc<dyn RuntimeStorageHost>, path: &str) -> Result<bool, S
         return Ok(false);
     }
     let manifest = readStorageMarker(host.as_ref(), &marker)?;
-    if manifest.path != database {
+    if manifest.path != database
+        && !(database == MEMORY_DATABASE_NEW_PATH && manifest.path == MEMORY_DATABASE_OLD_PATH)
+    {
         return Err(failure(format!("Storage marker identity mismatch at {marker}: expected path {database:?}, found {:?}", manifest.path)));
     }
     Ok(true)
@@ -1358,8 +1396,9 @@ fn registerFile(
     let mut current = manifest.clone();
     if host.exists(&marker)? {
         let stored = readStorageMarker(host.as_ref(), &marker)?;
-        if stored.path != manifest.path || stored.owner != manifest.owner
-            || stored.kind != manifest.kind || stored.sync != manifest.sync
+        if stored.kind != manifest.kind || stored.sync != manifest.sync
+            || (stored.path != manifest.path || stored.owner != manifest.owner)
+                && !isMemoryDatabaseRelocation(&stored.owner, &stored.path, manifest)
         {
             return Err(failure(format!(
                 "Storage marker conflicts with database identity at {marker}: expected path={:?} owner={:?} kind={} sync={}, found path={:?} owner={:?} kind={} sync={}",
@@ -1368,7 +1407,7 @@ fn registerFile(
             )));
         }
         current.merge = mergeDescriptorForOpen(stored.merge.clone(), manifest.merge.clone())?;
-        if current.merge == stored.merge {
+        if current.merge == stored.merge && stored.path == manifest.path && stored.owner == manifest.owner {
             return Ok(());
         }
     }
@@ -1981,7 +2020,7 @@ fn validateMergeDescriptor(
     descriptor: &StorageMergeDescriptor,
     payload: &Payload,
 ) -> Result<(), SqliteStoreError> {
-    if !(1..=4).contains(&descriptor.version)
+    if !(1..=5).contains(&descriptor.version)
         || descriptor.max_entities == 0
         || descriptor.max_entities > 10_000
         || descriptor.max_references == 0

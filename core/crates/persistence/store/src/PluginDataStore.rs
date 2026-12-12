@@ -49,18 +49,28 @@ impl DataStore {
             return Err(failure("DataStore paths must end with .preferences.json"));
         }
         let store = match runtimeStorageOwnership(path).map_err(failure)? {
-            RuntimeStorageOwnership::Space => Store::Space(PreferencesDataStore::newWithStorage(host, path)),
-            RuntimeStorageOwnership::CoreNode => Store::Device(CoreNodeStateStore::newWithStorage(host, path)),
+            RuntimeStorageOwnership::Space => Store::Space(PreferencesDataStore::newWithStorage(host.clone(), path)),
+            RuntimeStorageOwnership::CoreNode => Store::Device(CoreNodeStateStore::newWithStorage(host.clone(), path)),
             RuntimeStorageOwnership::Ephemeral => return Err(failure("DataStore requires durable storage ownership")),
         };
         let result = Self { store, pending: Mutex::new(None) };
         snapshot(&result.preferences()?.data()?)?;
         if let Some(merge) = merge {
             crate::PreferenceMerge::validatePluginDeclaration(path, merge).map_err(failure)?;
+            // Resolve reference targets through layout routes so a stored
+            // declaration naming a moved target file combines with the
+            // current declaration instead of conflicting with it.
+            let routes = crate::PreferenceLayout::routes(host).map_err(failure)?;
+            let merge = crate::PreferenceMerge::normalizeDeclarationTargets(merge, &routes).map_err(failure)?;
             result.preferences()?.try_edit_result::<_, _, SqliteStoreError>(|preferences| {
                 let key = stringPreferencesKey(crate::PreferenceMerge::PLUGIN_MERGE_DECLARATION_KEY);
                 let combined = match preferences.get(&key) {
-                    Some(existing) => crate::PreferenceMerge::combineDeclarations(&serde_json::from_value(existing.clone()).map_err(|error| failure(error.to_string()))?, merge).map_err(failure)?,
+                    Some(existing) => {
+                        let existing = crate::PreferenceMerge::normalizeDeclarationTargets(
+                            &serde_json::from_value(existing.clone()).map_err(|error| failure(error.to_string()))?, &routes,
+                        ).map_err(failure)?;
+                        crate::PreferenceMerge::combineDeclarations(&existing, &merge).map_err(failure)?
+                    }
                     None => merge.clone(),
                 };
                 preferences.set(&key, serde_json::to_value(combined).map_err(|error| failure(error.to_string()))?);

@@ -871,3 +871,56 @@ fn character_merge_extension_preserves_old_data_and_rejects_changed_rules() {
     source.dispose();
     receiver.dispose();
 }
+
+/// A declaration written before its reference target moved combines with the
+/// current declaration once the layout route is recorded. This is the Memory
+/// Base split: cards referenced character_cards/stores, then memory_base/stores,
+/// and every chat open failed with conflicting preference merge declarations.
+#[test]
+fn routed_reference_target_move_combines_old_and_current_declarations() {
+    let current = serde_json::from_str::<Value>(include_str!("../../../../../plugins/packages/buildin/character_cards/src/storage/merge.json")).unwrap()["cards"].clone();
+    let mut old = current.clone();
+    for reference in old["references"].as_array_mut().unwrap() {
+        if reference["target"] == "runtime/plugin_data/space/com.operit.memory_base/stores.preferences.json" {
+            reference["target"] = json!("runtime/plugin_data/space/com.operit.character_cards/stores.preferences.json");
+        }
+    }
+    assert_ne!(old, current);
+    let cards = "runtime/plugin_data/space/com.operit.character_cards/cards.preferences.json";
+    let old_stores = "runtime/plugin_data/space/com.operit.character_cards/stores.preferences.json";
+    let new_stores = "runtime/plugin_data/space/com.operit.memory_base/stores.preferences.json";
+    let register_route = |fixture: &Fixture| {
+        operit_store::PreferenceLayout::PreferenceLayout::new(
+            fixture.host.clone(), "runtime/sync/preference-layout-test.preferences.json")
+            .withSchema(1, move |_, migration| migration.moveFile(
+                old_stores,
+                &PreferencesDataStore::newWithStorage(migration.storage.clone(), new_stores),
+            ))
+            .prepare().unwrap();
+    };
+    let source = Fixture::new("space");
+    let open = |fixture: &Fixture, merge: &Value| fixture.call(json!({"op":"open_preferences","path":cards,"merge":merge}));
+    let handle = open(&source, &old).unwrap()["handle"].as_str().unwrap().to_owned();
+    source.edit(&handle, json!([set("record_card-1", json!({"id":"card-1","name":"Role","chatProviderId":null,"ttsConfigId":null,"themeConfigId":null,"sharedMemoryId":"global","attachedTagIds":[],"sharedMemoryMounts":[]}))]));
+    PreferencesDataStore::newWithStorage(source.host.clone(), old_stores)
+        .edit(|values| values.set(&stringPreferencesKey("record_global"), json!({"id":"global","name":"Global"}))).unwrap();
+    // Without the route the retarget is still a conflict, as before.
+    assert!(open(&source, &current).is_err());
+    register_route(&source);
+    let handle = open(&source, &current).unwrap()["handle"].as_str().unwrap().to_owned();
+    assert_eq!(source.data(&handle)["values"]["record_card-1"]["sharedMemoryId"], "global");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&source.host.readBytes(cards).unwrap()).unwrap()["__operit_preferences_merge"],
+        current,
+    );
+    let moved = PreferencesDataStore::newWithStorage(source.host.clone(), new_stores).data().unwrap();
+    assert_eq!(moved.get(&stringPreferencesKey("record_global")).unwrap()["name"], "Global");
+    // Historical operations carrying the old declaration replay on a routed peer.
+    let receiver = Fixture::new("space");
+    register_route(&receiver);
+    PreferenceMerge::applyOperations(receiver.host.clone(), &PreferenceMergeSchema::default(), &[], &source.history(), |_, _| true).unwrap();
+    let handle = open(&receiver, &current).unwrap()["handle"].as_str().unwrap().to_owned();
+    assert_eq!(receiver.data(&handle)["values"]["record_card-1"]["name"], "Role");
+    source.dispose();
+    receiver.dispose();
+}

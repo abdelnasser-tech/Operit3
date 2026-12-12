@@ -346,6 +346,9 @@ jobs:
       - name: Extended File Tools node tests (remote suite)
         working-directory: plugins/packages/buildin
         run: node --test tests-dist/tests/extended_file_tools.test.js
+      - name: Built-in declaration audit node tests
+        working-directory: plugins/packages/buildin
+        run: node --test tests/builtin-declarations.test.mjs
       - name: Rust smoke test
         working-directory: core
         run: cargo test -p operit-util --lib

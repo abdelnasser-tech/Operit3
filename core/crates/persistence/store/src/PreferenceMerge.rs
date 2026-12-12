@@ -89,11 +89,15 @@ impl PreferenceMergeSchema {
     }
 
     /// Uses the same validated declaration for local snapshots and historical transactions.
-    fn declarePlugin(&mut self, path: &str, merge: StoragePreferencesMergeDescriptor) -> Result<(), String> {
+    /// Reference targets are resolved through layout routes first, so a declaration
+    /// written before its target file moved still combines with the current one.
+    fn declarePlugin(&mut self, path: &str, merge: StoragePreferencesMergeDescriptor, routes: &BTreeMap<String, String>) -> Result<(), String> {
+        let merge = normalizeDeclarationTargets(&merge, routes)?;
         validatePluginDeclaration(path, &merge)?;
         if let Some(owner) = self.stores.iter_mut().find(|owner| owner.path == path) {
             if owner.encrypted { return Err("Plugin preference declarations require an unencrypted plugin store".into()); }
-            owner.merge = combineDeclarations(&owner.merge, &merge)?;
+            let existing = normalizeDeclarationTargets(&owner.merge, routes)?;
+            owner.merge = combineDeclarations(&existing, &merge)?;
         } else {
             let mut owner = PreferenceMergeStore::values(path, false, |storage, path| PreferencesDataStore::newWithStorage(storage, path));
             owner.merge = merge;
@@ -238,6 +242,25 @@ pub(crate) fn validatePluginDeclaration(path: &str, descriptor: &StoragePreferen
         return Err("Invalid plugin preference merge declaration".into());
     }
     validateDeclaration(descriptor)
+}
+
+/// Resolves reference targets through preference layout routes. A target file that
+/// moved to a new owner path (for example the shared memory stores moving from
+/// character_cards to memory_base) keeps its identity, so declarations written
+/// before and after the move describe the same reference instead of conflicting.
+/// Unrouted targets are unchanged, and any other rule change still conflicts.
+pub(crate) fn normalizeDeclarationTargets(
+    descriptor: &StoragePreferencesMergeDescriptor,
+    routes: &BTreeMap<String, String>,
+) -> Result<StoragePreferencesMergeDescriptor, String> {
+    if routes.is_empty() || descriptor.references.iter().all(|reference| !routes.contains_key(&reference.target)) {
+        return Ok(descriptor.clone());
+    }
+    let mut normalized = descriptor.clone();
+    for reference in &mut normalized.references {
+        reference.target = crate::Transaction::Migrations::resolve_path(routes, &reference.target)?;
+    }
+    Ok(normalized)
 }
 
 /// Retains the fuller contract only when existing rules are unchanged and new keys are appended.
@@ -496,11 +519,15 @@ where F: Fn(&str,&str)->bool {
     }
     let encrypted = schema.owner(path).map_err(PreferencesDataStoreError::Message)?.ok_or_else(||PreferencesDataStoreError::Message("Preference owner is not registered".into()))?.encrypted;
     let version = store.syncSchemaVersion()?;
+    let routes = crate::PreferenceLayout::routes(store.storageHost.clone()).map_err(PreferencesDataStoreError::Message)?;
     crate::Transaction::preference::apply(store, incoming,
         |preferences, originals| {
         let mut owner = PreferenceMergeSchema { stores: schema.stores.iter().filter(|store| store.path == path).cloned().collect() };
+        for store in &mut owner.stores {
+            store.merge = normalizeDeclarationTargets(&store.merge, &routes).map_err(PreferencesDataStoreError::Message)?;
+        }
         if let Some(value) = preferences.get(&stringPreferencesKey(PLUGIN_MERGE_DECLARATION_KEY)) {
-            owner.declarePlugin(path, serde_json::from_value(value.clone())?).map_err(PreferencesDataStoreError::Message)?;
+            owner.declarePlugin(path, serde_json::from_value(value.clone())?, &routes).map_err(PreferencesDataStoreError::Message)?;
         }
         let mut entries = crate::Transaction::ordered(originals.iter().cloned(), |op| &op.opId, crate::Transaction::Revision::fromOperation).map_err(PreferencesDataStoreError::Message)?
             .iter().map(PreferencesSyncedEntry::fromOperation).collect::<Result<Vec<_>, _>>()?;
@@ -512,7 +539,7 @@ where F: Fn(&str,&str)->bool {
             entry.clone().rewriteRootEntries(|key, value| {
                 if key == PLUGIN_MERGE_DECLARATION_KEY {
                     let value = value.ok_or_else(||PreferencesDataStoreError::Message("Preference merge declarations cannot be removed".into()))?;
-                    owner.declarePlugin(path, serde_json::from_value(value.clone())?).map_err(PreferencesDataStoreError::Message)?;
+                    owner.declarePlugin(path, serde_json::from_value(value.clone())?, &routes).map_err(PreferencesDataStoreError::Message)?;
                     extracted = true;
                 }
                 Ok(())
