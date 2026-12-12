@@ -3,14 +3,18 @@ package app.operit.core.tools.system
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
+import app.operit.OperitCoreService
 import app.operit.R
+import app.operit.keep_alive.KeepAliveServiceHost
 
 class ScreenCaptureService : Service() {
     companion object {
@@ -96,11 +100,40 @@ class ScreenCaptureService : Service() {
                 @Suppress("DEPRECATION")
                 Notification.Builder(this)
             }
+        val exitIntent = Intent(this, OperitCoreService::class.java).apply {
+            action = KeepAliveServiceHost.EXIT_ACTION
+        }
+        val exitPendingIntent =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                PendingIntent.getForegroundService(
+                    this,
+                    9003,
+                    exitIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+            } else {
+                PendingIntent.getService(
+                    this,
+                    9003,
+                    exitIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+            }
         return builder
             .setContentTitle("Screen Capture Active")
             .setContentText("Operit is capturing screen content")
             .setSmallIcon(R.drawable.ic_launcher_simple_foreground)
             .setOngoing(true)
+            .addAction(
+                Notification.Action.Builder(
+                    Icon.createWithResource(
+                        this,
+                        android.R.drawable.ic_menu_close_clear_cancel,
+                    ),
+                    getString(R.string.service_exit),
+                    exitPendingIntent,
+                ).build(),
+            )
             .build()
     }
 

@@ -17,7 +17,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import app.operit.OperitCoreService
 import app.operit.embeddedshizuku.R
+import app.operit.keep_alive.KeepAliveServiceHost
 import moe.shizuku.manager.adb.AdbMdns
 import moe.shizuku.manager.adb.AdbInvalidPairingCodeException
 import rikka.core.ktx.unsafeLazy
@@ -36,6 +38,7 @@ class EmbeddedShizukuPairingService : Service() {
         private const val notificationId = 4320
         private const val replyRequestId = 1
         private const val stopRequestId = 2
+        private const val exitRequestId = 9003
         private const val startAction = "start"
         private const val stopAction = "stop"
         private const val replyAction = "reply"
@@ -250,6 +253,23 @@ class EmbeddedShizukuPairingService : Service() {
             .build()
     }
 
+    /** Exits the whole app through the Core service, like the Core notification Exit action. */
+    private val exitNotificationAction by unsafeLazy {
+        val pendingIntent = PendingIntent.getForegroundService(
+            this,
+            exitRequestId,
+            Intent(this, OperitCoreService::class.java)
+                .setAction(KeepAliveServiceHost.EXIT_ACTION),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        Notification.Action.Builder(
+            null,
+            getString(app.operit.R.string.service_exit),
+            pendingIntent
+        )
+            .build()
+    }
+
     /** Gives each discovered port a fresh reply token so old notifications cannot change targets. */
     private fun replyNotificationAction(port: Int): Notification.Action {
         val remoteInput = RemoteInput.Builder(remoteInputResultKey).run {
@@ -283,6 +303,7 @@ class EmbeddedShizukuPairingService : Service() {
             .setSmallIcon(R.drawable.ic_system_icon)
             .setContentTitle(getString(R.string.notification_adb_pairing_searching_for_service_title))
             .addAction(stopNotificationAction)
+            .addAction(exitNotificationAction)
             .build()
     }
 
@@ -292,6 +313,7 @@ class EmbeddedShizukuPairingService : Service() {
             .setContentTitle(getString(R.string.notification_adb_pairing_service_found_title))
             .setSmallIcon(R.drawable.ic_system_icon)
             .addAction(replyNotificationAction(port))
+            .addAction(exitNotificationAction)
             .build()
     }
 
@@ -300,6 +322,7 @@ class EmbeddedShizukuPairingService : Service() {
             .setColor(getColor(R.color.notification))
             .setContentTitle(getString(R.string.notification_adb_pairing_working_title))
             .setSmallIcon(R.drawable.ic_system_icon)
+            .addAction(exitNotificationAction)
             .build()
     }
 

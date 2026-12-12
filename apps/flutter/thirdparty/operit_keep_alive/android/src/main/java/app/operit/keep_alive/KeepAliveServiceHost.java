@@ -34,6 +34,7 @@ public final class KeepAliveServiceHost {
     private static String workSnapshot;
     public static final String STOP_WORK_ACTION = WorkNotificationPresenter.STOP_ACTION;
     public static final String DISMISS_WORK_ACTION = WorkNotificationPresenter.DISMISS_ACTION;
+    public static final String EXIT_ACTION = WorkNotificationPresenter.EXIT_ACTION;
     public static final String WORK_ID_EXTRA = WorkNotificationPresenter.WORK_ID;
 
     /** Retains the latest Core revision independently of service and Flutter attachment. */
@@ -103,7 +104,7 @@ public final class KeepAliveServiceHost {
 
     /** Establishes the foreground notification and CPU lease before acknowledging work. */
     public static void attach(Service owner, String channelId, int notificationId,
-                              String title, String text, int icon) {
+                              String title, String text, int icon, String exitLabel) {
         requireMainThread();
         if (service != null && service != owner) {
             throw new IllegalStateException("Another Core service already owns keep-alive");
@@ -128,7 +129,8 @@ public final class KeepAliveServiceHost {
             }
             Notification notification = builder.setContentTitle(title).setContentText(text)
                 .setSmallIcon(icon).setContentIntent(open).setOngoing(true)
-                .setCategory(Notification.CATEGORY_SERVICE).build();
+                .setCategory(Notification.CATEGORY_SERVICE)
+                .addAction(WorkNotificationPresenter.exitAction(owner, exitLabel)).build();
             owner.startForeground(notificationId, notification);
             PowerManager power = owner.getSystemService(PowerManager.class);
             if (power == null) throw new IllegalStateException("Power manager is unavailable");
@@ -140,7 +142,7 @@ public final class KeepAliveServiceHost {
             cpuLock = acquired;
             service = owner;
             workOverlay = new WorkKeepAliveOverlay(owner);
-            workPresenter = new WorkNotificationPresenter(owner, channelId, notificationId, icon, notification);
+            workPresenter = new WorkNotificationPresenter(owner, channelId, notificationId, icon, notification, exitLabel);
             if (workSnapshot != null) {
                 try {
                     workOverlay.update(new org.json.JSONObject(workSnapshot));

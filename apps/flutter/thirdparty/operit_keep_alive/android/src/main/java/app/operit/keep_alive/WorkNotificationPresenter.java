@@ -5,6 +5,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
+import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -20,6 +21,8 @@ import java.util.Set;
 final class WorkNotificationPresenter {
     static final String STOP_ACTION = "operit.keep_alive.STOP_WORK";
     static final String DISMISS_ACTION = "operit.keep_alive.DISMISS_WORK";
+    static final String EXIT_ACTION = "app.operit.action.EXIT_APP";
+    private static final int EXIT_REQUEST_CODE = 9003;
     static final String WORK_ID = "operit.keep_alive.workId";
     static final String ACTIVATION = "operit.keep_alive.activation";
     private static final long RESULT_LIFETIME_MS = 60_000L;
@@ -29,6 +32,7 @@ final class WorkNotificationPresenter {
     private final int notificationId;
     private final int icon;
     private final Notification idle;
+    private final String exitLabel;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Set<String> dismissed = new HashSet<>();
     private long revision = -1;
@@ -36,7 +40,8 @@ final class WorkNotificationPresenter {
     private Runnable expiry;
 
     /** Retains only the foreground service and its already-established idle notification. */
-    WorkNotificationPresenter(Service service, String channelId, int notificationId, int icon, Notification idle) {
+    WorkNotificationPresenter(Service service, String channelId, int notificationId, int icon, Notification idle,
+                              String exitLabel) {
         this.service = service;
         this.manager = service.getSystemService(NotificationManager.class);
         if (manager == null) throw new IllegalStateException("Notification manager is unavailable");
@@ -44,6 +49,17 @@ final class WorkNotificationPresenter {
         this.notificationId = notificationId;
         this.icon = icon;
         this.idle = idle;
+        this.exitLabel = exitLabel;
+    }
+
+    /** Builds the Operit 1 style Exit action, routed to the foreground service that owns the app. */
+    static Notification.Action exitAction(Service service, String exitLabel) {
+        Intent intent = new Intent(service, service.getClass()).setAction(EXIT_ACTION);
+        PendingIntent pendingIntent = PendingIntent.getService(service, EXIT_REQUEST_CODE, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        return new Notification.Action.Builder(
+            Icon.createWithResource(service, android.R.drawable.ic_menu_close_clear_cancel),
+            exitLabel, pendingIntent).build();
     }
 
     /** Queries actual system permission without promising promotion by an OEM interface. */
@@ -175,6 +191,7 @@ final class WorkNotificationPresenter {
             service.getString(focus.getString("status").equals("waiting") ? R.string.operit_work_review : R.string.operit_work_open), open).build());
         if (ongoing && focus.getBoolean("canStop")) builder.addAction(new Notification.Action.Builder(null,
             service.getString(R.string.operit_work_stop), serviceAction(STOP_ACTION, focus.getString("workId"))).build());
+        builder.addAction(exitAction(service, exitLabel));
         if (ongoing && progress != null) builder.setProgress(100, (int) Math.round(progress.getDouble("value")), false);
         if (Build.VERSION.SDK_INT >= 36 && ongoing) {
             builder.setShortCriticalText(service.getString(focus.getString("status").equals("waiting")

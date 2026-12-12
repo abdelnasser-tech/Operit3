@@ -2300,5 +2300,148 @@ fn copied_memory_database_relocates_to_memory_base_space() {
     let handle = fixture.call(json!({"op":"open","path":new_path,"kind":"objects","merge":current})).unwrap()["handle"].as_str().unwrap().to_owned();
     assert_eq!(fixture.call(json!({"op":"list","handle":handle,"collection":"owners","limit":100})).unwrap().as_array().unwrap().len(), 1);
     assert!(!PluginStorage::syncDatasetPaths(fixture.host.clone()).unwrap().iter().any(|path| path == old_path));
+    assert!(PluginStorage::syncDatasetPaths(fixture.host.clone()).unwrap().iter().any(|path| path == new_path));
+    // The marker names the new identity and the original file is left in place.
+    let marker: Value = serde_json::from_slice(&fixture.host.readBytes(&format!("{new_path}.operit-storage.json")).unwrap()).unwrap();
+    assert_eq!(marker["owner"], "com.operit.memory_base");
+    assert_eq!(marker["path"], new_path);
+    assert!(fixture.host.exists(old_path).unwrap());
     fixture.dispose();
+}
+
+/// Current and pre-split memory merge contracts, as shipped before and after
+/// the Memory Base split.
+fn memoryMergeContracts() -> (Value, Value) {
+    let current: Value = serde_json::from_str(include_str!(concat!(env!("CARGO_MANIFEST_DIR"),
+        "/../../../../plugins/packages/buildin/memory_base/src/storage/memory-merge.json"))).unwrap();
+    let mut released = current.clone();
+    released["version"] = json!(4);
+    for entity in released["entities"].as_array_mut().unwrap() {
+        for group in ["keyReferences", "references"] {
+            for reference in entity[group].as_array_mut().unwrap() {
+                if reference["target"]["path"] == "runtime/plugin_data/space/com.operit.memory_base/stores.preferences.json" {
+                    reference["target"]["path"] = json!("runtime/plugin_data/space/com.operit.character_cards/stores.preferences.json");
+                }
+            }
+        }
+    }
+    (current, released)
+}
+
+const MEMORY_OLD_PATH: &str = "runtime/plugin_data/space/com.operit.character_cards/memory.sqlite";
+const MEMORY_NEW_PATH: &str = "runtime/plugin_data/space/com.operit.memory_base/memory.sqlite";
+
+fn openMemory(fixture: &Fixture, path: &str, merge: &Value) -> String {
+    fixture.call(json!({"op":"open","path":path,"kind":"objects","merge":merge})).unwrap()["handle"].as_str().unwrap().to_owned()
+}
+
+fn commitMemory(fixture: &Fixture, handle: &str, id: &str, content: &str) {
+    fixture.call(json!({"op":"commit","handle":handle,"mutations":[
+        {"collection":"owners","key":"shared:global","value":{"ownerKey":"shared:global","userDocumentPath":"owners/shared%3Aglobal/USER.md"},"deleted":false,"checkVersion":false,"expectedVersion":null},
+        {"collection":"memories","key":format!("shared:global/{id}"),"value":{"ownerKey":"shared:global","record":{"id":id,"content":content}},"deleted":false,"checkVersion":false,"expectedVersion":null}
+    ]})).unwrap();
+}
+
+fn memoryContents(fixture: &Fixture, handle: &str) -> Vec<String> {
+    let mut contents: Vec<String> = fixture.call(json!({"op":"list","handle":handle,"collection":"memories","limit":100})).unwrap()
+        .as_array().unwrap().iter()
+        .map(|entry| entry["value"]["record"]["content"].as_str().unwrap().to_owned()).collect();
+    contents.sort();
+    contents
+}
+
+/// The screenshot state, one step later: the merged build copied the database
+/// and then failed to open it, so the original kept receiving synchronized
+/// transactions while the copy sat stale. The first successful open must
+/// replay those later transactions instead of stranding them in the old space.
+#[test]
+fn stale_copied_memory_database_replays_later_original_transactions() {
+    let fixture = Fixture::new("memory-stale-copy");
+    let (current, released) = memoryMergeContracts();
+    let handle = openMemory(&fixture, MEMORY_OLD_PATH, &released);
+    commitMemory(&fixture, &handle, "memory-1", "Before copy");
+    fixture.call(json!({"op":"close","handle":handle})).unwrap();
+    let bytes = fixture.host.readBytes(MEMORY_OLD_PATH).unwrap();
+    fixture.host.writeBytes(MEMORY_NEW_PATH, &bytes).unwrap();
+    // A synchronized transaction lands in the original after the copy.
+    let handle = openMemory(&fixture, MEMORY_OLD_PATH, &released);
+    commitMemory(&fixture, &handle, "memory-2", "After copy");
+    fixture.call(json!({"op":"close","handle":handle})).unwrap();
+    let handle = openMemory(&fixture, MEMORY_NEW_PATH, &current);
+    assert_eq!(memoryContents(&fixture, &handle), vec!["After copy", "Before copy"]);
+    assert!(!PluginStorage::syncDatasetPaths(fixture.host.clone()).unwrap().iter().any(|path| path == MEMORY_OLD_PATH));
+    fixture.call(json!({"op":"close","handle":handle})).unwrap();
+    // Reopening does not replay or duplicate anything.
+    let handle = openMemory(&fixture, MEMORY_NEW_PATH, &current);
+    assert_eq!(memoryContents(&fixture, &handle), vec!["After copy", "Before copy"]);
+    fixture.dispose();
+}
+
+/// An import or a peer can create the memory_base database before the space
+/// migration copies anything. Opening it must still adopt the pre-split log
+/// instead of stranding every existing memory in the character_cards space.
+#[test]
+fn memory_base_database_created_before_migration_adopts_pre_split_log() {
+    let fixture = Fixture::new("memory-created-first");
+    let (current, released) = memoryMergeContracts();
+    let handle = openMemory(&fixture, MEMORY_OLD_PATH, &released);
+    commitMemory(&fixture, &handle, "memory-1", "Pre-split");
+    fixture.call(json!({"op":"close","handle":handle})).unwrap();
+    // No copy: this open creates a fresh database with the new identity.
+    let handle = openMemory(&fixture, MEMORY_NEW_PATH, &current);
+    assert_eq!(memoryContents(&fixture, &handle), vec!["Pre-split"]);
+    let owners = fixture.call(json!({"op":"list","handle":handle,"collection":"owners","limit":100})).unwrap();
+    assert_eq!(owners[0]["value"]["userDocumentPath"], "owners/shared%3Aglobal/USER.md");
+    assert!(!PluginStorage::syncDatasetPaths(fixture.host.clone()).unwrap().iter().any(|path| path == MEMORY_OLD_PATH));
+    assert!(fixture.host.exists(MEMORY_OLD_PATH).unwrap());
+    fixture.dispose();
+}
+
+/// A copied marker still naming the old identity must not block the relocated
+/// database; it is rewritten to the new identity on open.
+#[test]
+fn copied_memory_marker_relocates_with_the_database() {
+    let fixture = Fixture::new("memory-copied-marker");
+    let (current, released) = memoryMergeContracts();
+    let handle = openMemory(&fixture, MEMORY_OLD_PATH, &released);
+    commitMemory(&fixture, &handle, "memory-1", "Retained");
+    fixture.call(json!({"op":"close","handle":handle})).unwrap();
+    for suffix in ["", ".operit-storage.json"] {
+        let bytes = fixture.host.readBytes(&format!("{MEMORY_OLD_PATH}{suffix}")).unwrap();
+        fixture.host.writeBytes(&format!("{MEMORY_NEW_PATH}{suffix}"), &bytes).unwrap();
+    }
+    let handle = openMemory(&fixture, MEMORY_NEW_PATH, &current);
+    assert_eq!(memoryContents(&fixture, &handle), vec!["Retained"]);
+    let marker: Value = serde_json::from_slice(&fixture.host.readBytes(&format!("{MEMORY_NEW_PATH}.operit-storage.json")).unwrap()).unwrap();
+    assert_eq!(marker["owner"], "com.operit.memory_base");
+    assert_eq!(marker["path"], MEMORY_NEW_PATH);
+    fixture.dispose();
+}
+
+/// Pre-split memory transactions arriving from a peer apply to the relocated
+/// dataset. They must never resurrect the character_cards dataset on a device
+/// that already migrated.
+#[test]
+fn pre_split_memory_transactions_apply_to_memory_base_dataset() {
+    let source = Fixture::new("memory-sync-source");
+    let (current, released) = memoryMergeContracts();
+    let handle = openMemory(&source, MEMORY_OLD_PATH, &released);
+    commitMemory(&source, &handle, "memory-1", "From peer");
+    source.call(json!({"op":"close","handle":handle})).unwrap();
+    let operations = source.export();
+    assert!(!operations.is_empty());
+    for operation in &operations {
+        assert_eq!(PluginStorage::syncDatasetPath(operation).unwrap(), MEMORY_NEW_PATH);
+    }
+    let target = Fixture::new("memory-sync-target");
+    target.replay(&operations);
+    // Replaying the same operations again is a no-op, not a conflict.
+    target.replay(&operations);
+    let datasets = PluginStorage::syncDatasetPaths(target.host.clone()).unwrap();
+    assert!(datasets.iter().any(|path| path == MEMORY_NEW_PATH), "{datasets:?}");
+    assert!(!datasets.iter().any(|path| path == MEMORY_OLD_PATH), "{datasets:?}");
+    let handle = openMemory(&target, MEMORY_NEW_PATH, &current);
+    assert_eq!(memoryContents(&target, &handle), vec!["From peer"]);
+    source.dispose();
+    target.dispose();
 }

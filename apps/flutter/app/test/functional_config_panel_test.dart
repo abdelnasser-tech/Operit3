@@ -254,7 +254,7 @@ class _FunctionalBridge extends OperitRuntimeBridge {
           'providerType': 'OPENAI',
           'success': true,
           'items': [
-            {'type': 'CHAT', 'success': true, 'error': null},
+            {'type': 'CHAT', 'success': true, 'outcome': 'PASSED', 'error': null},
           ],
         };
       default:

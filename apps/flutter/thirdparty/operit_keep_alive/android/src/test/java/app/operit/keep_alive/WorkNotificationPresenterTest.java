@@ -58,7 +58,7 @@ public class WorkNotificationPresenterTest {
             .thenAnswer(invocation -> new Intent(service, Activity.class));
         when(service.getPackageManager()).thenReturn(packages);
         idle = new Notification();
-        presenter = new WorkNotificationPresenter(service, "core", NOTIFICATION_ID, 1, idle);
+        presenter = new WorkNotificationPresenter(service, "core", NOTIFICATION_ID, 1, idle, "Exit");
         ReflectionHelpers.setStaticField(KeepAliveServiceHost.class, "workPresenter", presenter);
         plugin = new OperitKeepAlivePlugin();
         engine = mock(FlutterPluginBinding.class);
@@ -192,6 +192,38 @@ public class WorkNotificationPresenterTest {
         clearInvocations(manager);
         assertTrue(plugin.onNewIntent(activation("old")));
         verifyNoInteractions(manager);
+    }
+
+    /** Running work keeps Open and Stop and gains the Operit 1 style Exit action last. */
+    @Test
+    public void runningWorkNotificationHasExitActionLast() throws Exception {
+        update(1, work("running", "running"));
+        org.mockito.ArgumentCaptor<Notification> posted = org.mockito.ArgumentCaptor.forClass(Notification.class);
+        verify(manager).notify(eq(NOTIFICATION_ID), posted.capture());
+        Notification notification = posted.getValue();
+        assertEquals(3, notification.actions.length);
+        assertEquals(notification.contentIntent, notification.actions[0].actionIntent);
+        Intent stop = shadowOf(notification.actions[1].actionIntent).getSavedIntent();
+        assertEquals(WorkNotificationPresenter.STOP_ACTION, stop.getAction());
+        assertEquals("running", stop.getStringExtra(WorkNotificationPresenter.WORK_ID));
+        assertEquals("Exit", notification.actions[2].title.toString());
+        Intent exit = shadowOf(notification.actions[2].actionIntent).getSavedIntent();
+        assertEquals(WorkNotificationPresenter.EXIT_ACTION, exit.getAction());
+        assertEquals(KeepAliveServiceHost.EXIT_ACTION, exit.getAction());
+        assertEquals(TestService.class.getName(), exit.getComponent().getClassName());
+    }
+
+    /** A completed result keeps Open and Exit, with no Stop action for finished work. */
+    @Test
+    public void completedWorkNotificationHasExitWithoutStop() throws Exception {
+        update(1, work("completed", "completed"));
+        org.mockito.ArgumentCaptor<Notification> posted = org.mockito.ArgumentCaptor.forClass(Notification.class);
+        verify(manager).notify(eq(NOTIFICATION_ID), posted.capture());
+        Notification notification = posted.getValue();
+        assertEquals(2, notification.actions.length);
+        assertEquals("Exit", notification.actions[1].title.toString());
+        Intent exit = shadowOf(notification.actions[1].actionIntent).getSavedIntent();
+        assertEquals(WorkNotificationPresenter.EXIT_ACTION, exit.getAction());
     }
 
     /** A launch remains valid after the foreground service has already been destroyed. */

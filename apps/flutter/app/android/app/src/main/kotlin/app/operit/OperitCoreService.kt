@@ -1,6 +1,8 @@
 package app.operit
 
+import android.app.NotificationManager
 import android.app.Service
+import app.operit.core.tools.system.ScreenCaptureService
 import app.operit.keep_alive.KeepAliveServiceHost
 import android.content.Context
 import android.content.Intent
@@ -8,8 +10,10 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.Process
 import android.util.Log
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.system.exitProcess
 
 class OperitCoreService : Service() {
     companion object {
@@ -40,6 +44,7 @@ class OperitCoreService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val runtimeStartRequested = AtomicBoolean(false)
     private val destroyed = AtomicBoolean(false)
+    private val exiting = AtomicBoolean(false)
     private lateinit var runtimeHost: AndroidRuntimeHost
 
     /** Creates the foreground service and starts the persistent Runtime. */
@@ -53,12 +58,18 @@ class OperitCoreService : Service() {
             getString(R.string.operit_core_service_name),
             getString(R.string.operit_core_service_status),
             R.drawable.ic_stat_operit,
+            getString(R.string.service_exit),
         )
         ensureRuntimeStarted()
     }
 
     /** Keeps the Core service active across task removal and process recreation. */
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == KeepAliveServiceHost.EXIT_ACTION) {
+            exitApplication()
+            return START_NOT_STICKY
+        }
+        if (exiting.get()) return START_NOT_STICKY
         ensureRuntimeStarted()
         when (intent?.action) {
             KeepAliveServiceHost.STOP_WORK_ACTION -> {
@@ -84,8 +95,64 @@ class OperitCoreService : Service() {
         super.onDestroy()
     }
 
+    /**
+     * Exits the whole app from the notification Exit action, like Operit 1.
+     *
+     * The native Runtime is destroyed first, on a plain background thread
+     * because destroy shuts down the Runtime executor. The process is killed
+     * only after the foreground service has been stopped and removed, so
+     * Android does not restart this sticky service and no notification is
+     * left pointing at a dead process.
+     */
+    private fun exitApplication() {
+        if (!exiting.compareAndSet(false, true)) return
+        Log.i(TAG, "Exit requested from notification")
+        Thread({
+            try {
+                runtimeHost.destroy()
+            } catch (error: Throwable) {
+                Log.e(TAG, "Runtime destroy during exit failed", error)
+            }
+            mainHandler.post { finishExit() }
+        }, "operit-exit").start()
+    }
+
+    /** Stops every main-process service and activity, then terminates the process. */
+    private fun finishExit() {
+        try {
+            runCatching { ScreenCaptureService.stop(applicationContext) }
+                .onFailure { Log.e(TAG, "Stopping screen capture during exit failed", it) }
+            runCatching { stopService(Intent(applicationContext, PluginSdkService::class.java)) }
+                .onFailure { Log.e(TAG, "Stopping plugin SDK service during exit failed", it) }
+            runCatching {
+                stopService(
+                    Intent().setClassName(
+                        packageName,
+                        "app.operit.shizuku.EmbeddedShizukuPairingService",
+                    ),
+                )
+            }.onFailure { Log.e(TAG, "Stopping pairing service during exit failed", it) }
+            runCatching { MainActivity.currentActivity()?.finishAndRemoveTask() }
+                .onFailure { Log.e(TAG, "Finishing activity during exit failed", it) }
+            runCatching { HostEventBridge.clear(applicationContext) }
+                .onFailure { Log.e(TAG, "Clearing host event receivers during exit failed", it) }
+            runCatching { KeepAliveServiceHost.detach(this) }
+                .onFailure { Log.e(TAG, "Detaching keep-alive during exit failed", it) }
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+                .onFailure { Log.e(TAG, "Removing foreground notification during exit failed", it) }
+            runCatching {
+                getSystemService(NotificationManager::class.java)?.cancelAll()
+            }.onFailure { Log.e(TAG, "Cancelling notifications during exit failed", it) }
+            stopSelf()
+        } finally {
+            Process.killProcess(Process.myPid())
+            exitProcess(0)
+        }
+    }
+
     /** Starts Runtime initialization once and installs system event receivers. */
     private fun ensureRuntimeStarted() {
+        if (exiting.get()) return
         if (!runtimeHost.isStorageConfigured()) {
             Log.i(TAG, "Core Runtime startup waiting for Flutter storage roots")
             return

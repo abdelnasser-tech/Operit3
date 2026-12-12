@@ -58,6 +58,14 @@ jobs:
         with: {sdk: 3.11.5}
       - uses: actions/setup-node@v4
         with: {node-version: 24}
+      # Prevention gate (Dec 12, 2026): duplicate or conflicting preference,
+      # tool catalog, toolpkg and subpackage declarations, duplicate JSON
+      # keys, arb drift, and foreground notifications with no Exit action
+      # fail here, before the long compile, so a broken declaration cannot
+      # ship in an APK again. Pure node, no dependencies, seconds to run.
+      # The same file also runs in the test job with the slower gates.
+      - name: Built-in declaration prevention gate
+        run: node --test plugins/packages/buildin/tests/builtin-declarations.test.mjs
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: "17"}
       - uses: actions/setup-java@v4
@@ -227,6 +235,17 @@ jobs:
   # - cargo test -p operit-util --lib as a Rust smoke test, plus the
   #   operit-plugin-sdk api_compatibility tests covering the v1 toolpkg
   #   optional-requirements change.
+  # - Prevention gates (Dec 12, 2026, after the merged build shipped
+  #   conflicting preference declarations, a Memory database identity
+  #   mismatch, broken browser chrome, and a foreground notification with
+  #   no Exit): builtin-declarations node audit (duplicate or conflicting
+  #   preference, tool catalog, toolpkg and subpackage declarations across
+  #   all packages, duplicate JSON keys, arb key parity, foreground
+  #   notification Exit action, and a check that these CI steps still
+  #   exist), browser_chrome and system_bar_style widget tests, chat-open
+  #   (startup_conversation), model-configuration (functional_config_panel)
+  #   and plugin-list (subpackages_overview, extension_avatar) smoke tests,
+  #   and operit-store upgrade migration tests opening pre-split data.
   # The build hook (plugins/tools/sync_plugin_packages.py) needs cargo on
   # PATH, so the Rust toolchain step must come before flutter test.
   # It also needs pnpm on PATH (see the corepack step below), the
@@ -321,7 +340,7 @@ jobs:
         run: |
           export PATH="$PWD/.fvm/flutter_sdk/bin:$PATH"
           flutter pub get
-          flutter test test/stale_ime_inset_guard_test.dart test/chat_message_lookup_requests_test.dart test/app_switch_keyboard_resume_test.dart test/back_press_outcome_test.dart test/settings_search_test.dart test/model_search_test.dart test/model_filter_test.dart test/preference_store_crash_test.dart test/message_copy_preview_test.dart test/message_context_menu_test.dart test/skill_markdown_import_test.dart test/skill_import_dialog_test.dart test/worldbook_manager_toggle_test.dart test/extra_settings_store_test.dart test/extra_settings_panels_test.dart test/link_preview_test.dart test/references_display_test.dart test/browser_standalone_test.dart
+          flutter test test/stale_ime_inset_guard_test.dart test/chat_message_lookup_requests_test.dart test/app_switch_keyboard_resume_test.dart test/back_press_outcome_test.dart test/settings_search_test.dart test/model_search_test.dart test/model_filter_test.dart test/preference_store_crash_test.dart test/message_copy_preview_test.dart test/message_context_menu_test.dart test/skill_markdown_import_test.dart test/skill_import_dialog_test.dart test/worldbook_manager_toggle_test.dart test/extra_settings_store_test.dart test/extra_settings_panels_test.dart test/link_preview_test.dart test/references_display_test.dart test/browser_standalone_test.dart test/browser_chrome_test.dart test/system_bar_style_test.dart test/startup_conversation_test.dart test/functional_config_panel_test.dart test/subpackages_overview_test.dart test/extension_avatar_test.dart
       - name: World Book node tests
         working-directory: plugins/packages/buildin/worldbook
         run: node --test tests-dist/worldbook.integration.test.js tests-dist/toolpkg_hook_runner.test.js tests-dist/worldbook_character_cards_optional.test.js tests-dist/worldbook_manager_toggle.test.js
@@ -349,6 +368,9 @@ jobs:
       - name: Built-in declaration audit node tests
         working-directory: plugins/packages/buildin
         run: node --test tests/builtin-declarations.test.mjs
+      - name: Memory Base space migration node tests
+        working-directory: plugins/packages/buildin/memory_base
+        run: node --test tests/migrate-space.test.mjs
       - name: Rust smoke test
         working-directory: core
         run: cargo test -p operit-util --lib
@@ -358,3 +380,20 @@ jobs:
       - name: Skill archive import tests
         working-directory: core
         run: cargo test -p operit-tools --test skill_archive_import
+      # Upgrade migration gates (Dec 12, 2026): open data written by the
+      # pre-split build and prove it loads with records intact, the Room
+      # MigrationTestHelper pattern of testing the old database, not a fresh
+      # install. Whole files run, including the exact Dec 12 failures:
+      # copied_memory_database_relocates_to_memory_base_space (copied Memory
+      # database whose manifest still named character_cards) and
+      # routed_reference_target_move_combines_old_and_current_declarations
+      # (chat configuration declaration whose reference target moved to
+      # memory_base). preference_layout is not wired yet: one of its five
+      # tests fails in the Dec 12 tree (scheduler host not configured),
+      # wire it once that is fixed instead of shipping a permanently red gate.
+      - name: Preference and Memory upgrade migration tests
+        working-directory: core
+        run: |
+          cargo test -p operit-store --test plugin_storage
+          cargo test -p operit-store --test plugin_preferences
+          cargo test -p operit-store --test preferences_upgrade

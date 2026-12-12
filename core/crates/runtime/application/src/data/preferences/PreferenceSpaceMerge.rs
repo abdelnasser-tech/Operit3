@@ -426,6 +426,27 @@ mod tests {
         assert_eq!(moved.get(&stringPreferencesKey("record_global")).unwrap()["name"], "Global");
     }
 
+    /// The merged build already raw-copied the stores file into the memory_base
+    /// space before failing to open Memory, so the layout move runs with both
+    /// files present and identical. It must merge, record the route, and keep
+    /// the record, never fail startup or drop the store.
+    #[test]
+    fn memory_base_split_layout_move_merges_already_copied_stores() {
+        let device = Fixture::new();
+        let old = "runtime/plugin_data/space/com.operit.character_cards/stores.preferences.json";
+        let new = "runtime/plugin_data/space/com.operit.memory_base/stores.preferences.json";
+        PreferencesDataStore::newWithStorage(device.host.clone(), old)
+            .edit(|values| values.set(&stringPreferencesKey("record_global"), json!({"id":"global","name":"Global"})))
+            .unwrap();
+        let bytes = device.host.readBytes(old).unwrap();
+        device.host.writeBytes(new, &bytes).unwrap();
+        prepareLayout(device.host.clone()).unwrap();
+        let moved = PreferencesDataStore::newWithStorage(device.host.clone(), new).data().unwrap();
+        assert_eq!(moved.get(&stringPreferencesKey("record_global")).unwrap()["name"], "Global");
+        let routes = operit_store::PreferenceLayout::routes(device.host.clone()).unwrap();
+        assert_eq!(routes.get(old).map(String::as_str), Some(new));
+    }
+
     /// Upgrades existing layouts and acknowledges shared selection history without changing either device.
     #[test]
     fn current_chat_selection_stays_local_while_legacy_transactions_complete() {

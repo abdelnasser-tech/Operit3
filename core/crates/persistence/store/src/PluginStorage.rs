@@ -463,13 +463,36 @@ const MEMORY_DATABASE_OLD_PATH: &str =
     "runtime/plugin_data/space/com.operit.character_cards/memory.sqlite";
 const MEMORY_DATABASE_NEW_PATH: &str =
     "runtime/plugin_data/space/com.operit.memory_base/memory.sqlite";
+const MEMORY_DATABASE_OLD_OWNER: &str = "com.operit.character_cards";
+const MEMORY_DATABASE_NEW_OWNER: &str = "com.operit.memory_base";
+const MEMORY_STORES_OLD_PATH: &str =
+    "runtime/plugin_data/space/com.operit.character_cards/stores.preferences.json";
+const MEMORY_STORES_NEW_PATH: &str =
+    "runtime/plugin_data/space/com.operit.memory_base/stores.preferences.json";
 
 /// True only for the exact Memory Base relocation, never for arbitrary copies.
 fn isMemoryDatabaseRelocation(storedOwner: &str, storedPath: &str, manifest: &Manifest) -> bool {
     storedPath == MEMORY_DATABASE_OLD_PATH
-        && storedOwner == "com.operit.character_cards"
+        && storedOwner == MEMORY_DATABASE_OLD_OWNER
         && manifest.path == MEMORY_DATABASE_NEW_PATH
-        && manifest.owner == "com.operit.memory_base"
+        && manifest.owner == MEMORY_DATABASE_NEW_OWNER
+}
+
+/// Rewrites the exact pre-split memory identity to the Memory Base identity.
+/// Kind and synchronization policy are preserved, so a database or transaction
+/// that differs in either still fails its normal identity checks.
+fn relocatedMemoryManifest(manifest: &Manifest) -> Option<Manifest> {
+    if manifest.path != MEMORY_DATABASE_OLD_PATH
+        || manifest.owner != MEMORY_DATABASE_OLD_OWNER
+        || manifest.kind != StorageKind::Objects
+        || !manifest.sync
+    {
+        return None;
+    }
+    let mut relocated = manifest.clone();
+    relocated.path = MEMORY_DATABASE_NEW_PATH.to_string();
+    relocated.owner = MEMORY_DATABASE_NEW_OWNER.to_string();
+    Some(relocated)
 }
 
 /// Opens only a database carrying the same owner, path, kind and synchronization policy.
@@ -480,9 +503,8 @@ fn openDatabase(
     manifest: &Manifest,
     mut origin: String,
 ) -> Result<Database, SqliteStoreError> {
-    let store = SqliteStore::openWithHost(host.clone(), &manifest.path)?;
+    let store = SqliteStore::openWithHost(host, &manifest.path)?;
     store.execute("PRAGMA recursive_triggers = ON", Vec::new())?;
-    let mut relocated = false;
     let effectiveMerge = store.transaction(|tx| {
         let mut effectiveMerge = manifest.merge.clone();
         let tables = tx.queryRows("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'", Vec::new())?;
@@ -518,7 +540,6 @@ fn openDatabase(
                         SqliteValue::Text(manifest.path.clone()),
                     ],
                 )?;
-                relocated = true;
             }
             let storedEncoding: Option<String> = row.get(4)?;
             let storedMerge = storedEncoding.as_ref()
@@ -587,11 +608,9 @@ fn openDatabase(
         }
         Ok(effectiveMerge)
     })?;
-    if relocated {
-        // The old catalog row would keep syncing the pre-split copy as a
-        // second dataset. The relocated database is the same dataset.
-        unregisterDatabase(host, MEMORY_DATABASE_OLD_PATH)?;
-    }
+    // The old catalog row is retired by healRelocatedMemoryDatabase after it
+    // replays any transactions the original received after the copy was made.
+    // Retiring it here would strand those transactions in the old space.
     Ok(Database {
         store,
         path: manifest.path.clone(),
@@ -933,8 +952,9 @@ impl PluginStorageSession {
                 &manifest,
                 format!("{deviceId}:storage:{digest}"),
             )?);
-            registerDatabase(host, &manifest)?;
+            registerDatabase(host.clone(), &manifest)?;
             registerFile(storage.clone(), &manifest)?;
+            healRelocatedMemoryDatabase(host, storage.clone(), &database)?;
             if manifest.merge.is_some() {
                 let descriptor = manifest.merge.clone().expect("merge descriptor checked");
                 database.store.transaction(|tx| {
@@ -1385,6 +1405,54 @@ pub fn unregisterDatabase(
         vec![SqliteValue::Text(path.to_string())],
     )?;
     Ok(())
+}
+
+/// Replays the pre-split memory log into the Memory Base database, then
+/// retires the old catalog row. The old catalog row is the completion marker:
+/// while it exists, the copy in the memory_base space may be stale (the
+/// original kept receiving synchronized transactions after the copy), or may
+/// not be a copy at all (an import or a peer created the new database before
+/// the space migration ran). Replaying the whole log is idempotent because
+/// already recorded operations are recognized by origin and sequence. The
+/// original file is left in place, never deleted.
+fn healRelocatedMemoryDatabase(
+    host: Arc<dyn RuntimeSqliteHost>,
+    storage: Arc<dyn RuntimeStorageHost>,
+    database: &Database,
+) -> Result<(), SqliteStoreError> {
+    if database.path != MEMORY_DATABASE_NEW_PATH || database.owner != MEMORY_DATABASE_NEW_OWNER {
+        return Ok(());
+    }
+    let registered = catalog(host.clone())?.queryOne(
+        "SELECT path FROM plugin_databases WHERE path=?1",
+        vec![SqliteValue::Text(MEMORY_DATABASE_OLD_PATH.to_string())],
+    )?;
+    if registered.is_none() {
+        return Ok(());
+    }
+    if storage.exists(MEMORY_DATABASE_OLD_PATH)? {
+        let original = openSyncedDatabase(host.clone(), MEMORY_DATABASE_OLD_PATH)?;
+        let rows = original.store.queryRows(
+            "SELECT origin,sequence,created_at,payload FROM _operit_log ORDER BY created_at,origin,sequence",
+            Vec::new(),
+        )?;
+        let mut cached = Some((database.manifest(), Database {
+            store: database.store.clone(),
+            path: database.path.clone(),
+            owner: database.owner.clone(),
+            kind: database.kind.clone(),
+            sync: database.sync,
+            merge: database.merge.clone(),
+            origin: database.origin.clone(),
+        }));
+        for row in rows {
+            let payload: Value = serde_json::from_str(&row.get::<_, String>(3)?)
+                .map_err(|error| failure(error.to_string()))?;
+            let operation = storageOperation(&row.get::<_, String>(0)?, row.get(1)?, row.get(2)?, payload);
+            applyOperationInternal(host.clone(), storage.clone(), &operation, &BTreeMap::new(), &mut cached)?;
+        }
+    }
+    unregisterDatabase(host, MEMORY_DATABASE_OLD_PATH)
 }
 
 /// Persists an exact marker before user writes so file replication cannot capture a live database.
@@ -2523,13 +2591,23 @@ const PREFERENCE_ALIAS_COLLECTION: &str = "_preference_aliases";
 fn durablePreferenceAliases(
     tx: &mut SqliteTransaction<'_>,
 ) -> Result<BTreeMap<String, String>, SqliteStoreError> {
-    tx.queryRows(
+    let aliases: BTreeMap<String, String> = tx.queryRows(
         "SELECT remote_key,canonical_key FROM _operit_merge_map WHERE collection=?1 ORDER BY remote_key",
         vec![SqliteValue::Text(PREFERENCE_ALIAS_COLLECTION.to_string())],
     )?
     .into_iter()
     .map(|row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
-    .collect()
+    .collect::<Result<_, SqliteStoreError>>()?;
+    // Aliases recorded before the Memory Base split key the shared stores by
+    // their character_cards path. The current merge contract keys them by the
+    // memory_base path, so expose the same alias under the moved path too.
+    let mut normalized = aliases.clone();
+    for (key, canonical) in aliases {
+        if let Some(identifier) = key.strip_prefix(&format!("{MEMORY_STORES_OLD_PATH}\u{001f}")) {
+            normalized.entry(format!("{MEMORY_STORES_NEW_PATH}\u{001f}{identifier}")).or_insert(canonical);
+        }
+    }
+    Ok(normalized)
 }
 
 /// Mirrors one batch of preference identity aliases so local writers can follow them later.
@@ -2959,9 +3037,19 @@ fn reconcileDurableMappings(
 /// Identifies the explicit plugin database commit boundary without interpreting its record mutations.
 pub fn syncDatasetPath(operation: &SyncOperation) -> Result<String, SqliteStoreError> {
     if operation.domain != PLUGIN_STORAGE_SYNC_DOMAIN { return Err(failure("Not a plugin storage operation")); }
-    if operation.operation=="initialize" && operation.entityType=="initialization" { return resolveStoragePath(&operation.entityId).map_err(failure); }
-    let path = operation.payload.get("manifest").and_then(|manifest| manifest.get("path")).and_then(Value::as_str)
+    // Pre-split memory operations belong to the relocated Memory Base dataset.
+    if operation.operation=="initialize" && operation.entityType=="initialization" {
+        if operation.entityId == MEMORY_DATABASE_OLD_PATH { return Ok(MEMORY_DATABASE_NEW_PATH.to_string()); }
+        return resolveStoragePath(&operation.entityId).map_err(failure);
+    }
+    let manifest = operation.payload.get("manifest");
+    let path = manifest.and_then(|manifest| manifest.get("path")).and_then(Value::as_str)
         .ok_or_else(|| failure("Plugin transaction dataset path is missing"))?;
+    if path == MEMORY_DATABASE_OLD_PATH
+        && manifest.and_then(|manifest| manifest.get("owner")).and_then(Value::as_str) == Some(MEMORY_DATABASE_OLD_OWNER)
+    {
+        return Ok(MEMORY_DATABASE_NEW_PATH.to_string());
+    }
     resolveStoragePath(path).map_err(failure)
 }
 
@@ -2993,11 +3081,21 @@ fn applyOperationInternal(
     if operation.domain == PLUGIN_STORAGE_SYNC_DOMAIN {
         if operation.operation=="initialize" && operation.entityType=="initialization" {
             *cached = None;
-            let initialization=if crate::RuntimeFileSyncStore::RuntimeFileSyncStore::requiredBlob(operation).map_err(failure)?.is_some() {
+            let mut initialization=if crate::RuntimeFileSyncStore::RuntimeFileSyncStore::requiredBlob(operation).map_err(failure)?.is_some() {
                 crate::RuntimeFileSyncStore::RuntimeFileSyncStore::new(storage.clone(),"runtime/sync").readSqlInitialization(operation).map_err(failure)?
             } else { crate::Transaction::compaction::Initialization::decode(operation).map_err(failure)?.ok_or_else(||failure("Missing initialization"))? };
+            let mut definition = initialization.definition.clone().ok_or_else(||failure("Missing database definition for initialization"))?;
+            // A pre-split memory initialization installs into the relocated
+            // dataset. The operation identity stays as recorded, so coverage
+            // and later re-export keep recognizing the same initializer.
+            if initialization.data.owner.path == MEMORY_DATABASE_OLD_PATH {
+                let manifest = decodeManifest(definition["manifest"].clone())?;
+                if let Some(relocated) = relocatedMemoryManifest(&manifest) {
+                    initialization.data.owner.path = MEMORY_DATABASE_NEW_PATH.to_string();
+                    definition["manifest"] = serde_json::to_value(&relocated).map_err(|error| failure(error.to_string()))?;
+                }
+            }
             let path = initialization.data.owner.path.clone();
-            let definition = initialization.definition.clone().ok_or_else(||failure("Missing database definition for initialization"))?;
             provisionSnapshotDatabase(host.clone(),storage,&path,definition.clone())?;
             let manifest = decodeManifest(definition["manifest"].clone())?;
             let database = openDatabase(host.clone(),&manifest,String::new())?;
@@ -3024,9 +3122,14 @@ fn applyOperationInternal(
         return Err(failure("Remote storage must declare synchronization"));
     }
     validatePayload(&payload)?;
-    let path = resolveStoragePath(&payload.manifest.path).map_err(failure)?;
+    // Pre-split memory transactions apply to the relocated dataset, never to
+    // a resurrected character_cards dataset. The recorded payload and the
+    // origin digest keep naming the old path, so both are validated as
+    // recorded and only the destination identity is rewritten.
+    let manifest = relocatedMemoryManifest(&payload.manifest).unwrap_or_else(|| payload.manifest.clone());
+    let path = resolveStoragePath(&manifest.path).map_err(failure)?;
     if runtimeStorageOwnership(&path).map_err(failure)? != RuntimeStorageOwnership::Space
-        || storageNamespace(&path).map_err(failure)? != payload.manifest.owner
+        || storageNamespace(&path).map_err(failure)? != manifest.owner
     {
         return Err(failure("Remote storage identity does not match its shared data path"));
     }
@@ -3044,11 +3147,14 @@ fn applyOperationInternal(
             "Remote storage origin does not match its database path and epoch",
         ));
     }
-    if cached.as_ref().is_none_or(|(manifest,_)| manifest != &payload.manifest) {
-        let database = openDatabase(host.clone(), &payload.manifest, String::new())?;
-        registerDatabase(host, &payload.manifest)?;
-        registerFile(storage, &payload.manifest)?;
-        *cached = Some((payload.manifest.clone(), database));
+    // The cache key is the destination identity. Merge contract versions may
+    // differ between recorded operations for the same database.
+    if cached.as_ref().is_none_or(|(cached,_)| cached.path != manifest.path
+        || cached.owner != manifest.owner || cached.kind != manifest.kind || cached.sync != manifest.sync) {
+        let database = openDatabase(host.clone(), &manifest, String::new())?;
+        registerDatabase(host, &manifest)?;
+        registerFile(storage, &manifest)?;
+        *cached = Some((manifest.clone(), database));
     }
     let database = &cached.as_ref().expect("validated database").1;
     database.store.transaction(|tx| {

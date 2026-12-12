@@ -13,6 +13,7 @@
     <string name="data_rescue_shortcut_long">Open standalone Data Rescue</string>
     <string name="operit_core_service_name">Operit Core</string>
     <string name="operit_core_service_status">Core runtime is available in the background</string>
+    <string name="service_exit">Exit</string>
     <string name="background_task_settings">Background tasks</string>
     <string name="background_battery_usage">App battery usage · Select “Unrestricted”</string>
     <string name="background_ignore_optimization">Request to ignore battery optimization</string>
