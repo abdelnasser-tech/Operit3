@@ -2302,6 +2302,156 @@ abstract class AppLocalizations {
   /// **'Content blocking'**
   String get browserContentBlocking;
 
+  /// No description provided for @browserSharePage.
+  ///
+  /// In en, this message translates to:
+  /// **'Share page'**
+  String get browserSharePage;
+
+  /// No description provided for @browserCopyLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy link'**
+  String get browserCopyLink;
+
+  /// No description provided for @browserLinkCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Link copied'**
+  String get browserLinkCopied;
+
+  /// No description provided for @browserCloseTab.
+  ///
+  /// In en, this message translates to:
+  /// **'Close tab'**
+  String get browserCloseTab;
+
+  /// No description provided for @browserCloseAllTabs.
+  ///
+  /// In en, this message translates to:
+  /// **'Close all tabs'**
+  String get browserCloseAllTabs;
+
+  /// No description provided for @browserCloseAllTabsConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Close every open tab?'**
+  String get browserCloseAllTabsConfirm;
+
+  /// No description provided for @browserClearCache.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear cache'**
+  String get browserClearCache;
+
+  /// No description provided for @browserCacheCleared.
+  ///
+  /// In en, this message translates to:
+  /// **'Cache cleared'**
+  String get browserCacheCleared;
+
+  /// No description provided for @browserClearBrowsingData.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear browsing data'**
+  String get browserClearBrowsingData;
+
+  /// No description provided for @browserOpenLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Open link'**
+  String get browserOpenLink;
+
+  /// No description provided for @browserOpenInNewTab.
+  ///
+  /// In en, this message translates to:
+  /// **'Open in new tab'**
+  String get browserOpenInNewTab;
+
+  /// No description provided for @browserOpenInPrivateTab.
+  ///
+  /// In en, this message translates to:
+  /// **'Open in private tab'**
+  String get browserOpenInPrivateTab;
+
+  /// No description provided for @browserDownloadLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Download link'**
+  String get browserDownloadLink;
+
+  /// No description provided for @browserOpenImage.
+  ///
+  /// In en, this message translates to:
+  /// **'Open image'**
+  String get browserOpenImage;
+
+  /// No description provided for @browserDownloadImage.
+  ///
+  /// In en, this message translates to:
+  /// **'Download image'**
+  String get browserDownloadImage;
+
+  /// No description provided for @browserCopyImageAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy image address'**
+  String get browserCopyImageAddress;
+
+  /// No description provided for @browserShareLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Share link'**
+  String get browserShareLink;
+
+  /// No description provided for @browserSearchOrTypeUrl.
+  ///
+  /// In en, this message translates to:
+  /// **'Search or type a URL'**
+  String get browserSearchOrTypeUrl;
+
+  /// No description provided for @browserRecentPages.
+  ///
+  /// In en, this message translates to:
+  /// **'Recent pages'**
+  String get browserRecentPages;
+
+  /// No description provided for @browserPrivateTabDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Pages in this tab are not saved to history or bookmarks, and its site data is cleared when the tab closes.'**
+  String get browserPrivateTabDescription;
+
+  /// No description provided for @browserAddressBar.
+  ///
+  /// In en, this message translates to:
+  /// **'Address bar'**
+  String get browserAddressBar;
+
+  /// No description provided for @browserGo.
+  ///
+  /// In en, this message translates to:
+  /// **'Go'**
+  String get browserGo;
+
+  /// No description provided for @browserClearAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear address'**
+  String get browserClearAddress;
+
+  /// No description provided for @browserSecureConnection.
+  ///
+  /// In en, this message translates to:
+  /// **'Secure connection'**
+  String get browserSecureConnection;
+
+  /// No description provided for @browserNotSecure.
+  ///
+  /// In en, this message translates to:
+  /// **'Not secure'**
+  String get browserNotSecure;
+
   /// No description provided for @open.
   ///
   /// In en, this message translates to:

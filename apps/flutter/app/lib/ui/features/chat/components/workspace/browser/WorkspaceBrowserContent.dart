@@ -3,17 +3,23 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../../../../../core/host/AppToastController.dart';
 import '../../../../../../l10n/generated/app_localizations.dart';
 import '../../../../../common/layout/ApplicationZoom.dart';
 import '../../../../../common/layout/OverlayGeometry.dart';
-import '../../../../../theme/OperitGlassSurface.dart';
+import '../../../../../../core/host/browser/RuntimeBrowserOwner.dart';
 import 'WorkspaceBrowserViewStore.dart';
 import 'bookmarks/WorkspaceBrowserBookmarkSheet.dart';
+import 'chrome/WorkspaceBrowserBottomToolbar.dart';
 import 'chrome/WorkspaceBrowserMenuSheet.dart';
+import 'chrome/WorkspaceBrowserStartPage.dart';
 import 'chrome/WorkspaceBrowserSiteDataSheet.dart';
 import 'chrome/WorkspaceBrowserUrlBar.dart';
 import 'downloads/WorkspaceBrowserDownloadSheet.dart';
@@ -21,6 +27,7 @@ import 'downloads/WorkspaceBrowserDownloadStore.dart';
 import 'history/WorkspaceBrowserHistorySheet.dart';
 import 'permissions/WorkspaceBrowserPermissionSheet.dart';
 import 'surface/WorkspaceBrowserSurface.dart';
+import 'tabs/WorkspaceBrowserTabSheet.dart';
 import 'userscripts/WorkspaceBrowserContentBlocker.dart';
 import 'userscripts/WorkspaceUserscriptSheet.dart';
 import '../WorkspaceArtifactOwner.dart';
@@ -39,6 +46,7 @@ class WorkspaceBrowserContent extends StatefulWidget {
     this.skipInitialTab = false,
     this.onFindInPage,
     this.onSendPageToChat,
+    this.onMinimize,
     required this.onReadWorkspaceTextFile,
     required this.onReadWorkspaceFileBytes,
     required this.onWriteWorkspaceFileBytes,
@@ -58,6 +66,7 @@ class WorkspaceBrowserContent extends StatefulWidget {
   final bool skipInitialTab;
   final VoidCallback? onFindInPage;
   final VoidCallback? onSendPageToChat;
+  final VoidCallback? onMinimize;
   final Future<String> Function(String path) onReadWorkspaceTextFile;
   final Future<Uint8List> Function(String path) onReadWorkspaceFileBytes;
   final Future<void> Function(String path, Uint8List bytes)
@@ -87,6 +96,7 @@ class _WorkspaceBrowserContentState extends State<WorkspaceBrowserContent> {
   OverlayEntry? _zoomPopupEntry;
   OverlayEntry? _panelPopupEntry;
   bool _initialized = false;
+  int _handledContextMenuSequence = 0;
 
   WorkspaceBrowserTabState? get _activeTab {
     final explicitId = widget.sessionId;
@@ -210,6 +220,28 @@ class _WorkspaceBrowserContentState extends State<WorkspaceBrowserContent> {
                           _syncActiveSession();
                           _sessionStore.toggleBookmark();
                         },
+                        onRefreshOrStop: () {
+                          _syncActiveSession();
+                          _sessionStore.refreshOrStop();
+                        },
+                        onHome: () {
+                          _syncActiveSession();
+                          _sessionStore.goHome();
+                        },
+                        onCopyUrl: () => _copyLink(tab.url),
+                        suggestions: _addressSuggestions(),
+                        onSuggestionSelected: (url) {
+                          _syncActiveSession();
+                          _sessionStore.navigateCurrent(url);
+                        },
+                      ),
+                      if (_sessionStore.stores.downloads.items.isNotEmpty)
+                        _buildDownloadStatus(),
+                      Expanded(child: _buildPageArea(tab)),
+                      WorkspaceBrowserBottomToolbar(
+                        canGoBack: tab.canGoBack,
+                        canGoForward: tab.canGoForward,
+                        tabCount: _sessionStore.tabs.length,
                         onBack: () {
                           _syncActiveSession();
                           _sessionStore.goBack();
@@ -218,17 +250,13 @@ class _WorkspaceBrowserContentState extends State<WorkspaceBrowserContent> {
                           _syncActiveSession();
                           _sessionStore.goForward();
                         },
-                        onRefreshOrStop: () {
-                          _syncActiveSession();
-                          _sessionStore.refreshOrStop();
-                        },
-                        onOpenMenu: _toggleMenuPopup,
+                        onBackLongPress: _openHistorySheet,
+                        onForwardLongPress: _openHistorySheet,
                         onNewTab: () => widget.onOpenBrowserTab(),
+                        onOpenTabs: _openTabSheet,
+                        onOpenMenu: _toggleMenuPopup,
                         menuButtonKey: _menuButtonKey,
                       ),
-                      if (_sessionStore.stores.downloads.items.isNotEmpty)
-                        _buildDownloadStatus(),
-                      Expanded(child: _buildBrowserSurface(tab)),
                     ],
                   ),
                 ),
@@ -290,6 +318,340 @@ class _WorkspaceBrowserContentState extends State<WorkspaceBrowserContent> {
     );
   }
 
+  /// Builds the page area: the WebView, with the themed start page over
+  /// a blank tab and the error page over a failed main frame load. The
+  /// owner tab is also observed here so a page long-press link menu can
+  /// open from the local chrome.
+  Widget _buildPageArea(WorkspaceBrowserTabState tab) {
+    final ownerTab = _localOwnerTab(tab);
+    final page = Stack(
+      fit: StackFit.expand,
+      children: <Widget>[
+        _buildBrowserSurface(tab),
+        if (tab.isBlankPage && !tab.isLoading)
+          WorkspaceBrowserStartPage(
+            tab: tab,
+            bookmarks: _sessionStore.stores.bookmarks.items,
+            history: _sessionStore.stores.history.items,
+            onOpen: (url) {
+              _syncActiveSession();
+              _sessionStore.navigateCurrent(url);
+            },
+          )
+        else if (tab.errorText != null &&
+            tab.errorText!.trim().isNotEmpty &&
+            !tab.isLoading)
+          WorkspaceBrowserErrorPage(
+            tab: tab,
+            onRetry: () {
+              _syncActiveSession();
+              _sessionStore.refreshOrStop();
+            },
+            onOpenExternal: _openCurrentExternally,
+            onCopyLink: () => _copyLink(tab.url),
+            onHome: () {
+              _syncActiveSession();
+              _sessionStore.goHome();
+            },
+          ),
+      ],
+    );
+    if (ownerTab == null) {
+      return page;
+    }
+    return AnimatedBuilder(
+      animation: ownerTab,
+      builder: (context, child) {
+        _maybeShowContextMenu(ownerTab);
+        return page;
+      },
+    );
+  }
+
+  /// The owner tab for this view when the browser runs on this device.
+  /// Remote owner tabs are not reachable from the viewer chrome, so the
+  /// long-press link menu is a local-owner feature.
+  WorkspaceBrowserTabState? _localOwnerTab(WorkspaceBrowserTabState tab) {
+    if (widget.owner != null && !widget.owner!.isLocal) {
+      return null;
+    }
+    if (kIsWeb) {
+      return null;
+    }
+    return RuntimeBrowserOwner.instance.tabForSession(tab.id);
+  }
+
+  void _maybeShowContextMenu(WorkspaceBrowserTabState ownerTab) {
+    final request = ownerTab.contextMenuRequest;
+    if (request == null || request.sequence == _handledContextMenuSequence) {
+      return;
+    }
+    _handledContextMenuSequence = request.sequence;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      ownerTab.clearContextMenuRequest(request.sequence);
+      _showLinkMenu(request);
+    });
+  }
+
+  /// Address suggestions from bookmarks first, then history, deduplicated
+  /// by URL. Private tabs get none, so private browsing cannot leak what
+  /// was visited in normal tabs into the address bar or the reverse.
+  List<WorkspaceBrowserAddressSuggestion> _addressSuggestions() {
+    final tab = _activeTab;
+    if (tab == null || tab.isPrivate) {
+      return const <WorkspaceBrowserAddressSuggestion>[];
+    }
+    final seen = <String>{};
+    final suggestions = <WorkspaceBrowserAddressSuggestion>[];
+    for (final bookmark in _sessionStore.stores.bookmarks.items) {
+      if (seen.add(bookmark.url)) {
+        suggestions.add(
+          WorkspaceBrowserAddressSuggestion(
+            title: bookmark.title,
+            url: bookmark.url,
+            isBookmark: true,
+          ),
+        );
+      }
+    }
+    for (final item in _sessionStore.stores.history.items) {
+      if (item.url.trim() == 'about:blank') {
+        continue;
+      }
+      if (seen.add(item.url)) {
+        suggestions.add(
+          WorkspaceBrowserAddressSuggestion(
+            title: item.title,
+            url: item.url,
+            isBookmark: false,
+          ),
+        );
+      }
+    }
+    return suggestions;
+  }
+
+  void _copyLink(String url) {
+    if (url.trim().isEmpty) {
+      return;
+    }
+    unawaited(Clipboard.setData(ClipboardData(text: url)));
+    if (mounted) {
+      AppToastController.instance.show(
+        AppLocalizations.of(context)!.browserLinkCopied,
+      );
+    }
+  }
+
+  Future<void> _shareCurrentPage() async {
+    final tab = _sessionStore.currentTab;
+    if (tab == null || tab.isBlankPage) {
+      return;
+    }
+    try {
+      await SharePlus.instance.share(
+        ShareParams(text: tab.url, subject: tab.title),
+      );
+    } catch (_) {
+      if (mounted) {
+        AppToastController.instance.show(
+          AppLocalizations.of(context)!.browserExternalNavigationFailed,
+        );
+      }
+    }
+  }
+
+  Future<void> _shareLink(String url, String subject) async {
+    try {
+      await SharePlus.instance.share(ShareParams(text: url, subject: subject));
+    } catch (_) {
+      if (mounted) {
+        AppToastController.instance.show(
+          AppLocalizations.of(context)!.browserExternalNavigationFailed,
+        );
+      }
+    }
+  }
+
+  void _openTabSheet() {
+    _dismissMenuPopup();
+    _showPanelPopup(
+      AnimatedBuilder(
+        animation: _sessionStore,
+        builder: (context, child) => WorkspaceBrowserTabSheet(
+          tabs: _sessionStore.tabs,
+          selectedIndex: _sessionStore.selectedIndex,
+          onSelect: (tab) {
+            _dismissPanelPopup();
+            _sessionStore.selectSession(tab.id);
+          },
+          onClose: (tab) {
+            _sessionStore.closeSession(tab.id);
+            if (_sessionStore.tabs.isEmpty) {
+              _dismissPanelPopup();
+            }
+          },
+          onNewTab: () {
+            _dismissPanelPopup();
+            widget.onOpenBrowserTab();
+          },
+          onNewPrivateTab: () {
+            _dismissPanelPopup();
+            unawaited(_sessionStore.openPrivateTab());
+          },
+        ),
+      ),
+      preferredWidth: 380,
+      preferredMaxHeight: 520,
+    );
+  }
+
+  Future<void> _confirmCloseAllTabs() async {
+    final l10n = AppLocalizations.of(context)!;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        content: Text(l10n.browserCloseAllTabsConfirm),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(l10n.browserCloseAllTabs),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) {
+      _sessionStore.closeAllTabs();
+    }
+  }
+
+  /// Downloads a link or image through the page itself, so the normal
+  /// download listener, cookies, and download sheet handle it.
+  void _downloadUrl(String url) {
+    final script =
+        '(function(){var a=document.createElement("a");'
+        'a.href=${jsonEncode(url)};a.download="";'
+        'document.body.appendChild(a);a.click();a.remove();})();';
+    unawaited(_sessionStore.evaluateValue(script).catchError((_) => null));
+  }
+
+  void _showLinkMenu(WorkspaceBrowserContextMenuRequest request) {
+    final l10n = AppLocalizations.of(context)!;
+    final linkUrl = request.linkUrl;
+    final imageUrl = request.imageUrl;
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        final theme = Theme.of(sheetContext);
+        Widget tile(IconData icon, String title, VoidCallback action) {
+          return ListTile(
+            leading: Icon(icon),
+            title: Text(title),
+            onTap: () {
+              Navigator.of(sheetContext).pop();
+              action();
+            },
+          );
+        }
+
+        return SafeArea(
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      if (request.text.isNotEmpty)
+                        Text(
+                          request.text,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      Text(
+                        linkUrl.isNotEmpty ? linkUrl : imageUrl,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (request.hasLink) ...<Widget>[
+                  tile(Icons.open_in_browser, l10n.browserOpenLink, () {
+                    _syncActiveSession();
+                    _sessionStore.navigateCurrent(linkUrl);
+                  }),
+                  tile(Icons.add, l10n.browserOpenInNewTab, () {
+                    widget.onOpenBrowserTab(url: linkUrl);
+                  }),
+                  tile(
+                    Icons.visibility_off_outlined,
+                    l10n.browserOpenInPrivateTab,
+                    () {
+                      unawaited(_sessionStore.openPrivateTab(url: linkUrl));
+                    },
+                  ),
+                  tile(Icons.link, l10n.browserCopyLink, () {
+                    _copyLink(linkUrl);
+                  }),
+                  tile(Icons.share_outlined, l10n.browserShareLink, () {
+                    unawaited(_shareLink(linkUrl, request.text));
+                  }),
+                  tile(Icons.download_outlined, l10n.browserDownloadLink, () {
+                    _downloadUrl(linkUrl);
+                  }),
+                  tile(Icons.open_in_new, l10n.openExternalApplication, () {
+                    unawaited(_openUrlExternally(linkUrl));
+                  }),
+                ],
+                if (request.hasImage) ...<Widget>[
+                  tile(Icons.image_outlined, l10n.browserOpenImage, () {
+                    widget.onOpenBrowserTab(url: imageUrl);
+                  }),
+                  tile(Icons.download_outlined, l10n.browserDownloadImage, () {
+                    _downloadUrl(imageUrl);
+                  }),
+                  tile(Icons.link, l10n.browserCopyImageAddress, () {
+                    _copyLink(imageUrl);
+                  }),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _openUrlExternally(String url) async {
+    try {
+      await _sessionStore.openUrlInExternalApplication(url);
+    } catch (_) {
+      if (mounted) {
+        AppToastController.instance.show(
+          AppLocalizations.of(context)!.browserExternalNavigationFailed,
+        );
+      }
+    }
+  }
+
   void _attachBrowserUi() {
     _sessionStore.attachUi(
       delegate: WorkspaceBrowserViewDelegate(
@@ -327,14 +689,16 @@ class _WorkspaceBrowserContentState extends State<WorkspaceBrowserContent> {
     final horizontalPadding = 12.0 + mediaQuery.padding.left;
     final rightPadding = 12.0 + mediaQuery.padding.right;
     final availableWidth = screenSize.width - horizontalPadding - rightPadding;
-    final popupWidth = availableWidth < 220.0 ? availableWidth : 220.0;
+    final popupWidth = availableWidth < 264.0 ? availableWidth : 264.0;
     final maxLeft = screenSize.width - rightPadding - popupWidth;
     final left = (targetRect.right - popupWidth)
         .clamp(horizontalPadding, maxLeft)
         .toDouble();
-    final top = targetRect.bottom + 8;
-    final maxHeight = (screenSize.height - top - mediaQuery.padding.bottom - 12)
-        .clamp(96.0, 360.0)
+    // The menu button sits in the bottom toolbar, so the menu opens
+    // upward from it and can use most of the screen height.
+    final bottom = screenSize.height - targetRect.top + 8;
+    final maxHeight = (targetRect.top - mediaQuery.padding.top - 20)
+        .clamp(160.0, 560.0)
         .toDouble();
 
     _menuPopupEntry = OverlayEntry(
@@ -350,7 +714,7 @@ class _WorkspaceBrowserContentState extends State<WorkspaceBrowserContent> {
             ),
             Positioned(
               left: left,
-              top: top,
+              bottom: bottom,
               width: popupWidth,
               child: AnimatedBuilder(
                 animation: Listenable.merge(<Listenable>[
@@ -364,25 +728,17 @@ class _WorkspaceBrowserContentState extends State<WorkspaceBrowserContent> {
                   }
                   return AnimatedBuilder(
                     animation: tab,
-                    builder: (context, child) => OperitGlassSurface(
+                    builder: (context, child) => Material(
                       color: Theme.of(context).colorScheme.surfaceContainer,
-                      layer: OperitGlassSurfaceLayer.card,
-                      transparentAlpha: 1,
-                      enableBackdropFilter: false,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: Theme.of(
-                          context,
-                        ).colorScheme.outlineVariant.withValues(alpha: 0.2),
-                      ),
-                      shadows: const <BoxShadow>[
-                        BoxShadow(
-                          color: Color(0x22000000),
-                          blurRadius: 18,
-                          offset: Offset(0, 8),
+                      elevation: 12,
+                      borderRadius: BorderRadius.circular(16),
+                      clipBehavior: Clip.antiAlias,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        side: BorderSide(
+                          color: Theme.of(context).colorScheme.outlineVariant,
                         ),
-                      ],
-                      material: true,
+                      ),
                       child: ConstrainedBox(
                         constraints: BoxConstraints(maxHeight: maxHeight),
                         child: WorkspaceBrowserMenuSheet(
@@ -399,14 +755,48 @@ class _WorkspaceBrowserContentState extends State<WorkspaceBrowserContent> {
                                   _dismissMenuPopup();
                                   widget.onSendPageToChat!();
                                 },
+                          onNewTab: () {
+                            _dismissMenuPopup();
+                            widget.onOpenBrowserTab();
+                          },
                           onNewPrivateTab: () {
                             _dismissMenuPopup();
                             unawaited(_sessionStore.openPrivateTab());
                           },
-                          contentBlockingEnabled:
-                              isContentBlockerEnabled(
-                                _sessionStore.stores.userscripts,
-                              ),
+                          onHome: () {
+                            _dismissMenuPopup();
+                            _syncActiveSession();
+                            _sessionStore.goHome();
+                          },
+                          onShare: tab.isBlankPage
+                              ? null
+                              : () {
+                                  _dismissMenuPopup();
+                                  unawaited(_shareCurrentPage());
+                                },
+                          onCopyLink: tab.isBlankPage
+                              ? null
+                              : () {
+                                  _dismissMenuPopup();
+                                  _copyLink(tab.url);
+                                },
+                          onMinimize: widget.onMinimize == null
+                              ? null
+                              : () {
+                                  _dismissMenuPopup();
+                                  widget.onMinimize!();
+                                },
+                          onCloseCurrentTab: () {
+                            _dismissMenuPopup();
+                            _sessionStore.closeSession(tab.id);
+                          },
+                          onCloseAllTabs: () {
+                            _dismissMenuPopup();
+                            unawaited(_confirmCloseAllTabs());
+                          },
+                          contentBlockingEnabled: isContentBlockerEnabled(
+                            _sessionStore.stores.userscripts,
+                          ),
                           onContentBlockingChanged: (enabled) {
                             _dismissMenuPopup();
                             setContentBlockerEnabled(
@@ -627,16 +1017,18 @@ class _WorkspaceBrowserContentState extends State<WorkspaceBrowserContent> {
     if (renderBox == null || !renderBox.attached || !renderBox.hasSize) {
       throw StateError('Browser panel anchor is not laid out.');
     }
-    final targetBottom = overlayTargetRectOf(context, renderBox).bottom;
-    final top = math.max(12.0 + mediaQuery.padding.top, targetBottom + 24);
+    final targetRect = overlayTargetRectOf(context, renderBox);
+    // Panels open upward from the bottom toolbar, like the menu.
+    final bottom = screenSize.height - targetRect.top + 8;
     final availableWidth = screenSize.width - horizontalPadding - rightPadding;
     final popupWidth = availableWidth < preferredWidth
         ? availableWidth
         : preferredWidth;
     final left = screenSize.width - rightPadding - popupWidth;
-    final maxHeight = (screenSize.height - top - mediaQuery.padding.bottom - 16)
-        .clamp(0.0, preferredMaxHeight)
-        .toDouble();
+    final maxHeight = math.min(
+      preferredMaxHeight,
+      math.max(160.0, targetRect.top - mediaQuery.padding.top - 20),
+    );
     _panelPopupEntry = OverlayEntry(
       builder: (context) {
         return Stack(
@@ -650,30 +1042,22 @@ class _WorkspaceBrowserContentState extends State<WorkspaceBrowserContent> {
             ),
             Positioned(
               left: left,
-              top: top,
+              bottom: bottom,
               width: popupWidth,
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () {},
-                child: OperitGlassSurface(
-                  color: Theme.of(
-                    context,
-                  ).colorScheme.surfaceContainer.withValues(alpha: 0.62),
-                  layer: OperitGlassSurfaceLayer.card,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: Theme.of(
-                      context,
-                    ).colorScheme.outlineVariant.withValues(alpha: 0.2),
-                  ),
-                  shadows: const <BoxShadow>[
-                    BoxShadow(
-                      color: Color(0x22000000),
-                      blurRadius: 18,
-                      offset: Offset(0, 8),
+                child: Material(
+                  color: Theme.of(context).colorScheme.surfaceContainer,
+                  elevation: 12,
+                  borderRadius: BorderRadius.circular(16),
+                  clipBehavior: Clip.antiAlias,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: BorderSide(
+                      color: Theme.of(context).colorScheme.outlineVariant,
                     ),
-                  ],
-                  material: true,
+                  ),
                   child: ConstrainedBox(
                     constraints: BoxConstraints(maxHeight: maxHeight),
                     child: child,
@@ -698,6 +1082,14 @@ class _WorkspaceBrowserContentState extends State<WorkspaceBrowserContent> {
       WorkspaceBrowserSiteDataSheet(
         evaluate: _sessionStore.evaluateValue,
         clearCookies: _sessionStore.clearCookies,
+        clearCache: () async {
+          await _sessionStore.clearCache();
+          if (mounted) {
+            AppToastController.instance.show(
+              AppLocalizations.of(context)!.browserCacheCleared,
+            );
+          }
+        },
       ),
     );
   }

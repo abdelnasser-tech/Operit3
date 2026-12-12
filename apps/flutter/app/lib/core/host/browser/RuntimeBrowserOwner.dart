@@ -765,6 +765,7 @@ class RuntimeBrowserOwner extends ChangeNotifier {
       stop: stopCurrentLoad,
       setZoomFactor: (zoomFactor) => setZoomFactor(tab.id, zoomFactor),
       supportsPageJavaScript: () => _supportsPageJavaScript(tab),
+      clearCache: () => tab.controller.clearCache(),
     );
     return tab;
   }
@@ -833,6 +834,12 @@ class RuntimeBrowserOwner extends ChangeNotifier {
           'OperitBrowserPopup',
           onMessageReceived: (message) {
             unawaited(_handlePopupMessage(tab.id, message.message));
+          },
+        )
+        ..addJavaScriptChannel(
+          'OperitBrowserContextMenu',
+          onMessageReceived: (message) {
+            _handleContextMenuMessage(tab, message.message);
           },
         )
         ..addJavaScriptChannel(
@@ -1002,6 +1009,8 @@ class RuntimeBrowserOwner extends ChangeNotifier {
           // shared private-session set because it cannot travel through
           // the Core session command without a Rust schema change.
           if (!isWorkspaceHtmlPreviewUrl(tab.url) &&
+              logicalUrl.trim() != _homeUrl &&
+              logicalUrl.trim().isNotEmpty &&
               !WorkspaceBrowserPrivateSessions.isPrivate(tab.id)) {
             stores.history.add(url: logicalUrl, title: tab.title);
           }
@@ -1027,6 +1036,12 @@ class RuntimeBrowserOwner extends ChangeNotifier {
             'web resource error tab=${tab.id} url=${error.url} description=${error.description}',
             tag: _logTag,
           );
+          // Subresource failures are normal page noise. Only a main
+          // frame failure becomes the error page, otherwise a page with
+          // one broken image would be replaced by an error screen.
+          if (error.isForMainFrame == false) {
+            return;
+          }
           tab.update(errorText: error.description, isLoading: false);
           _syncSessionRegistry(
             eventType: 'error',
@@ -1042,6 +1057,18 @@ class RuntimeBrowserOwner extends ChangeNotifier {
             'http error tab=${tab.id} status=${error.response?.statusCode} url=${error.request?.uri}',
             tag: _logTag,
           );
+          // The server still rendered a page for an HTTP error status,
+          // and subresource HTTP errors are page noise, so neither
+          // replaces the page with the error screen.
+          final requestUrl = error.request?.uri.toString();
+          if (requestUrl != null &&
+              requestUrl.isNotEmpty &&
+              _logicalUrl(requestUrl) != tab.url) {
+            return;
+          }
+          if ((error.response?.statusCode ?? 0) < 500) {
+            return;
+          }
           tab.update(
             errorText: 'HTTP ${error.response?.statusCode ?? ''}',
             isLoading: false,
@@ -1150,6 +1177,58 @@ class RuntimeBrowserOwner extends ChangeNotifier {
     }
     originalClose.call(window);
   };
+  function reportContextMenu(target) {
+    if (!target || !window.OperitBrowserContextMenu) return false;
+    const anchor = target.closest ? target.closest('a[href]') : null;
+    const image = target.closest ? target.closest('img[src]') : null;
+    const linkUrl = anchor ? String(anchor.href || '') : '';
+    const imageUrl = image ? String(image.currentSrc || image.src || '') : '';
+    if (!linkUrl && !imageUrl) return false;
+    window.OperitBrowserContextMenu.postMessage(JSON.stringify({
+      linkUrl: linkUrl,
+      imageUrl: imageUrl,
+      text: anchor ? String(anchor.innerText || anchor.textContent || '').trim().slice(0, 200) : ''
+    }));
+    return true;
+  }
+  document.addEventListener('contextmenu', function(event) {
+    if (reportContextMenu(event.target)) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, true);
+  let longPressTimer = null;
+  let longPressStart = null;
+  document.addEventListener('touchstart', function(event) {
+    if (!event.touches || event.touches.length !== 1) return;
+    const touch = event.touches[0];
+    longPressStart = { x: touch.clientX, y: touch.clientY };
+    const target = event.target;
+    longPressTimer = setTimeout(function() {
+      longPressTimer = null;
+      reportContextMenu(target);
+    }, 550);
+  }, { passive: true, capture: true });
+  function cancelLongPress() {
+    if (longPressTimer) {
+      clearTimeout(longPressTimer);
+      longPressTimer = null;
+    }
+    longPressStart = null;
+  }
+  document.addEventListener('touchmove', function(event) {
+    if (!longPressStart || !event.touches || event.touches.length !== 1) {
+      cancelLongPress();
+      return;
+    }
+    const touch = event.touches[0];
+    if (Math.abs(touch.clientX - longPressStart.x) > 12 ||
+        Math.abs(touch.clientY - longPressStart.y) > 12) {
+      cancelLongPress();
+    }
+  }, { passive: true, capture: true });
+  document.addEventListener('touchend', cancelLongPress, { passive: true, capture: true });
+  document.addEventListener('touchcancel', cancelLongPress, { passive: true, capture: true });
   function reportNetwork(entry) {
     if (window.OperitBrowserNetwork && window.OperitBrowserNetwork.postMessage) {
       window.OperitBrowserNetwork.postMessage(JSON.stringify(entry));
@@ -1207,6 +1286,31 @@ class RuntimeBrowserOwner extends ChangeNotifier {
   };
 })();
 ''');
+  }
+
+  /// Records a long-press or right-click link or image request from the
+  /// page so the browser chrome can show its menu. The request lives on
+  /// the owner tab; the local chrome observes that tab directly.
+  void _handleContextMenuMessage(
+    WorkspaceBrowserTabState tab,
+    String rawMessage,
+  ) {
+    if (tab.isDisposed) {
+      return;
+    }
+    try {
+      final message = jsonDecode(rawMessage) as Map<String, Object?>;
+      tab.requestContextMenu(
+        linkUrl: (message['linkUrl'] as String? ?? '').trim(),
+        imageUrl: (message['imageUrl'] as String? ?? '').trim(),
+        text: (message['text'] as String? ?? '').trim(),
+      );
+    } catch (error) {
+      ClientLogger.w(
+        'context menu message failed tab=${tab.id} error=$error',
+        tag: _logTag,
+      );
+    }
   }
 
   /// Handles a popup command emitted by one real owner WebView session.

@@ -470,7 +470,7 @@ class _UserscriptMenuCommandSection extends StatelessWidget {
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 6),
                       child: Text(
-                        'Failed to load script menu:${snapshot.error}',
+                        'Failed to load script menu: ${snapshot.error}',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.error,
                         ),

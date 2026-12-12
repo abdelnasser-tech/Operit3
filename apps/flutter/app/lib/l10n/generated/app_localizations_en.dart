@@ -1237,6 +1237,82 @@ class AppLocalizationsEn extends AppLocalizations {
   String get browserContentBlocking => 'Content blocking';
 
   @override
+  String get browserSharePage => 'Share page';
+
+  @override
+  String get browserCopyLink => 'Copy link';
+
+  @override
+  String get browserLinkCopied => 'Link copied';
+
+  @override
+  String get browserCloseTab => 'Close tab';
+
+  @override
+  String get browserCloseAllTabs => 'Close all tabs';
+
+  @override
+  String get browserCloseAllTabsConfirm => 'Close every open tab?';
+
+  @override
+  String get browserClearCache => 'Clear cache';
+
+  @override
+  String get browserCacheCleared => 'Cache cleared';
+
+  @override
+  String get browserClearBrowsingData => 'Clear browsing data';
+
+  @override
+  String get browserOpenLink => 'Open link';
+
+  @override
+  String get browserOpenInNewTab => 'Open in new tab';
+
+  @override
+  String get browserOpenInPrivateTab => 'Open in private tab';
+
+  @override
+  String get browserDownloadLink => 'Download link';
+
+  @override
+  String get browserOpenImage => 'Open image';
+
+  @override
+  String get browserDownloadImage => 'Download image';
+
+  @override
+  String get browserCopyImageAddress => 'Copy image address';
+
+  @override
+  String get browserShareLink => 'Share link';
+
+  @override
+  String get browserSearchOrTypeUrl => 'Search or type a URL';
+
+  @override
+  String get browserRecentPages => 'Recent pages';
+
+  @override
+  String get browserPrivateTabDescription =>
+      'Pages in this tab are not saved to history or bookmarks, and its site data is cleared when the tab closes.';
+
+  @override
+  String get browserAddressBar => 'Address bar';
+
+  @override
+  String get browserGo => 'Go';
+
+  @override
+  String get browserClearAddress => 'Clear address';
+
+  @override
+  String get browserSecureConnection => 'Secure connection';
+
+  @override
+  String get browserNotSecure => 'Not secure';
+
+  @override
   String get open => 'Open';
 
   @override

@@ -112,6 +112,7 @@ class _WorkspaceBrowserSessionControls {
     required this.stop,
     required this.setZoomFactor,
     required this.supportsPageJavaScript,
+    this.clearCache,
   });
 
   final void Function(String sessionId) selectTab;
@@ -123,6 +124,7 @@ class _WorkspaceBrowserSessionControls {
   final Future<void> Function() stop;
   final Future<void> Function(double zoomFactor) setZoomFactor;
   final bool Function() supportsPageJavaScript;
+  final Future<void> Function()? clearCache;
 }
 
 class _RuntimeBrowserInteractionQueue {
@@ -452,6 +454,7 @@ class RuntimeBrowserSessionRegistry extends ChangeNotifier {
     required Future<void> Function() stop,
     required Future<void> Function(double zoomFactor) setZoomFactor,
     required bool Function() supportsPageJavaScript,
+    Future<void> Function()? clearCache,
   }) {
     _controllers[sessionId] = controller;
     _sessionControls[sessionId] = _WorkspaceBrowserSessionControls(
@@ -464,6 +467,7 @@ class RuntimeBrowserSessionRegistry extends ChangeNotifier {
       stop: stop,
       setZoomFactor: setZoomFactor,
       supportsPageJavaScript: supportsPageJavaScript,
+      clearCache: clearCache,
     );
     _sessions[sessionId] = WorkspaceBrowserSessionInfo(
       sessionId: sessionId,
@@ -616,6 +620,18 @@ class RuntimeBrowserSessionRegistry extends ChangeNotifier {
         return await _interactRuntimeSession(command);
       case 'clearCookies':
         return await _clearRuntimeCookies(command);
+      case 'clearCache':
+        _selectSessionForCommand(command);
+        final clearCache = _controlsForCommand(command).clearCache;
+        if (clearCache == null) {
+          throw StateError('Browser cache clearing is not registered');
+        }
+        await clearCache();
+        return _commandResult(
+          success: true,
+          command: command,
+          session: _requireSession(command),
+        );
       case 'openExternal':
         final session = _requireSession(command);
         final handler = _externalNavigation;

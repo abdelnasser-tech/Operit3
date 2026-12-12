@@ -12,10 +12,12 @@ class WorkspaceBrowserSiteDataSheet extends StatefulWidget {
     super.key,
     required this.evaluate,
     required this.clearCookies,
+    this.clearCache,
   });
 
   final Future<Object?> Function(String script) evaluate;
   final Future<void> Function() clearCookies;
+  final Future<void> Function()? clearCache;
 
   @override
   State<WorkspaceBrowserSiteDataSheet> createState() =>
@@ -79,6 +81,26 @@ class _WorkspaceBrowserSiteDataSheetState
               entries: data.sessionStorage,
               onClear: _clearSessionStorage,
             ),
+            if (widget.clearCache != null)
+              WorkspaceBrowserPopupRow(
+                icon: Icons.cached_outlined,
+                title: l10n.browserClearCache,
+                subtitle: l10n.browserClearCache,
+                trailing: IconButton(
+                  tooltip: l10n.browserClearCache,
+                  onPressed: _clearCache,
+                  icon: const Icon(Icons.delete_outline, size: 18),
+                  visualDensity: VisualDensity.compact,
+                  style: const ButtonStyle(
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  constraints: const BoxConstraints.tightFor(
+                    width: 32,
+                    height: 32,
+                  ),
+                  padding: EdgeInsets.zero,
+                ),
+              ),
             WorkspaceBrowserPopupRow(
               icon: Icons.cookie_outlined,
               title: 'Cookie',
@@ -151,6 +173,11 @@ JSON.stringify({
 
   Future<void> _clearCookies() async {
     await widget.clearCookies();
+    _refresh();
+  }
+
+  Future<void> _clearCache() async {
+    await widget.clearCache?.call();
     _refresh();
   }
 }

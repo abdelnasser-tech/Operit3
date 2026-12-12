@@ -345,6 +345,12 @@ class WorkspaceBrowserViewStore extends ChangeNotifier {
     await _sessions.openExternal(tab.id, tab.url);
   }
 
+  /// Sends one explicit link to an external application on the owner.
+  Future<void> openUrlInExternalApplication(String url) async {
+    final tab = _requireCurrentTab();
+    await _sessions.openExternal(tab.id, url);
+  }
+
   /// Navigates the current real owner WebView backward.
   void goBack() {
     unawaited(_sessions.goBack(_requireCurrentTab().id));
@@ -549,6 +555,24 @@ class WorkspaceBrowserViewStore extends ChangeNotifier {
   /// Clears cookies in the real owner WebView through Core.
   Future<void> clearCookies() async {
     await _sessions.clearCookies(_requireCurrentTab().id);
+  }
+
+  /// Clears the HTTP cache in the real owner WebView through Core.
+  Future<void> clearCache() async {
+    await _sessions.clearCache(_requireCurrentTab().id);
+  }
+
+  /// Navigates the current tab to the blank start page.
+  void goHome() {
+    navigateCurrent(_homeUrl);
+  }
+
+  /// Closes every attached tab. The close delegate fires when the last
+  /// tab goes, exactly as closing them one by one would.
+  void closeAllTabs() {
+    for (final tab in List<WorkspaceBrowserTabState>.of(_tabs)) {
+      closeSession(tab.id);
+    }
   }
 
   /// Resizes the owner compositor surface to the workspace viewport.

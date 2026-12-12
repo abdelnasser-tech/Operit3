@@ -58,6 +58,39 @@ class WorkspaceBrowserTabState extends ChangeNotifier {
   int progress = 0;
   bool _disposed = false;
 
+  /// The latest long-press or right-click link or image request from the
+  /// page, waiting for the browser chrome to show its menu. Only the
+  /// owner tab carries this, because the page hook runs on the owner
+  /// device; remote viewers never see it.
+  WorkspaceBrowserContextMenuRequest? contextMenuRequest;
+  int _contextMenuSequence = 0;
+
+  /// Records one page context menu request and notifies the chrome.
+  void requestContextMenu({
+    required String linkUrl,
+    required String imageUrl,
+    required String text,
+  }) {
+    if (_disposed) {
+      return;
+    }
+    _contextMenuSequence += 1;
+    contextMenuRequest = WorkspaceBrowserContextMenuRequest(
+      sequence: _contextMenuSequence,
+      linkUrl: linkUrl,
+      imageUrl: imageUrl,
+      text: text,
+    );
+    notifyListeners();
+  }
+
+  /// Clears the pending context menu request once the chrome handled it.
+  void clearContextMenuRequest(int sequence) {
+    if (contextMenuRequest?.sequence == sequence) {
+      contextMenuRequest = null;
+    }
+  }
+
   bool get isDisposed => _disposed;
   int get zoomPercent => (zoomFactor * 100).round();
 
@@ -93,6 +126,27 @@ class WorkspaceBrowserTabState extends ChangeNotifier {
     }
     return host.characters.first.toUpperCase();
   }
+
+  /// The conventional favicon location for the current site, or null for
+  /// local and blank pages. The chrome falls back to the site initial
+  /// when the site serves no favicon there.
+  String? get faviconUrl {
+    final uri = Uri.tryParse(url);
+    if (uri == null ||
+        (uri.scheme != 'http' && uri.scheme != 'https') ||
+        uri.host.isEmpty) {
+      return null;
+    }
+    return Uri(
+      scheme: uri.scheme,
+      host: uri.host,
+      port: uri.hasPort ? uri.port : null,
+      path: '/favicon.ico',
+    ).toString();
+  }
+
+  /// Whether this tab is showing the blank start page.
+  bool get isBlankPage => url.trim().isEmpty || url.trim() == 'about:blank';
 
   void update({
     String? url,
@@ -195,6 +249,24 @@ class WorkspaceBrowserTabState extends ChangeNotifier {
     addressController.dispose();
     super.dispose();
   }
+}
+
+/// One long-press or right-click on a page link or image.
+class WorkspaceBrowserContextMenuRequest {
+  const WorkspaceBrowserContextMenuRequest({
+    required this.sequence,
+    required this.linkUrl,
+    required this.imageUrl,
+    required this.text,
+  });
+
+  final int sequence;
+  final String linkUrl;
+  final String imageUrl;
+  final String text;
+
+  bool get hasLink => linkUrl.trim().isNotEmpty;
+  bool get hasImage => imageUrl.trim().isNotEmpty;
 }
 
 class WorkspaceBrowserSurfaceDescriptor {

@@ -18,7 +18,7 @@ import '../chat/PendingChatDraftHandler.dart';
 import '../chat/components/workspace/browser/WorkspaceBrowserContent.dart';
 import '../chat/components/workspace/browser/WorkspaceBrowserUrlUtils.dart';
 import '../chat/components/workspace/browser/WorkspaceBrowserViewStore.dart';
-import '../chat/components/workspace/browser/tabs/WorkspaceBrowserTabModels.dart';
+import '../chat/components/workspace/browser/chrome/WorkspaceBrowserUrlBar.dart';
 import 'BrowserMinimizeState.dart';
 import 'BrowserNavigation.dart';
 
@@ -255,9 +255,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
       return;
     }
     if (workspaceHtmlPath != null && workspaceHtmlPath.trim().isNotEmpty) {
-      unawaited(
-        store.openWorkspaceHtmlTab(workspaceHtmlPath, initialUrl: url),
-      );
+      unawaited(store.openWorkspaceHtmlTab(workspaceHtmlPath, initialUrl: url));
       return;
     }
     unawaited(store.openTab(url: url));
@@ -313,25 +311,33 @@ class _BrowserScreenState extends State<BrowserScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    return Column(
-      children: <Widget>[
-        _buildTabStrip(l10n),
-        if (_findVisible) _buildFindBar(l10n),
-        Expanded(
-          child: WorkspaceBrowserContent(
-            owner: null,
-            skipInitialTab: true,
-            onReadWorkspaceTextFile: _readStandaloneTextFile,
-            onReadWorkspaceFileBytes: _readStandaloneFileBytes,
-            onWriteWorkspaceFileBytes: _writeStandaloneFileBytes,
-            onOpenWorkspaceFile: _openStandaloneFile,
-            onOpenBrowserTab: _openBrowserTab,
-            onCloseRequested: _onBrowserClosed,
-            onFindInPage: _showFindBar,
-            onSendPageToChat: _sendCurrentPageToChat,
+    // Phone widths use the bottom toolbar tab count and tab list, like a
+    // real mobile browser, so the address bar is never squeezed by a tab
+    // strip. Wide layouts keep the strip.
+    final showTabStrip = MediaQuery.sizeOf(context).width >= 720;
+    return ColoredBox(
+      color: Theme.of(context).colorScheme.surface,
+      child: Column(
+        children: <Widget>[
+          if (showTabStrip) _buildTabStrip(l10n),
+          if (_findVisible) _buildFindBar(l10n),
+          Expanded(
+            child: WorkspaceBrowserContent(
+              owner: null,
+              skipInitialTab: true,
+              onReadWorkspaceTextFile: _readStandaloneTextFile,
+              onReadWorkspaceFileBytes: _readStandaloneFileBytes,
+              onWriteWorkspaceFileBytes: _writeStandaloneFileBytes,
+              onOpenWorkspaceFile: _openStandaloneFile,
+              onOpenBrowserTab: _openBrowserTab,
+              onCloseRequested: _onBrowserClosed,
+              onFindInPage: _showFindBar,
+              onSendPageToChat: _sendCurrentPageToChat,
+              onMinimize: _minimize,
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -341,10 +347,11 @@ class _BrowserScreenState extends State<BrowserScreen> {
       builder: (context, child) {
         final tabs = _store.tabs;
         final selectedIndex = _store.selectedIndex;
+        final colorScheme = Theme.of(context).colorScheme;
         return Material(
-          color: Theme.of(context).colorScheme.surfaceContainerLow,
+          color: colorScheme.surface,
           child: SizedBox(
-            height: 44,
+            height: 46,
             child: Row(
               children: <Widget>[
                 Expanded(
@@ -360,58 +367,60 @@ class _BrowserScreenState extends State<BrowserScreen> {
                       return AnimatedBuilder(
                         animation: tab,
                         builder: (context, child) {
-                          return InkWell(
-                            onTap: () => unawaited(_selectTab(tab)),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
+                          return Padding(
+                            padding: const EdgeInsets.fromLTRB(4, 6, 0, 0),
+                            child: InkWell(
+                              onTap: () => unawaited(_selectTab(tab)),
+                              borderRadius: const BorderRadius.vertical(
+                                top: Radius.circular(10),
                               ),
-                              decoration: BoxDecoration(
-                                border: Border(
-                                  bottom: BorderSide(
-                                    color: selected
-                                        ? Theme.of(
-                                            context,
-                                          ).colorScheme.primary
-                                        : Colors.transparent,
-                                    width: 2,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: selected
+                                      ? colorScheme.surfaceContainerHigh
+                                      : Colors.transparent,
+                                  borderRadius: const BorderRadius.vertical(
+                                    top: Radius.circular(10),
+                                  ),
+                                  border: Border(
+                                    bottom: BorderSide(
+                                      color: selected
+                                          ? colorScheme.primary
+                                          : Colors.transparent,
+                                      width: 2,
+                                    ),
                                   ),
                                 ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: <Widget>[
-                                  if (tab.isPrivate)
-                                    Tooltip(
-                                      message: l10n.browserPrivateTab,
-                                      child: const Icon(
-                                        Icons.visibility_off,
-                                        size: 14,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: <Widget>[
+                                    WorkspaceBrowserFavicon(tab: tab, size: 16),
+                                    const SizedBox(width: 6),
+                                    ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 160,
+                                      ),
+                                      child: Text(
+                                        label,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontWeight: selected
+                                              ? FontWeight.w600
+                                              : FontWeight.normal,
+                                        ),
                                       ),
                                     ),
-                                  if (tab.isPrivate)
                                     const SizedBox(width: 4),
-                                  ConstrainedBox(
-                                    constraints: const BoxConstraints(
-                                      maxWidth: 160,
+                                    InkWell(
+                                      onTap: () => _closeTab(tab),
+                                      child: const Icon(Icons.close, size: 16),
                                     ),
-                                    child: Text(
-                                      label,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontWeight: selected
-                                            ? FontWeight.w600
-                                            : FontWeight.normal,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  InkWell(
-                                    onTap: () => _closeTab(tab),
-                                    child: const Icon(Icons.close, size: 16),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           );
@@ -444,10 +453,11 @@ class _BrowserScreenState extends State<BrowserScreen> {
   }
 
   Widget _buildFindBar(AppLocalizations l10n) {
+    final colorScheme = Theme.of(context).colorScheme;
     return Material(
-      color: Theme.of(context).colorScheme.surfaceContainerLow,
+      color: colorScheme.surface,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         child: Row(
           children: <Widget>[
             Expanded(
@@ -456,8 +466,29 @@ class _BrowserScreenState extends State<BrowserScreen> {
                 focusNode: _findFocusNode,
                 decoration: InputDecoration(
                   hintText: l10n.browserFindInPage,
-                  border: InputBorder.none,
+                  prefixIcon: const Icon(Icons.search, size: 18),
                   isDense: true,
+                  filled: true,
+                  fillColor: colorScheme.surfaceContainerHigh,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(24),
+                    borderSide: BorderSide(color: colorScheme.outlineVariant),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(24),
+                    borderSide: BorderSide(color: colorScheme.outlineVariant),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(24),
+                    borderSide: BorderSide(
+                      color: colorScheme.primary,
+                      width: 1.6,
+                    ),
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
                 ),
                 onChanged: (_) => _onFindTextChanged(),
                 onSubmitted: (_) => unawaited(_runFind()),

@@ -1254,6 +1254,82 @@ class AppLocalizationsFr extends AppLocalizations {
   String get browserContentBlocking => 'Blocage de contenu';
 
   @override
+  String get browserSharePage => 'Partager la page';
+
+  @override
+  String get browserCopyLink => 'Copier le lien';
+
+  @override
+  String get browserLinkCopied => 'Lien copié';
+
+  @override
+  String get browserCloseTab => 'Fermer l\'onglet';
+
+  @override
+  String get browserCloseAllTabs => 'Fermer tous les onglets';
+
+  @override
+  String get browserCloseAllTabsConfirm => 'Fermer tous les onglets ouverts ?';
+
+  @override
+  String get browserClearCache => 'Vider le cache';
+
+  @override
+  String get browserCacheCleared => 'Cache vidé';
+
+  @override
+  String get browserClearBrowsingData => 'Effacer les données de navigation';
+
+  @override
+  String get browserOpenLink => 'Ouvrir le lien';
+
+  @override
+  String get browserOpenInNewTab => 'Ouvrir dans un nouvel onglet';
+
+  @override
+  String get browserOpenInPrivateTab => 'Ouvrir dans un onglet privé';
+
+  @override
+  String get browserDownloadLink => 'Télécharger le lien';
+
+  @override
+  String get browserOpenImage => 'Ouvrir l\'image';
+
+  @override
+  String get browserDownloadImage => 'Télécharger l\'image';
+
+  @override
+  String get browserCopyImageAddress => 'Copier l\'adresse de l\'image';
+
+  @override
+  String get browserShareLink => 'Partager le lien';
+
+  @override
+  String get browserSearchOrTypeUrl => 'Rechercher ou saisir une URL';
+
+  @override
+  String get browserRecentPages => 'Pages récentes';
+
+  @override
+  String get browserPrivateTabDescription =>
+      'Les pages de cet onglet ne sont pas enregistrées dans l\'historique ni les favoris, et ses données de site sont effacées à la fermeture.';
+
+  @override
+  String get browserAddressBar => 'Barre d\'adresse';
+
+  @override
+  String get browserGo => 'Aller';
+
+  @override
+  String get browserClearAddress => 'Effacer l\'adresse';
+
+  @override
+  String get browserSecureConnection => 'Connexion sécurisée';
+
+  @override
+  String get browserNotSecure => 'Non sécurisé';
+
+  @override
   String get open => 'Ouvrir';
 
   @override

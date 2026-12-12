@@ -169,6 +169,11 @@ class BrowserSessions {
     return _submit(action: 'clearCookies', sessionId: sessionId);
   }
 
+  /// Clears the HTTP cache owned by the runtime app WebView.
+  Future<RuntimeBrowserCommandResult> clearCache(String sessionId) {
+    return _submit(action: 'clearCache', sessionId: sessionId);
+  }
+
   /// Reads or controls authoritative downloads on the browser owner.
   Future<RuntimeBrowserCommandResult> downloads(
     String sessionId, {

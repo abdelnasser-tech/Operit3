@@ -27,7 +27,14 @@ class WorkspaceBrowserMenuSheet extends StatefulWidget {
     this.onOpenExternal,
     this.onFindInPage,
     this.onSendPageToChat,
+    this.onNewTab,
     this.onNewPrivateTab,
+    this.onShare,
+    this.onCopyLink,
+    this.onHome,
+    this.onCloseCurrentTab,
+    this.onCloseAllTabs,
+    this.onMinimize,
     this.contentBlockingEnabled,
     this.onContentBlockingChanged,
   });
@@ -52,7 +59,14 @@ class WorkspaceBrowserMenuSheet extends StatefulWidget {
   final VoidCallback? onOpenExternal;
   final VoidCallback? onFindInPage;
   final VoidCallback? onSendPageToChat;
+  final VoidCallback? onNewTab;
   final VoidCallback? onNewPrivateTab;
+  final VoidCallback? onShare;
+  final VoidCallback? onCopyLink;
+  final VoidCallback? onHome;
+  final VoidCallback? onCloseCurrentTab;
+  final VoidCallback? onCloseAllTabs;
+  final VoidCallback? onMinimize;
   final bool? contentBlockingEnabled;
   final ValueChanged<bool>? onContentBlockingChanged;
 
@@ -103,6 +117,30 @@ class _WorkspaceBrowserMenuSheetState extends State<WorkspaceBrowserMenuSheet> {
               title: l10n.browserNewPrivateTab,
               onTap: widget.onNewPrivateTab!,
             ),
+          if (widget.onNewTab != null)
+            _MenuTile(
+              icon: Icons.add,
+              title: l10n.newTab,
+              onTap: widget.onNewTab!,
+            ),
+          if (widget.onHome != null)
+            _MenuTile(
+              icon: Icons.home_outlined,
+              title: l10n.home,
+              onTap: widget.onHome!,
+            ),
+          if (widget.onShare != null)
+            _MenuTile(
+              icon: Icons.share_outlined,
+              title: l10n.browserSharePage,
+              onTap: widget.onShare!,
+            ),
+          if (widget.onCopyLink != null)
+            _MenuTile(
+              icon: Icons.link,
+              title: l10n.browserCopyLink,
+              onTap: widget.onCopyLink!,
+            ),
           if (widget.contentBlockingEnabled != null &&
               widget.onContentBlockingChanged != null)
             _MenuTile(
@@ -135,7 +173,7 @@ class _WorkspaceBrowserMenuSheetState extends State<WorkspaceBrowserMenuSheet> {
             onTap: widget.onDownloads,
           ),
           _MenuTile(
-            icon: Icons.javascript_outlined,
+            icon: Icons.extension_outlined,
             title: l10n.scripts,
             onTap: widget.onUserscripts,
           ),
@@ -195,9 +233,28 @@ class _WorkspaceBrowserMenuSheetState extends State<WorkspaceBrowserMenuSheet> {
           ),
           _MenuTile(
             icon: Icons.cleaning_services_outlined,
-            title: l10n.clearLocalStorage,
+            title: l10n.browserClearBrowsingData,
             onTap: widget.onClearStorage,
           ),
+          if (widget.onMinimize != null)
+            _MenuTile(
+              icon: Icons.minimize,
+              title: l10n.browserMinimizeBrowser,
+              onTap: widget.onMinimize!,
+            ),
+          if (widget.onCloseCurrentTab != null)
+            _MenuTile(
+              icon: Icons.close,
+              title: l10n.browserCloseTab,
+              onTap: widget.onCloseCurrentTab!,
+            ),
+          if (widget.onCloseAllTabs != null)
+            _MenuTile(
+              icon: Icons.close,
+              title: l10n.browserCloseAllTabs,
+              danger: true,
+              onTap: widget.onCloseAllTabs!,
+            ),
         ],
       ),
     );
@@ -228,7 +285,7 @@ class _MenuActionRow extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 40),
+      constraints: const BoxConstraints(minHeight: 46),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12),
         child: Row(
@@ -298,6 +355,7 @@ class _MenuTile extends StatelessWidget {
     required this.onTap,
     this.value = '',
     this.selected = false,
+    this.danger = false,
   });
 
   final IconData icon;
@@ -305,6 +363,7 @@ class _MenuTile extends StatelessWidget {
   final VoidCallback onTap;
   final String value;
   final bool selected;
+  final bool danger;
 
   @override
   Widget build(BuildContext context) {
@@ -317,7 +376,7 @@ class _MenuTile extends StatelessWidget {
             ? colorScheme.primaryContainer.withValues(alpha: 0.18)
             : Colors.transparent,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 40),
+          constraints: const BoxConstraints(minHeight: 46),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Row(
@@ -325,7 +384,9 @@ class _MenuTile extends StatelessWidget {
                 Icon(
                   icon,
                   size: 17,
-                  color: selected
+                  color: danger
+                      ? colorScheme.error
+                      : selected
                       ? colorScheme.primary
                       : colorScheme.onSurfaceVariant,
                 ),
@@ -336,7 +397,9 @@ class _MenuTile extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: textTheme.bodySmall!.copyWith(
-                      color: selected
+                      color: danger
+                          ? colorScheme.error
+                          : selected
                           ? colorScheme.primary
                           : colorScheme.onSurface,
                       fontWeight: selected

@@ -108,8 +108,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('加载脚本菜单失败：Bad state: $_hostError'), findsOneWidget);
-      expect(find.text('当前页面没有脚本菜单'), findsNothing);
+      expect(find.text('Failed to load script menu: Bad state: $_hostError'), findsOneWidget);
+      expect(find.text('No script menu on the current page'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
@@ -121,7 +121,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('当前页面没有脚本菜单'), findsOneWidget);
+    expect(find.text('No script menu on the current page'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -140,7 +140,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(_command.caption), findsOneWidget);
 
-      await tester.tap(find.byTooltip('刷新菜单'));
+      await tester.tap(find.byTooltip('Refresh menu'));
       await tester.pump();
       expect(queryCount, 2);
       expect(find.byType(LinearProgressIndicator), findsOneWidget);
@@ -148,9 +148,9 @@ void main() {
 
       refreshed.completeError(StateError(_hostError));
       await tester.pumpAndSettle();
-      expect(find.text('加载脚本菜单失败：Bad state: $_hostError'), findsOneWidget);
+      expect(find.text('Failed to load script menu: Bad state: $_hostError'), findsOneWidget);
       expect(find.text(_command.caption), findsNothing);
-      expect(find.text('当前页面没有脚本菜单'), findsNothing);
+      expect(find.text('No script menu on the current page'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
@@ -204,7 +204,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('加载脚本菜单失败'), findsOneWidget);
+    expect(find.text('Failed to load the script menu'), findsOneWidget);
     expect(find.text('Bad state: $_hostError'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

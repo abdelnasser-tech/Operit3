@@ -1186,6 +1186,82 @@ class AppLocalizationsZh extends AppLocalizations {
   String get browserContentBlocking => '内容拦截';
 
   @override
+  String get browserSharePage => '分享页面';
+
+  @override
+  String get browserCopyLink => '复制链接';
+
+  @override
+  String get browserLinkCopied => '链接已复制';
+
+  @override
+  String get browserCloseTab => '关闭标签页';
+
+  @override
+  String get browserCloseAllTabs => '关闭全部标签页';
+
+  @override
+  String get browserCloseAllTabsConfirm => '关闭所有打开的标签页？';
+
+  @override
+  String get browserClearCache => '清除缓存';
+
+  @override
+  String get browserCacheCleared => '缓存已清除';
+
+  @override
+  String get browserClearBrowsingData => '清除浏览数据';
+
+  @override
+  String get browserOpenLink => '打开链接';
+
+  @override
+  String get browserOpenInNewTab => '在新标签页中打开';
+
+  @override
+  String get browserOpenInPrivateTab => '在无痕标签页中打开';
+
+  @override
+  String get browserDownloadLink => '下载链接';
+
+  @override
+  String get browserOpenImage => '打开图片';
+
+  @override
+  String get browserDownloadImage => '下载图片';
+
+  @override
+  String get browserCopyImageAddress => '复制图片地址';
+
+  @override
+  String get browserShareLink => '分享链接';
+
+  @override
+  String get browserSearchOrTypeUrl => '搜索或输入网址';
+
+  @override
+  String get browserRecentPages => '最近访问的页面';
+
+  @override
+  String get browserPrivateTabDescription =>
+      '此标签页中的页面不会保存到历史记录或收藏，关闭标签页时会清除其站点数据。';
+
+  @override
+  String get browserAddressBar => '地址栏';
+
+  @override
+  String get browserGo => '前往';
+
+  @override
+  String get browserClearAddress => '清除地址';
+
+  @override
+  String get browserSecureConnection => '安全连接';
+
+  @override
+  String get browserNotSecure => '不安全';
+
+  @override
   String get open => '打开';
 
   @override
