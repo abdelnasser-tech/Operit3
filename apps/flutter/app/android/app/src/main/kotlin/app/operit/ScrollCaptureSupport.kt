@@ -32,7 +32,7 @@ object ScrollCaptureSupport {
         val decor = activity.window?.decorView ?: return
         decor.post {
             runCatching {
-                decor.registerScrollCaptureCallback(
+                decor.setScrollCaptureCallback(
                     activity.mainExecutor,
                     FlutterScrollCaptureCallback(activity, decor),
                 )
