@@ -32,10 +32,7 @@ object ScrollCaptureSupport {
         val decor = activity.window?.decorView ?: return
         decor.post {
             runCatching {
-                decor.setScrollCaptureCallback(
-                    activity.mainExecutor,
-                    FlutterScrollCaptureCallback(activity, decor),
-                )
+decor.setScrollCaptureCallback(FlutterScrollCaptureCallback(activity, decor))
             }
         }
     }
@@ -68,7 +65,7 @@ object ScrollCaptureSupport {
             session: ScrollCaptureSession,
             cancellationSignal: CancellationSignal,
             captureArea: Rect,
-            onComplete: Consumer<Bitmap>,
+            onComplete: Consumer<Rect>,
         ) {
             val width = decor.width.coerceAtLeast(1)
             val height = decor.height.coerceAtLeast(1)
@@ -84,7 +81,16 @@ object ScrollCaptureSupport {
             } else {
                 bitmap
             }
-            onComplete.accept(frame)
+            // Draw the frame into the session surface, report captured rect.
+            runCatching {
+                val canvas = session.surface.lockCanvas(null)
+                try {
+                    canvas.drawBitmap(frame, 0f, 0f, null)
+                } finally {
+                    session.surface.unlockCanvasAndPost(canvas)
+                }
+            }
+            onComplete.accept(Rect(0, 0, frame.width, frame.height))
             if (capturing) scrollFlutterContent()
         }
 
