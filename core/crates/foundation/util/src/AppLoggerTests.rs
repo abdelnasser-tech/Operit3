@@ -644,7 +644,7 @@ fn oversize_log_file_evicts_oldest_records() {
     let files = vfs(host.clone());
     let path = "/runtime/logs/operit.log";
     ensure_log_file(&files, LOG_VFS).unwrap();
-    let body = oversize_log_body(640, 8 * 1024);
+    let body = oversize_log_body(9000, 8 * 1024);
     files.writeFile(LOG_VFS, &body, true).unwrap();
     assert!(host.storage.lock().unwrap().files[path].len() as i64 > LOG_FILE_MAX_BYTES);
 
@@ -652,7 +652,7 @@ fn oversize_log_file_evicts_oldest_records() {
     let trimmed = host.storage.lock().unwrap().files[path].clone();
     assert!(trimmed.contains("oldest records evicted"));
     assert!(
-        trimmed.contains("record 639 "),
+        trimmed.contains("record 8999 "),
         "newest records must survive"
     );
     assert!(
@@ -684,7 +684,7 @@ fn binding_trims_oversized_legacy_log_file() {
         storage.directories.insert("/runtime/logs".into());
         storage
             .files
-            .insert(path.into(), oversize_log_body(640, 8 * 1024));
+            .insert(path.into(), oversize_log_body(9000, 8 * 1024));
     }
     let files = vfs(host.clone());
     ensure_log_file(&files, LOG_VFS).unwrap();
@@ -1055,7 +1055,7 @@ fn binding_reports_legacy_log_trim_write_failures() {
         .lock()
         .unwrap()
         .files
-        .insert(LOG.into(), oversize_log_body(640, 8 * 1024));
+        .insert(LOG.into(), oversize_log_body(9000, 8 * 1024));
     let files = vfs(host);
     assert_eq!(
         ensure_log_file(&files, LOG_VFS).unwrap_err(),
