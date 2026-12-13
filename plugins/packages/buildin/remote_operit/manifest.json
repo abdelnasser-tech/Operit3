@@ -1,0 +1,32 @@
+{
+    "api_version": "2.0.0",
+    "author": [
+        "Operit 3"
+    ],
+    "description": {
+        "default": "Let the current Operit call another paired Operit device over peer-link.",
+        "en": "Operit 1 Remote Operit on the Operit 2 and Operit 3 peer-link transport: pair devices in Settings, Runtime, Device Space, save the device ID in Remote Operit Setup, then delegate chat work with remote_operit_chat, list remote chats and tools, test the connection with a real catalog round trip, and run named tools on the paired device. No LAN URL or Bearer token, pairing is the credential. Every Operit 1 chat option and every peer-link option has a stored default in the setup screen, none is hidden."
+    },
+    "display_name": {
+        "default": "Remote Operit Bundle",
+        "en": "Remote Operit Bundle"
+    },
+    "enabled_by_default": true,
+    "main": "dist/main.js",
+    "schema_version": 1,
+    "subpackages": [
+        {
+            "description": {
+                "en": "usage_advice, remote_operit_configure, remote_operit_get_config, remote_operit_test_connection, remote_operit_chat, remote_operit_list_chats, remote_operit_list_tools, remote_operit_call_tool, remote_operit_agent_status, remote_operit_cancel_chat."
+            },
+            "display_name": {
+                "en": "Remote Operit"
+            },
+            "enabled_by_default": true,
+            "entry": "dist/packages/remote_operit.js",
+            "id": "remote_operit"
+        }
+    ],
+    "toolpkg_id": "com.operit.remote_operit_bundle",
+    "version": "0.2.0"
+}

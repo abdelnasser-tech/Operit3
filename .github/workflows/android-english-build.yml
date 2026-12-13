@@ -384,13 +384,19 @@ jobs:
         run: node --test tests-dist/tests/floating_modes.test.js
       - name: Toolbox node tests
         working-directory: plugins/packages/buildin/toolbox
-        run: node --test tests-dist/tests/toolbox.test.js
+        run: node --test tests-dist/tests/toolbox.test.js tests-dist/tests/devtools.test.js
+      - name: APK Editor node tests
+        working-directory: plugins/packages/buildin/apk_editor
+        run: node --test tests-dist/tests/apk_editor.test.js
       - name: GitHub node tests
         working-directory: plugins/packages/buildin/github
         run: node --test tests-dist/tests/github.test.js
       - name: Code Runner node tests
         working-directory: plugins/packages/buildin/code_runner
         run: node --test tests-dist/tests/code_runner.test.js
+      - name: Remote Operit node tests
+        working-directory: plugins/packages/buildin/remote_operit
+        run: node --test tests-dist/tests/remote_operit.test.js
       - name: Extended File Tools node tests (remote suite)
         working-directory: plugins/packages/buildin
         run: node --test tests-dist/tests/extended_file_tools.test.js

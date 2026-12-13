@@ -13,6 +13,7 @@ export type AngleUnit = "deg" | "rad" | "grad";
 export type NumberNotation = "auto" | "fixed" | "scientific" | "engineering";
 export type TableFormat = "csv" | "tsv" | "json" | "markdown";
 export type ReaderMode = "raw" | "visit";
+export type SqlOutputFormatSetting = "json" | "table" | "csv" | "list";
 
 export interface ToolboxConfig {
   /** Angle unit for calculator trig and inverse trig. */
@@ -67,6 +68,56 @@ export interface ToolboxConfig {
   ffmpegOverwrite: boolean;
   /** Extra raw ffmpeg arguments appended before the output path. */
   ffmpegExtraArgs: string;
+  /** sqlite3 binary name or path in the terminal environment. */
+  sqliteBinary: string;
+  /** SQL viewer opens databases read-only unless a call overrides it. */
+  sqliteReadonly: boolean;
+  /** SQL viewer row cap for SELECT without LIMIT, 1 to 100000. */
+  sqliteMaxRows: number;
+  /** SQL viewer output format. */
+  sqliteOutputFormat: SqlOutputFormatSetting;
+  /** sqlite3 timeout in milliseconds, 1000 to 600000. */
+  sqliteTimeoutMs: number;
+  /** HTML packager inlines local stylesheets by default. */
+  htmlInlineCss: boolean;
+  /** HTML packager inlines local scripts by default. */
+  htmlInlineJs: boolean;
+  /** HTML packager inlines local images as data URIs by default. */
+  htmlInlineImages: boolean;
+  /** HTML packager minifies whitespace by default. */
+  htmlMinify: boolean;
+  /** HTML packager strips HTML comments by default. */
+  htmlStripComments: boolean;
+  /** HTML packager charset meta value when the page has none. */
+  htmlCharset: string;
+  /** HTML packager adds a viewport meta when the page has none. */
+  htmlEnsureViewport: boolean;
+  /** Android intent and broadcast commands only print, never run, by default. */
+  intentDryRun: boolean;
+  /** Default Android user for intent commands: current, all, foreground, or an id. */
+  intentUser: string;
+  /** Intent command timeout in milliseconds, 1000 to 600000. */
+  intentTimeoutMs: number;
+  /** Performance monitor default sections, comma separated. */
+  perfSections: string;
+  /** Performance monitor timeout in milliseconds, 1000 to 600000. */
+  perfTimeoutMs: number;
+  /** UI debugger dump file path on the device. */
+  uiDumpPath: string;
+  /** UI debugger shows clickable nodes only by default. */
+  uiOnlyClickable: boolean;
+  /** UI debugger shows nodes with text or a content description only by default. */
+  uiOnlyWithText: boolean;
+  /** UI debugger node cap, 1 to 10000. */
+  uiMaxNodes: number;
+  /** UI debugger timeout in milliseconds, 1000 to 600000. */
+  uiTimeoutMs: number;
+  /** Tool tester default repeat count, 1 to 20. */
+  toolTestRepeat: number;
+  /** Largest avatar file avatar_inspect will load, in bytes. */
+  avatarMaxBytes: number;
+  /** Avatar emotion fallback chain, comma separated, tried in order. */
+  avatarEmotionFallback: string;
 }
 
 export const TOOLBOX_CONFIG_FILE = "toolbox.json";
@@ -99,6 +150,31 @@ export function defaultToolboxConfig(): ToolboxConfig {
     ffmpegTimeoutMs: 300000,
     ffmpegOverwrite: false,
     ffmpegExtraArgs: "",
+    sqliteBinary: "sqlite3",
+    sqliteReadonly: true,
+    sqliteMaxRows: 200,
+    sqliteOutputFormat: "json",
+    sqliteTimeoutMs: 60000,
+    htmlInlineCss: true,
+    htmlInlineJs: true,
+    htmlInlineImages: true,
+    htmlMinify: false,
+    htmlStripComments: false,
+    htmlCharset: "utf-8",
+    htmlEnsureViewport: true,
+    intentDryRun: false,
+    intentUser: "current",
+    intentTimeoutMs: 60000,
+    perfSections: "cpu,memory,battery,thermal,storage,uptime,load",
+    perfTimeoutMs: 60000,
+    uiDumpPath: "/sdcard/window_dump.xml",
+    uiOnlyClickable: false,
+    uiOnlyWithText: false,
+    uiMaxNodes: 500,
+    uiTimeoutMs: 60000,
+    toolTestRepeat: 1,
+    avatarMaxBytes: 67108864,
+    avatarEmotionFallback: "neutral,idle,default",
   };
 }
 
@@ -149,6 +225,31 @@ export function normalizeToolboxConfig(input: unknown): ToolboxConfig {
     ffmpegTimeoutMs: clampInt(c.ffmpegTimeoutMs, 1000, 3600000, base.ffmpegTimeoutMs),
     ffmpegOverwrite: c.ffmpegOverwrite === true,
     ffmpegExtraArgs: text(c.ffmpegExtraArgs, base.ffmpegExtraArgs, 4096),
+    sqliteBinary: text(c.sqliteBinary, base.sqliteBinary, 512).trim() || base.sqliteBinary,
+    sqliteReadonly: c.sqliteReadonly !== false,
+    sqliteMaxRows: clampInt(c.sqliteMaxRows, 1, 100000, base.sqliteMaxRows),
+    sqliteOutputFormat: oneOf(c.sqliteOutputFormat, ["json", "table", "csv", "list"] as const, base.sqliteOutputFormat),
+    sqliteTimeoutMs: clampInt(c.sqliteTimeoutMs, 1000, 600000, base.sqliteTimeoutMs),
+    htmlInlineCss: c.htmlInlineCss !== false,
+    htmlInlineJs: c.htmlInlineJs !== false,
+    htmlInlineImages: c.htmlInlineImages !== false,
+    htmlMinify: c.htmlMinify === true,
+    htmlStripComments: c.htmlStripComments === true,
+    htmlCharset: text(c.htmlCharset, base.htmlCharset, 64).trim() || base.htmlCharset,
+    htmlEnsureViewport: c.htmlEnsureViewport !== false,
+    intentDryRun: c.intentDryRun === true,
+    intentUser: text(c.intentUser, base.intentUser, 32).trim() || base.intentUser,
+    intentTimeoutMs: clampInt(c.intentTimeoutMs, 1000, 600000, base.intentTimeoutMs),
+    perfSections: text(c.perfSections, base.perfSections, 256).trim() || base.perfSections,
+    perfTimeoutMs: clampInt(c.perfTimeoutMs, 1000, 600000, base.perfTimeoutMs),
+    uiDumpPath: text(c.uiDumpPath, base.uiDumpPath, 512).trim() || base.uiDumpPath,
+    uiOnlyClickable: c.uiOnlyClickable === true,
+    uiOnlyWithText: c.uiOnlyWithText === true,
+    uiMaxNodes: clampInt(c.uiMaxNodes, 1, 10000, base.uiMaxNodes),
+    uiTimeoutMs: clampInt(c.uiTimeoutMs, 1000, 600000, base.uiTimeoutMs),
+    toolTestRepeat: clampInt(c.toolTestRepeat, 1, 20, base.toolTestRepeat),
+    avatarMaxBytes: clampInt(c.avatarMaxBytes, 1024, 536870912, base.avatarMaxBytes),
+    avatarEmotionFallback: text(c.avatarEmotionFallback, base.avatarEmotionFallback, 512),
   };
 }
 

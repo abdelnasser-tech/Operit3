@@ -244,10 +244,10 @@ class _AppearanceThemeEditor extends StatelessWidget {
             SettingsSliderRow(
               icon: Icons.format_size_outlined,
               label: l10n.settingsAppearanceFontScale,
-              value: snapshot.fontScale.clamp(0.85, 1.3),
-              min: 0.85,
-              max: 1.3,
-              divisions: 45,
+              value: snapshot.fontScale.clamp(0.8, 1.5),
+              min: 0.8,
+              max: 1.5,
+              divisions: 70,
               valueText: '${(snapshot.fontScale * 100).round()}%',
               onChanged: (value) {
                 themeController.previewThemeSettings(fontScale: value);

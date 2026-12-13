@@ -4,7 +4,7 @@
     "name": "toolbox_tools",
     "display_name": { "en": "Toolbox Tools" },
     "description": {
-        "en": "Operit 1 Toolbox parity: calculator, statistics, unit conversion, hex dump/search/patch, table file conversion (csv, tsv, json, markdown), readable web page reader, and ffmpeg/ffprobe presets. Every option has a stored default in Toolbox settings, none is hidden."
+        "en": "Operit 1 Toolbox parity: calculator, statistics, unit conversion, hex dump/search/patch, table file conversion (csv, tsv, json, markdown), readable web page reader, ffmpeg/ffprobe presets, SQL viewer, HTML packager, Android intent, send broadcast, performance monitor, UI debugger, tool tester, help, and avatar backend inspection. Every option has a stored default in Toolbox settings, none is hidden."
     },
     "category": "Utility",
     "tools": [
@@ -99,7 +99,18 @@
             { "name": "binary", "description": { "en": "ffprobe binary name or path. Default is the configured value (ffprobe)." }, "type": "string", "required": false },
             { "name": "timeout_ms", "description": { "en": "Timeout in milliseconds, 1000-3600000. Default is the configured value (300000)." }, "type": "number", "required": false }
         ] },
-        { "name": "get_toolbox_settings", "description": { "en": "Show every Toolbox default: angle unit, notation, hex dump, table conversion, reader, and ffmpeg options." }, "parameters": [] },
+        {"name": "sql_inspect", "description": {"en": "Inspect a SQLite database file header without any binary: page size, encoding, WAL mode, schema cookie and format, user version, application id, freelist pages, and the SQLite version that wrote it. Read-only."}, "parameters": [{"name": "path", "description": {"en": "SQLite database file path."}, "type": "string", "required": true}]},
+        {"name": "sql_query", "description": {"en": "SQL viewer: run sqlite3 in the terminal environment against a database file. Modes: tables, schema, indexes, views, triggers, pragma, integrity, query. Read-only by default (one SELECT/WITH/EXPLAIN/PRAGMA, write keywords rejected, -readonly passed); set readonly false only for deliberate writes. SELECT without LIMIT gets the configured max rows."}, "parameters": [{"name": "path", "description": {"en": "SQLite database file path in the terminal environment."}, "type": "string", "required": true}, {"name": "mode", "description": {"en": "tables, schema, indexes, views, triggers, pragma, integrity, or query. Default tables."}, "type": "string", "required": false}, {"name": "query", "description": {"en": "SQL statement for mode query."}, "type": "string", "required": false}, {"name": "table", "description": {"en": "Table name for mode schema or pragma, e.g. pragma table_info for one table."}, "type": "string", "required": false}, {"name": "pragma", "description": {"en": "PRAGMA name for mode pragma. Default table_list."}, "type": "string", "required": false}, {"name": "readonly", "description": {"en": "Read-only guard. Default is the configured value (true)."}, "type": "boolean", "required": false}, {"name": "max_rows", "description": {"en": "Row cap for SELECT without LIMIT, 1-100000. Default is the configured value (200)."}, "type": "number", "required": false}, {"name": "output_format", "description": {"en": "json, table, csv, or list. Default is the configured format (json)."}, "type": "string", "required": false}, {"name": "binary", "description": {"en": "sqlite3 binary name or path. Default is the configured value (sqlite3)."}, "type": "string", "required": false}, {"name": "timeout_ms", "description": {"en": "Timeout in milliseconds, 1000-600000. Default is the configured value (60000)."}, "type": "number", "required": false}, {"name": "dry_run", "description": {"en": "Return the exact command without running it. Default false."}, "type": "boolean", "required": false}]},
+        {"name": "html_package", "description": {"en": "HTML packager: inline local stylesheets, scripts, and images into one self-contained HTML file. External http references are left alone and reported, missing local files are reported and left as references, never silently dropped. Returns the packaged HTML and writes it when output_path is given."}, "parameters": [{"name": "input_path", "description": {"en": "HTML file to package. Give input_path or html."}, "type": "string", "required": false}, {"name": "html", "description": {"en": "HTML text to package instead of a file."}, "type": "string", "required": false}, {"name": "base_dir", "description": {"en": "Directory local assets resolve against. Default is the input file directory, or empty for html text."}, "type": "string", "required": false}, {"name": "output_path", "description": {"en": "Write the packaged HTML here as well as returning it."}, "type": "string", "required": false}, {"name": "inline_css", "description": {"en": "Inline local stylesheets. Default is the configured value (true)."}, "type": "boolean", "required": false}, {"name": "inline_js", "description": {"en": "Inline local scripts. Default is the configured value (true)."}, "type": "boolean", "required": false}, {"name": "inline_images", "description": {"en": "Inline local images as data URIs. Default is the configured value (true)."}, "type": "boolean", "required": false}, {"name": "minify", "description": {"en": "Collapse whitespace outside pre, textarea, script, and style. Default is the configured value (false)."}, "type": "boolean", "required": false}, {"name": "strip_comments", "description": {"en": "Remove HTML comments. Default is the configured value (false)."}, "type": "boolean", "required": false}, {"name": "title", "description": {"en": "Set or replace the page title. Empty keeps the page title."}, "type": "string", "required": false}, {"name": "charset", "description": {"en": "Charset meta when the page has none. Default is the configured value (utf-8)."}, "type": "string", "required": false}, {"name": "ensure_viewport", "description": {"en": "Add a viewport meta when missing. Default is the configured value (true)."}, "type": "boolean", "required": false}]},
+        {"name": "android_intent", "description": {"en": "Android intent tool: build and run an am command for an activity, service, or foreground service, with every am option exposed. Runs in the terminal environment, so it needs an Android shell there; dry_run returns the exact command without running it."}, "parameters": [{"name": "kind", "description": {"en": "activity, service, or foreground-service. Default activity. Use send_broadcast for broadcasts."}, "type": "string", "required": false}, {"name": "action", "description": {"en": "Intent action, e.g. android.intent.action.VIEW."}, "type": "string", "required": false}, {"name": "data_uri", "description": {"en": "Intent data URI, e.g. https://example.com or tel:+15551234567."}, "type": "string", "required": false}, {"name": "mime_type", "description": {"en": "Intent MIME type, e.g. text/plain."}, "type": "string", "required": false}, {"name": "categories", "description": {"en": "Comma separated intent categories."}, "type": "string", "required": false}, {"name": "component", "description": {"en": "Explicit component package/class, e.g. com.example/.MainActivity."}, "type": "string", "required": false}, {"name": "package", "description": {"en": "Restrict resolution to this package."}, "type": "string", "required": false}, {"name": "flags", "description": {"en": "Comma separated flags: numbers, hex like 0x10000000, or am long flags like --activity-clear-top."}, "type": "string", "required": false}, {"name": "extras_json", "description": {"en": "JSON object of extras. Values infer type (string, int, float, boolean, arrays), or use {type, value} with type string, int, long, boolean, float, uri, component, string-array, int-array."}, "type": "string", "required": false}, {"name": "user", "description": {"en": "current, all, foreground, or a numeric user id. Default is the configured value (current)."}, "type": "string", "required": false}, {"name": "wait", "description": {"en": "Activity only: wait for launch and report timing (-W). Default false."}, "type": "boolean", "required": false}, {"name": "grant_read_uri_permission", "description": {"en": "Grant read URI permission. Default false."}, "type": "boolean", "required": false}, {"name": "grant_write_uri_permission", "description": {"en": "Grant write URI permission. Default false."}, "type": "boolean", "required": false}, {"name": "grant_persistable_uri_permission", "description": {"en": "Grant persistable URI permission. Default false."}, "type": "boolean", "required": false}, {"name": "grant_prefix_uri_permission", "description": {"en": "Grant prefix URI permission. Default false."}, "type": "boolean", "required": false}, {"name": "include_stopped_packages", "description": {"en": "Include stopped packages. Default false."}, "type": "boolean", "required": false}, {"name": "exclude_stopped_packages", "description": {"en": "Exclude stopped packages. Default false."}, "type": "boolean", "required": false}, {"name": "debug_log_resolution", "description": {"en": "Log intent resolution (-D). Default false."}, "type": "boolean", "required": false}, {"name": "selector", "description": {"en": "Use selector intent form. Default false."}, "type": "boolean", "required": false}, {"name": "dry_run", "description": {"en": "Return the exact command without running it. Default is the configured value (false)."}, "type": "boolean", "required": false}, {"name": "timeout_ms", "description": {"en": "Timeout in milliseconds, 1000-600000. Default is the configured value (60000)."}, "type": "number", "required": false}]},
+        {"name": "send_broadcast", "description": {"en": "Send an Android broadcast with am broadcast, every option exposed including receiver_permission. Runs in the terminal environment, so it needs an Android shell there; dry_run returns the exact command without running it."}, "parameters": [{"name": "action", "description": {"en": "Broadcast action, e.g. com.example.ACTION_PING."}, "type": "string", "required": false}, {"name": "data_uri", "description": {"en": "Intent data URI."}, "type": "string", "required": false}, {"name": "mime_type", "description": {"en": "Intent MIME type."}, "type": "string", "required": false}, {"name": "categories", "description": {"en": "Comma separated intent categories."}, "type": "string", "required": false}, {"name": "component", "description": {"en": "Explicit receiver component package/class."}, "type": "string", "required": false}, {"name": "package", "description": {"en": "Restrict delivery to this package."}, "type": "string", "required": false}, {"name": "flags", "description": {"en": "Comma separated flags: numbers, hex like 0x10000000, or am long flags."}, "type": "string", "required": false}, {"name": "extras_json", "description": {"en": "JSON object of extras, same typing rules as android_intent."}, "type": "string", "required": false}, {"name": "user", "description": {"en": "current, all, foreground, or a numeric user id. Default is the configured value (current)."}, "type": "string", "required": false}, {"name": "receiver_permission", "description": {"en": "Only receivers holding this permission get the broadcast."}, "type": "string", "required": false}, {"name": "grant_read_uri_permission", "description": {"en": "Grant read URI permission. Default false."}, "type": "boolean", "required": false}, {"name": "grant_write_uri_permission", "description": {"en": "Grant write URI permission. Default false."}, "type": "boolean", "required": false}, {"name": "grant_persistable_uri_permission", "description": {"en": "Grant persistable URI permission. Default false."}, "type": "boolean", "required": false}, {"name": "grant_prefix_uri_permission", "description": {"en": "Grant prefix URI permission. Default false."}, "type": "boolean", "required": false}, {"name": "include_stopped_packages", "description": {"en": "Include stopped packages. Default false."}, "type": "boolean", "required": false}, {"name": "exclude_stopped_packages", "description": {"en": "Exclude stopped packages. Default false."}, "type": "boolean", "required": false}, {"name": "debug_log_resolution", "description": {"en": "Log intent resolution (-D). Default false."}, "type": "boolean", "required": false}, {"name": "selector", "description": {"en": "Use selector intent form. Default false."}, "type": "boolean", "required": false}, {"name": "dry_run", "description": {"en": "Return the exact command without running it. Default is the configured value (false)."}, "type": "boolean", "required": false}, {"name": "timeout_ms", "description": {"en": "Timeout in milliseconds, 1000-600000. Default is the configured value (60000)."}, "type": "number", "required": false}]},
+        {"name": "performance_monitor", "description": {"en": "Performance monitor: collect cpu (per-core busy percent), memory (used percent), battery (level, status, health, voltage, temperature), thermal, storage, uptime, and load in one terminal command. Sections that fail are reported with raw output, not hidden."}, "parameters": [{"name": "sections", "description": {"en": "Comma separated sections: cpu, memory, battery, thermal, storage, uptime, load. Default is the configured list (all)."}, "type": "string", "required": false}, {"name": "timeout_ms", "description": {"en": "Timeout in milliseconds, 1000-600000. Default is the configured value (60000)."}, "type": "number", "required": false}, {"name": "dry_run", "description": {"en": "Return the exact command without running it. Default false."}, "type": "boolean", "required": false}]},
+        {"name": "ui_debugger", "description": {"en": "UI debugger: dump the current screen hierarchy with uiautomator and parse it into nodes (class, package, text, content description, resource id, bounds, clickable, scrollable, focused, checked, password), or parse supplied xml or an existing dump file. Live dump needs an Android shell in the terminal environment."}, "parameters": [{"name": "xml", "description": {"en": "Hierarchy XML text to parse instead of dumping live."}, "type": "string", "required": false}, {"name": "dump_path", "description": {"en": "Device path for the dump file, or an existing dump to parse when parse_existing is true. Default is the configured path (/sdcard/window_dump.xml)."}, "type": "string", "required": false}, {"name": "parse_existing", "description": {"en": "Parse the file at dump_path instead of dumping the current screen. Default false."}, "type": "boolean", "required": false}, {"name": "only_clickable", "description": {"en": "Clickable and long-clickable nodes only. Default is the configured value (false)."}, "type": "boolean", "required": false}, {"name": "only_with_text", "description": {"en": "Nodes with text or a content description only. Default is the configured value (false)."}, "type": "boolean", "required": false}, {"name": "search_text", "description": {"en": "Only nodes whose text, description, resource id, or class contains this, case-insensitive."}, "type": "string", "required": false}, {"name": "max_nodes", "description": {"en": "Node cap, 1-10000. Default is the configured value (500). Truncation is marked."}, "type": "number", "required": false}, {"name": "timeout_ms", "description": {"en": "Timeout in milliseconds, 1000-600000. Default is the configured value (60000)."}, "type": "number", "required": false}, {"name": "dry_run", "description": {"en": "Return the exact dump command without running it. Default false."}, "type": "boolean", "required": false}]},
+        {"name": "tool_test", "description": {"en": "Tool tester: run one Toolbox tool by name with params_json, repeat it, and report per-run success, error, and milliseconds plus the last result. Only Toolbox tools run, never arbitrary code."}, "parameters": [{"name": "tool", "description": {"en": "Toolbox tool name, e.g. calculator, sql_inspect, unit_convert."}, "type": "string", "required": true}, {"name": "params_json", "description": {"en": "JSON object of parameters for the tool. Default {}."}, "type": "string", "required": false}, {"name": "repeat", "description": {"en": "Run count, 1-20. Default is the configured value (1)."}, "type": "number", "required": false}]},
+        {"name": "toolbox_help", "description": {"en": "Help for Toolbox tools. Topics: overview, sql, html, intent, performance, ui, tool_test, avatar, settings. No topic returns the overview."}, "parameters": [{"name": "topic", "description": {"en": "Help topic name."}, "type": "string", "required": false}]},
+        {"name": "avatar_inspect", "description": {"en": "Identify which Operit 1 avatar backend a file belongs to from its header: DragonBones, WebP (animated or still), MP4, glTF, GLB, FBX, MMD PMX/PMD, GIF, PNG/APNG, JPEG, SVG. Reports dimensions and version where the header carries them and whether Operit 3 can render that backend in chat today. Detection only, it does not claim a renderer exists."}, "parameters": [{"name": "path", "description": {"en": "Avatar or image file path. Give path or data_base64."}, "type": "string", "required": false}, {"name": "data_base64", "description": {"en": "Base64 file data instead of a path."}, "type": "string", "required": false}, {"name": "file_name", "description": {"en": "Original file name, used in messages when data_base64 is given."}, "type": "string", "required": false}]},
+        {"name": "avatar_emotion_resolve", "description": {"en": "Resolve an emotion name to an animation or sticker the avatar actually has: your emotion map first, then a same-name match, then the configured fallback chain. Returns null with the tried list when nothing matches, never inventing an animation."}, "parameters": [{"name": "emotion", "description": {"en": "Emotion name, e.g. happy, sad, angry."}, "type": "string", "required": true}, {"name": "available_json", "description": {"en": "JSON array of animation or sticker names the avatar has."}, "type": "string", "required": true}, {"name": "map_json", "description": {"en": "JSON object mapping emotion names to animation names. Default {}."}, "type": "string", "required": false}, {"name": "fallback", "description": {"en": "Comma separated fallback chain. Default is the configured chain (neutral,idle,default)."}, "type": "string", "required": false}]},
+        { "name": "get_toolbox_settings", "description": { "en": "Show every Toolbox default: angle unit, notation, hex dump, table conversion, reader, ffmpeg, SQL viewer, HTML packager, intent, performance, UI debugger, tool tester, and avatar options." }, "parameters": [] },
         { "name": "update_toolbox_settings", "description": { "en": "Change Toolbox settings. Only the fields given are changed. Every option is exposed, none is hidden." }, "parameters": [
             { "name": "angle_unit", "description": { "en": "deg, rad, or grad." }, "type": "string", "required": false },
             { "name": "notation", "description": { "en": "auto, fixed, scientific, or engineering." }, "type": "string", "required": false },
@@ -126,7 +137,32 @@
             { "name": "ffprobe_binary", "description": { "en": "ffprobe binary name or path." }, "type": "string", "required": false },
             { "name": "ffmpeg_timeout_ms", "description": { "en": "1000-3600000." }, "type": "number", "required": false },
             { "name": "ffmpeg_overwrite", "description": { "en": "Pass -y instead of -n." }, "type": "boolean", "required": false },
-            { "name": "ffmpeg_extra_args", "description": { "en": "Extra raw ffmpeg arguments, empty for none." }, "type": "string", "required": false }
+            { "name": "ffmpeg_extra_args", "description": { "en": "Extra raw ffmpeg arguments, empty for none." }, "type": "string", "required": false },
+            {"name": "sqlite_binary", "description": {"en": "sqlite3 binary name or path."}, "type": "string", "required": false},
+            {"name": "sqlite_readonly", "description": {"en": "SQL viewer read-only by default."}, "type": "boolean", "required": false},
+            {"name": "sqlite_max_rows", "description": {"en": "SQL row cap, 1-100000."}, "type": "number", "required": false},
+            {"name": "sqlite_output_format", "description": {"en": "json, table, csv, or list."}, "type": "string", "required": false},
+            {"name": "sqlite_timeout_ms", "description": {"en": "1000-600000."}, "type": "number", "required": false},
+            {"name": "html_inline_css", "description": {"en": "Inline local stylesheets by default."}, "type": "boolean", "required": false},
+            {"name": "html_inline_js", "description": {"en": "Inline local scripts by default."}, "type": "boolean", "required": false},
+            {"name": "html_inline_images", "description": {"en": "Inline local images by default."}, "type": "boolean", "required": false},
+            {"name": "html_minify", "description": {"en": "Minify packaged HTML by default."}, "type": "boolean", "required": false},
+            {"name": "html_strip_comments", "description": {"en": "Strip HTML comments by default."}, "type": "boolean", "required": false},
+            {"name": "html_charset", "description": {"en": "Charset meta when missing."}, "type": "string", "required": false},
+            {"name": "html_ensure_viewport", "description": {"en": "Add viewport meta when missing."}, "type": "boolean", "required": false},
+            {"name": "intent_dry_run", "description": {"en": "Intent commands print only by default."}, "type": "boolean", "required": false},
+            {"name": "intent_user", "description": {"en": "current, all, foreground, or a user id."}, "type": "string", "required": false},
+            {"name": "intent_timeout_ms", "description": {"en": "1000-600000."}, "type": "number", "required": false},
+            {"name": "perf_sections", "description": {"en": "Comma separated performance sections."}, "type": "string", "required": false},
+            {"name": "perf_timeout_ms", "description": {"en": "1000-600000."}, "type": "number", "required": false},
+            {"name": "ui_dump_path", "description": {"en": "UI debugger dump path."}, "type": "string", "required": false},
+            {"name": "ui_only_clickable", "description": {"en": "Clickable nodes only by default."}, "type": "boolean", "required": false},
+            {"name": "ui_only_with_text", "description": {"en": "Text nodes only by default."}, "type": "boolean", "required": false},
+            {"name": "ui_max_nodes", "description": {"en": "1-10000."}, "type": "number", "required": false},
+            {"name": "ui_timeout_ms", "description": {"en": "1000-600000."}, "type": "number", "required": false},
+            {"name": "tool_test_repeat", "description": {"en": "1-20."}, "type": "number", "required": false},
+            {"name": "avatar_max_bytes", "description": {"en": "Largest avatar file avatar_inspect loads."}, "type": "number", "required": false},
+            {"name": "avatar_emotion_fallback", "description": {"en": "Comma separated emotion fallback chain."}, "type": "string", "required": false}
         ] }
     ]
 }*/
@@ -142,6 +178,14 @@ import {
   hexDump, hexPatch, hexSearch, listUnits, parseHexBytes, statistics,
   textToBytes, type FfmpegPreset,
 } from "../toolbox.js";
+import {
+  buildAmCommand, buildPerformanceCommand, buildSqliteCommand, buildUiDumpCommand,
+  helpForTopic, HELP_TOPICS, inspectAvatarBytes, listHtmlAssetRefs, mimeForPath,
+  normalizeAssetRef, packageHtml, parseDumpsysBattery, parseIntentExtras,
+  parseMemInfo, parseProcStat, parseSqliteHeader, parseUiHierarchy,
+  resolveAvatarEmotion, splitPerformanceOutput,
+  type AmKind, type HtmlAsset, type PerfSection, type SqlMode, type SqlOutputFormat,
+} from "../devtools.js";
 
 function deps(): FileDeps {
   return { configDir: ToolPkg.getConfigDir(), files: Tools.Files };
@@ -622,6 +666,31 @@ const SETTING_FIELDS: [string, keyof ToolboxConfig][] = [
   ["ffmpeg_timeout_ms", "ffmpegTimeoutMs"],
   ["ffmpeg_overwrite", "ffmpegOverwrite"],
   ["ffmpeg_extra_args", "ffmpegExtraArgs"],
+  ["sqlite_binary", "sqliteBinary"],
+  ["sqlite_readonly", "sqliteReadonly"],
+  ["sqlite_max_rows", "sqliteMaxRows"],
+  ["sqlite_output_format", "sqliteOutputFormat"],
+  ["sqlite_timeout_ms", "sqliteTimeoutMs"],
+  ["html_inline_css", "htmlInlineCss"],
+  ["html_inline_js", "htmlInlineJs"],
+  ["html_inline_images", "htmlInlineImages"],
+  ["html_minify", "htmlMinify"],
+  ["html_strip_comments", "htmlStripComments"],
+  ["html_charset", "htmlCharset"],
+  ["html_ensure_viewport", "htmlEnsureViewport"],
+  ["intent_dry_run", "intentDryRun"],
+  ["intent_user", "intentUser"],
+  ["intent_timeout_ms", "intentTimeoutMs"],
+  ["perf_sections", "perfSections"],
+  ["perf_timeout_ms", "perfTimeoutMs"],
+  ["ui_dump_path", "uiDumpPath"],
+  ["ui_only_clickable", "uiOnlyClickable"],
+  ["ui_only_with_text", "uiOnlyWithText"],
+  ["ui_max_nodes", "uiMaxNodes"],
+  ["ui_timeout_ms", "uiTimeoutMs"],
+  ["tool_test_repeat", "toolTestRepeat"],
+  ["avatar_max_bytes", "avatarMaxBytes"],
+  ["avatar_emotion_fallback", "avatarEmotionFallback"],
 ];
 
 async function updateSettings(params: Record<string, unknown>): Promise<unknown> {
@@ -635,6 +704,485 @@ async function updateSettings(params: Record<string, unknown>): Promise<unknown>
   return { success: true, results: "Toolbox settings saved.", ...next };
 }
 
+
+function boolParam(params: Record<string, unknown>, name: string, fallback: boolean): boolean {
+  return typeof params[name] === "boolean" ? (params[name] as boolean) : fallback;
+}
+
+function numParam(params: Record<string, unknown>, name: string, fallback: number): number {
+  return typeof params[name] === "number" ? (params[name] as number) : fallback;
+}
+
+function strParam(params: Record<string, unknown>, name: string, fallback = ""): string {
+  return typeof params[name] === "string" ? (params[name] as string) : fallback;
+}
+
+function csvParam(params: Record<string, unknown>, name: string): string[] {
+  const raw = strParam(params, name);
+  return raw.split(",").map((part) => part.trim()).filter(Boolean);
+}
+
+async function sqlInspectTool(params: Record<string, unknown>): Promise<unknown> {
+  const path = requireText(params.path, "path");
+  const file = await Tools.Files.readBinary(path);
+  const bytes = bytesFromBase64(file.contentBase64);
+  const header = parseSqliteHeader(bytes.slice(0, 100));
+  const sizePages = header.databaseSizePages;
+  return {
+    success: true,
+    results: path + ": SQLite, page size " + header.pageSize + ", " + sizePages + " page(s), " +
+      header.encoding + (header.walMode ? ", WAL mode" : "") + ", schema format " + header.schemaFormat +
+      ", user version " + header.userVersion + ", file " + bytes.length + " bytes",
+    path,
+    file_bytes: bytes.length,
+    ...header,
+  };
+}
+
+async function sqlQueryTool(params: Record<string, unknown>): Promise<unknown> {
+  const cfg = await config();
+  const mode = oneOf<SqlMode>(
+    params.mode,
+    ["tables", "schema", "indexes", "views", "triggers", "pragma", "integrity", "query"],
+    "tables", "mode");
+  const command = buildSqliteCommand({
+    binary: strParam(params, "binary") || cfg.sqliteBinary,
+    path: requireText(params.path, "path"),
+    mode,
+    table: strParam(params, "table") || undefined,
+    query: strParam(params, "query") || undefined,
+    pragma: strParam(params, "pragma") || undefined,
+    readonly: boolParam(params, "readonly", cfg.sqliteReadonly),
+    maxRows: numParam(params, "max_rows", cfg.sqliteMaxRows),
+    outputFormat: oneOf<SqlOutputFormat>(
+      params.output_format, ["json", "table", "csv", "list"], cfg.sqliteOutputFormat, "output_format"),
+  });
+  if (params.dry_run === true) {
+    return { success: true, results: "Dry run, nothing executed:\n" + command, command, dry_run: true, mode };
+  }
+  const timeoutMs = numParam(params, "timeout_ms", cfg.sqliteTimeoutMs);
+  const { output, exitCode } = await runTerminal(command, timeoutMs);
+  if (exitCode !== 0) {
+    throw new Error(
+      "sqlite3 exited with code " + exitCode + ". Command: " + command +
+        "\nOutput: " + output.slice(-2000) +
+        "\nIf sqlite3 is not installed in the terminal environment, install it there or set sqlite_binary in Toolbox settings. sql_inspect works without it.",
+    );
+  }
+  let rows: unknown = null;
+  try { rows = JSON.parse(output); } catch { rows = null; }
+  return {
+    success: true,
+    results: output.trim() === "" ? "(no rows)" : output,
+    command,
+    mode,
+    exit_code: exitCode,
+    rows,
+  };
+}
+
+async function htmlPackageTool(params: Record<string, unknown>): Promise<unknown> {
+  const cfg = await config();
+  let html: string;
+  let baseDir = strParam(params, "base_dir");
+  if (typeof params.html === "string" && params.html !== "") {
+    html = params.html;
+  } else if (typeof params.input_path === "string" && params.input_path !== "") {
+    const file = await Tools.Files.read(params.input_path);
+    html = typeof file === "string" ? file : file.content;
+    if (baseDir === "") {
+      const slash = params.input_path.lastIndexOf("/");
+      baseDir = slash >= 0 ? params.input_path.slice(0, slash) : "";
+    }
+  } else {
+    throw new Error("Give input_path or html");
+  }
+  const inlineCss = boolParam(params, "inline_css", cfg.htmlInlineCss);
+  const inlineJs = boolParam(params, "inline_js", cfg.htmlInlineJs);
+  const inlineImages = boolParam(params, "inline_images", cfg.htmlInlineImages);
+  const refs = listHtmlAssetRefs(html);
+  const assets: Record<string, HtmlAsset> = {};
+  const loadText = async (ref: string): Promise<void> => {
+    const path = baseDir ? baseDir.replace(/\/$/, "") + "/" + ref : ref;
+    try {
+      const file = await Tools.Files.read(path);
+      assets[ref] = { text: typeof file === "string" ? file : file.content };
+    } catch { /* missing assets are reported by packageHtml */ }
+  };
+  const loadBinary = async (ref: string): Promise<void> => {
+    const path = baseDir ? baseDir.replace(/\/$/, "") + "/" + ref : ref;
+    try {
+      const file = await Tools.Files.readBinary(path);
+      assets[ref] = { base64: file.contentBase64, mime: mimeForPath(ref) };
+    } catch { /* missing assets are reported by packageHtml */ }
+  };
+  if (inlineCss) for (const ref of refs.css) await loadText(ref);
+  if (inlineJs) for (const ref of refs.js) await loadText(ref);
+  if (inlineImages) {
+    for (const ref of refs.images) await loadBinary(ref);
+    // CSS url() references inside inlined stylesheets and style blocks.
+    const cssText = Object.values(assets).map((asset) => asset.text ?? "").join("\n") + html;
+    for (const match of cssText.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/gi)) {
+      const ref = normalizeAssetRef(match[1]);
+      if (ref && !assets[ref] && !/^(?:https?:)?\/\//i.test(match[1]) && !match[1].startsWith("data:")) {
+        await loadBinary(ref);
+      }
+    }
+  }
+  const packaged = packageHtml(html, assets, {
+    inlineCss,
+    inlineJs,
+    inlineImages,
+    minify: boolParam(params, "minify", cfg.htmlMinify),
+    stripComments: boolParam(params, "strip_comments", cfg.htmlStripComments),
+    title: strParam(params, "title") || undefined,
+    charset: strParam(params, "charset") || cfg.htmlCharset,
+    ensureViewport: boolParam(params, "ensure_viewport", cfg.htmlEnsureViewport),
+  });
+  let writtenTo: string | null = null;
+  if (typeof params.output_path === "string" && params.output_path !== "") {
+    await Tools.Files.write(params.output_path, packaged.html);
+    writtenTo = params.output_path;
+  }
+  const summary = "Packaged " + packaged.originalBytes + " bytes into " + packaged.packagedBytes + " bytes" +
+    (writtenTo ? ", written to " + writtenTo : "") +
+    ". Inlined: " + (packaged.inlined.join(", ") || "none") +
+    (packaged.missing.length ? ". Missing, left as references: " + packaged.missing.join(", ") : "") +
+    (packaged.skippedExternal.length ? ". External, left alone: " + packaged.skippedExternal.join(", ") : "");
+  return {
+    success: true,
+    results: writtenTo ? summary : summary + "\n\n" + packaged.html,
+    html: packaged.html,
+    inlined: packaged.inlined,
+    missing: packaged.missing,
+    skipped_external: packaged.skippedExternal,
+    original_bytes: packaged.originalBytes,
+    packaged_bytes: packaged.packagedBytes,
+    output_path: writtenTo,
+  };
+}
+
+async function amTool(params: Record<string, unknown>, broadcast: boolean): Promise<unknown> {
+  const cfg = await config();
+  const kind: AmKind = broadcast
+    ? "broadcast"
+    : oneOf<AmKind>(params.kind, ["activity", "service", "foreground-service"], "activity", "kind");
+  const command = buildAmCommand({
+    kind,
+    action: strParam(params, "action") || undefined,
+    dataUri: strParam(params, "data_uri") || undefined,
+    mimeType: strParam(params, "mime_type") || undefined,
+    categories: csvParam(params, "categories"),
+    component: strParam(params, "component") || undefined,
+    packageName: strParam(params, "package") || undefined,
+    flags: csvParam(params, "flags"),
+    extras: parseIntentExtras(params.extras_json),
+    user: strParam(params, "user") || cfg.intentUser,
+    wait: boolParam(params, "wait", false),
+    receiverPermission: strParam(params, "receiver_permission") || undefined,
+    includeStoppedPackages: boolParam(params, "include_stopped_packages", false),
+    excludeStoppedPackages: boolParam(params, "exclude_stopped_packages", false),
+    grantReadUriPermission: boolParam(params, "grant_read_uri_permission", false),
+    grantWriteUriPermission: boolParam(params, "grant_write_uri_permission", false),
+    grantPersistableUriPermission: boolParam(params, "grant_persistable_uri_permission", false),
+    grantPrefixUriPermission: boolParam(params, "grant_prefix_uri_permission", false),
+    debugLogResolution: boolParam(params, "debug_log_resolution", false),
+    selector: boolParam(params, "selector", false),
+  });
+  const dryRun = boolParam(params, "dry_run", cfg.intentDryRun);
+  if (dryRun) {
+    return { success: true, results: "Dry run, nothing executed:\n" + command, command, dry_run: true, kind };
+  }
+  const timeoutMs = numParam(params, "timeout_ms", cfg.intentTimeoutMs);
+  const { output, exitCode } = await runTerminal(command, timeoutMs);
+  if (exitCode !== 0) {
+    throw new Error(
+      "am exited with code " + exitCode + ". Command: " + command +
+        "\nOutput: " + output.slice(-2000) +
+        "\nIntent commands need an Android shell in the terminal environment. In a Linux terminal without am this fails; use dry_run to get the exact command.",
+    );
+  }
+  return {
+    success: true,
+    results: (broadcast ? "Broadcast sent. " : "Intent started. ") + "Command: " + command +
+      (output.trim() ? "\nOutput: " + output.slice(-2000) : ""),
+    command,
+    kind,
+    exit_code: exitCode,
+    output: output.slice(-8000),
+  };
+}
+
+async function performanceMonitorTool(params: Record<string, unknown>): Promise<unknown> {
+  const cfg = await config();
+  const requested = csvParam(params, "sections");
+  const wanted = requested.length > 0 ? requested : cfg.perfSections.split(",").map((part) => part.trim()).filter(Boolean);
+  const sections: PerfSection[] = [];
+  for (const name of wanted) {
+    sections.push(oneOf<PerfSection>(
+      name, ["cpu", "memory", "battery", "thermal", "storage", "uptime", "load"], "cpu", "sections"));
+  }
+  const command = buildPerformanceCommand(sections);
+  if (params.dry_run === true) {
+    return { success: true, results: "Dry run, nothing executed:\n" + command, command, dry_run: true, sections };
+  }
+  const timeoutMs = numParam(params, "timeout_ms", cfg.perfTimeoutMs);
+  const { output, exitCode } = await runTerminal(command, timeoutMs);
+  const raw = splitPerformanceOutput(output);
+  const parsed: Record<string, unknown> = {};
+  const lines: string[] = [];
+  for (const section of sections) {
+    const text = raw[section] ?? "";
+    try {
+      if (section === "cpu") {
+        const cpu = parseProcStat(text);
+        parsed.cpu = cpu;
+        lines.push("CPU busy " + cpu.cpu.busyPercent + "% across " + cpu.cores.length + " core(s): " +
+          cpu.cores.map((core, i) => "cpu" + i + " " + core.busyPercent + "%").join(", "));
+      } else if (section === "memory") {
+        const memory = parseMemInfo(text);
+        parsed.memory = memory;
+        lines.push("Memory used " + (memory.usedPercent ?? "?") + "% of " +
+          (memory.totalKb ? Math.round(memory.totalKb / 1024) + " MB" : "unknown total") +
+          ", available " + (memory.availableKb ? Math.round(memory.availableKb / 1024) + " MB" : "unknown"));
+      } else if (section === "battery") {
+        const battery = parseDumpsysBattery(text);
+        parsed.battery = battery;
+        lines.push("Battery " + (battery.percent ?? "?") + "%, " + (battery.status ?? "status unknown") +
+          (battery.temperatureC !== null ? ", " + battery.temperatureC + " C" : "") +
+          (battery.voltageMv !== null ? ", " + battery.voltageMv + " mV" : ""));
+      } else if (section === "load") {
+        const fields = text.split(/\s+/);
+        parsed.load = { load1: Number(fields[0]) || null, load5: Number(fields[1]) || null, load15: Number(fields[2]) || null, raw: text };
+        lines.push("Load average " + fields.slice(0, 3).join(" "));
+      } else if (section === "uptime") {
+        const seconds = Number(text.split(/\s+/)[0]);
+        parsed.uptime = { uptimeSeconds: Number.isFinite(seconds) ? seconds : null, raw: text };
+        lines.push("Uptime " + (Number.isFinite(seconds) ? Math.round(seconds / 360) / 10 + " hours" : text));
+      } else {
+        parsed[section] = { raw: text };
+        lines.push(section + ":\n" + text.slice(0, 2000));
+      }
+    } catch (error) {
+      parsed[section] = { raw: text, parse_error: error instanceof Error ? error.message : String(error) };
+      lines.push(section + " could not be parsed on this device. Raw output:\n" + text.slice(0, 2000));
+    }
+  }
+  return {
+    success: true,
+    results: lines.join("\n"),
+    command,
+    sections,
+    exit_code: exitCode,
+    ...parsed,
+    raw,
+  };
+}
+
+async function uiDebuggerTool(params: Record<string, unknown>): Promise<unknown> {
+  const cfg = await config();
+  const options = {
+    onlyClickable: boolParam(params, "only_clickable", cfg.uiOnlyClickable),
+    onlyWithText: boolParam(params, "only_with_text", cfg.uiOnlyWithText),
+    searchText: strParam(params, "search_text"),
+    maxNodes: numParam(params, "max_nodes", cfg.uiMaxNodes),
+  };
+  let xml: string;
+  let command: string | null = null;
+  if (typeof params.xml === "string" && params.xml !== "") {
+    xml = params.xml;
+  } else if (params.parse_existing === true) {
+    const path = strParam(params, "dump_path") || cfg.uiDumpPath;
+    const file = await Tools.Files.read(path);
+    xml = typeof file === "string" ? file : file.content;
+  } else {
+    command = buildUiDumpCommand(strParam(params, "dump_path") || cfg.uiDumpPath);
+    if (params.dry_run === true) {
+      return { success: true, results: "Dry run, nothing executed:\n" + command, command, dry_run: true };
+    }
+    const timeoutMs = numParam(params, "timeout_ms", cfg.uiTimeoutMs);
+    const { output, exitCode } = await runTerminal(command, timeoutMs);
+    if (!/<hierarchy\b/.test(output)) {
+      throw new Error(
+        "uiautomator dump produced no hierarchy (exit " + exitCode + "). Command: " + command +
+          "\nOutput: " + output.slice(-2000) +
+          "\nLive dumps need an Android shell in the terminal environment, or pass xml / parse_existing with a dump file.",
+      );
+    }
+    xml = output.slice(output.indexOf("<hierarchy"));
+  }
+  const parsed = parseUiHierarchy(xml, options);
+  const describe = parsed.nodes.map((node) =>
+    "  ".repeat(node.depth) + "[" + node.index + "] " + (node.className.split(".").pop() || node.className) +
+    (node.text ? " text=" + JSON.stringify(node.text) : "") +
+    (node.contentDesc ? " desc=" + JSON.stringify(node.contentDesc) : "") +
+    (node.resourceId ? " id=" + node.resourceId : "") +
+    " bounds=" + node.bounds +
+    (node.clickable ? " clickable" : "") + (node.scrollable ? " scrollable" : "") +
+    (node.focused ? " focused" : "") + (node.password ? " password" : ""));
+  return {
+    success: true,
+    results: parsed.totalNodes + " node(s) total, " + parsed.nodes.length + " shown" +
+      (parsed.truncated ? " (truncated at max_nodes)" : "") + ":\n" + describe.join("\n"),
+    command,
+    total_nodes: parsed.totalNodes,
+    shown_nodes: parsed.nodes.length,
+    truncated: parsed.truncated,
+    nodes: parsed.nodes,
+  };
+}
+
+async function toolboxHelpTool(params: Record<string, unknown>): Promise<unknown> {
+  const topic = helpForTopic(strParam(params, "topic"));
+  return {
+    success: true,
+    results: topic.title + "\n\n" + topic.body +
+      "\n\nTopics: " + HELP_TOPICS.map((entry) => entry.topic).join(", "),
+    topic: topic.topic,
+    topics: HELP_TOPICS.map((entry) => entry.topic),
+  };
+}
+
+async function avatarInspectTool(params: Record<string, unknown>): Promise<unknown> {
+  const cfg = await config();
+  let bytes: number[];
+  let source: string;
+  if (typeof params.data_base64 === "string" && params.data_base64 !== "") {
+    bytes = bytesFromBase64(params.data_base64);
+    source = strParam(params, "file_name") || "base64 data";
+  } else if (typeof params.path === "string" && params.path !== "") {
+    const file = await Tools.Files.readBinary(params.path);
+    bytes = bytesFromBase64(file.contentBase64);
+    source = params.path;
+  } else {
+    throw new Error("Give path or data_base64");
+  }
+  if (bytes.length > cfg.avatarMaxBytes) {
+    throw new Error(source + " is " + bytes.length + " bytes, over the configured avatar max of " +
+      cfg.avatarMaxBytes + " bytes; raise avatar_max_bytes in Toolbox settings to inspect it");
+  }
+  const inspection = inspectAvatarBytes(bytes, source);
+  return {
+    success: true,
+    results: source + " (" + bytes.length + " bytes): backend " + inspection.backend +
+      (inspection.animated === null ? "" : inspection.animated ? ", animated" : ", still") +
+      (inspection.width && inspection.height ? ", " + inspection.width + "x" + inspection.height : "") +
+      (inspection.version ? ", version " + inspection.version : "") +
+      ". " + inspection.detail + " " + inspection.rendererNote,
+    source,
+    size: bytes.length,
+    ...inspection,
+  };
+}
+
+async function avatarEmotionResolveTool(params: Record<string, unknown>): Promise<unknown> {
+  const cfg = await config();
+  const emotion = requireText(params.emotion, "emotion");
+  const availableRaw: unknown = JSON.parse(requireText(params.available_json, "available_json"));
+  if (!Array.isArray(availableRaw) || availableRaw.some((v) => typeof v !== "string")) {
+    throw new Error("available_json must be a JSON array of animation name strings");
+  }
+  let map: Record<string, string> = {};
+  if (params.map_json !== undefined && params.map_json !== "") {
+    const parsed: unknown = JSON.parse(requireText(params.map_json, "map_json"));
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("map_json must be a JSON object mapping emotions to animation names");
+    }
+    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof value !== "string") throw new Error("Map value for " + key + " is not a string");
+      map[key] = value;
+    }
+  }
+  const fallbackRaw = strParam(params, "fallback") || cfg.avatarEmotionFallback;
+  const fallback = fallbackRaw.split(",").map((part) => part.trim()).filter(Boolean);
+  const resolution = resolveAvatarEmotion(emotion, map, availableRaw as string[], fallback);
+  return {
+    success: true,
+    results: resolution.resolved
+      ? "Emotion " + resolution.requested + " resolves to " + JSON.stringify(resolution.resolved) +
+        " via " + resolution.source + " (tried: " + resolution.tried.join(", ") + ")"
+      : "Emotion " + resolution.requested + " has no matching animation (tried: " +
+        resolution.tried.join(", ") + "). Available: " + (availableRaw as string[]).join(", "),
+    ...resolution,
+  };
+}
+
+const TOOL_HANDLERS: Record<string, (params: Record<string, unknown>) => Promise<unknown>> = {
+  calculator: calculatorTool,
+  statistics: statisticsTool,
+  unit_convert: unitConvertTool,
+  unit_list: () => unitListTool(),
+  hex_dump: hexDumpTool,
+  hex_search: hexSearchTool,
+  hex_patch: hexPatchTool,
+  file_convert: fileConvertTool,
+  reader_fetch: readerFetchTool,
+  ffmpeg_run: ffmpegRunTool,
+  ffmpeg_probe: ffmpegProbeTool,
+  sql_inspect: sqlInspectTool,
+  sql_query: sqlQueryTool,
+  html_package: htmlPackageTool,
+  android_intent: (params) => amTool(params, false),
+  send_broadcast: (params) => amTool(params, true),
+  performance_monitor: performanceMonitorTool,
+  ui_debugger: uiDebuggerTool,
+  toolbox_help: toolboxHelpTool,
+  avatar_inspect: avatarInspectTool,
+  avatar_emotion_resolve: avatarEmotionResolveTool,
+  get_toolbox_settings: () => getSettings(),
+  update_toolbox_settings: updateSettings,
+};
+
+async function toolTestTool(params: Record<string, unknown>): Promise<unknown> {
+  const cfg = await config();
+  const toolName = requireText(params.tool, "tool");
+  if (toolName === "tool_test") throw new Error("tool_test cannot test itself");
+  const handler = TOOL_HANDLERS[toolName];
+  if (!handler) {
+    throw new Error("Unknown Toolbox tool " + JSON.stringify(toolName) +
+      "; tools: " + Object.keys(TOOL_HANDLERS).join(", ") + ", tool_test");
+  }
+  let toolParams: Record<string, unknown> = {};
+  if (params.params_json !== undefined && params.params_json !== "") {
+    const parsed: unknown = JSON.parse(requireText(params.params_json, "params_json"));
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("params_json must be a JSON object of tool parameters");
+    }
+    toolParams = parsed as Record<string, unknown>;
+  }
+  const repeat = Math.min(20, Math.max(1, Math.floor(numParam(params, "repeat", cfg.toolTestRepeat)) || 1));
+  const runs: { run: number; success: boolean; milliseconds: number; error?: string }[] = [];
+  let lastResult: unknown = null;
+  for (let run = 1; run <= repeat; run++) {
+    const started = Date.now();
+    try {
+      lastResult = await handler(toolParams);
+      runs.push({ run, success: true, milliseconds: Date.now() - started });
+    } catch (error) {
+      runs.push({
+        run,
+        success: false,
+        milliseconds: Date.now() - started,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  const passed = runs.filter((entry) => entry.success).length;
+  const averageMs = Math.round(runs.reduce((sum, entry) => sum + entry.milliseconds, 0) / runs.length);
+  return {
+    success: passed === repeat,
+    results: "tool_test " + toolName + ": " + passed + "/" + repeat + " run(s) passed, average " +
+      averageMs + " ms" +
+      runs.filter((entry) => !entry.success).map((entry) => "\nRun " + entry.run + " failed: " + entry.error).join(""),
+    tool: toolName,
+    repeat,
+    passed,
+    average_milliseconds: averageMs,
+    runs,
+    last_result: lastResult,
+  };
+}
+
 exports.calculator = (params: Record<string, unknown>) => wrap(calculatorTool, params);
 exports.statistics = (params: Record<string, unknown>) => wrap(statisticsTool, params);
 exports.unit_convert = (params: Record<string, unknown>) => wrap(unitConvertTool, params);
@@ -646,5 +1194,16 @@ exports.file_convert = (params: Record<string, unknown>) => wrap(fileConvertTool
 exports.reader_fetch = (params: Record<string, unknown>) => wrap(readerFetchTool, params);
 exports.ffmpeg_run = (params: Record<string, unknown>) => wrap(ffmpegRunTool, params);
 exports.ffmpeg_probe = (params: Record<string, unknown>) => wrap(ffmpegProbeTool, params);
+exports.sql_inspect = (params: Record<string, unknown>) => wrap(sqlInspectTool, params);
+exports.sql_query = (params: Record<string, unknown>) => wrap(sqlQueryTool, params);
+exports.html_package = (params: Record<string, unknown>) => wrap(htmlPackageTool, params);
+exports.android_intent = (params: Record<string, unknown>) => wrap((p) => amTool(p, false), params);
+exports.send_broadcast = (params: Record<string, unknown>) => wrap((p) => amTool(p, true), params);
+exports.performance_monitor = (params: Record<string, unknown>) => wrap(performanceMonitorTool, params);
+exports.ui_debugger = (params: Record<string, unknown>) => wrap(uiDebuggerTool, params);
+exports.tool_test = (params: Record<string, unknown>) => wrap(toolTestTool, params);
+exports.toolbox_help = (params: Record<string, unknown>) => wrap(toolboxHelpTool, params);
+exports.avatar_inspect = (params: Record<string, unknown>) => wrap(avatarInspectTool, params);
+exports.avatar_emotion_resolve = (params: Record<string, unknown>) => wrap(avatarEmotionResolveTool, params);
 exports.get_toolbox_settings = () => wrap(getSettings, undefined as never);
 exports.update_toolbox_settings = (params: Record<string, unknown>) => wrap(updateSettings, params);
