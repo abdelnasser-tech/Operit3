@@ -22,6 +22,12 @@ class AndroidTerminalPrivilegesTest {
         private val serviceField = AndroidTerminalPrivileges::class.java
             .getDeclaredField("service").apply { isAccessible = true }
 
+
+        var cachedService: IBinder?
+            get() = serviceField.get(client)?.let { remote ->
+                remote.javaClass.getDeclaredField("binder").apply { isAccessible = true }.get(remote) as IBinder
+            }
+
         init {
             AndroidTerminalPrivileges::class.java.getDeclaredField("sessions").apply {
                 isAccessible = true
@@ -36,10 +42,6 @@ class AndroidTerminalPrivilegesTest {
             cachedService = binder
         }
 
-        var cachedService: IBinder?
-            get() = serviceField.get(client)?.let { remote ->
-                remote.javaClass.getDeclaredField("binder").apply { isAccessible = true }.get(remote) as IBinder
-            }
             set(value) {
                 val remote = value?.let {
                     AndroidTerminalPrivileges::class.java.declaredClasses
