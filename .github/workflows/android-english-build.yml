@@ -472,6 +472,16 @@ jobs:
       # Catalog parity gate: browser page controls, Shower virtual
       # display tools and the avatar model renderer must stay wired
       # through catalog, registration, SDK and hosts together.
+      # Node shard has no Flutter build hook to compile plugin dist
+      # (gitignored), and several suites import dist. Compile them here
+      # with the repo TypeScript, same packages the hook used to build.
+      - name: Compile plugin dist for node tests
+        if: matrix.shard == 'node'
+        run: |
+          for p in worldbook coding_suite web_search notification_triggers background_triggers document_translate discord_whatsapp_import app_updates voice_studio agent_harness ai_providers_hub floating_modes toolbox apk_editor github code_runner remote_operit windows_control memory_base character_cards; do
+            echo "== $p"
+            .ci-tools/typescript/node_modules/.bin/tsc -p "plugins/packages/buildin/$p/tsconfig.json"
+          done
       - name: Builtin tool catalog parity tests
         if: matrix.shard == 'node'
         run: node --test tools/tests/builtin_tool_catalog.test.mjs
