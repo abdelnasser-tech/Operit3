@@ -72,6 +72,8 @@ test("settings round-trip: keys are stored but never returned", async () => {
   assert.equal(clamped.defaultProvider, "elevenlabs");
   assert.equal(clamped.defaultSpeed, 99);
   assert.equal(clamped.chunkChars, 1);
+  // Restore defaults so later audiobook tests chunk normally, not per character.
+  await call("update_voice_studio_settings", { default_speed: 1, chunk_chars: 2000 });
 });
 
 test("tts_list_voices: built-in catalogs without a key, Fish Audio needs a key", async () => {

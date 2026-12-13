@@ -206,12 +206,12 @@ function Settings(ctx) {
     if (snapshot !== null) {
         content.push(section([
             textRow("default-provider", "Default TTS provider", "elevenlabs, cartesia, fish, kokoro_host, kokoro_server, or system.", defaultProvider, setDefaultProvider),
-            textRow("default-speed", "Default speed (0.25-4)", "Honored by Cartesia (named steps), Kokoro server, and host speech. ElevenLabs and Fish Audio have no speed parameter.", defaultSpeed, setDefaultSpeed),
-            textRow("default-pitch", "Default pitch (0.5-2)", "Only host/system speech honors pitch; cloud providers do not expose it.", defaultPitch, setDefaultPitch),
+            textRow("default-speed", "Default speed (0.01-100)", "Honored by Cartesia (named steps), Kokoro server, and host speech. ElevenLabs and Fish Audio have no speed parameter.", defaultSpeed, setDefaultSpeed),
+            textRow("default-pitch", "Default pitch (0.01-100)", "Only host/system speech honors pitch; cloud providers do not expose it.", defaultPitch, setDefaultPitch),
             textRow("default-emotion", "Default emotion", "e.g. positivity:highest. Only Cartesia Sonic-3 honors it. Empty means none.", defaultEmotion, setDefaultEmotion),
             textRow("output-format", "Output format", "mp3 or wav. ElevenLabs always returns MP3 (it has no WAV output).", outputFormat, setOutputFormat),
             textRow("output-dir", "Output folder", "Workspace folder audio files are written to.", outputDir, setOutputDir),
-            textRow("chunk-chars", "Max characters per TTS request (200-5000)", "Longer texts are split at paragraph/sentence boundaries.", chunkChars, setChunkChars),
+            textRow("chunk-chars", "Max characters per TTS request (1 or more)", "Longer texts are split at paragraph/sentence boundaries.", chunkChars, setChunkChars),
         ]), section([
             textRow("elevenlabs-api-key", "ElevenLabs API key", "xi-api-key. Empty means ElevenLabs is unavailable.", elevenlabsApiKey, setElevenlabsApiKey),
             textRow("elevenlabs-model", "ElevenLabs model", "e.g. eleven_multilingual_v2, eleven_flash_v2_5, eleven_v3.", elevenlabsModel, setElevenlabsModel),
@@ -235,8 +235,8 @@ function Settings(ctx) {
             textRow("kokoro-server-url", "Kokoro server URL", "Local kokoro-fastapi base URL, e.g. http://192.168.1.10:8880. Empty means no server; Kokoro then runs through the host TTS config.", kokoroServerUrl, setKokoroServerUrl),
             textRow("kokoro-server-model", "Kokoro server model", "kokoro-fastapi expects kokoro.", kokoroServerModel, setKokoroServerModel),
         ]), section([
-            textRow("audiobook-chapter-chars", "Audiobook chapter size (1000-20000)", "Max characters per plain-text chapter section.", audiobookChapterChars, setAudiobookChapterChars),
-            textRow("audiobook-max-chapters", "Audiobook max chapters (1-500)", "Max chapters converted per run.", audiobookMaxChapters, setAudiobookMaxChapters),
+            textRow("audiobook-chapter-chars", "Audiobook chapter size (1 or more)", "Max characters per plain-text chapter section.", audiobookChapterChars, setAudiobookChapterChars),
+            textRow("audiobook-max-chapters", "Audiobook max chapters (1 or more)", "Max chapters converted per run.", audiobookMaxChapters, setAudiobookMaxChapters),
             switchRow("audiobook-combine-mp3", "Write one combined MP3", "Byte-concatenated MP3 frames. WAV has no combined file.", audiobookCombineMp3, setAudiobookCombineMp3),
         ]), section([
             textRow("lalal-api-key", "LALAL.AI license key", "X-License-Key. Empty means cloud separation is unavailable.", lalalApiKey, setLalalApiKey),

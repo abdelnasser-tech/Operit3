@@ -64,11 +64,13 @@ function setKeys() {
     strict_1.default.equal(shown.defaultProvider, "elevenlabs");
     strict_1.default.equal(shown.elevenlabsKeyConfigured, true);
     strict_1.default.equal(JSON.stringify(shown).includes("el-key"), false);
-    // Unknown provider falls back to the default; bad numbers are clamped.
+    // Unknown provider falls back to the default; large numbers are kept, no upper cap.
     const clamped = await call("update_voice_studio_settings", { default_provider: "nope", default_speed: 99, chunk_chars: 1 });
     strict_1.default.equal(clamped.defaultProvider, "elevenlabs");
-    strict_1.default.equal(clamped.defaultSpeed, 4);
-    strict_1.default.equal(clamped.chunkChars, 200);
+    strict_1.default.equal(clamped.defaultSpeed, 99);
+    strict_1.default.equal(clamped.chunkChars, 1);
+    // Restore defaults so later audiobook tests chunk normally, not per character.
+    await call("update_voice_studio_settings", { default_speed: 1, chunk_chars: 2000 });
 });
 (0, node_test_1.test)("tts_list_voices: built-in catalogs without a key, Fish Audio needs a key", async () => {
     await call("update_voice_studio_settings", { elevenlabs_api_key: "", cartesia_api_key: "", fish_api_key: "" });
