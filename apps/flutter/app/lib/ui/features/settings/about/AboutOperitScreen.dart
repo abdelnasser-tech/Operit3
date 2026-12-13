@@ -957,25 +957,29 @@ class _MaintainerFloatingBadge extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 1.5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: scheme.primary.withValues(
-                            alpha: isDark ? 0.18 : 0.12,
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1.5,
                           ),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          current.core
-                              ? l10n.aboutRoleCoreMaintainer
-                              : l10n.aboutRoleContributor,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: scheme.primary,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
+                          decoration: BoxDecoration(
+                            color: scheme.primary.withValues(
+                              alpha: isDark ? 0.18 : 0.12,
+                            ),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            current.core
+                                ? l10n.aboutRoleCoreMaintainer
+                                : l10n.aboutRoleContributor,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: scheme.primary,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
                       ),
@@ -1581,177 +1585,199 @@ class _MergedSourceLicenseBarState extends State<_MergedSourceLicenseBar> {
         border: Border.all(color: satin.trackBorder, width: 0.85),
       ),
       padding: const EdgeInsets.all(4),
-      child: Row(
-        children: <Widget>[
-          Expanded(
-            child: MouseRegion(
-              cursor: SystemMouseCursors.click,
-              onEnter: (_) => setState(() => _sourceHovered = true),
-              onExit: (_) => setState(() => _sourceHovered = false),
-              child: Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  onTap: widget.onOpenSource,
-                  borderRadius: BorderRadius.circular(8),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 170),
-                    decoration: BoxDecoration(
-                      color: _sourceHovered
-                          ? satin.primaryFill.withValues(alpha: 0.72)
-                          : Colors.transparent,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // Keep the license action from squeezing the source tile below
+          // its fixed icon and chevron width on narrow panels or with
+          // wide fallback fonts. The cap only bites when the license
+          // label would otherwise starve the source side; its text
+          // ellipsizes inside the cap instead of overflowing the row.
+          final licenseMaxWidth = math.max(
+            150.0,
+            constraints.maxWidth - 165,
+          );
+          return Row(
+            children: <Widget>[
+              Expanded(
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  onEnter: (_) => setState(() => _sourceHovered = true),
+                  onExit: (_) => setState(() => _sourceHovered = false),
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      onTap: widget.onOpenSource,
                       borderRadius: BorderRadius.circular(8),
-                    ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 7,
-                    ),
-                    child: Row(
-                      children: <Widget>[
-                        Container(
-                          width: 28,
-                          height: 28,
-                          decoration: BoxDecoration(
-                            color: scheme.primary.withValues(
-                              alpha: isDark ? 0.16 : 0.10,
-                            ),
-                            borderRadius: BorderRadius.circular(7.5),
-                            border: Border.all(
-                              color: scheme.primary.withValues(
-                                alpha: isDark ? 0.20 : 0.14,
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 170),
+                        decoration: BoxDecoration(
+                          color: _sourceHovered
+                              ? satin.primaryFill.withValues(alpha: 0.72)
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 7,
+                        ),
+                        child: Row(
+                          children: <Widget>[
+                            Container(
+                              width: 28,
+                              height: 28,
+                              decoration: BoxDecoration(
+                                color: scheme.primary.withValues(
+                                  alpha: isDark ? 0.16 : 0.10,
+                                ),
+                                borderRadius: BorderRadius.circular(7.5),
+                                border: Border.all(
+                                  color: scheme.primary.withValues(
+                                    alpha: isDark ? 0.20 : 0.14,
+                                  ),
+                                  width: 0.75,
+                                ),
                               ),
-                              width: 0.75,
+                              child: Center(
+                                child: _GitHubGlyph(
+                                  size: 15,
+                                  color: scheme.primary,
+                                ),
+                              ),
                             ),
+                            const SizedBox(width: 9),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: <Widget>[
+                                  Text(
+                                    widget.sourceTitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 1),
+                                  Text(
+                                    widget.sourceSubtitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: scheme.onSurfaceVariant,
+                                      fontSize: 11.5,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            AnimatedSlide(
+                              duration: const Duration(milliseconds: 170),
+                              offset: _sourceHovered
+                                  ? const Offset(0.12, -0.12)
+                                  : Offset.zero,
+                              child: Icon(
+                                Icons.north_east_rounded,
+                                size: 14.5,
+                                color: _sourceHovered
+                                    ? scheme.primary
+                                    : scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Container(
+                width: 1,
+                height: 28,
+                margin: const EdgeInsets.symmetric(horizontal: 4),
+                color: satin.trackBorder,
+              ),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: licenseMaxWidth),
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  onEnter: (_) => setState(() => _licenseHovered = true),
+                  onExit: (_) => setState(() => _licenseHovered = false),
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      onTap: widget.onOpenLicenses,
+                      borderRadius: BorderRadius.circular(8),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 170),
+                        decoration: BoxDecoration(
+                          color: _licenseHovered
+                              ? satin.primaryFill
+                              : satin.secondaryFill.withValues(alpha: 0.72),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: _licenseHovered
+                                ? satin.primaryBorder
+                                : satin.secondaryBorder,
+                            width: 0.75,
                           ),
-                          child: Center(
-                            child: _GitHubGlyph(
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 7,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Icon(
+                              Icons.verified_user_outlined,
                               size: 15,
                               color: scheme.primary,
                             ),
-                          ),
-                        ),
-                        const SizedBox(width: 9),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              Text(
-                                widget.sourceTitle,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 13,
-                                ),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: <Widget>[
+                                  Text(
+                                    widget.licenseTitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: scheme.onSurface,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 11.5,
+                                    ),
+                                  ),
+                                  Text(
+                                    widget.licenseTag,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: scheme.primary,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 10.5,
+                                      fontFeatures: const <FontFeature>[
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ],
                               ),
-                              const SizedBox(height: 1),
-                              Text(
-                                widget.sourceSubtitle,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: scheme.onSurfaceVariant,
-                                  fontSize: 11.5,
-                                ),
-                              ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: 6),
-                        AnimatedSlide(
-                          duration: const Duration(milliseconds: 170),
-                          offset: _sourceHovered
-                              ? const Offset(0.12, -0.12)
-                              : Offset.zero,
-                          child: Icon(
-                            Icons.north_east_rounded,
-                            size: 14.5,
-                            color: _sourceHovered
-                                ? scheme.primary
-                                : scheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ),
-          Container(
-            width: 1,
-            height: 28,
-            margin: const EdgeInsets.symmetric(horizontal: 4),
-            color: satin.trackBorder,
-          ),
-          MouseRegion(
-            cursor: SystemMouseCursors.click,
-            onEnter: (_) => setState(() => _licenseHovered = true),
-            onExit: (_) => setState(() => _licenseHovered = false),
-            child: Material(
-              color: Colors.transparent,
-              child: InkWell(
-                onTap: widget.onOpenLicenses,
-                borderRadius: BorderRadius.circular(8),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 170),
-                  decoration: BoxDecoration(
-                    color: _licenseHovered
-                        ? satin.primaryFill
-                        : satin.secondaryFill.withValues(alpha: 0.72),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: _licenseHovered
-                          ? satin.primaryBorder
-                          : satin.secondaryBorder,
-                      width: 0.75,
-                    ),
-                  ),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 7,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Icon(
-                        Icons.verified_user_outlined,
-                        size: 15,
-                        color: scheme.primary,
-                      ),
-                      const SizedBox(width: 6),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          Text(
-                            widget.licenseTitle,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: scheme.onSurface,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 11.5,
-                            ),
-                          ),
-                          Text(
-                            widget.licenseTag,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: scheme.primary,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 10.5,
-                              fontFeatures: const <FontFeature>[
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
+            ],
+          );
+        },
       ),
     );
   }
