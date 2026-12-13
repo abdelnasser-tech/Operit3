@@ -22,12 +22,12 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y bison build-essential bzip2 ca-certificates curl diffutils flex gawk gzip patch pkg-config tar unzip xz-utils
       - shell: pwsh
-        run: pwsh -NoProfile -File tools/android-runtime/fetch_sources.ps1
-      - run: bash tools/android-runtime/fetch_ndk_wsl.sh
+        run: pwsh -NoProfile -File tools/runtime/android/fetch_sources.ps1
+      - run: bash tools/runtime/android/fetch_ndk_wsl.sh
       - run: |
           export ANDROID_NDK_HOME="$HOME/.cache/operit-android-runtime/android-ndk-r29-beta4"
-          bash tools/android-runtime/build_android_tools_wsl.sh
-          bash tools/android-runtime/build_alpine_rootfs_wsl.sh
+          bash tools/runtime/android/build_android_tools_wsl.sh
+          bash tools/runtime/android/build_alpine_rootfs_wsl.sh
       - uses: actions/upload-artifact@v4
         with:
           name: operit2-android-runtime-${{ github.sha }}

@@ -188,7 +188,6 @@ impl ConversationService {
         }
 
         prepared_history.extend(effective_chat_history.iter().cloned());
-        }
         // Image and media history limits from system settings. The
         // after-prepare hooks still see the exact history sent.
         let prompt_settings = self
