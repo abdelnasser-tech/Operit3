@@ -287,6 +287,8 @@ jobs:
         with: {sdk: 3.11.5}
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: "17"}
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: "21"}
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN_VERSION }}
