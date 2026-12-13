@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
+import '../market/MarketEntryTranslator.dart';
 import '../model/ExtensionCatalogController.dart';
 import 'ExtensionActions.dart';
 import 'ExtensionAvatar.dart';
@@ -20,7 +21,10 @@ import 'StoreVisuals.dart';
 ) {
   final enabled = ExtensionCatalogController.isEnabled(entry);
   if (entry.kind == 'skill') {
-    return (label: enabled ? 'Visible to AI' : 'Not visible to AI', restatesSwitch: true);
+    return (
+      label: enabled ? 'Visible to AI' : 'Not visible to AI',
+      restatesSwitch: true,
+    );
   }
   if (entry.runtimeState.startsWith('error:')) {
     return (label: 'Failed to start', restatesSwitch: false);
@@ -186,8 +190,9 @@ class ExtensionEntrySummary extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                Text(
-                  entry.displayName,
+                TranslatedMarketText(
+                  clients: controller.clients,
+                  original: entry.displayName,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.titleSmall?.copyWith(
@@ -299,7 +304,10 @@ class ExtensionEnableSwitch extends StatelessWidget {
     if (entry.scope != 'space') {
       return toggle;
     }
-    return Tooltip(message: 'Enabled state syncs to other devices in the device space', child: toggle);
+    return Tooltip(
+      message: 'Enabled state syncs to other devices in the device space',
+      child: toggle,
+    );
   }
 
   Future<void> _toggle(BuildContext context, bool value) async {
@@ -453,8 +461,11 @@ class ExtensionCard extends StatelessWidget {
               enabled: enabled,
               child: Padding(
                 padding: const EdgeInsets.only(right: 6),
-                child: Text(
-                  description.isEmpty ? 'No description' : description,
+                child: TranslatedMarketText(
+                  clients: controller.clients,
+                  original: description.isEmpty
+                      ? 'No description'
+                      : description,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(
@@ -492,7 +503,8 @@ class _CapabilityTags extends StatelessWidget {
         if (entry.subpackageCount > 0)
           (
             Icons.inventory_2_outlined,
-            subpackageStatusText(entry) ?? 'Subpackages ${entry.subpackageCount}',
+            subpackageStatusText(entry) ??
+                'Subpackages ${entry.subpackageCount}',
             subpackagesOff,
           ),
         if (entry.hasUi) (Icons.dashboard_customize_outlined, 'UI', false),

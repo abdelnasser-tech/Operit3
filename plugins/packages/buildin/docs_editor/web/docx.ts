@@ -19,7 +19,7 @@ export async function mountDocx(options: EditorOptions): Promise<Editor> {
       documents: [{ id: options.info.id, type: 'docx', data: new File([options.bytes], options.info.name, { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }) }],
       documentMode: 'editing', contained: true, telemetry: { enabled: false },
       zoom: { mode: 'fit-width', fitWidth: { min: 10, max: 100, padding: 26 } },
-      user: { name: 'Operit', email: 'workspace@operit.local' },
+      user: { name: 'Operit 3', email: 'workspace@operit.local' },
       modules: { toolbar: { selector: '#toolbar', responsiveToContainer: true } },
       onReady: () => resolve(),
       onEditorUpdate: () => { if (live) options.changed(); },

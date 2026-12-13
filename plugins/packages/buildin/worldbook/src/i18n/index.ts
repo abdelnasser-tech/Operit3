@@ -2,7 +2,7 @@ import { WORLDBOOK_I18N_EN_US } from "./en-US.js";
 import { WORLDBOOK_I18N_ZH_CN } from "./zh-CN.js";
 import type { WorldBookI18n } from "./types";
 
-const DEFAULT_LOCALE = "zh-CN";
+const DEFAULT_LOCALE = "en-US";
 
 const WORLDBOOK_I18N_MAP: Record<string, WorldBookI18n> = {
   "zh-CN": WORLDBOOK_I18N_ZH_CN,
@@ -14,14 +14,8 @@ function normalizeLocale(locale?: string): string {
   if (!value) {
     return DEFAULT_LOCALE;
   }
-  const lower = value.toLowerCase();
-  if (lower.startsWith("zh")) {
-    return "zh-CN";
-  }
-  if (lower.startsWith("en")) {
-    return "en-US";
-  }
-  return value;
+  // English-only build: every locale resolves to the English table.
+  return "en-US";
 }
 
 export function resolveWorldBookI18n(locale?: string): WorldBookI18n {

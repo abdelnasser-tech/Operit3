@@ -5,7 +5,8 @@ const require=createRequire(import.meta.url),screen=require('../dist/ui/screen.j
 function fixture(){
   const state=new Map(),effects=new Map(),calls=[];let bridge,removed;
   globalThis.ToolPkg={async readResource(key,name){calls.push({key,name});return '/cache/control.html';},ipc:{async call(channel,payload){calls.push({channel,payload});return {observedAt:1};}}};
-  const controller={addJavascriptInterface(name,value){bridge=value;},removeJavascriptInterface(name){removed=name;}};
+  const controller={addJavascriptInterface(name,value){bridge=value;},// API 2.0.1 controller mutations return a Promise; the cleanup chains .catch on it.
+    removeJavascriptInterface(name){removed=name;return Promise.resolve();}};
   const ctx={createWebViewController:()=>controller,useState(key,value){if(!state.has(key))state.set(key,value);return [state.get(key),v=>state.set(key,v)];},useEffect(key,fn){if(!effects.has(key))effects.set(key,fn());},UI:new Proxy({}, {get:(_,type)=>(props,children=[])=>({type,props,children:[children].flat()})})};
   return {render:()=>screen(ctx),calls,get bridge(){return bridge;},cleanup(){for(const dispose of effects.values())dispose?.();return removed;}};
 }

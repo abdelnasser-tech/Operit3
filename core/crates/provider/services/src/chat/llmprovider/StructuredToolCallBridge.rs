@@ -984,13 +984,15 @@ impl StructuredToolCallBridge {
             for (start, end) in tag_ranges(&toolMatch.body, "param") {
                 let raw = &toolMatch.body[start..end];
                 let paramName = attr_value(raw, "name").unwrap_or_default();
+                // No trim: generated param values are inline, and leading
+                // or trailing whitespace is part of the argument (file
+                // text, literal DSML parameter bytes). Trimming here
+                // silently rewrote those values on XML replay.
                 let paramValue = raw
                     .split_once('>')
                     .and_then(|(_, tail)| tail.rsplit_once("</").map(|(body, _)| body))
                     .map(Self::xmlUnescape)
-                    .unwrap_or_default()
-                    .trim()
-                    .to_string();
+                    .unwrap_or_default();
                 // Rebuild the object schema when replaying proxy calls from stored XML.
                 let value = if matches!(toolMatch.name.as_str(), PACKAGE_PROXY_TOOL_NAME)
                     && paramName == "params" {

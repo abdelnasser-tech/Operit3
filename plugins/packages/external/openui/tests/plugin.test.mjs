@@ -26,7 +26,8 @@ function createScreenHarness(xmlContent) {
     /** Registers one named privileged interface. */
     addJavascriptInterface(name, methods) { interfaces.set(name, methods); },
     /** Removes a disposed interface. */
-    removeJavascriptInterface(name) { interfaces.delete(name); },
+    // API 2.0.1 controller mutations return a Promise; the cleanup chains .catch on it.
+    removeJavascriptInterface(name) { interfaces.delete(name); return Promise.resolve(); },
     /** Captures scripts sent to the retained browser document. */
     async evaluateJavascript(script) { scripts.push(script); },
   };

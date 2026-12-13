@@ -225,10 +225,10 @@ class StoreMarketCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 12),
-            // The title is publisher-written and often Chinese. It is
-            // translated on display with the configured translation model;
-            // the description below stays original here and is translated
-            // in full on the entry detail screen.
+            // Title and description are publisher-written and often
+            // Chinese. Both are translated on display with the configured
+            // translation model; the entry is never hidden for its
+            // language.
             TranslatedMarketText(
               clients: installState.clients,
               original: entry.title,
@@ -249,8 +249,9 @@ class StoreMarketCard extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             Expanded(
-              child: Text(
-                entry.description,
+              child: TranslatedMarketText(
+                clients: installState.clients,
+                original: entry.description,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodySmall?.copyWith(
@@ -497,8 +498,9 @@ class StoreFeaturedBanner extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 6),
-                      Text(
-                        entry.description,
+                      TranslatedMarketText(
+                        clients: installState.clients,
+                        original: entry.description,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodyMedium?.copyWith(

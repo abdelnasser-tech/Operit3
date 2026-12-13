@@ -168,7 +168,7 @@ void main() {
     var filters = MarketFilters.forSort(MarketSortOption.likes);
     await tester.pumpWidget(
       MaterialApp(
-        locale: const Locale('zh'),
+        locale: const Locale('en'),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         home: Scaffold(
@@ -186,27 +186,31 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       tester
-          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '最近一个月'))
+          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Past month'))
           .selected,
       isTrue,
     );
-    await tester.tap(find.text('最近一周'));
-    await tester.tap(find.text('开发工具'));
+    await tester.ensureVisible(find.text('Past week'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Past week'));
+    await tester.ensureVisible(find.text('Development tools'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Development tools'));
     expect(filters.categoryId, isNull);
-    await tester.tap(find.text('应用筛选'));
+    await tester.tap(find.text('Apply filters'));
     await tester.pumpAndSettle();
     expect(filters.timeRange, MarketTimeRange.week);
     expect(filters.categoryId, 'dev_code');
     await tester.tap(find.byIcon(Icons.sort_rounded));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('全部时间'));
-    await tester.tap(find.byTooltip('关闭'));
+    await tester.tap(find.text('All time'));
+    await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
     expect(filters.timeRange, MarketTimeRange.week);
     await tester.tap(find.byIcon(Icons.sort_rounded));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('重置'));
-    await tester.tap(find.text('应用筛选'));
+    await tester.tap(find.text('Reset'));
+    await tester.tap(find.text('Apply filters'));
     await tester.pumpAndSettle();
     expect(filters, MarketFilters.forSort(MarketSortOption.likes));
     expect(tester.takeException(), isNull);
@@ -288,7 +292,7 @@ void main() {
       }
       final clients = GeneratedCoreProxyClients(_FilterBridge());
       final boundary = GlobalKey();
-      tester.platformDispatcher.localesTestValue = const [Locale('zh')];
+      tester.platformDispatcher.localesTestValue = const [Locale('en')];
       addTearDown(tester.platformDispatcher.clearLocalesTestValue);
       await tester.pumpWidget(
         RepaintBoundary(
@@ -325,9 +329,9 @@ void main() {
       // app bar or extra filter entry on the home page.
       expect(find.byIcon(Icons.sort_rounded), findsNothing);
       expect(find.byIcon(Icons.tune_rounded), findsNothing);
-      await tester.ensureVisible(find.text('技能').first);
+      await tester.ensureVisible(find.text('Skills').first);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('技能').first);
+      await tester.tap(find.text('Skills').first);
       await tester.pumpAndSettle();
       if (output.isNotEmpty) {
         await _capture(
@@ -339,12 +343,12 @@ void main() {
       }
       await tester.tap(find.byIcon(Icons.sort_rounded));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('最受欢迎'));
+      await tester.tap(find.text('Most popular'));
       await tester.pumpAndSettle();
-      expect(find.text('排序方式'), findsOneWidget);
-      expect(find.text('时间范围'), findsOneWidget);
-      expect(find.text('内容分类'), findsOneWidget);
-      expect(find.text('应用筛选').hitTestable(), findsOneWidget);
+      expect(find.text('Sort by'), findsOneWidget);
+      expect(find.text('Time range'), findsOneWidget);
+      expect(find.text('Category'), findsOneWidget);
+      expect(find.text('Apply filters').hitTestable(), findsOneWidget);
       if (output.isNotEmpty) {
         await _capture(
           tester,
@@ -353,10 +357,13 @@ void main() {
           'market-filters-${width.toInt()}',
         );
       }
-      await tester.ensureVisible(find.text('开发工具'));
-      await tester.tap(find.text('开发工具'));
-      await tester.tap(find.text('最近一周'));
-      await tester.tap(find.text('应用筛选'));
+      await tester.ensureVisible(find.text('Development tools'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Development tools'));
+      await tester.ensureVisible(find.text('Past week'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Past week'));
+      await tester.tap(find.text('Apply filters'));
       await tester.pumpAndSettle();
       final listing = tester.widget<StoreMarketListing>(
         find.byType(StoreMarketListing),

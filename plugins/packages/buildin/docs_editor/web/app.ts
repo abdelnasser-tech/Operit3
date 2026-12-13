@@ -126,9 +126,11 @@ async function bootstrap() {
   info = init.info;
   chunkSize = init.chunkSize;
   // English-only fork: the Office editor shell is always English, even when
-  // the host reports a Chinese locale. The vendored SuperDoc, PPTX, and PDF
-  // libraries ship their own locale tables; the PPTX editor is already
-  // mounted with locale 'en', and SuperDoc has no Chinese UI strings.
+  // the host reports a Chinese locale. The vendored libraries ship their
+  // own locale tables: the PPTX editor is mounted with locale 'en', the
+  // PDF viewer is pinned to English in pdf.ts, and SuperDoc has no Chinese
+  // UI strings. Remaining CJK in the bundle is data, not UI: HTML entity
+  // tables, Office font-script names, and Japanese writing-lint patterns.
   chinese = false;
   document.documentElement.lang = 'en';
   document.body.dataset.format = info.format;

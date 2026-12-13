@@ -111,7 +111,7 @@
         <service android:name=".PluginSdkService" android:exported="true" />
         <service
             android:name=".OperitNotificationListener"
-            android:label="Operit notification access"
+            android:label="Operit 3 notification access"
             android:exported="true"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
@@ -121,7 +121,7 @@
         <activity
             android:name=".DataRescueActivity"
             android:enabled="${operitAppCoreEnabled}"
-            android:label="Operit2 Data Rescue"
+            android:label="Operit 3 Data Rescue"
             android:exported="true"
             android:process=":maintenance"
             android:taskAffinity="${applicationId}.maintenance"

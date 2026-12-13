@@ -1,12 +1,16 @@
 // ignore_for_file: file_names
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:operit2/ui/common/markdown/MarkdownCodeTypeface.dart';
 
+import '../../../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
 import '../../../theme/OperitGlassSurface.dart';
 import '../../settings/components/SettingsControlStyles.dart';
 import '../market/ArtifactMarketSupport.dart';
+import '../market/MarketEntryTranslator.dart';
 import 'ExtensionMotion.dart';
 import 'StoreVisuals.dart';
 
@@ -65,6 +69,7 @@ class StoreDetailHeader extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.subtitle,
+    this.clients,
     this.badges = const <Widget>[],
     this.actions = const <Widget>[],
     this.footer,
@@ -73,6 +78,9 @@ class StoreDetailHeader extends StatelessWidget {
   final Widget icon;
   final String title;
   final String subtitle;
+
+  /// Enables on-display translation of a Chinese-only title or subtitle.
+  final GeneratedCoreProxyClients? clients;
   final List<Widget> badges;
   final List<Widget> actions;
 
@@ -88,22 +96,42 @@ class StoreDetailHeader extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        Text(
-          title,
-          style: theme.textTheme.titleLarge?.copyWith(
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        if (subtitle.trim().isNotEmpty) ...<Widget>[
-          const SizedBox(height: 4),
+        if (clients != null)
+          TranslatedMarketText(
+            clients: clients!,
+            original: title,
+            style: theme.textTheme.titleLarge?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          )
+        else
           Text(
-            subtitle,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+            title,
+            style: theme.textTheme.titleLarge?.copyWith(
+              fontWeight: FontWeight.w700,
             ),
           ),
+        if (subtitle.trim().isNotEmpty) ...<Widget>[
+          const SizedBox(height: 4),
+          if (clients != null)
+            TranslatedMarketText(
+              clients: clients!,
+              original: subtitle,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            )
+          else
+            Text(
+              subtitle,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
         ],
         if (badges.isNotEmpty) ...<Widget>[
           const SizedBox(height: 10),
@@ -370,10 +398,21 @@ class StoreDetailSection extends StatelessWidget {
 
 /// Long description that folds to a few lines with a smooth expand.
 class StoreExpandableText extends StatefulWidget {
-  const StoreExpandableText({super.key, required this.text, this.maxLines = 4});
+  const StoreExpandableText({
+    super.key,
+    required this.text,
+    this.maxLines = 4,
+    this.clients,
+  });
 
   final String text;
   final int maxLines;
+
+  /// When set, publisher-written CJK text is translated on display with
+  /// the configured translation model. The original stays visible until
+  /// the translation arrives, and stays for good when translation is
+  /// unavailable, so the entry or comment is never hidden.
+  final GeneratedCoreProxyClients? clients;
 
   @override
   State<StoreExpandableText> createState() => _StoreExpandableTextState();
@@ -381,6 +420,43 @@ class StoreExpandableText extends StatefulWidget {
 
 class _StoreExpandableTextState extends State<StoreExpandableText> {
   bool _expanded = false;
+  late String _display =
+      MarketEntryTranslator.cachedTranslation(widget.text) ?? widget.text;
+  bool _requested = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _maybeTranslate();
+  }
+
+  @override
+  void didUpdateWidget(StoreExpandableText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.text != oldWidget.text) {
+      _display =
+          MarketEntryTranslator.cachedTranslation(widget.text) ?? widget.text;
+      _requested = false;
+      _maybeTranslate();
+    }
+  }
+
+  void _maybeTranslate() {
+    final clients = widget.clients;
+    if (clients == null || _requested) return;
+    if (!marketTextHasHan(widget.text)) return;
+    if (MarketEntryTranslator.cachedTranslation(widget.text) != null) return;
+    if (MarketEntryTranslator.recentlyFailed(widget.text)) return;
+    _requested = true;
+    final text = widget.text;
+    scheduleMicrotask(() async {
+      final translated = await MarketEntryTranslator.translate(clients, text);
+      if (!mounted || widget.text != text) return;
+      if (translated != _display) {
+        setState(() => _display = translated);
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -393,7 +469,7 @@ class _StoreExpandableTextState extends State<StoreExpandableText> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final painter = TextPainter(
-          text: TextSpan(text: widget.text, style: style),
+          text: TextSpan(text: _display, style: style),
           maxLines: widget.maxLines,
           textDirection: Directionality.of(context),
           textScaler: MediaQuery.textScalerOf(context),
@@ -405,7 +481,7 @@ class _StoreExpandableTextState extends State<StoreExpandableText> {
           curve: ExtensionMotion.enter,
           alignment: Alignment.topCenter,
           child: SelectableText(
-            widget.text,
+            _display,
             style: style,
             maxLines: _expanded || !overflows ? null : widget.maxLines,
           ),
@@ -888,6 +964,7 @@ class StoreCommentTile extends StatefulWidget {
   const StoreCommentTile({
     super.key,
     required this.comment,
+    this.clients,
     this.parentComment,
     this.loadConversation,
     this.onReplyTo,
@@ -900,6 +977,9 @@ class StoreCommentTile extends StatefulWidget {
   });
 
   final core_proxy.MarketComment comment;
+
+  /// Enables on-display translation of the comment body.
+  final GeneratedCoreProxyClients? clients;
   final core_proxy.MarketComment? parentComment;
   final Future<List<core_proxy.MarketComment>> Function()? loadConversation;
   final ValueChanged<core_proxy.MarketComment>? onReplyTo;
@@ -1011,6 +1091,7 @@ class _StoreCommentTileState extends State<StoreCommentTile> {
             StoreCommentTile(
               key: ValueKey('context-${ancestors[index].id}'),
               comment: ancestors[index],
+              clients: widget.clients,
               parentComment: index > 0 ? ancestors[index - 1] : null,
               inConversation: index > 0,
               onReply: widget.onReplyTo == null
@@ -1115,6 +1196,7 @@ class _StoreCommentTileState extends State<StoreCommentTile> {
                     StoreExpandableText(
                       key: ValueKey(comment.id),
                       text: comment.body,
+                      clients: widget.clients,
                     ),
                     const SizedBox(height: 4),
                     Wrap(

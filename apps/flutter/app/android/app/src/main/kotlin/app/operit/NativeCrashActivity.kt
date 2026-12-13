@@ -47,7 +47,7 @@ class NativeCrashActivity : Activity() {
         details = savedInstanceState?.getString(extraDetails)
             ?: intent?.getStringExtra(extraDetails)
             ?: missingDetails
-        title = "Operit2 has stopped"
+        title = "Operit 3 has stopped"
         val padding = (24 * resources.displayMetrics.density).toInt()
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -55,7 +55,7 @@ class NativeCrashActivity : Activity() {
             setBackgroundColor(Color.rgb(250, 250, 250))
         }
         content.addView(TextView(this).apply {
-            text = "Operit2 has stopped"
+            text = "Operit 3 has stopped"
             textSize = 26f
             setTextColor(Color.rgb(32, 32, 32))
             setTypeface(typeface, Typeface.BOLD)
@@ -84,7 +84,7 @@ class NativeCrashActivity : Activity() {
             text = "Copy details"
             setOnClickListener {
                 val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("Operit2 crash", details))
+                clipboard.setPrimaryClip(ClipData.newPlainText("Operit 3 crash", details))
             }
         }, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,

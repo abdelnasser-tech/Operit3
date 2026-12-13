@@ -37,7 +37,6 @@ use operit_tools::ToolExecutionManager::{
     ToolCall, ToolExecutionManager, ToolExecutionPolicy, ToolExecutor, ToolInvocationContext, ToolInvocationFuture, ToolParameter, ToolValidationResult, SharedToolExecutor,
 };
 use operit_util::ChainLogger::{self, TOOL_CHAIN};
-use operit_util::LocaleUtils::LocaleUtils;
 use operit_util::OperitPaths;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -1888,9 +1887,9 @@ impl JsExecutionHost for AIToolHandler {
             .map_err(|error| error.to_string())
     }
 
-    /// Returns the current host language.
+    /// Returns the package language. English-only build, see ToolJsRuntime.
     fn package_language(&self) -> Result<String, String> {
-        LocaleUtils::getCurrentLanguage(&self.getContext(), "")
+        Ok("en".to_string())
     }
 
     /// Prepares declared environment values in the scope fixed before package registration.

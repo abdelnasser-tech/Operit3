@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/bridge/ProxyCoreRuntimeBridge.dart';
 import '../../../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
+import '../../../../l10n/generated/app_localizations.dart';
 import '../../settings/components/SettingsControlStyles.dart';
 import '../components/MarketEntryAvatar.dart';
 import '../components/ExtensionMotion.dart';
@@ -499,7 +500,10 @@ class _MarketEntryDetailScreenState extends State<MarketEntryDetailScreen> {
     final changelog = latest?.changelog?.trim() ?? '';
     final publisher = marketEntryPublisher(entry);
     final badgeLabel = localState.badgeLabel;
-    final category = entry.categoryId?.trim() ?? '';
+    final category = marketCategoryNameForId(
+      entry.categoryId ?? '',
+      AppLocalizations.of(context)!,
+    );
     final participants = <_Participant>[
       if (entry.author != null && entry.author!.login.trim().isNotEmpty)
         _Participant(role: 'Author', author: entry.author!),
@@ -752,6 +756,7 @@ class _MarketEntryDetailScreenState extends State<MarketEntryDetailScreen> {
           children: <Widget>[
             if (_composerOpen) ...<Widget>[
               _CommentComposer(
+                clients: widget.clients,
                 controller: _commentController,
                 posting: _postingComment,
                 replyTo: _replyTo,
@@ -840,6 +845,7 @@ class _MarketEntryDetailScreenState extends State<MarketEntryDetailScreen> {
     Widget tile({VoidCallback? onDelete}) => StoreCommentTile(
       key: ValueKey(comment.id),
       comment: comment,
+      clients: widget.clients,
       parentComment: _commentPager.cachedComment(comment.parentId),
       loadConversation: () => _commentPager.conversation(comment),
       conversationActive: _expandedCommentId == comment.id,
@@ -953,7 +959,13 @@ class _MarketEntryDetailScreenState extends State<MarketEntryDetailScreen> {
     return <StoreInfoItem>[
       StoreInfoItem('Type', StoreKind.of(entry.type).label),
       StoreInfoItem('Entry ID', entry.id),
-      StoreInfoItem('Category', entry.categoryId ?? ''),
+      StoreInfoItem(
+        'Category',
+        marketCategoryNameForId(
+          entry.categoryId ?? '',
+          AppLocalizations.of(context)!,
+        ),
+      ),
       StoreInfoItem('Status', entry.stateCode),
       StoreInfoItem('Source', entry.source?.url ?? ''),
       StoreInfoItem('Version', entry.latestVersion?.version ?? ''),
@@ -977,6 +989,7 @@ class _MarketEntryDetailScreenState extends State<MarketEntryDetailScreen> {
 /// Inline editor that replaces the old comment dialog.
 class _CommentComposer extends StatelessWidget {
   const _CommentComposer({
+    required this.clients,
     required this.controller,
     required this.posting,
     required this.onCancel,
@@ -985,6 +998,7 @@ class _CommentComposer extends StatelessWidget {
     required this.onCancelReply,
   });
 
+  final GeneratedCoreProxyClients clients;
   final core_proxy.MarketComment? replyTo;
   final VoidCallback onCancelReply;
   final TextEditingController controller;
@@ -1019,8 +1033,9 @@ class _CommentComposer extends StatelessWidget {
                     ),
                   ],
                 ),
-                Text(
-                  replyTo!.body,
+                TranslatedMarketText(
+                  clients: clients,
+                  original: replyTo!.body,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.bodySmall,
@@ -1261,7 +1276,7 @@ class _DetailSkeleton extends StatelessWidget {
 /// changelog) with the configured translation model and shows the English
 /// result in an expandable block. The original stays on screen until the
 /// translation arrives, and stays for good when translation is unavailable.
-class _TranslatedExpandableText extends StatefulWidget {
+class _TranslatedExpandableText extends StatelessWidget {
   const _TranslatedExpandableText({
     required this.clients,
     required this.text,
@@ -1273,51 +1288,11 @@ class _TranslatedExpandableText extends StatefulWidget {
   final int maxLines;
 
   @override
-  State<_TranslatedExpandableText> createState() =>
-      _TranslatedExpandableTextState();
-}
-
-class _TranslatedExpandableTextState extends State<_TranslatedExpandableText> {
-  late String _display =
-      MarketEntryTranslator.cachedTranslation(widget.text) ?? widget.text;
-  bool _requested = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _maybeTranslate();
-  }
-
-  @override
-  void didUpdateWidget(_TranslatedExpandableText oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.text != oldWidget.text) {
-      _display =
-          MarketEntryTranslator.cachedTranslation(widget.text) ?? widget.text;
-      _requested = false;
-      _maybeTranslate();
-    }
-  }
-
-  void _maybeTranslate() {
-    if (_requested) return;
-    if (!marketTextHasHan(widget.text)) return;
-    if (MarketEntryTranslator.cachedTranslation(widget.text) != null) return;
-    _requested = true;
-    scheduleMicrotask(() async {
-      final translated = await MarketEntryTranslator.translate(
-        widget.clients,
-        widget.text,
-      );
-      if (!mounted) return;
-      if (translated != _display) {
-        setState(() => _display = translated);
-      }
-    });
-  }
-
-  @override
   Widget build(BuildContext context) {
-    return StoreExpandableText(text: _display, maxLines: widget.maxLines);
+    return StoreExpandableText(
+      text: text,
+      maxLines: maxLines,
+      clients: clients,
+    );
   }
 }

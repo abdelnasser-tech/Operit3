@@ -628,11 +628,11 @@ impl AIMessageManager {
 
         let mut summaryWithQuotes = summary.trim().to_string();
         // Keep the review in the same language as the summary prompt.
-        appendConversationReview(&mut summaryWithQuotes, &conversationReviewEntries, false);
+        appendConversationReview(&mut summaryWithQuotes, &conversationReviewEntries, true);
 
         let finalSummary = if autoContinue {
             format!(
-                "{}\n\n如果任务尚未完成，请基于以上摘要继续。",
+                "{}\n\nIf the task is not yet complete, continue based on the summary above.",
                 summaryWithQuotes.trim_end()
             )
         } else {

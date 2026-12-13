@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="operit_external_title">External Shizuku</string>
-    <string name="operit_external_description">Already using Shizuku? Start it, then connect and authorize Operit here. Sui users can connect directly below. Switching stops the built-in service; external service startup is managed by its own app.</string>
+    <string name="operit_external_description">Already using Shizuku? Start it, then connect and authorize Operit 3 here. Sui users can connect directly below. Switching stops the built-in service; external service startup is managed by its own app.</string>
     <string name="operit_external_authorize">Connect and authorize</string>
     <string name="operit_shevery_title">Shevery</string>
-    <string name="operit_shevery_description">Already using Shevery? Start its server, then connect and authorize Operit here. Operit pulls the server directly from Shevery, no compatibility stub needed. Switching stops the built-in service; the server is managed by Shevery itself.</string>
+    <string name="operit_shevery_description">Already using Shevery? Start its server, then connect and authorize Operit 3 here. Operit 3 pulls the server directly from Shevery, no compatibility stub needed. Switching stops the built-in service; the server is managed by Shevery itself.</string>
     <string name="operit_shevery_authorize">Connect and authorize</string>
     <string name="operit_use_sui">Use Sui</string>
     <string name="operit_stop_service">Stop service</string>

@@ -121,16 +121,25 @@ mod tests {
             .iter()
             .chain(package.states.iter().flat_map(|state| &state.tools))
         {
+            // Advice entries are prompt-only guidance (platform_paths,
+            // usage_advice), never rendered as tool calls, so they carry
+            // no display declaration and have no parameters to target.
+            if tool.advice {
+                continue;
+            }
             let display = tool
                 .display
                 .as_ref()
                 .expect("terminal tools own their presentation");
             assert_eq!(display.icon, "terminal");
-            let target = display.target_parameter.as_deref().unwrap();
-            assert!(tool
-                .parameters
-                .iter()
-                .any(|parameter| parameter.name == target));
+            // list_terminals and terminal_open have no single target
+            // parameter; when one is declared it must name a real parameter.
+            if let Some(target) = display.target_parameter.as_deref() {
+                assert!(tool
+                    .parameters
+                    .iter()
+                    .any(|parameter| parameter.name == target));
+            }
         }
     }
 }

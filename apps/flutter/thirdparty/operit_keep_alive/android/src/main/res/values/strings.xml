@@ -4,7 +4,7 @@
     <string name="operit_work_running">Working</string>
     <string name="operit_work_waiting">Waiting for your confirmation</string>
     <string name="operit_work_completed">Completed</string>
-    <string name="operit_work_failed">Failed — open to view details</string>
+    <string name="operit_work_failed">Failed, open to view details</string>
     <string name="operit_work_cancelled">Stopped</string>
     <string name="operit_work_processing">Preparing</string>
     <string name="operit_work_connecting">Connecting</string>

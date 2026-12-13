@@ -312,7 +312,9 @@ object EmbeddedShizuku {
     /** Switches to Shevery and pulls its live server binder directly, no stub needed. */
     fun selectShevery(context: Context) {
         deselectEmbedded(context)
-        Shevery.connect(context)
+        // Record it as the external binder, like selectSui does, so a later
+        // selectExternal restores Shevery instead of a stale or null binder.
+        externalBinder = Shevery.connect(context)
     }
 
     /** Connects Sui only after the user explicitly selects that external backend. */

@@ -382,6 +382,9 @@ jobs:
       - name: Floating Modes node tests
         working-directory: plugins/packages/buildin/floating_modes
         run: node --test tests-dist/tests/floating_modes.test.js
+      - name: Toolbox node tests
+        working-directory: plugins/packages/buildin/toolbox
+        run: node --test tests-dist/tests/toolbox.test.js
       - name: Extended File Tools node tests (remote suite)
         working-directory: plugins/packages/buildin
         run: node --test tests-dist/tests/extended_file_tools.test.js
@@ -400,12 +403,58 @@ jobs:
         run: |
           npm install --prefix "$GITHUB_WORKSPACE/.ci-tools/character-cards" --no-audit --no-fund esbuild@0.25.10 typescript@5.9.2
           NODE_PATH="$GITHUB_WORKSPACE/.ci-tools/character-cards/node_modules" node --test tests/tavern-card.test.mjs tests/import-source.test.mjs
+      # Reliability wave suites (Dec 12, 2026). These drifted silently
+      # while unwired: English labels renamed under the change_review and
+      # workflow template tests, WebView controller fakes left on the old
+      # void contract after API 2.0.1 made mutations return a Promise, the
+      # voice_call copied client fell behind character_cards, and goal
+      # re-arm had no test at all. ESM imports ignore NODE_PATH, so esbuild
+      # is installed into each package that imports it; dist is gitignored,
+      # so packages whose tests read dist are compiled first with the
+      # repo TypeScript installed above.
+      - name: Change Review workspace node tests
+        working-directory: plugins/packages/buildin/change_review
+        run: |
+          npm install --no-save --no-package-lock --no-audit --no-fund esbuild@0.25.10
+          node --test tests/workspace.test.mjs
+      - name: Workflow template node tests
+        working-directory: plugins/packages/buildin/workflow
+        run: |
+          "$GITHUB_WORKSPACE/.ci-tools/typescript/node_modules/.bin/tsc" -p tsconfig.json
+          node --test web/tests/templates.test.mjs
+      - name: Goal re-arm node tests
+        working-directory: plugins/packages/buildin/goal_mode
+        run: |
+          "$GITHUB_WORKSPACE/.ci-tools/typescript/node_modules/.bin/tsc" -p tsconfig.json
+          node --test tests/goal_rearm.test.mjs
+      - name: Music Studio theme node tests
+        working-directory: plugins/packages/external/music_studio
+        run: |
+          npm install --no-save --no-package-lock --no-audit --no-fund esbuild@0.25.10
+          node --test tests/theme.test.mjs
+      - name: OpenUI plugin node tests
+        working-directory: plugins/packages/external/openui
+        run: |
+          npm install --no-save --no-package-lock --no-audit --no-fund esbuild@0.25.10
+          "$GITHUB_WORKSPACE/.ci-tools/typescript/node_modules/.bin/tsc" -p tsconfig.json
+          node --test tests/plugin.test.mjs
+      - name: Project Maintenance web host node tests
+        working-directory: plugins/packages/external/project_maintenance
+        run: |
+          "$GITHUB_WORKSPACE/.ci-tools/typescript/node_modules/.bin/tsc" -p tsconfig.json
+          node --test tests/web-host.test.mjs
+      - name: Voice Call identity node tests
+        working-directory: plugins/packages/external/voice_call
+        run: NODE_PATH="$GITHUB_WORKSPACE/.ci-tools/character-cards/node_modules" node --test tests/identity.test.mjs
       - name: Rust smoke test
         working-directory: core
         run: cargo test -p operit-util --lib
+      # Whole operit-plugin-sdk lib suite, not just api_compatibility: the
+      # terminal display and sidebar title tests in it were failing
+      # unwired (Dec 12, 2026 reliability wave).
       - name: ToolPkgParser v1-compat tests
         working-directory: core
-        run: cargo test -p operit-plugin-sdk --lib api_compatibility
+        run: cargo test -p operit-plugin-sdk --lib
       - name: Skill archive import tests
         working-directory: core
         run: cargo test -p operit-tools --test skill_archive_import

@@ -92,7 +92,7 @@ class _OfficialExtensionsScreenState extends State<OfficialExtensionsScreen>
                     child: StoreSectionHeader(
                       title: 'Official Extensions',
                       count: _candidates.length,
-                      subtitle: 'Included with Operit2; installable without internet',
+                      subtitle: 'Included with Operit 3; installable without internet',
                     ),
                   ),
                 ),

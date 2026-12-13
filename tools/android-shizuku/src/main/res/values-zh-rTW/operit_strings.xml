@@ -1,17 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="operit_external_title">外部 Shizuku</string>
-    <string name="operit_external_description">已安裝 Shizuku？啟動後在這裡連線並授權 Operit。使用 Sui 的裝置也可直接連線。切換後會停止內建服務，外部服務的開機啟動由其自身管理。</string>
-    <string name="operit_external_authorize">連線並授權</string>
-    <string name="operit_use_sui">使用 Sui</string>
-    <string name="operit_stop_service">停止服務</string>
-    <string name="operit_pairing_guide">配對與設定</string>
-    <string name="operit_wireless_description">無需 Root。首次配對後，點選啟動即可使用內建服務，並自動啟用開機恢復、保留配對授權。恢復時需要連接 Wi-Fi，且系統允許無線偵錯。停止服務後也會停止自動恢復。</string>
-    <string name="operit_root_description">透過 Root 啟用內建服務，啟動後自動啟用開機恢復。停止服務後也會停止自動恢復。</string>
-    <string name="operit_computer_description">連接電腦執行指令即可啟用內建服務。之後的開機恢復透過無線偵錯完成，請先在上方配對，無需另外開啟恢復開關。</string>
-    <string name="operit_service_choose_activation">選擇下方的啟動方式</string>
-    <string name="operit_service_needs_authorization">等待授權</string>
-    <string name="operit_service_authorized">已授權</string>
-    <string name="operit_service_recovery_ready">已授權 · 已啟用自動恢復</string>
-    <string name="operit_service_recovery_pending">已授權 · 正在準備自動恢復</string>
+    <string name="operit_external_title">External Shizuku</string>
+    <string name="operit_external_description">Already using Shizuku? Start it, then connect and authorize Operit 3 here. Sui users can connect directly below. Switching stops the built-in service; external service startup is managed by its own app.</string>
+    <string name="operit_external_authorize">Connect and authorize</string>
+    <string name="operit_shevery_title">Shevery</string>
+    <string name="operit_shevery_description">Already using Shevery? Start its server, then connect and authorize Operit 3 here. Operit 3 pulls the server directly from Shevery, no compatibility stub needed. Switching stops the built-in service; the server is managed by Shevery itself.</string>
+    <string name="operit_shevery_authorize">Connect and authorize</string>
+    <string name="operit_use_sui">Use Sui</string>
+    <string name="operit_stop_service">Stop service</string>
+    <string name="operit_pairing_guide">Pairing guide</string>
+    <string name="operit_wireless_description">No Root required. Pair once, then start the built-in service. Boot recovery is enabled automatically and retains pairing authorization. Recovery requires the system to allow wireless debugging on the connected Wi-Fi network. Stopping the service also stops recovery.</string>
+    <string name="operit_root_description">Activate the built-in service with Root. Boot recovery is enabled automatically; stopping the service also stops recovery.</string>
+    <string name="operit_computer_description">Run the command from a connected computer to activate the built-in service. Boot recovery uses wireless debugging afterward; pair this device above first. No separate recovery switch is needed.</string>
+    <string name="operit_service_choose_activation">Choose a startup method below</string>
+    <string name="operit_service_needs_authorization">Awaiting authorization</string>
+    <string name="operit_service_authorized">Authorized</string>
+    <string name="operit_service_recovery_ready">Authorized · Automatic recovery enabled</string>
+    <string name="operit_service_recovery_pending">Authorized · Preparing automatic recovery</string>
 </resources>

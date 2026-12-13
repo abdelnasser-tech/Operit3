@@ -11,7 +11,6 @@ pub use operit_plugin_sdk::javascript::{
 use operit_plugin_sdk::javascript::{
     JsToolNameResolutionRequest, JsToolPkgIpcRequest, JsToolPkgResourceRequest,
 };
-use operit_util::LocaleUtils::LocaleUtils;
 use operit_util::OperitPaths;
 use operit_util::AppLogger::AppLogger;
 use operit_host_api::HostRuntimeTaskSchedulerHost;
@@ -50,17 +49,14 @@ impl PackageManagerJsRuntime {
 }
 
 impl JsPackageRuntime for PackageManagerJsRuntime {
-    /// Returns the current host language for package JavaScript.
+    /// Returns the package language for package JavaScript.
+    ///
+    /// English-only build: this used to return the system language, so
+    /// `getLang()` in plugins (plan mode, goal mode, World Book, message
+    /// translation, workflow templates) selected Chinese prompts and UI
+    /// on a Chinese system locale even though the app UI is English.
     fn package_language(&self) -> Result<String, String> {
-        let host = self.tool_handler.systemOperationHost()
-            .ok_or("SystemOperationHost is required to resolve system language")?;
-        let language = host.getSystemLanguageCode().map_err(|error| error.to_string())?;
-        let language = LocaleUtils::resolve_supported_language_code(&language);
-        let language = language.trim();
-        if language.is_empty() {
-            return Err("Host returned an empty package language".to_string());
-        }
-        Ok(language.to_string())
+        Ok("en".to_string())
     }
 
     /// Selects one enabled executable declaration and its exact owning runtime under one short-lived lock.

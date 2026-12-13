@@ -44,10 +44,17 @@ export async function setGoalManuallyOff(chatId: string, off: boolean): Promise<
 /** Re-arms the input slot only when the user has not manually turned goal
  * mode off. The flag is read here, at the moment of re-arming, so a review
  * that was already in flight when the user turned the toggle off cannot
- * turn it back on after it finishes. */
+ * turn it back on after it finishes. The flag is read again after arming:
+ * a manual off that lands between the first read and the arm writes the
+ * flag first and disarms last, so either its disarm wins, or this recheck
+ * sees the flag and disarms. Without the recheck that interleaving left
+ * the slot armed with the toggle back on after a manual off. */
 export async function rearmGoalInputSlotIfAllowed(chatId: string): Promise<void> {
   if (await isGoalManuallyOff(chatId)) return;
   await setGoalInputSlotEnabled(chatId, true);
+  if (await isGoalManuallyOff(chatId)) {
+    await setGoalInputSlotEnabled(chatId, false);
+  }
 }
 
 /** Validates a structured goal record read from the owning plugin database. */

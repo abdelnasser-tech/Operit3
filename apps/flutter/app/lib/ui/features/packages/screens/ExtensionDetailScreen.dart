@@ -26,6 +26,7 @@ import '../dialogs/A2ATaskDialog.dart';
 import '../dialogs/MCPToolRunDialog.dart';
 import '../dialogs/PackageToolRunDialog.dart';
 import '../../../common/device/DeviceSpaceState.dart';
+import '../market/MarketEntryTranslator.dart';
 import '../model/ExtensionCatalogController.dart';
 import '../model/ToolPkgDependencyGraph.dart';
 import '../utils/MCPCommandRunner.dart';
@@ -309,8 +310,9 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
     return ExtensionTopBar(
       title: title == null
           ? null
-          : (context) => Text(
-              title,
+          : (context) => TranslatedMarketText(
+              clients: _clients,
+              original: title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: Theme.of(
@@ -364,6 +366,7 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
         ),
         title: entry.displayName,
         subtitle: subtitle,
+        clients: _clients,
         badges: _entryBadges(entry, hasUpdate),
         actions: <Widget>[
           if (hasUpdate)
@@ -426,7 +429,7 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
                 : null,
             child: entry.description.trim().isEmpty
                 ? const _EmptyLine(text: 'No description yet. You can fill one in manually or have AI generate one.')
-                : StoreExpandableText(text: entry.description),
+                : StoreExpandableText(text: entry.description, clients: _clients),
           ),
         _availability(entry, busy),
         ..._kindSections(entry, enabled),
@@ -1568,8 +1571,9 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
         title: candidate.displayName,
         subtitle: <String>[
           if (candidate.authors.isNotEmpty) candidate.authors.join(', '),
-          'Operit official',
+          'Operit 3 official',
         ].join(' · '),
+        clients: _clients,
         badges: <Widget>[
           StoreBadge(label: kind.label, icon: kind.icon),
           if (candidate.version.trim().isNotEmpty)
@@ -1630,7 +1634,7 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
         if (candidate.description.trim().isNotEmpty)
           StoreDetailSection(
             title: 'Description',
-            child: StoreExpandableText(text: candidate.description),
+            child: StoreExpandableText(text: candidate.description, clients: _clients),
           ),
         StoreDetailSection(
           title: 'Install location',

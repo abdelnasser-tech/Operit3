@@ -952,7 +952,8 @@ mod tests {
             assert_eq!(entry.routeId.as_deref(), Some(route.as_str()));
             assert_eq!(entry.params, Some(params));
             assert_eq!(entry.title.resolve(true), "Independent panel");
-            assert_eq!(entry.title.resolve(false), "独立面板");
+            // English-only build: resolve(false) still returns English when present.
+            assert_eq!(entry.title.resolve(false), "Independent panel");
             assert_eq!(entry.icon.as_deref(), Some("Dashboard"));
             assert_eq!(entry.order, 23);
             assert!(entry.action.is_none());

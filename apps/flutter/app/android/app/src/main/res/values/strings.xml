@@ -6,12 +6,12 @@
     <string name="root_su_path_error">Enter a valid su path without line breaks.</string>
     <string name="root_save_authorize">Save and authorize</string>
     <string name="operit_shared_storage">Internal storage</string>
-    <string name="operit_documents_private">Operit2 App Data</string>
-    <string name="operit_documents_runtime">Operit2 Runtime Data</string>
-    <string name="operit_documents_workspaces">Operit2 Workspaces</string>
+    <string name="operit_documents_private">Operit 3 App Data</string>
+    <string name="operit_documents_runtime">Operit 3 Runtime Data</string>
+    <string name="operit_documents_workspaces">Operit 3 Workspaces</string>
     <string name="data_rescue_shortcut_short">Data Rescue</string>
     <string name="data_rescue_shortcut_long">Open standalone Data Rescue</string>
-    <string name="operit_core_service_name">Operit Core</string>
+    <string name="operit_core_service_name">Operit 3 Core</string>
     <string name="operit_core_service_status">Core runtime is available in the background</string>
     <string name="service_exit">Exit</string>
     <string name="background_task_settings">Background tasks</string>

@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
+import '../market/MarketEntryTranslator.dart';
 import '../model/ExtensionCatalogController.dart';
 import 'ExtensionAvatar.dart';
 import 'ExtensionNavigation.dart';
@@ -50,9 +51,27 @@ class StoreOfficialExtensionRow extends StatelessWidget {
         size: 44,
       ),
       title: candidate.displayName,
-      subtitle: candidate.description.trim().isEmpty
-          ? kind.label
-          : '${kind.label} · ${candidate.description}',
+      titleWidget: TranslatedMarketText(
+        clients: controller.clients,
+        original: candidate.displayName,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: Theme.of(
+          context,
+        ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+      ),
+      subtitle: kind.label,
+      footer: candidate.description.trim().isEmpty
+          ? null
+          : TranslatedMarketText(
+              clients: controller.clients,
+              original: candidate.description.trim(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
       action: StoreGetButton(
         label: 'Get',
         busy: controller.isBusy(

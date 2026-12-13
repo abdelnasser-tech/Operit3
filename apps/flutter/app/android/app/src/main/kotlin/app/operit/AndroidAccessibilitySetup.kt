@@ -35,7 +35,7 @@ internal class AndroidAccessibilitySetup(private val activity: Activity) : Acces
         if (hasPrivilegedAutomation()) { complete(null); return }
         check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) { "UI automation requires Android 8.0 or later." }
         check(activity.packageManager.checkSignatures(activity.packageName, PACKAGE) != PackageManager.SIGNATURE_NO_MATCH) {
-            "The installed Operit2 Accessibility does not match the current Operit signature. Uninstall Operit2 Accessibility in system app settings, then come back here and tap Grant."
+            "The installed Operit 3 Accessibility does not match the current Operit 3 signature. Uninstall Operit 3 Accessibility in system app settings, then come back here and tap Grant."
         }
         flow.request(complete)
     }
@@ -84,7 +84,7 @@ internal class AndroidAccessibilitySetup(private val activity: Activity) : Acces
         val uri = OperitOpenFileProvider.uriForFile(activity, apk)
         activity.startActivityForResult(Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
-            clipData = ClipData.newRawUri("Operit2 Accessibility", uri)
+            clipData = ClipData.newRawUri("Operit 3 Accessibility", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             putExtra(Intent.EXTRA_RETURN_RESULT, true)
         }, requestCode)

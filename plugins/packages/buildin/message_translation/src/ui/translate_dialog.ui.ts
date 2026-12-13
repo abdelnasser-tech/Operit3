@@ -14,17 +14,6 @@ interface DialogText {
   empty: string;
 }
 
-const TEXT_ZH: DialogText = {
-  title: "Translate Message",
-  original: "Original",
-  translated: "Translation",
-  hint: "Tap Translate to generate the translation.",
-  translate: "Translate",
-  translating: "Translating…",
-  close: "Close",
-  empty: "This message has no text to translate.",
-};
-
 const TEXT_EN: DialogText = {
   title: "Translate Message",
   original: "Original",
@@ -47,8 +36,8 @@ function useStateCell<T>(
 }
 
 /** Selects the dialog labels for the application language. */
-function resolveText(locale: string): DialogText {
-  return locale.toLowerCase().startsWith("zh") ? TEXT_ZH : TEXT_EN;
+function resolveText(_locale: string): DialogText {
+  return TEXT_EN;
 }
 
 /** Requires the message snapshot supplied by the menu invocation. */
@@ -62,8 +51,9 @@ function requireMessage(
 }
 
 /** Selects the translation language from the application locale. */
-function resolveTargetLanguage(locale: string): string {
-  return locale.toLowerCase().startsWith("zh") ? "Chinese" : "English";
+function resolveTargetLanguage(_locale: string): string {
+  // English-only build: translation always targets English.
+  return "English";
 }
 
 /** Calls the configured translation model and updates the dialog state. */

@@ -17,6 +17,7 @@ import '../components/ExtensionTopBar.dart';
 import '../components/StoreDetailKit.dart';
 import '../components/StoreVisuals.dart';
 import '../market/ArtifactMarketSupport.dart';
+import '../market/MarketEntryTranslator.dart';
 import '../model/GitHubAccountState.dart';
 import 'ArtifactPublishScreen.dart';
 import 'GitHubOAuthLoginDialog.dart';
@@ -436,7 +437,8 @@ class _MarketCreatorScreenState extends State<MarketCreatorScreen> {
         StoreNoticeCard(
           icon: Icons.lock_outline_rounded,
           title: 'GitHub sign-in expired',
-          message: 'The market did not accept the saved sign-in credentials. They may have expired or been revoked. Sign in again to continue.',
+          message:
+              'The market did not accept the saved sign-in credentials. They may have expired or been revoked. Sign in again to continue.',
           action: FilledButton.tonal(
             onPressed: _login,
             style: FilledButton.styleFrom(
@@ -453,7 +455,10 @@ class _MarketCreatorScreenState extends State<MarketCreatorScreen> {
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            const StoreSectionHeader(title: 'Publish to market', subtitle: 'Submissions are published publicly only after review.'),
+            const StoreSectionHeader(
+              title: 'Publish to market',
+              subtitle: 'Submissions are published publicly only after review.',
+            ),
             _PublishOptions(
               locked: !loggedIn,
               onArtifact: () => _openPublisher(
@@ -541,6 +546,7 @@ class _MarketCreatorScreenState extends State<MarketCreatorScreen> {
       child: CreatorEntryCard(
         key: ValueKey<String>('entry:${entry.id}'),
         entry: entry,
+        clients: widget.clients,
         busy: _busyEntryId == entry.id,
         onOpen: () => openExtensionScreen(
           MarketEntryDetailScreenRoute(entryId: entry.id),
@@ -585,7 +591,8 @@ class _MarketCreatorScreenState extends State<MarketCreatorScreen> {
           const _EmptyCard(
             icon: Icons.inventory_2_outlined,
             title: 'No extensions published yet',
-            message: 'Publish your first extension from the entry above; review progress will show here.',
+            message:
+                'Publish your first extension from the entry above; review progress will show here.',
           )
         else if (_entries.isNotEmpty) ...<Widget>[
           if (kinds.length > 1)
@@ -674,6 +681,7 @@ class _MarketCreatorScreenState extends State<MarketCreatorScreen> {
                 _NoticeRow(
                   key: ValueKey<String>('notice:${notice.id}'),
                   notice: notice,
+                  clients: widget.clients,
                 ),
             ],
           ),
@@ -693,7 +701,9 @@ class _MarketCreatorScreenState extends State<MarketCreatorScreen> {
                     size: 18,
                   ),
                   label: Text(
-                    _showAllNotices ? 'Collapse' : 'View all ${_notifications.length} notifications',
+                    _showAllNotices
+                        ? 'Collapse'
+                        : 'View all ${_notifications.length} notifications',
                   ),
                 ),
               ),
@@ -722,18 +732,39 @@ class _PublishOptions extends StatelessWidget {
   final VoidCallback onA2a;
 
   /// Explains the lock on hover and long press while nobody is signed in.
-  Widget _lockedHint({required Widget child}) =>
-      locked ? Tooltip(message: 'Sign in to GitHub to publish', child: child) : child;
+  Widget _lockedHint({required Widget child}) => locked
+      ? Tooltip(message: 'Sign in to GitHub to publish', child: child)
+      : child;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final options = <(StoreKind, String, String, VoidCallback)>[
-      (StoreKind.toolpkg, 'Publish a plugin or script package', 'Upload a packaged ToolPkg, script, or runtime resources', onArtifact),
-      (StoreKind.skill, 'Publish a skill', 'Submit a skill in GitHub repository form', onSkill),
-      (StoreKind.mcp, 'Publish MCP', 'Submit an MCP service in GitHub repository form', onMcp),
-      (StoreKind.a2a, 'Publish A2A', 'Submit Agent connection configuration and capability details', onA2a),
+      (
+        StoreKind.toolpkg,
+        'Publish a plugin or script package',
+        'Upload a packaged ToolPkg, script, or runtime resources',
+        onArtifact,
+      ),
+      (
+        StoreKind.skill,
+        'Publish a skill',
+        'Submit a skill in GitHub repository form',
+        onSkill,
+      ),
+      (
+        StoreKind.mcp,
+        'Publish MCP',
+        'Submit an MCP service in GitHub repository form',
+        onMcp,
+      ),
+      (
+        StoreKind.a2a,
+        'Publish A2A',
+        'Submit Agent connection configuration and capability details',
+        onA2a,
+      ),
     ];
     // The glyph, the title line and the arrow share one center line, so the
     // doors line up whatever the length of their descriptions.
@@ -897,9 +928,10 @@ class _EmptyCard extends StatelessWidget {
 
 /// One market notification: what happened, when, and the words the market sent.
 class _NoticeRow extends StatelessWidget {
-  const _NoticeRow({super.key, required this.notice});
+  const _NoticeRow({super.key, required this.notice, required this.clients});
 
   final core_proxy.MarketNotification notice;
+  final GeneratedCoreProxyClients clients;
 
   /// Notifications about public entries open that entry; review outcomes can
   /// concern entries that have no public page, so they stay informational.
@@ -960,8 +992,9 @@ class _NoticeRow extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 2),
-                  Text(
-                    title,
+                  TranslatedMarketText(
+                    clients: clients,
+                    original: title,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodyMedium?.copyWith(
@@ -970,8 +1003,9 @@ class _NoticeRow extends StatelessWidget {
                   ),
                   if (body.isNotEmpty) ...<Widget>[
                     const SizedBox(height: 2),
-                    Text(
-                      body,
+                    TranslatedMarketText(
+                      clients: clients,
+                      original: body,
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodySmall?.copyWith(

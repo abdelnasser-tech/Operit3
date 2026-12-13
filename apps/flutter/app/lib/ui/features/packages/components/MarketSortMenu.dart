@@ -44,7 +44,10 @@ class MarketSortMenu extends StatelessWidget {
       if (context.mounted && selected != null) onChanged(selected);
     }
 
-    final label = l10n.marketFilterSummary(marketSortLabel(filters.sort, l10n), marketTimeRangeLabel(filters.timeRange, l10n));
+    final label = l10n.marketFilterSummary(
+      marketSortLabel(filters.sort, l10n),
+      marketTimeRangeLabel(filters.timeRange, l10n),
+    );
     return compact
         ? IconButton(
             tooltip: label,
@@ -105,7 +108,8 @@ class _MarketFilterPanelState extends State<MarketFilterPanel> {
   Future<void> _loadCategories() async {
     setState(() => _categoryError = false);
     try {
-      final manifest = await widget.clients.application.marketStatsApiService()
+      final manifest = await widget.clients.application
+          .marketStatsApiService()
           .getManifest();
       if (mounted) setState(() => _categories = manifest.categories);
     } catch (_) {
@@ -234,7 +238,11 @@ class _MarketFilterPanelState extends State<MarketFilterPanel> {
                               child: Text(
                                 _draft.sort == MarketSortOption.updated
                                     ? l10n.marketFilterUpdatedHelp
-                                    : l10n.marketFilterRankingHelp(_draft.sort == MarketSortOption.likes ? l10n.marketFilterLikes : l10n.marketFilterDownloads),
+                                    : l10n.marketFilterRankingHelp(
+                                        _draft.sort == MarketSortOption.likes
+                                            ? l10n.marketFilterLikes
+                                            : l10n.marketFilterDownloads,
+                                      ),
                                 style: theme.textTheme.bodySmall?.copyWith(
                                   color: colors.onSurfaceVariant,
                                   height: 1.5,
@@ -266,7 +274,14 @@ class _MarketFilterPanelState extends State<MarketFilterPanel> {
                                 (item) => item.id == _draft.categoryId,
                               ) ??
                               false))
-                        choice(_draft.categoryId!, true, () {}),
+                        choice(
+                          marketCategoryNameForId(
+                            _draft.categoryId!,
+                            AppLocalizations.of(context)!,
+                          ),
+                          true,
+                          () {},
+                        ),
                       if (_categoryError)
                         TextButton.icon(
                           onPressed: _loadCategories,

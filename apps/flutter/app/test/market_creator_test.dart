@@ -23,9 +23,9 @@ void main() {
     final bridge = _CreatorBridge(loggedIn: false);
     await _show(tester, bridge);
 
-    expect(find.text('登录 GitHub，开始创作'), findsOneWidget);
-    expect(find.text('登录 GitHub'), findsOneWidget);
-    expect(find.text('我发布的'), findsNothing);
+    expect(find.text('Sign in to GitHub and start creating'), findsOneWidget);
+    expect(find.text('Sign in to GitHub'), findsOneWidget);
+    expect(find.text('Published by me'), findsNothing);
     expect(bridge.calls, contains('isLoggedIn'));
     expect(bridge.calls, isNot(contains('get_my_entries')));
     expect(bridge.calls, isNot(contains('get_notifications')));
@@ -53,9 +53,9 @@ void main() {
     expect(find.text('@tester'), findsOneWidget);
     expect(find.text('Live Plugin'), findsOneWidget);
     expect(find.text('Needs Fix'), findsOneWidget);
-    expect(find.text('元数据不完整'), findsOneWidget);
+    expect(find.text('Incomplete metadata'), findsOneWidget);
     expect(find.text('Please add a description.'), findsOneWidget);
-    expect(find.text('修改后提交新版本'), findsOneWidget);
+    expect(find.text('Submit revised version'), findsOneWidget);
     expect(find.text('Nice plugin'), findsOneWidget);
     expect(
       bridge.calls.where((call) => call == 'get_my_entries'),
@@ -76,16 +76,16 @@ void main() {
     );
     await _show(tester, bridge);
 
-    await tester.tap(find.text('移除'));
+    await tester.tap(find.text('Remove'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('不会被删除'), findsOneWidget);
+    expect(find.textContaining('will remain'), findsOneWidget);
     expect(bridge.withdrawn, isEmpty);
 
-    await tester.tap(find.text('确认移除'));
+    await tester.tap(find.text('Confirm removal'));
     await tester.pumpAndSettle();
     expect(bridge.withdrawn, <String>['live']);
-    expect(find.text('已移除'), findsWidgets);
-    expect(find.text('移除'), findsNothing);
+    expect(find.text('Removed'), findsWidgets);
+    expect(find.text('Remove'), findsNothing);
   });
 
   testWidgets('a token the market rejects asks for a new login', (tester) async {
@@ -95,9 +95,9 @@ void main() {
     );
     await _show(tester, bridge);
 
-    expect(find.text('GitHub 登录已失效'), findsOneWidget);
-    expect(find.text('重新登录'), findsOneWidget);
-    expect(find.text('发布记录加载失败'), findsNothing);
+    expect(find.text('GitHub sign-in expired'), findsOneWidget);
+    expect(find.text('Sign in again'), findsOneWidget);
+    expect(find.text('Failed to load publication records'), findsNothing);
   });
 }
 

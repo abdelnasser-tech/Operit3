@@ -39,13 +39,42 @@ impl<'de> Deserialize<'de> for LocalizedText {
 }
 
 impl LocalizedText {
-    /// Resolves the localized text for the requested language mode.
-    pub fn resolve(&self, useEnglish: bool) -> String {
-        let primary = if useEnglish { "en" } else { "zh" };
-        self.values
-            .get(primary)
-            .or_else(|| self.values.get("default"))
-            .or_else(|| self.values.values().next())
+    /// Resolves localized text for the English-only build.
+    ///
+    /// The `useEnglish` flag is kept for call-site compatibility, but a
+    /// false value used to mean Chinese, so any non-English app locale
+    /// (for example French) showed Chinese plugin names, descriptions,
+    /// and tool prompts. English always wins when present, then the
+    /// manifest default, then any non-Chinese value. A Chinese-only
+    /// value is still returned rather than blanking the entry, so
+    /// market and extension lists never hide a plugin for its language.
+    pub fn resolve(&self, _useEnglish: bool) -> String {
+        if let Some(text) = self
+            .values
+            .get("en")
+            .filter(|text| !text.trim().is_empty())
+        {
+            return text.clone();
+        }
+        if let Some(text) = self
+            .values
+            .get("default")
+            .filter(|text| !text.trim().is_empty())
+        {
+            return text.clone();
+        }
+        let mut keys: Vec<&String> = self.values.keys().collect();
+        keys.sort();
+        for key in &keys {
+            if !key.to_ascii_lowercase().starts_with("zh") {
+                if let Some(text) = self.values.get(*key).filter(|t| !t.trim().is_empty()) {
+                    return text.clone();
+                }
+            }
+        }
+        keys.iter()
+            .find(|key| key.to_ascii_lowercase().starts_with("zh"))
+            .and_then(|key| self.values.get(*key))
             .cloned()
             .unwrap_or_default()
     }
@@ -55,13 +84,29 @@ impl LocalizedText {
 mod tests {
     use super::LocalizedText;
 
-    /// Verifies legacy locale objects resolve Chinese and English values.
+    /// Verifies legacy locale objects always resolve English in this build.
     #[test]
     fn parses_operit1_locale_object() {
         let text: LocalizedText =
             serde_json::from_str(r#"{"zh":"每日生活","en":"Daily Life"}"#).unwrap();
-        assert_eq!(text.resolve(false), "每日生活");
+        assert_eq!(text.resolve(false), "Daily Life");
         assert_eq!(text.resolve(true), "Daily Life");
+    }
+
+    /// A Chinese-only value stays visible instead of blanking the entry.
+    #[test]
+    fn chinese_only_value_stays_visible() {
+        let text: LocalizedText =
+            serde_json::from_str(r#"{"zh":"每日生活"}"#).unwrap();
+        assert_eq!(text.resolve(true), "每日生活");
+    }
+
+    /// A blank English value falls through to the manifest default.
+    #[test]
+    fn blank_english_falls_through_to_default() {
+        let text: LocalizedText =
+            serde_json::from_str(r#"{"en":"  ","default":"Daily Life","zh":"每日生活"}"#).unwrap();
+        assert_eq!(text.resolve(false), "Daily Life");
     }
 }
 

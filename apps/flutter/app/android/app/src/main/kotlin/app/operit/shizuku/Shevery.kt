@@ -101,12 +101,21 @@ object Shevery {
         return null
     }
 
-    /** Reads the BinderContainer under the Shevery extra first, then the legacy extra. */
+    /**
+     * Reads the BinderContainer under the Shevery extra first, then the legacy
+     * extra. A malformed reply from one authority must not abort the pull:
+     * unparcelling can throw when the container class does not match, and the
+     * other authority may still answer, so failures read as no binder here.
+     */
     private fun extractBinder(reply: Bundle): IBinder? {
-        reply.classLoader = BinderContainer::class.java.classLoader
-        val container = reply.getParcelable<BinderContainer>(EXTRA_BINDER)
-            ?: reply.getParcelable<BinderContainer>(LEGACY_EXTRA_BINDER)
-        return container?.binder
+        return try {
+            reply.classLoader = BinderContainer::class.java.classLoader
+            val container = reply.getParcelable<BinderContainer>(EXTRA_BINDER)
+                ?: reply.getParcelable<BinderContainer>(LEGACY_EXTRA_BINDER)
+            container?.binder
+        } catch (_: Exception) {
+            null
+        }
     }
 
     /**
@@ -116,19 +125,32 @@ object Shevery {
      * server is not running instead of silently leaving Shizuku disconnected.
      */
     fun connect(context: Context): IBinder {
-        val binder = requestBinder(context)
-            ?: throw IllegalStateException("Shevery is installed but its server is not running. Start the server in Shevery, then try again.")
+        val binder = requestBinder(context) ?: throw IllegalStateException(
+            when {
+                !isInstalled(context) ->
+                    "Shevery is not installed. Install Shevery, start its server, then try again."
+                !hasPermission(context) ->
+                    "Operit 3 does not hold Shevery's API permission. Authorize Operit 3 in Shevery, then try again."
+                else ->
+                    "Shevery is installed but its server is not running. Start the server in Shevery, then try again."
+            }
+        )
         if (Shizuku.pingBinder() && Shizuku.getBinder() === binder) return binder
         val ready = CountDownLatch(1)
         val listener = Shizuku.OnBinderReceivedListener { ready.countDown() }
         Shizuku.addBinderReceivedListener(listener)
-        try {
+        val attached = try {
             Shizuku.onBinderReceived(binder, context.packageName)
             ready.await(10, TimeUnit.SECONDS)
         } finally {
             Shizuku.removeBinderReceivedListener(listener)
         }
-        check(Shizuku.pingBinder()) { "Shevery did not accept the connection. Check that Operit 3 is authorized in Shevery, then try again." }
+        // The latch result matters: pingBinder alone can still be answering
+        // for a previous backend's binder when the attach handshake timed
+        // out, which would report a Shevery connection that never happened.
+        check(attached && Shizuku.pingBinder() && Shizuku.getBinder() === binder) {
+            "Shevery did not accept the connection. Check that Operit 3 is authorized in Shevery, then try again."
+        }
         return binder
     }
 }

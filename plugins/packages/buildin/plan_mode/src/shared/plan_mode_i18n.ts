@@ -172,12 +172,10 @@ const EN_US: PlanModeI18n = {
 };
 
 /** Determines whether plan-mode strings should use English. */
-function shouldUseEnglish(useEnglish?: boolean | string): boolean {
-  if (typeof useEnglish === "boolean") {
-    return useEnglish;
-  }
-  const locale = typeof useEnglish === "string" ? useEnglish : getLang();
-  return typeof locale === "string" && locale.toLowerCase().startsWith("en");
+function shouldUseEnglish(_useEnglish?: boolean | string): boolean {
+  // English-only build: the ZH_CN table still carries a Chinese planning
+  // prompt, and a false flag or a Chinese system locale used to select it.
+  return true;
 }
 
 /** Resolves the localized plan-mode copy for the current language choice. */

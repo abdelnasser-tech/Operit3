@@ -1434,6 +1434,16 @@ class _ModelSelectorItem extends StatefulWidget {
 class _ModelSelectorItemState extends State<_ModelSelectorItem> {
   final _searchController = TextEditingController();
   String _searchQuery = '';
+  Timer? _searchTimer;
+
+  /// Summaries grouped by provider, rebuilt only when the summaries list
+  /// instance changes. Grouping once is O(summaries); calling
+  /// providerModelSummaryMap per provider inside _flatEntries rescanned
+  /// every summary for every provider on every keystroke rebuild.
+  List<core_proxy.ProviderModelSummary>? _summaryCacheSource;
+  Map<String, Map<String, core_proxy.ProviderModelSummary>>
+  _summaryMapsByProvider =
+      <String, Map<String, core_proxy.ProviderModelSummary>>{};
   final Set<ModelFilterCapability> _liveCapabilities =
       <ModelFilterCapability>{};
   bool _freeOnly = false;
@@ -1463,8 +1473,47 @@ class _ModelSelectorItemState extends State<_ModelSelectorItem> {
 
   @override
   void dispose() {
+    _searchTimer?.cancel();
     _searchController.dispose();
     super.dispose();
+  }
+
+  /// Applies the search text after a short pause, matching the Settings
+  /// model search, so typing does not refilter every provider's models
+  /// on every keystroke.
+  void _onSearchChanged(String value) {
+    _searchTimer?.cancel();
+    _searchTimer = Timer(const Duration(milliseconds: 150), () {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _searchQuery = value;
+        if (value.trim().isNotEmpty) {
+          _flatRequest = null;
+        }
+      });
+    });
+  }
+
+  /// The summary map for [providerId], from the one-pass grouping cache.
+  Map<String, core_proxy.ProviderModelSummary> _summaryMapFor(
+    String providerId,
+  ) {
+    if (!identical(_summaryCacheSource, widget.summaries)) {
+      _summaryCacheSource = widget.summaries;
+      final grouped =
+          <String, Map<String, core_proxy.ProviderModelSummary>>{};
+      for (final summary in widget.summaries) {
+        grouped.putIfAbsent(
+          summary.providerId,
+          () => <String, core_proxy.ProviderModelSummary>{},
+        )[summary.modelId] = summary;
+      }
+      _summaryMapsByProvider = grouped;
+    }
+    return _summaryMapsByProvider[providerId] ??
+        const <String, core_proxy.ProviderModelSummary>{};
   }
 
   static bool _sameProviderIds(
@@ -1530,10 +1579,7 @@ class _ModelSelectorItemState extends State<_ModelSelectorItem> {
         continue;
       }
       final activeSaved = _filterSets[provider.id]?.active;
-      final summaryByKey = providerModelSummaryMap(
-        widget.summaries,
-        provider.id,
-      );
+      final summaryByKey = _summaryMapFor(provider.id);
       for (final model in provider.models) {
         final summary = summaryByKey[model.id];
         if (request != null) {
@@ -1688,14 +1734,7 @@ class _ModelSelectorItemState extends State<_ModelSelectorItem> {
         TextField(
           key: const ValueKey<String>('picker-model-search-field'),
           controller: _searchController,
-          onChanged: (value) {
-            setState(() {
-              _searchQuery = value;
-              if (value.trim().isNotEmpty) {
-                _flatRequest = null;
-              }
-            });
-          },
+          onChanged: _onSearchChanged,
           decoration: InputDecoration(
             hintText: 'Search models',
             prefixIcon: const Icon(Icons.search_rounded),
@@ -1706,6 +1745,7 @@ class _ModelSelectorItemState extends State<_ModelSelectorItem> {
                     icon: const Icon(Icons.clear_rounded),
                     tooltip: 'Clear search',
                     onPressed: () {
+                      _searchTimer?.cancel();
                       _searchController.clear();
                       setState(() => _searchQuery = '');
                     },

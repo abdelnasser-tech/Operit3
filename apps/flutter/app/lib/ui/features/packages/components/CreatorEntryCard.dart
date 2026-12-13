@@ -2,10 +2,12 @@
 
 import 'package:flutter/material.dart';
 
+import '../../../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
 import '../../../../l10n/generated/app_localizations.dart';
 import '../../settings/components/SettingsControlStyles.dart';
 import '../market/ArtifactMarketSupport.dart';
+import '../market/MarketEntryTranslator.dart';
 import 'ExtensionAvatar.dart';
 import 'ExtensionMotion.dart';
 import 'StoreDetailKit.dart';
@@ -285,6 +287,7 @@ class CreatorEntryCard extends StatefulWidget {
   const CreatorEntryCard({
     super.key,
     required this.entry,
+    this.clients,
     required this.busy,
     required this.onOpen,
     required this.onPublishVersion,
@@ -293,6 +296,9 @@ class CreatorEntryCard extends StatefulWidget {
   });
 
   final core_proxy.MarketPublisherEntrySummary entry;
+
+  /// Enables on-display translation of the entry title and review detail.
+  final GeneratedCoreProxyClients? clients;
 
   /// Another action on this entry is still running.
   final bool busy;
@@ -426,14 +432,25 @@ class _CreatorEntryCardState extends State<CreatorEntryCard> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      Text(
-                        entry.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
+                      if (widget.clients != null)
+                        TranslatedMarketText(
+                          clients: widget.clients!,
+                          original: entry.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        )
+                      else
+                        Text(
+                          entry.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
-                      ),
                       const SizedBox(height: 2),
                       Text(
                         l10n.creatorUpdatedAt(
@@ -493,17 +510,31 @@ class _CreatorEntryCardState extends State<CreatorEntryCard> {
                     ),
                   if (reviewDetail.isNotEmpty) ...<Widget>[
                     SizedBox(height: shownReasons.isEmpty ? 0 : 8),
-                    Text(
-                      reviewDetail,
-                      maxLines: _expanded ? null : 3,
-                      overflow: _expanded
-                          ? TextOverflow.visible
-                          : TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                        height: 1.45,
+                    if (widget.clients != null)
+                      TranslatedMarketText(
+                        clients: widget.clients!,
+                        original: reviewDetail,
+                        maxLines: _expanded ? null : 3,
+                        overflow: _expanded
+                            ? TextOverflow.visible
+                            : TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                          height: 1.45,
+                        ),
+                      )
+                    else
+                      Text(
+                        reviewDetail,
+                        maxLines: _expanded ? null : 3,
+                        overflow: _expanded
+                            ? TextOverflow.visible
+                            : TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                          height: 1.45,
+                        ),
                       ),
-                    ),
                   ],
                   if (_expanded && cooldown != null) ...<Widget>[
                     const SizedBox(height: 8),

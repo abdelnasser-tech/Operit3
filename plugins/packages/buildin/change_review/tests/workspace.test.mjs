@@ -72,7 +72,7 @@ test('workspace mounts the original review controls with plugin-owned diff and s
   ] } });
   assert.ok(page.nodes().some(node => node.type === 'CodeText' && node.props.text === 'new'));
   assert.ok(page.nodes().some(node => node.type === 'MenuAnchor'));
-  assert.ok(page.nodes().some(node => node.type === 'Tooltip' && node.props.message === '分栏视图 (Split)'));
+  assert.ok(page.nodes().some(node => node.type === 'Tooltip' && node.props.message === 'Split view (Split)'));
 });
 
 test('equal filenames from different mounts retain distinct selections and branch bases', async () => {
@@ -84,7 +84,7 @@ test('equal filenames from different mounts retain distinct selections and branc
   await page.click(second); await page.settle();
   assert.ok(page.nodes().some(node => node.type === 'CodeText' && node.props.text === 'repo-b'));
   assert.ok(!page.nodes().some(node => node.type === 'CodeText' && node.props.text === 'repo-a'));
-  const sourceMenu = page.nodes().find(node => node.type === 'MenuAnchor' && node.props.tooltip === '切换变更对比源');
+  const sourceMenu = page.nodes().find(node => node.type === 'MenuAnchor' && node.props.tooltip === 'Switch change comparison source');
   await dispatch(page, sourceMenu, 'onSelect', 1);
   const diffs = native.calls.filter(args => args.includes('--unified=3'));
   assert.ok(diffs.at(-1).includes('refs/heads/main...HEAD'));
@@ -127,8 +127,8 @@ test('a node-qualified Linux workspace loads Git, untracked content and external
   await page.settle();
   assert.ok(page.nodes().some(node => node.type === 'CodeText' && node.props.text === 'owner-content'));
   assert.equal(reads.length, 1);
-  assert.ok(!page.nodes().some(node => node.props.text === '无法加载文件变更'));
-  await dispatch(page, page.nodes().find(node => node.type === 'MenuAnchor' && node.props.tooltip === '选择打开方式'), 'onSelect', 2);
+  assert.ok(!page.nodes().some(node => node.props.text === 'Could not load file changes'));
+  await dispatch(page, page.nodes().find(node => node.type === 'MenuAnchor' && node.props.tooltip === 'Choose how to open'), 'onSelect', 2);
   assert.deepEqual(calls.at(-1), ['--json', 'workspace', 'open-path', '/virtual/linux/home/harmoon/projects/Operit2/new.ts', 'program', 'code', '-g']);
   assert.deepEqual(page.errors, []);
 });
@@ -138,9 +138,9 @@ test('a catalog failure is shown as a load failure instead of an empty Git catal
   native.tools.SoftwareSettings.exec = async () => { throw new Error('Device is currently unreachable'); };
   const page = await screen('../src/ui/workspace.ui.ts', { workspacePath: '/workspace', input: { files: [] } }, { tools: native.tools });
   await page.settle();
-  assert.ok(page.nodes().some(node => node.props.text === '无法加载文件变更'));
+  assert.ok(page.nodes().some(node => node.props.text === 'Could not load file changes'));
   assert.ok(page.nodes().some(node => node.type === 'Text' && node.props.text.includes('Device is currently unreachable')));
-  assert.ok(!page.nodes().some(node => node.props.text === '尚无文件变更'));
+  assert.ok(!page.nodes().some(node => node.props.text === 'No file changes yet'));
 });
 
 test('late selected-file replies cannot replace a newer selection', async () => {
@@ -177,10 +177,10 @@ test('full-file display reads lazily, compact gaps are inert and toggling off di
   await page.settle();
   assert.equal(reads, 0);
   assert.ok(page.nodes().some(node => node.type === 'Icon' && node.props.name === 'unfold_less'));
-  await page.click(control(page, '完整展示整个文件 (展开未更改区域)')); await page.settle();
+  await page.click(control(page, 'Show the entire file (expand unchanged regions)')); await page.settle();
   assert.equal(reads, 1);
   assert.ok(page.nodes().some(node => node.type === 'CodeText' && node.props.text === 'first'));
-  await page.click(control(page, '仅显示改动附近的行 (收起未更改区域)')); await page.settle();
+  await page.click(control(page, 'Show only lines near changes (collapse unchanged regions)')); await page.settle();
   assert.ok(!page.nodes().some(node => node.type === 'CodeText' && node.props.text === 'first'));
 });
 
@@ -188,9 +188,9 @@ test('new review input switches the source without resetting layout choices', as
   const native = host();
   const page = await screen('../src/ui/workspace.ui.ts', { workspacePath: '/workspace', input: { files: [] } }, { tools: native.tools });
   await page.settle();
-  await page.click(control(page, '分栏视图 (Split)')); await page.settle();
+  await page.click(control(page, 'Split view (Split)')); await page.settle();
   await page.update({ input: { files: [review] } }); await page.settle();
-  assert.ok(page.nodes().some(node => node.props.text === '上一轮变更'));
+  assert.ok(page.nodes().some(node => node.props.text === 'Previous round changes'));
   assert.ok(page.nodes().some(node => node.type === 'CodeText' && node.props.text === 'new'));
   assert.ok(!page.nodes().some(node => node.type === 'CodeText' && node.props.text === 'repo-a'));
   assert.equal(page.nodes().find(node => node.type === 'LazyColumn' && node.props.viewport)?.props.viewport.variableExtent, true);
@@ -214,13 +214,13 @@ test('all external opener choices dispatch generic host intents and copy actual 
   const page = await screen('../src/ui/workspace.ui.ts', { workspacePath: '/workspace', input: { files: [review] } }, { tools: native.tools });
   await page.settle();
   for (const index of [1, 2, 3, 5]) {
-    await dispatch(page, page.nodes().find(node => node.type === 'MenuAnchor' && node.props.tooltip === '选择打开方式'), 'onSelect', index);
+    await dispatch(page, page.nodes().find(node => node.type === 'MenuAnchor' && node.props.tooltip === 'Choose how to open'), 'onSelect', index);
   }
   const opened = native.calls.filter(args => args[2] === 'open-path');
   assert.deepEqual(opened.map(args => args.slice(4)), [['reveal'], ['program', 'code', '-g'], ['terminal']]);
   assert.deepEqual(native.clipboard, ['/workspace/src/a.ts']);
   assert.deepEqual(page.errors, []);
-  assert.match(page.toasts[0], /已复制路径/);
+  assert.match(page.toasts[0], /Path copied/);
 });
 
 test('absolute message resources remain usable without a bound workspace', async () => {
@@ -236,7 +236,7 @@ test('absolute message resources remain usable without a bound workspace', async
   };
   const page = await screen('../src/ui/workspace.ui.ts', { input: { files: [{ ...review, path: 'D:\\repo\\a.ts' }] } }, { tools: native.tools });
   await page.settle();
-  await dispatch(page, page.nodes().find(node => node.type === 'MenuAnchor' && node.props.tooltip === '选择打开方式'), 'onSelect', 5);
+  await dispatch(page, page.nodes().find(node => node.type === 'MenuAnchor' && node.props.tooltip === 'Choose how to open'), 'onSelect', 5);
   assert.deepEqual(native.clipboard, ['D:\\repo\\a.ts']);
   assert.deepEqual(page.errors, []);
 });
@@ -244,21 +244,21 @@ test('absolute message resources remain usable without a bound workspace', async
 test('filter, file navigation, sidebar restoration and width drag retain plugin state', async () => {
   const page = await screen('../src/ui/workspace.ui.ts', { input: { files: [review, { ...review, path: 'src/b.ts', diffContent: '@@ -1 +1 @@\n-old\n+second-file' }] } });
   await page.settle();
-  await page.click(page.nodes().find(node => node.type === 'IconButton' && node.props.tooltip === '下一个改动 (N)'));
+  await page.click(page.nodes().find(node => node.type === 'IconButton' && node.props.tooltip === 'Next change (N)'));
   assert.ok(page.nodes().some(node => node.type === 'CodeText' && node.props.text === 'second-file'));
-  await page.click(page.nodes().find(node => node.type === 'IconButton' && node.props.tooltip === '上一个改动 (P)'));
+  await page.click(page.nodes().find(node => node.type === 'IconButton' && node.props.tooltip === 'Previous change (P)'));
   assert.ok(page.nodes().some(node => node.type === 'CodeText' && node.props.text === 'new'));
   await dispatch(page, page.nodes().find(node => node.type === 'TextField'), 'onValueChange', 'b.ts');
   assert.ok(!page.nodes().some(node => node.type === 'InkWell' && node.props.key === 'src/a.ts'));
   assert.ok(page.nodes().some(node => node.type === 'CodeText' && node.props.text === 'second-file'));
   await drag(page, 'sidebar-splitter', 70);
   assert.ok(page.nodes().some(node => node.type === 'Column' && node.props.width === 290));
-  assert.ok(!page.nodes().some(node => node.props.message === '关闭文件区'));
-  const collapse = page.nodes().filter(node => node.type === 'IconButton' && node.props.tooltip === '收起文件区');
+  assert.ok(!page.nodes().some(node => node.props.message === 'Close file panel'));
+  const collapse = page.nodes().filter(node => node.type === 'IconButton' && node.props.tooltip === 'Collapse file panel');
   assert.equal(collapse.length, 1, 'Only the preview toolbar owns the sidebar toggle');
   await page.click(collapse[0]);
   assert.ok(!page.nodes().some(node => node.type === 'TextField'));
-  await page.click(page.nodes().find(node => node.type === 'IconButton' && node.props.tooltip === '展开文件区'));
+  await page.click(page.nodes().find(node => node.type === 'IconButton' && node.props.tooltip === 'Expand file panel'));
   assert.equal(page.nodes().find(node => node.type === 'TextField').props.value, 'b.ts');
   assert.ok(page.nodes().some(node => node.type === 'Column' && node.props.width === 290));
   assert.deepEqual(page.errors, []);
@@ -279,7 +279,7 @@ test('changed files form shared collapsible directories and filtering reveals ma
   assert.ok(!page.nodes().some(node => node.props.key === files[0].path));
   await dispatch(page, page.nodes().find(node => node.type === 'TextField'), 'onValueChange', '');
   assert.ok(!page.nodes().some(node => node.props.key === files[0].path), 'Filtering preserves the previous collapse state');
-  await page.click(page.nodes().find(node => node.type === 'IconButton' && node.props.tooltip === '下一个改动 (N)')); await page.settle();
+  await page.click(page.nodes().find(node => node.type === 'IconButton' && node.props.tooltip === 'Next change (N)')); await page.settle();
   assert.ok(page.nodes().some(node => node.props.key === files[1].path), 'Next-file navigation reveals the selected ancestor chain');
   assert.deepEqual(page.errors, []);
 });
@@ -354,7 +354,7 @@ test('tree directories are cached and ordinary previews stay plugin-owned', asyn
   };
   const page = await screen('../src/ui/workspace.ui.ts', { workspacePath: '/workspace', input: { files: [review] } }, { tools: native.tools });
   await page.settle();
-  await page.click(control(page, '切换至项目工作树')); await page.settle();
+  await page.click(control(page, 'Switch to project work tree')); await page.settle();
   assert.ok(!page.nodes().some(node => node.props.text === '.hidden'));
   for (let index = 0; index < 3; index++) {
     await page.click(page.nodes().find(node => node.type === 'InkWell' && node.props.key === '/workspace/src')); await page.settle();
@@ -374,7 +374,7 @@ test('tree previews use selectable syntax text with the selected file grammar', 
   ] });
   const page = await screen('../src/ui/workspace.ui.ts', { workspacePath: '/workspace', input: { files: [review] } }, { tools: native.tools });
   await page.settle();
-  await page.click(control(page, '切换至项目工作树')); await page.settle();
+  await page.click(control(page, 'Switch to project work tree')); await page.settle();
   for (const [name, content] of [['index.html', html], ['main.ts', script]]) {
     await page.click(page.nodes().find(node => node.type === 'InkWell' && node.props.key === `/workspace/${name}`));
     await page.settle();
@@ -383,7 +383,7 @@ test('tree previews use selectable syntax text with the selected file grammar', 
     assert.equal(selection.props.filePath, `/workspace/${name}`);
     assert.equal(selection.props.text, content);
   }
-  await page.click(control(page, '切换至变更文件列表')); await page.settle();
+  await page.click(control(page, 'Switch to changed files list')); await page.settle();
   await page.click(page.nodes().find(node => node.type === 'InkWell' && node.props.key === review.path));
   await page.settle();
   assert.ok(page.nodes().some(node => node.type === 'CodeText' && node.props.text === 'new'));
@@ -399,15 +399,15 @@ test('late previews cannot reopen over a newly selected diff, and read errors re
   native.tools.Files.list = async () => ({ entries: [{ name: 'slow.ts', isDirectory: false }, { name: 'denied.ts', isDirectory: false }] });
   const page = await screen('../src/ui/workspace.ui.ts', { workspacePath: '/workspace', input: { files: [review] } }, { tools: native.tools });
   await page.settle();
-  await page.click(control(page, '切换至项目工作树')); await page.settle();
+  await page.click(control(page, 'Switch to project work tree')); await page.settle();
   const pending = page.click(page.nodes().find(node => node.type === 'InkWell' && node.props.key === '/workspace/slow.ts'));
   await new Promise(resolve => setImmediate(resolve));
-  await page.click(control(page, '切换至变更文件列表')); await page.settle();
+  await page.click(control(page, 'Switch to changed files list')); await page.settle();
   await page.click(page.nodes().find(node => node.type === 'InkWell' && node.props.key === review.path));
   release(); await pending; await page.settle();
   assert.ok(!page.nodes().some(node => node.props.text === 'obsolete-preview'));
   assert.ok(page.nodes().some(node => node.type === 'CodeText' && node.props.text === 'new'));
-  await page.click(control(page, '切换至项目工作树')); await page.settle();
+  await page.click(control(page, 'Switch to project work tree')); await page.settle();
   await page.click(page.nodes().find(node => node.type === 'InkWell' && node.props.key === '/workspace/denied.ts')); await page.settle();
   assert.ok(page.nodes().some(node => node.type === 'Text' && node.props.text.includes('preview read denied')));
   assert.deepEqual(page.errors, []);

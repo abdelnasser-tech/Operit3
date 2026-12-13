@@ -38,29 +38,18 @@ function appendPrompt(base: string, extra: string): string {
  * defaulting to Chinese, so an English user never gets a Chinese goal
  * prompt from a missing flag.
  */
-function resolveUseEnglish(useEnglish: ToolPkg.JsonValue | undefined): boolean {
-  if (typeof useEnglish === "boolean") {
-    return useEnglish;
-  }
-  const lang = getLang();
-  return typeof lang === "string" && lang.toLowerCase().startsWith("en");
+function resolveUseEnglish(_useEnglish: ToolPkg.JsonValue | undefined): boolean {
+  // English-only build: never select the Chinese goal prompt.
+  return true;
 }
 
 /** Builds the model-visible supervision instruction for an active task goal. */
-function buildGoalPrompt(objective: string, useEnglish: boolean): string {
-  if (useEnglish) {
-    return [
-      "An active task goal is attached to this chat.",
-      `Goal: ${objective}`,
-      "Keep working toward this goal across turns. Verify the requested result before declaring it complete.",
-      "Return the actual work result in your response. Goal completion is checked separately after your response is persisted.",
-    ].join("\n");
-  }
+function buildGoalPrompt(objective: string, _useEnglish: boolean): string {
   return [
-    "当前聊天附带一个进行中的任务目标。",
-    `目标：${objective}`,
-    "你必须跨回合持续推进该目标，在确认结果真正完成前不得宣称完成。",
-    "请直接在回复中给出实际工作结果。目标是否完成会在回复落库后由独立检查流程判断。",
+    "An active task goal is attached to this chat.",
+    `Goal: ${objective}`,
+    "Keep working toward this goal across turns. Verify the requested result before declaring it complete.",
+    "Return the actual work result in your response. Goal completion is checked separately after your response is persisted.",
   ].join("\n");
 }
 
@@ -332,13 +321,14 @@ export async function onInputMenuToggle(
     if (checked) {
       // Turning off: pause an active goal so the review loop stops,
       // or disarm when only the next message was armed as a goal.
-      // Record the manual off so a later completion or clear cannot
-      // turn the toggle back on by itself.
+      // Record the manual off first and disarm last, so a completion
+      // re-arm already in flight cannot slip between the two writes
+      // and turn the toggle back on by itself.
+      await GoalService.setManualOff(chatId, true);
       if (goal !== null && goal.status === "active") {
         await GoalService.status(chatId, "paused");
       }
       await GoalService.setInput(chatId, false);
-      await GoalService.setManualOff(chatId, true);
     } else if (goal !== null && goal.status === "paused") {
       // Turning on again clears the manual-off flag, then resumes.
       await GoalService.setManualOff(chatId, false);

@@ -39,7 +39,7 @@ class DataRescueApp extends StatelessWidget {
   /// Builds only framework widgets and a fixed theme independent of user preferences.
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'Operit2 Data Rescue',
+    title: 'Operit 3 Data Rescue',
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
       colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff245f9e)),
@@ -220,7 +220,7 @@ class _DataRescueScreenState extends State<_DataRescueScreen> {
   Future<void> _manageFiles() async {
     await _run('Opening app files...', () async {
       await widget.request({'operation': 'manageFiles'});
-      _status = 'The system file manager is open. You can manage Operit2 app files directly.';
+      _status = 'The system file manager is open. You can manage Operit 3 app files directly.';
     });
   }
 
@@ -483,7 +483,7 @@ class _DataRescueScreenState extends State<_DataRescueScreen> {
       canPop: !_busy,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Operit2 Data Rescue'),
+          title: const Text('Operit 3 Data Rescue'),
           automaticallyImplyLeading: false,
         ),
         body: Center(

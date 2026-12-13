@@ -19,6 +19,7 @@ import '../components/StoreVisuals.dart';
 import '../market/MarketInstallStateStore.dart';
 import '../market/ArtifactMarketSupport.dart';
 import '../market/MarketRecommendations.dart';
+import '../market/MarketEntryTranslator.dart';
 import '../market/MarketFilters.dart';
 import '../model/ExtensionCatalogController.dart';
 import '../model/GitHubAccountState.dart';
@@ -400,7 +401,8 @@ class _MarketPaneState extends State<MarketPane> {
                 _section(
                   padding: padding,
                   title: 'Official Extensions',
-                  subtitle: 'Included with Operit2; installable without internet',
+                  subtitle:
+                      'Included with Operit 3; installable without internet',
                   onSeeAll: openOfficialExtensions,
                   child: _rowShelf<core_proxy.ExtensionCatalogCandidate>(
                     items: _official,
@@ -434,8 +436,10 @@ class _MarketPaneState extends State<MarketPane> {
                   _section(
                     padding: padding,
                     title: 'Recently Updated',
-                    subtitle: 'Extensions the community just published or updated',
-                    onSeeAll: () => openMarketBrowse(heading: 'Recently Updated'),
+                    subtitle:
+                        'Extensions the community just published or updated',
+                    onSeeAll: () =>
+                        openMarketBrowse(heading: 'Recently Updated'),
                     child: _cardShelf(_recent),
                   ),
                 if (_popular.isNotEmpty)
@@ -591,7 +595,17 @@ class _MarketPaneState extends State<MarketPane> {
                 entry.title,
                 entry.id,
                 entry.description,
+                entry.detail,
                 marketEntryPublisher(entry),
+                // English search must find entries the user saw translated
+                // while browsing, not only the original Chinese text.
+                MarketEntryTranslator.cachedTranslation(entry.title) ?? '',
+                MarketEntryTranslator.cachedTranslation(entry.description) ??
+                    '',
+                marketCategoryNameForId(
+                  entry.categoryId ?? '',
+                  AppLocalizations.of(context)!,
+                ),
               ].any((value) => value.toLowerCase().contains(query)),
         )
         .toList(growable: false);
@@ -924,10 +938,7 @@ class _CategoryTile extends StatelessWidget {
       'category:${category.id}',
     );
     final ink = palette.onContainer;
-    final text = marketCategoryText(
-      category,
-      AppLocalizations.of(context)!,
-    );
+    final text = marketCategoryText(category, AppLocalizations.of(context)!);
     final description = text.description;
     return ConstrainedBox(
       constraints: BoxConstraints(minHeight: 80 * storeTextScale(context)),
@@ -1064,7 +1075,11 @@ class _CreatorEntry extends StatelessWidget {
       style: SettingsControlStyles.sectionTextButton(),
       child: Row(
         mainAxisSize: MainAxisSize.min,
-        children: <Widget>[icon, const SizedBox(width: 6), const Text('Creator Center')],
+        children: <Widget>[
+          icon,
+          const SizedBox(width: 6),
+          const Text('Creator Center'),
+        ],
       ),
     );
   }

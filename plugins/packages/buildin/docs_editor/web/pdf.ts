@@ -1,4 +1,4 @@
-import EmbedPDF, { PdfAnnotationIcon, PdfAnnotationSubtype, ZoomMode, type ZoomPlugin, type AnnotationPlugin, type DocumentManagerPlugin, type ExportPlugin, type FormPlugin, type SelectionPlugin } from '@embedpdf/snippet';
+import EmbedPDF, { PdfAnnotationIcon, PdfAnnotationSubtype, ZoomMode, type ZoomPlugin, type AnnotationPlugin, type DocumentManagerPlugin, type ExportPlugin, type FormPlugin, type SelectionPlugin, type I18nPlugin } from '@embedpdf/snippet';
 import { natural, text } from '../src/protocol';
 import { pageText, type Editor, type EditorOptions } from './editor';
 
@@ -7,9 +7,22 @@ export async function mountPdf(options: EditorOptions): Promise<Editor> {
   const viewer = EmbedPDF.init({ type: 'container', target: options.root, wasmUrl: new URL('pdfium.wasm', location.href).href, worker: false,
     fontFallback: null, fonts: { ui: null, signature: null }, tabBar: 'never',
     disabledCategories: ['document-open', 'document-close'],
+    // English-only build: EmbedPDF ships Chinese and Japanese UI tables
+    // and registers them by default. Pin the viewer to English here and
+    // revert any later locale change below, so the PDF toolbar can never
+    // switch language. The tables themselves stay in the bundle as dead
+    // data, the same as the SuperDoc entity and font-script tables.
+    i18n: { defaultLocale: 'en', fallbackLocale: 'en' },
   });
   if (!viewer) throw new Error('Could not start PDF viewer');
   const registry = await viewer.registry;
+  const i18n = registry.getPlugin<I18nPlugin>('i18n')?.provides();
+  if (i18n) {
+    if (i18n.getLocale() !== 'en') i18n.setLocale('en');
+    i18n.onLocaleChange(event => {
+      if (event.currentLocale !== 'en') i18n.setLocale('en');
+    });
+  }
   const manager = registry.getPlugin<DocumentManagerPlugin>('document-manager')?.provides();
   const selectionApi = registry.getPlugin<SelectionPlugin>('selection')?.provides();
   const annotations = registry.getPlugin<AnnotationPlugin>('annotation')?.provides();
@@ -83,7 +96,7 @@ export async function mountPdf(options: EditorOptions): Promise<Editor> {
       assertRevision();
       const id = crypto.randomUUID();
       annotation.createAnnotation(pageIndex, { id, pageIndex, type: PdfAnnotationSubtype.TEXT, contents, flags: ['print'], icon: PdfAnnotationIcon.Note,
-        rect: { origin: { x, y }, size: { width: 20, height: 20 } }, author: 'Operit', strokeColor: '#EAA92D' });
+        rect: { origin: { x, y }, size: { width: 20, height: 20 } }, author: 'Operit 3', strokeColor: '#EAA92D' });
       await annotation.commit().toPromise();
       return { id, page: pageIndex + 1 };
     },

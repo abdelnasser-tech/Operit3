@@ -1309,7 +1309,8 @@ mod navigation_catalog_tests {
         assert_eq!(english[1].order, 30);
         assert_eq!(english.iter().map(|entry| entry.title.as_str()).collect::<Vec<_>>(), vec!["Beta", "Alpha"]);
         let chinese = navigationEntriesFromCatalog(&containers, &enabled, false);
-        assert_eq!(chinese.iter().map(|entry| entry.title.as_str()).collect::<Vec<_>>(), vec!["乙附件", "甲附件"]);
+        // English-only build: a non-English locale flag still resolves English titles.
+        assert_eq!(chinese.iter().map(|entry| entry.title.as_str()).collect::<Vec<_>>(), vec!["Beta", "Alpha"]);
         assert!(english.iter().all(|entry| entry.surface == TOOLPKG_NAV_SURFACE_CHAT_ATTACHMENTS));
     }
 
@@ -1374,7 +1375,8 @@ mod navigation_catalog_tests {
         assert_eq!(english.iter().map(|entry| entry.routeId.as_str()).collect::<Vec<_>>(), vec!["toolpkg:org.example.beta:ui:panel", "toolpkg:com.example.alpha:ui:panel"]);
         assert!(english.iter().all(|entry| entry.surface == "chat_sidebar_tabs" && entry.action.is_none()));
         let chinese = navigationEntriesFromCatalog(&containers, &enabled, false);
-        assert_eq!(chinese.iter().map(|entry| entry.title.as_str()).collect::<Vec<_>>(), vec!["乙面板", "甲面板"]);
+        // English-only build: a non-English locale flag still resolves English titles.
+        assert_eq!(chinese.iter().map(|entry| entry.title.as_str()).collect::<Vec<_>>(), vec!["Beta panel", "Alpha panel"]);
     }
 
     /// Omits disabled tab owners and reads reloaded opaque params from the current catalog on every query.

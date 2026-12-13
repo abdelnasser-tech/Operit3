@@ -352,6 +352,83 @@ test("every foreground service notification has an Exit or Stop action", () => {
   }
 });
 
+// A shipped package whose manifest main or subpackage entry has no source
+// counterpart packs into a toolpkg that fails to load, and nothing else
+// checks it: dist is gitignored and built at pack time, so the entry path
+// itself never exists in a fresh checkout. Accept the TypeScript source
+// the entry compiles from, or a package build script that names the entry
+// as its output (memory_base generates dist/tools.js that way). Resource
+// keys are looked up by key at runtime, so a repeated key silently shadows
+// the first resource.
+test("shipped manifest entries have sources and resource keys are unique", () => {
+  let entries = 0;
+  for (const scope of ["buildin", "external"]) {
+    for (const dir of packageDirsIn(join(packagesDir, scope))) {
+      const manifest = readJson(join(dir, "manifest.json"));
+      const declared = [
+        ...(manifest.main ? [manifest.main] : []),
+        ...(manifest.subpackages ?? []).map(sub => sub.entry).filter(Boolean),
+      ];
+      const scriptsDir = join(dir, "scripts");
+      const buildScripts = existsSync(scriptsDir)
+        ? readdirSync(scriptsDir)
+            .filter(name => /\.(mjs|js|py)$/.test(name))
+            .map(name => readFileSync(join(scriptsDir, name), "utf8"))
+            .join("\n")
+        : "";
+      for (const entry of declared) {
+        entries++;
+        const candidates = entry.startsWith("dist/")
+          ? ["src/" + entry.slice(5),
+             "src/" + entry.slice(5).replace(/\.js$/, ".ts"),
+             "src/" + entry.slice(5).replace(/\.js$/, ".tsx")]
+          : [entry];
+        assert.ok(
+          candidates.some(candidate => existsSync(join(dir, candidate)))
+            || buildScripts.includes(entry),
+          relative(repoRoot, dir).split(sep).join("/")
+            + " manifest entry " + entry + " has no source counterpart",
+        );
+      }
+      const resourceKeys = (manifest.resources ?? []).map(resource => resource.key);
+      assert.deepEqual(duplicates(resourceKeys), [],
+        relative(repoRoot, dir).split(sep).join("/") + " repeats a resource key");
+    }
+  }
+  assert.ok(entries > 40, "manifest entry scan looks empty");
+});
+
+// Dependency packages copy the provider's public client into
+// src/dependencies/<package>/api.ts so they stay self-contained. The copy
+// drifted once already (voice_call missed two character_cards methods),
+// and only that package's own test noticed. Check every copy here, where
+// CI always runs, instead of relying on each consumer remembering a test.
+test("copied dependency clients match their provider api", () => {
+  let copies = 0;
+  for (const { dir } of allPackageDirs()) {
+    const dependencies = join(dir, "src", "dependencies");
+    if (!existsSync(dependencies)) continue;
+    for (const name of readdirSync(dependencies)) {
+      const copy = join(dependencies, name, "api.ts");
+      if (!existsSync(copy)) continue;
+      const provider = ["buildin", "external"]
+        .map(scope => join(packagesDir, scope, name, "src", "api.ts"))
+        .find(candidate => existsSync(candidate));
+      assert.ok(provider,
+        relative(repoRoot, copy).split(sep).join("/")
+        + " copies a provider with no api.ts: " + name);
+      copies++;
+      assert.equal(
+        readFileSync(copy, "utf8"), readFileSync(provider, "utf8"),
+        relative(repoRoot, copy).split(sep).join("/")
+        + " drifted from " + relative(repoRoot, provider).split(sep).join("/")
+        + ", re-copy it",
+      );
+    }
+  }
+  assert.ok(copies > 0, "dependency client scan looks empty");
+});
+
 // Gate the gates: the Dec 12 errors each had a test that existed but was not
 // wired into CI, or no test at all. Fail if a later edit drops one of these
 // steps from the workflow instead of silently losing the coverage.
@@ -367,6 +444,18 @@ test("CI workflow still runs every prevention gate", () => {
     "cargo test -p operit-store",
     "copied_memory_database_relocates_to_memory_base_space",
     "routed_reference_target_move_combines_old_and_current_declarations",
+    // Suites that drifted silently while unwired (Dec 12, 2026 reliability
+    // wave): English labels renamed under change_review and workflow
+    // template tests, WebView controller fakes left on the old void
+    // contract, the voice_call copied client, and goal re-arm had no test.
+    "Change Review workspace node tests",
+    "Workflow template node tests",
+    "Goal re-arm node tests",
+    "Music Studio theme node tests",
+    "OpenUI plugin node tests",
+    "Project Maintenance web host node tests",
+    "Voice Call identity node tests",
+    "cargo test -p operit-plugin-sdk --lib",
   ];
   for (const needle of required) {
     assert.ok(workflow.includes(needle),

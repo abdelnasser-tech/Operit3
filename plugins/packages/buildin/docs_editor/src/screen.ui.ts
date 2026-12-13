@@ -11,7 +11,9 @@ const resources = [
 
 export default function screen(ctx: ComposeDslContext): ComposeNode {
   const [input] = ctx.useState<FileInput | null>("input", null);
-  const [locale] = ctx.useState("locale", getLang());
+  // English-only build: the Office shell always reports English, whatever
+  // the host locale is.
+  const locale = "en";
   const [ready, setReady] = ctx.useState("office-ready", false);
   const [error, setError] = ctx.useState("office-error", "");
   const controller = ctx.createWebViewController("office");
@@ -37,21 +39,17 @@ export default function screen(ctx: ComposeDslContext): ComposeNode {
     let unregister: (() => void) | undefined;
     async function readWorkingCopy(): Promise<string> {
       const file = await Tools.Files.readBinary(path);
-      if (!active) throw new Error(locale.startsWith("zh") ? "The document was closed. Reopen it." : "The document was closed. Reopen it.");
+      if (!active) throw new Error("The document was closed. Reopen it.");
       if (!file || typeof file.contentBase64 !== "string") {
         const failure = file as unknown as { error?: string; details?: string; message?: string } | string | null;
         const details = typeof failure === "string" ? failure : failure?.error || failure?.details || failure?.message;
-        throw new Error(locale.startsWith("zh")
-          ? `Could not read document ${input!.name}: ${details || "No file content was returned. Check that the file exists and you have read permission."}`
-          : `Could not read ${input!.name}: ${details || "No file content returned. Check that the file exists and is readable."}`);
+        throw new Error(`Could not read ${input!.name}: ${details || "No file content returned. Check that the file exists and is readable."}`);
       }
       if (file.size > maxBytes || file.contentBase64.length > maxBase64) {
         const size = (file.size / 1024 / 1024).toFixed(1);
-        throw new Error(locale.startsWith("zh")
-          ? `Document size is ${size} MiB, which exceeds the 128 MiB limit.`
-          : `The document is ${size} MiB; the limit is 128 MiB.`);
+        throw new Error(`The document is ${size} MiB; the limit is 128 MiB.`);
       }
-      if (!file.contentBase64.length) throw new Error(locale.startsWith("zh") ? "The document is empty. Write the file before opening it." : "The document is empty. Write the file before opening it.");
+      if (!file.contentBase64.length) throw new Error("The document is empty. Write the file before opening it.");
       return file.contentBase64;
     }
     lifecycle.current.stop = () => {
@@ -168,5 +166,5 @@ export default function screen(ctx: ComposeDslContext): ComposeNode {
       if (asset) return { action: "respond", response: { ...asset, statusCode: 200, reasonPhrase: "OK" } };
       return { action: /^(blob:|data:)/.test(request.url) ? "allow" : "block" };
     },
-  }) : ctx.UI.Text({ text: error || (locale.startsWith("zh") ? "Opening document…" : "Opening document…") }));
+  }) : ctx.UI.Text({ text: error || "Opening document…" }));
 }
