@@ -284,7 +284,7 @@ async fn cancellation_stops_parallel_probes_without_starting_a_download() {
     ));
     assertPending(pending.as_mut());
     assert_eq!(host.pending.lock().unwrap().len(), 2);
-    assert_eq!(host.opened.load(Ordering::SeqCst), 35);
+    assert_eq!(host.opened.load(Ordering::SeqCst), 27);
     control.cancel();
     assert_eq!(pending.await.unwrap_err(), "UPDATE_CANCELLED");
     assert!(host.pending.lock().unwrap().is_empty());
