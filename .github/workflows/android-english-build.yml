@@ -548,8 +548,8 @@ jobs:
         if: matrix.shard == 'node'
         working-directory: plugins/packages/external/image_workbench
         run: |
-          npm install --prefix "$GITHUB_WORKSPACE/.ci-tools/image-workbench" --no-audit --no-fund esbuild@0.25.10 typescript@5.9.2 fflate@0.8.2
-          NODE_PATH="$GITHUB_WORKSPACE/.ci-tools/image-workbench/node_modules" node --test tests/generation.test.mjs tests/workbench.test.mjs tests/packaging.test.mjs
+          npm install --no-save --no-package-lock --no-audit --no-fund esbuild@0.25.10 typescript@5.9.2 fflate@0.8.2
+          node --test tests/generation.test.mjs tests/workbench.test.mjs tests/packaging.test.mjs
       - name: Floating Modes node tests
         if: matrix.shard == 'node'
         working-directory: plugins/packages/buildin/floating_modes
@@ -656,9 +656,9 @@ jobs:
         if: matrix.shard == 'node'
         working-directory: plugins/packages/external/openui
         run: |
-          npm install --prefix "$GITHUB_WORKSPACE/.ci-tools/openui" --no-audit --no-fund esbuild@0.25.10
-          NODE_PATH="$GITHUB_WORKSPACE/.ci-tools/openui/node_modules" "$GITHUB_WORKSPACE/.ci-tools/typescript/node_modules/.bin/tsc" -p tsconfig.json
-          NODE_PATH="$GITHUB_WORKSPACE/.ci-tools/openui/node_modules" node --test tests/plugin.test.mjs
+          npm install --no-save --no-package-lock --no-audit --no-fund esbuild@0.25.10
+          "$GITHUB_WORKSPACE/.ci-tools/typescript/node_modules/.bin/tsc" -p tsconfig.json
+          node --test tests/plugin.test.mjs
       - name: Project Maintenance web host node tests
         if: matrix.shard == 'node'
         working-directory: plugins/packages/external/project_maintenance
