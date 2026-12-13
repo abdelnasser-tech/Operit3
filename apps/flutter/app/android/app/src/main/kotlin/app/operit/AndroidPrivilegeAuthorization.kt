@@ -50,10 +50,17 @@ object AndroidPrivilegeAuthorization {
         return granted
     }
 
-    /** Root scope limit from Device settings: session, chat, action, projects. */
-    fun rootScope(context: Context): String =
-        context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
-            .getString(ROOT_SCOPE_KEY, "session") ?: "session"
+    /** Root scope from Device settings: unlimited by default, narrower optional. */
+    fun rootScope(context: Context): String {
+        val preferences = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+        val stored = preferences.getString(ROOT_SCOPE_KEY, "unlimited") ?: "unlimited"
+        // Pre-v2 "session" was the forced default, not a user choice.
+        return if (stored == "session" && !preferences.getBoolean("root_scope_v2", false)) {
+            "unlimited"
+        } else {
+            stored
+        }
+    }
 
     /**
      * Reads the last verified authorization without starting a su process
@@ -116,12 +123,12 @@ object AndroidPrivilegeAuthorization {
         context: Context,
         mode: String,
         autoFallback: Boolean,
-        rootScope: String = "session",
+        rootScope: String = "unlimited",
     ) {
         require(mode in setOf("auto", "normal", "shizuku", "root", "both")) {
             "unsupported device access mode: $mode"
         }
-        require(rootScope in setOf("session", "chat", "action", "projects")) {
+        require(rootScope in setOf("unlimited", "session", "chat", "action", "projects")) {
             "unsupported root scope: $rootScope"
         }
         val preferences = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
@@ -129,8 +136,9 @@ object AndroidPrivilegeAuthorization {
             .putString(DEVICE_ACCESS_MODE_KEY, mode)
             .putBoolean(DEVICE_AUTO_FALLBACK_KEY, autoFallback)
             .putString(ROOT_SCOPE_KEY, rootScope)
+            .putBoolean("root_scope_v2", true)
         // Tightening the scope drops consent granted under the wider one.
-        if (preferences.getString(ROOT_SCOPE_KEY, "session") != rootScope &&
+        if (rootScope(context) != rootScope &&
             rootScope in setOf("action", "chat")
         ) {
             editor.putBoolean(ROOT_AUTHORIZED_KEY, false)

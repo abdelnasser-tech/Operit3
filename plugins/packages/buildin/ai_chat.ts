@@ -11,7 +11,7 @@
     "zh": "Call an AI model API to enable interactive conversations between AIs.",
     "en": "Call an AI model API to enable interactive conversations between AIs."
   },
-  "env": ["AI_API_BASE_URL", "AI_API_KEY", "AI_MODEL_NAME"],
+  "env": [],
   "category": "Chat",
   "tools": [{
     "name": "chat_completion",
@@ -285,10 +285,32 @@ const aiModelInteraction = (function () {
             }
         });
 
-        // Get configuration
+        // Get configuration. Env is an optional override only: with no env
+        // set, use the already-configured CHAT model via the host, so no
+        // redundant AI_API_* setup is required.
         const config = getFullConfig();
         if (!config.apiBaseUrl || !config.apiKey) {
-            throw new Error('AI_API_BASE_URL and AI_API_KEY must be configured');
+            const turns = [
+                { kind: 'system', content: internalParams.system_prompt || '' },
+                ...internalParams.messages.map((m: any) => ({ kind: String(m.role || 'user'), content: String(m.content || '') })),
+            ].filter((turn: any) => turn.content);
+            const hostTools: any = (typeof Tools !== 'undefined' ? Tools : (globalThis as any).Tools);
+            const host: any = await hostTools.Chat.call({
+                functionType: 'CHAT',
+                turns,
+                recordTokenUsage: true,
+                enableThinking: false,
+            });
+            const text = String(host?.content ?? host?.text ?? host?.reply ?? host?.message?.content ?? '');
+            if (!text) throw new Error('Configured CHAT model returned no text. Configure a model in Models & AI, or set optional AI_API_BASE_URL, AI_API_KEY, AI_MODEL_NAME.');
+            return {
+                message: { role: 'assistant', content: text },
+                finish_reason: 'stop',
+                usage: host?.usage || null,
+                model: host?.model || 'configured CHAT model',
+                id: host?.id || null,
+                created: Date.now(),
+            };
         }
 
         // Build the message array
@@ -417,14 +439,6 @@ const aiModelInteraction = (function () {
     }
 
     async function main(params?: { message?: string; temperature?: number; timeout?: number }) {
-        const config = getFullConfig();
-        if (!config.apiBaseUrl || !config.apiKey) {
-            return {
-                success: false,
-                message: 'AI_API_BASE_URL and AI_API_KEY must be configured',
-                config
-            };
-        }
 
         return await chat_completion_impl({
             messages: params?.message || 'Hello! Please respond in a continuous paragraph without any list or bullet points.',

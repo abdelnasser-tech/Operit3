@@ -1494,11 +1494,12 @@ class DeviceSettingsPanel extends StatelessWidget {
                   },
                 ),
                 _Choice<String>(
-                  title: 'Root scope limit',
+                  title: 'Root scope',
                   help:
-                      'Root is limited by default to one app session. It can be narrowed to one chat or one action, or limited to allowed projects.',
+                      'Unlimited by default: root access is not limited. Narrower scopes are optional and apply only if you choose them.',
                   value: device.rootScope,
                   options: const <(String, String)>[
+                    ('unlimited', 'Unlimited (no limit)'),
                     ('session', 'One app session'),
                     ('chat', 'One chat'),
                     ('action', 'One action'),

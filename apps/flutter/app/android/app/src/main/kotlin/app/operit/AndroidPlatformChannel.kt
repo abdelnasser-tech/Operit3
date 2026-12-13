@@ -146,7 +146,7 @@ class AndroidPlatformChannel(
                         activity,
                         call.argument<String>("accessMode") ?: "auto",
                         call.argument<Boolean>("autoFallback") ?: true,
-                        call.argument<String>("rootScope") ?: "session",
+                        call.argument<String>("rootScope") ?: "unlimited",
                     )
                     result.success(null)
                 } catch (error: Exception) {

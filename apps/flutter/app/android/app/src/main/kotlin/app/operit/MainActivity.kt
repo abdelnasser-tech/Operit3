@@ -42,6 +42,7 @@ class MainActivity : FlutterActivity() {
         recordNotificationActivation(intent)
         incomingFileChannel.receive(intent)
         requestHighestRefreshRate()
+        ScrollCaptureSupport.register(this)
     }
 
     /** Refreshes host activity state without overriding Flutter system bars. */

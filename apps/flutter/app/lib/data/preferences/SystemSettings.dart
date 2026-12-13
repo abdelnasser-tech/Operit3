@@ -915,12 +915,13 @@ class DeviceSettings {
     this.autoFallback = true,
     this.rootExecutionMode = RootExecutionMode.auto,
     this.customSuCommand = 'su',
-    this.rootScope = 'session',
+    this.rootScope = 'unlimited',
   });
 
   factory DeviceSettings.fromJson(Object? value) {
     final json = _map(value);
-    final scope = _string(json['rootScope'], 'session');
+    final scope = _string(json['rootScope'], 'unlimited');
+    final scopeVersion = json['rootScopeVersion'];
     return DeviceSettings(
       accessMode: _enum(
         DeviceAccessMode.values,
@@ -934,15 +935,19 @@ class DeviceSettings {
         RootExecutionMode.auto,
       ),
       customSuCommand: _string(json['customSuCommand'], 'su'),
+      // Unlimited is the default. A stored pre-v2 'session' was the old
+      // forced default, not a user choice, so it migrates to unlimited.
+      // Narrower scopes apply only when the user explicitly picks them.
       rootScope:
           const <String>{
+            'unlimited',
             'session',
             'chat',
             'action',
             'projects',
           }.contains(scope)
-          ? scope
-          : 'session',
+          ? (scope == 'session' && scopeVersion != 2 ? 'unlimited' : scope)
+          : 'unlimited',
     );
   }
 
@@ -951,8 +956,8 @@ class DeviceSettings {
   final RootExecutionMode rootExecutionMode;
   final String customSuCommand;
 
-  /// AndroidHarness root scope limit: one app session, one chat, one
-  /// action, or allowed projects only.
+  /// Root scope: unlimited by default. Narrower scopes (one app session,
+  /// one chat, one action, allowed projects) are optional user choices.
   final String rootScope;
 
   DeviceSettings copyWith({
@@ -977,6 +982,7 @@ class DeviceSettings {
     'rootExecutionMode': rootExecutionMode.name,
     'customSuCommand': customSuCommand,
     'rootScope': rootScope,
+    'rootScopeVersion': 2,
   };
 }
 
