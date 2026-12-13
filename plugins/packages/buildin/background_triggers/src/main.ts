@@ -167,6 +167,10 @@ export async function onExternalTrigger(event: unknown): Promise<void> {
   }
 }
 
+export async function onBackgroundTriggersStart(): Promise<void> {
+  console.log("[background_triggers] ready, native triggers replay pending deliveries");
+}
+
 export function registerToolPkg(): boolean {
   ToolPkg.registerHostEventHook({
     id: "background_triggers_external",
@@ -177,9 +181,7 @@ export function registerToolPkg(): boolean {
   ToolPkg.registerAppLifecycleHook({
     id: "background_triggers_start",
     event: "application_on_create",
-    function: async () => {
-      console.log("[background_triggers] ready, native triggers replay pending deliveries");
-    },
+function: onBackgroundTriggersStart,
   });
   return true;
 }

@@ -100,19 +100,9 @@ const ALLOWLIST = [
     reason: "Chinese city name lookup keys and comments for the Baidu Map API",
   },
   {
-    file: "core/crates/runtime/application/assets/plugins/external/baidu_map.js",
-    pattern: /./,
-    reason: "bundled copy of the Baidu Map city lookup keys and comments",
-  },
-  {
     file: "plugins/packages/external/12306.ts",
     pattern: /./,
     reason: "Chinese station data and API response matching for 12306",
-  },
-  {
-    file: "core/crates/runtime/application/assets/plugins/external/12306.js",
-    pattern: /./,
-    reason: "bundled copy of the 12306 station data and response matching",
   },
   {
     file: "plugins/packages/external/google_search.ts",
@@ -120,19 +110,9 @@ const ALLOWLIST = [
     reason: "captcha page detection string, never displayed",
   },
   {
-    file: "core/crates/runtime/application/assets/plugins/external/google_search.js",
-    pattern: /人机身份验证/,
-    reason: "bundled captcha page detection string, never displayed",
-  },
-  {
     file: "plugins/packages/external/douyin_download.ts",
     pattern: /testUrl/,
     reason: "sample Douyin share text used to exercise link parsing",
-  },
-  {
-    file: "core/crates/runtime/application/assets/plugins/external/douyin_download.js",
-    pattern: /testUrl/,
-    reason: "bundled sample Douyin share text for link parsing",
   },
   {
     file: "plugins/packages/external/project_maintenance/src/app-recovery.ts",
@@ -155,17 +135,13 @@ const ALLOWLIST = [
     reason: "plugin author name in metadata",
   },
   {
-    file: "core/crates/runtime/application/assets/plugins/external/zhipu_search.js",
-    pattern: /"author":/,
-    reason: "bundled plugin author name in metadata",
-  },
-  {
     file: "plugins/packages/external/deepseek_dafeiyu/resources/source/provenance.json",
     pattern: /"path":/,
     reason: "upstream asset file paths in provenance data",
   },
 ];
 
+const GENERATED_ASSETS = "core/crates/runtime/application/assets/";
 const SCAN_ROOTS = [
   "apps/flutter/app/lib",
   "apps/flutter/app/android/app/src/main",
@@ -181,6 +157,7 @@ const SCAN_EXTENSIONS = new Set([".dart", ".arb", ".rs", ".ts", ".js", ".json", 
 
 function isExcluded(relPath) {
   const p = relPath.split(sep).join("/");
+  if (p.startsWith(GENERATED_ASSETS)) return true;
   if (p.includes("/l10n/app_zh.arb")) return true;
   if (p.includes("app_localizations_zh")) return true;
   if (/(^|\/)(zh|zh-CN|zh_CN)(\/|\.|_)/.test(p)) return true;
