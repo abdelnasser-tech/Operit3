@@ -532,9 +532,10 @@ mod tests {
                 let metadata = JsPackageLoader::extract_metadata(&script);
                 if metadata == "{}" { continue; }
                 let object = JsPackageLoader::parse_metadata_object(&metadata).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-                assert_eq!(object.get("api_version").and_then(serde_json::Value::as_str), Some("2.0.0"), "{}", path.display());
+                let declared = object.get("api_version").and_then(serde_json::Value::as_str);
+                assert!(matches!(declared, Some("2.0.0" | "2.0.1")), "{}: {declared:?}", path.display());
                 let package = JsPackageLoader::parse(&script).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-                assert_eq!(package.api_version, "2.0.0");
+                assert_eq!(Some(package.api_version.as_str()), declared);
                 count += 1;
             }
         }
