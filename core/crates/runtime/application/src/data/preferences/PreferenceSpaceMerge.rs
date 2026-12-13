@@ -177,6 +177,13 @@ pub(crate) fn schema() -> PreferenceMergeSchema {
                 operit_store::PreferenceMerge::PreferenceMergeStore::values(operit_util::RuntimeStorageLayout::EXTRA_SETTINGS_PREFERENCES_PATH, false, |storage, path| operit_store::PreferencesDataStore::PreferencesDataStore::newWithStorage(storage, path))
             },
             {
+                // Per-provider proxy credentials and structured custom
+                // headers. Encrypted at rest because the values are
+                // secrets, and declared here so the generic preference
+                // store the settings screens use can open it at all.
+                operit_store::PreferenceMerge::PreferenceMergeStore::values(operit_util::RuntimeStorageLayout::PROVIDER_NETWORK_PREFERENCES_PATH, true, |storage, path| operit_store::PreferencesDataStore::PreferencesDataStore::newEncryptedWithStorage(storage, path))
+            },
+            {
                 // Pinned message timestamps. Same undeclared-owner crash
                 // as the model filters if omitted.
                 operit_store::PreferenceMerge::PreferenceMergeStore::values(operit_util::RuntimeStorageLayout::PINNED_MESSAGES_PREFERENCES_PATH, false, |storage, path| operit_store::PreferencesDataStore::PreferencesDataStore::newWithStorage(storage, path))
@@ -391,6 +398,11 @@ mod tests {
                 json!({"saved": [], "activeId": null}),
             ),
             ("extra_settings.preferences.json", "prompt_tags", json!([])),
+            (
+                "provider_network.preferences.json",
+                "provider_network_v1",
+                json!({"providers": []}),
+            ),
             ("pinned_messages.preferences.json", "chat:abc", json!([123])),
             (
                 "tool_permissions.preferences.json",

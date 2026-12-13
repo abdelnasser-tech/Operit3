@@ -49,6 +49,7 @@ impl VoiceService for OpenAIVoiceProvider {
                 ignoreSsl: false,
                 proxyHost: String::new(),
                 proxyPort: 0,
+                proxyUrl: String::new(),
             }).await
             .map_err(|error| error.to_string())?;
         if response.statusCode < 200 || response.statusCode >= 300 {

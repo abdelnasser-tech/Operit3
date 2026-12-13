@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  a2aGetTaskRequest, a2aSendRequest, agentCardUrl, buildAgentCard, defaultProvidersConfig,
+  A2A_SERVER_LIMIT, a2aGetTaskRequest, a2aSendRequest, agentCardUrl, buildAgentCard, defaultProvidersConfig,
   hfSearchUrl, normalizeProvidersConfig, parseA2aResponse, parseAgentCard, parseHfRows,
   parsePoolsideChat, parseQueritResults, poolsideBaseUrl, poolsideChatRequest,
   queritSearchRequest, redactedConfig, requireOk, validateAgentCard,
@@ -110,4 +110,11 @@ test("a2a send and get task requests and response text", () => {
   assert.equal(parsed.text, "Answer");
   const failed = parseA2aResponse(JSON.stringify({ jsonrpc: "2.0", id: "1", error: { code: -32602, message: "bad" } }));
   assert.ok(failed.error?.includes("-32602"));
+});
+
+test("a2a server wording points at the native server, not a ToolPkg limit", () => {
+  assert.ok(A2A_SERVER_LIMIT.includes("serves itself as an A2A agent natively"));
+  assert.ok(A2A_SERVER_LIMIT.includes("External HTTP Chat settings"));
+  assert.ok(A2A_SERVER_LIMIT.includes("/a2a"));
+  assert.equal(A2A_SERVER_LIMIT.includes("cannot listen"), false);
 });

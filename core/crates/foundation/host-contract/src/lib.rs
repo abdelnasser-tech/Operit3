@@ -1417,6 +1417,11 @@ pub struct HttpRequestData {
     pub ignoreSsl: bool,
     pub proxyHost: String,
     pub proxyPort: u16,
+    /// Full proxy URL with scheme and optional percent-encoded credentials,
+    /// for example `socks5://user:pass@host:1080`. Non-empty wins over
+    /// proxyHost and proxyPort. It can carry a password, so hosts must
+    /// never log it.
+    pub proxyUrl: String,
     /// The TLS client to present instead of the Host's own, for a package that declares
     /// the capability; `None` keeps the Host's own TLS stack.
     pub tlsProfile: Option<HttpTlsProfile>,
@@ -1464,6 +1469,10 @@ pub struct HttpDownloadRequest {
     pub ignoreSsl: bool,
     pub proxyHost: String,
     pub proxyPort: u16,
+    /// Full proxy URL, same contract as HttpRequestData.proxyUrl. Defaulted
+    /// so download requests stored before the field existed still parse.
+    #[serde(default)]
+    pub proxyUrl: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

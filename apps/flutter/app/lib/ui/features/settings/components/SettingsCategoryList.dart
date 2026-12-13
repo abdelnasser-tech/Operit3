@@ -102,7 +102,8 @@ class _SettingsCategoryListState extends State<SettingsCategoryList> {
   ) {
     final groups = settingsListGroups(l10n);
     return <Widget>[
-      for (final (groupIndex, (groupTitle, categories)) in groups.indexed) ...<Widget>[
+      for (final (groupIndex, (groupTitle, categories))
+          in groups.indexed) ...<Widget>[
         if (groupTitle.isEmpty)
           for (final category in categories)
             SettingsCategoryTile(
@@ -113,12 +114,7 @@ class _SettingsCategoryListState extends State<SettingsCategoryList> {
             )
         else ...<Widget>[
           Padding(
-            padding: EdgeInsets.fromLTRB(
-              8,
-              groupIndex == 1 ? 2 : 12,
-              8,
-              6,
-            ),
+            padding: EdgeInsets.fromLTRB(8, groupIndex == 1 ? 2 : 12, 8, 6),
             child: Text(
               groupTitle,
               style: theme.textTheme.labelSmall?.copyWith(
@@ -190,14 +186,30 @@ class _SettingsCategoryListState extends State<SettingsCategoryList> {
         );
         lastGroup = match.groupTitle;
       }
-      widgets.add(
-        SettingsCategoryTile(
-          spec: SettingsCategorySpec.of(match.category, l10n),
-          selected: widget.selectedCategory == match.category,
-          onTap: () => widget.onCategorySelected(match.category),
-          prominent: match.category == SettingsCategory.accessLinks,
-        ),
-      );
+      if (match.controlTitle != null) {
+        final categorySpec = SettingsCategorySpec.of(match.category, l10n);
+        widgets.add(
+          Padding(
+            padding: const EdgeInsets.only(left: 16, bottom: 6),
+            child: ListTile(
+              dense: true,
+              leading: const Icon(Icons.tune_outlined, size: 18),
+              title: Text(match.controlTitle!),
+              subtitle: Text(categorySpec.title),
+              onTap: () => widget.onCategorySelected(match.category),
+            ),
+          ),
+        );
+      } else {
+        widgets.add(
+          SettingsCategoryTile(
+            spec: SettingsCategorySpec.of(match.category, l10n),
+            selected: widget.selectedCategory == match.category,
+            onTap: () => widget.onCategorySelected(match.category),
+            prominent: match.category == SettingsCategory.accessLinks,
+          ),
+        );
+      }
     }
     return widgets;
   }

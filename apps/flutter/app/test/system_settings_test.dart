@@ -300,4 +300,192 @@ void main() {
     expect(SettingsCategory.values, contains(SettingsCategory.prompt));
     expect(SettingsCategory.values, contains(SettingsCategory.chatHistory));
   });
+  group('thinking, fallback, provider network', () {
+    test('defaults match the Rust consumer', () {
+      const settings = SystemSettings();
+      expect(settings.thinking.globalEnabled, isTrue);
+      expect(settings.thinking.rules, isEmpty);
+      expect(settings.thinking.reasoningMapping, isEmpty);
+      expect(settings.fallback.mode, FallbackMode.off);
+      expect(settings.fallback.retries, 0);
+      expect(settings.fallback.sameProviderOnly, isFalse);
+      expect(settings.fallback.chain, isEmpty);
+      expect(settings.providerNetwork.globalProxy.mode, ProxyMode.direct);
+      expect(settings.providerNetwork.providers, isEmpty);
+    });
+
+    test('round trip preserves rules, chain, proxy, and headers', () {
+      const original = SystemSettings(
+        thinking: ThinkingSettings(
+          globalEnabled: false,
+          rules: <ThinkingRule>[
+            ThinkingRule(
+              id: 'r1',
+              name: 'GPT rule',
+              providerId: 'openai-main',
+              modelPattern: 'gpt-5*',
+              level: 'xhigh',
+              budgetTokens: 32000,
+            ),
+          ],
+          reasoningMapping: <String, String>{'high': 'medium'},
+        ),
+        fallback: FallbackSettings(
+          mode: FallbackMode.custom,
+          retries: 2,
+          sameProviderOnly: true,
+          chain: <FallbackTarget>[
+            FallbackTarget(providerId: 'backup', modelId: 'model-b'),
+          ],
+        ),
+        providerNetwork: ProviderNetworkSettings(
+          globalProxy: ProxySettings(
+            mode: ProxyMode.custom,
+            scheme: 'socks5h',
+            host: 'proxy.example.com',
+            port: 1080,
+            username: 'user',
+            password: 'secret',
+          ),
+          providers: <ProviderNetworkOverride>[
+            ProviderNetworkOverride(
+              providerId: 'openai-main',
+              proxy: ProxySettings(mode: ProxyMode.direct),
+              headers: <StructuredHeader>[
+                StructuredHeader(name: 'X-Custom', value: 'value'),
+                StructuredHeader(name: 'X-Off', value: 'x', enabled: false),
+              ],
+            ),
+          ],
+        ),
+      );
+      final restored = SystemSettings.fromJson(
+        jsonDecode(jsonEncode(original.toJson())),
+      );
+      expect(restored.thinking.globalEnabled, isFalse);
+      expect(restored.thinking.rules.single.modelPattern, 'gpt-5*');
+      expect(restored.thinking.rules.single.level, 'xhigh');
+      expect(restored.thinking.rules.single.budgetTokens, 32000);
+      expect(restored.thinking.reasoningMapping, <String, String>{
+        'high': 'medium',
+      });
+      expect(restored.fallback.mode, FallbackMode.custom);
+      expect(restored.fallback.retries, 2);
+      expect(restored.fallback.chain.single.modelId, 'model-b');
+      expect(restored.providerNetwork.globalProxy.scheme, 'socks5h');
+      expect(restored.providerNetwork.globalProxy.password, 'secret');
+      expect(
+        restored.providerNetwork.providers.single.proxy.mode,
+        ProxyMode.direct,
+      );
+      expect(
+        restored.providerNetwork.providers.single.headers.first.name,
+        'X-Custom',
+      );
+      expect(
+        restored.providerNetwork.providers.single.headers.last.enabled,
+        isFalse,
+      );
+    });
+
+    test('stored JSON never carries provider network secrets', () {
+      const settings = SystemSettings(
+        providerNetwork: ProviderNetworkSettings(
+          globalProxy: ProxySettings(
+            mode: ProxyMode.custom,
+            host: 'proxy.example.com',
+            port: 8080,
+            password: 'secret',
+          ),
+        ),
+      );
+      final stored = settings.toStoredJson();
+      expect(stored.containsKey('providerNetwork'), isFalse);
+      expect(jsonEncode(stored), isNot(contains('secret')));
+      expect(settings.toJson().containsKey('providerNetwork'), isTrue);
+    });
+
+    test('clamps and invalid values decode safely', () {
+      final settings = SystemSettings.fromJson(<String, Object?>{
+        'thinking': <String, Object?>{
+          'rules': <Object?>[
+            <String, Object?>{'level': 'bogus', 'budgetTokens': 99999999},
+          ],
+          'reasoningMapping': <String, Object?>{
+            'high': 'high',
+            'low': 'bogus',
+            'medium': 'low',
+          },
+        },
+        'fallback': <String, Object?>{
+          'mode': 'default',
+          'retries': 99,
+          'chain': <Object?>[
+            for (var i = 0; i < 6; i++)
+              <String, Object?>{'providerId': 'p$i', 'modelId': 'm$i'},
+          ],
+        },
+        'providerNetwork': <String, Object?>{
+          'globalProxy': <String, Object?>{
+            'mode': 'inherit',
+            'scheme': 'ftp',
+            'port': 99999,
+          },
+        },
+      });
+      expect(settings.thinking.rules.single.level, 'high');
+      expect(settings.thinking.rules.single.budgetTokens, 1000000);
+      expect(settings.thinking.reasoningMapping, <String, String>{
+        'medium': 'low',
+      });
+      expect(settings.fallback.mode, FallbackMode.defaultChain);
+      expect(settings.fallback.retries, 5);
+      expect(settings.fallback.chain.length, 4);
+      expect(settings.providerNetwork.globalProxy.mode, ProxyMode.direct);
+      expect(settings.providerNetwork.globalProxy.scheme, 'http');
+      expect(settings.providerNetwork.globalProxy.port, 65535);
+    });
+
+    test('proxy and header validation mirrors Rust', () {
+      expect(const ProxySettings(mode: ProxyMode.direct).validate(), isNull);
+      expect(const ProxySettings(mode: ProxyMode.inherit).validate(), isNull);
+      expect(
+        const ProxySettings(
+          mode: ProxyMode.custom,
+          scheme: 'socks5',
+          host: '127.0.0.1',
+          port: 1080,
+        ).validate(),
+        isNull,
+      );
+      expect(
+        const ProxySettings(
+          mode: ProxyMode.custom,
+          host: '',
+          port: 1080,
+        ).validate(),
+        isNotNull,
+      );
+      expect(
+        const ProxySettings(
+          mode: ProxyMode.custom,
+          host: 'bad host',
+          port: 1080,
+        ).validate(),
+        isNotNull,
+      );
+      expect(
+        const ProxySettings(
+          mode: ProxyMode.custom,
+          host: 'proxy.example.com',
+          port: 0,
+        ).validate(),
+        isNotNull,
+      );
+      expect(validateStructuredHeader('X-Custom', 'value'), isNull);
+      expect(validateStructuredHeader('', 'value'), isNull);
+      expect(validateStructuredHeader('Bad Name', 'value'), isNotNull);
+      expect(validateStructuredHeader('X-Custom', 'a\nb'), isNotNull);
+    });
+  });
 }

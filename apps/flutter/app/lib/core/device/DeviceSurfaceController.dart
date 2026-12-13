@@ -10,6 +10,7 @@ import '../link/CoreLinkCodec.dart';
 import '../logging/ClientLogger.dart';
 import '../proxy/generated/CoreProxyClients.g.dart';
 import '../proxy/generated/CoreProxyModels.g.dart';
+import '../../data/preferences/SystemSettingsStore.dart';
 
 /// Retains native cursor planes outside the video decoder and widget rebuild path.
 class DeviceSurfaceCursor {
@@ -46,8 +47,16 @@ class DeviceSurfaceController extends ChangeNotifier {
   int _cursorGeneration = 0;
   RuntimeDeviceSurfaceCapabilities? capabilities;
   int sourceWidth = 0, sourceHeight = 0;
-  int maxWidth = 2560, maxFps = 60, bandwidthKbps = 12000;
-  int _effectiveFps = 60, _effectiveBitrateKbps = 12000;
+  int maxWidth = 2560, maxFps = 60;
+
+  /// Virtual display stream bitrate from Display settings, Operit 1
+  /// default 3000 kbps. The device surface slider can still change it
+  /// for the running session through [applyVideoSettings].
+  int bandwidthKbps =
+      SystemSettingsStore.current.value.display.virtualDisplayBitrateKbps;
+  int _effectiveFps = 60;
+  int _effectiveBitrateKbps =
+      SystemSettingsStore.current.value.display.virtualDisplayBitrateKbps;
   int _thermalStatus = 0;
 
   /// Bounds requested FPS by the owning device's capture contract.
@@ -553,7 +562,8 @@ class DeviceSurfaceController extends ChangeNotifier {
         ? 'Connecting to control, please wait.'
         : releasingControl
         ? 'Releasing the previous control session. Please wait and take over again.'
-        : controlError ?? 'View only. Take over control from the remote control menu.';
+        : controlError ??
+              'View only. Take over control from the remote control menu.';
     if (_rejectedInputReason != reason) {
       _rejectedInputReason = reason;
       ClientLogger.w(

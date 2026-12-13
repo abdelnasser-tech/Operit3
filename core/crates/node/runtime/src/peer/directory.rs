@@ -444,6 +444,7 @@ impl HostRuntimePeerService {
                 ignoreSsl: false,
                 proxyHost: String::new(),
                 proxyPort: 0,
+                proxyUrl: String::new(),
             },
             Arc::new(move |metadata| {
                 if metadata.statusCode != 200 {

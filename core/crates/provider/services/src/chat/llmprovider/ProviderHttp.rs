@@ -223,12 +223,21 @@ impl RequestBuilder {
                 ignoreSsl: false,
                 proxyHost: String::new(),
                 proxyPort: 0,
+                proxyUrl: String::new(),
             },
             headers: HeaderMap::new(),
             error: None,
             credentials: None,
             gateway_binding: None,
         }
+    }
+
+    /// Routes this request through the provider's configured proxy URL.
+    /// The URL can carry credentials, so it is only stored on the request
+    /// for the HTTP host and never logged here.
+    pub(super) fn proxy_url(mut self, proxy_url: Option<String>) -> Self {
+        self.request.proxyUrl = proxy_url.unwrap_or_default();
+        self
     }
 
     /// Selects the device Binding that owns this local gateway.

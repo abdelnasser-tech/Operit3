@@ -139,6 +139,7 @@ fn download(
             ignoreSsl: false,
             proxyHost: String::new(),
             proxyPort: 0,
+            proxyUrl: String::new(),
         },
         control.clone(),
         Arc::new(|_| {}),

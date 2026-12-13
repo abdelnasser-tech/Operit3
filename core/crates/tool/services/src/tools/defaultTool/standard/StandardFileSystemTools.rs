@@ -1316,6 +1316,7 @@ impl StandardFileSystemTools {
             ignoreSsl: false,
             proxyHost: String::new(),
             proxyPort: 0,
+            proxyUrl: String::new(),
         }).await {
             Ok(response) => response,
             Err(error) => {

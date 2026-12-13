@@ -422,6 +422,7 @@ function buildAgentCard(options) {
         card.documentationUrl = options.documentationUrl;
     return card;
 }
-exports.A2A_SERVER_LIMIT = "A ToolPkg cannot listen on HTTP, so this does not serve Operit as an A2A agent by itself. " +
-    "Serve this card at /.well-known/agent-card.json from a host or proxy that forwards message/send to Operit, " +
-    "or use a2a_send to call other agents. Operit 1 served itself natively; that needs host work.";
+exports.A2A_SERVER_LIMIT = "Operit serves itself as an A2A agent natively: enable A2A in External HTTP Chat settings and the host " +
+    "serves /.well-known/agent-card.json plus JSON-RPC message/send and tasks/get at /a2a. " +
+    "This tool only builds and validates card JSON for another agent or a proxy; it does not start or " +
+    "configure the native server. Use a2a_send to call other agents, including Operit itself at its /a2a URL.";

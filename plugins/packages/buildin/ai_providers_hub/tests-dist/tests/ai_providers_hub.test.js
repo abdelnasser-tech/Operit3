@@ -96,3 +96,9 @@ const core_js_1 = require("../src/core.js");
     const failed = (0, core_js_1.parseA2aResponse)(JSON.stringify({ jsonrpc: "2.0", id: "1", error: { code: -32602, message: "bad" } }));
     strict_1.default.ok(failed.error?.includes("-32602"));
 });
+(0, node_test_1.test)("a2a server wording points at the native server, not a ToolPkg limit", () => {
+    strict_1.default.ok(core_js_1.A2A_SERVER_LIMIT.includes("serves itself as an A2A agent natively"));
+    strict_1.default.ok(core_js_1.A2A_SERVER_LIMIT.includes("External HTTP Chat settings"));
+    strict_1.default.ok(core_js_1.A2A_SERVER_LIMIT.includes("/a2a"));
+    strict_1.default.equal(core_js_1.A2A_SERVER_LIMIT.includes("cannot listen"), false);
+});

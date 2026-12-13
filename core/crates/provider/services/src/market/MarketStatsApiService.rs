@@ -1120,6 +1120,7 @@ impl MarketStatsApiService {
             ignoreSsl: false,
             proxyHost: String::new(),
             proxyPort: 0,
+            proxyUrl: String::new(),
         }, target_path)
     }
 
@@ -1297,6 +1298,7 @@ impl MarketStatsApiService {
             ignoreSsl: false,
             proxyHost: String::new(),
             proxyPort: 0,
+            proxyUrl: String::new(),
         }).await;
         match response {
             Ok(response) => {

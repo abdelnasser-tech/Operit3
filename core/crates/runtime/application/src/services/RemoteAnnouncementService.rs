@@ -181,6 +181,7 @@ impl RemoteAnnouncementService {
                 ignoreSsl: false,
                 proxyHost: String::new(),
                 proxyPort: 0,
+                proxyUrl: String::new(),
             }).await
             .map_err(|error| format!("Announcement request failed: {error}"))?;
         if !(200..300).contains(&response.statusCode) {

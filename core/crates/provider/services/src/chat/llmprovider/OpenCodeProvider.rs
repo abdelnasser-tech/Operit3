@@ -26,6 +26,7 @@ pub struct OpenCodeProvider {
     key_getter: KeyGetter,
 
     custom_headers: Vec<(String, String)>,
+    proxy_url: Option<String>,
 }
 
 enum OpenCodeDelegate {
@@ -306,12 +307,14 @@ impl OpenCodeProvider {
             protocol,
             key_getter,
             custom_headers: headers,
+            proxy_url: None,
         })
     }
 
     /// Fetches the OpenCode model catalog using its OpenAI-compatible endpoint.
     async fn get_models_list_internal(&self) -> Result<Vec<ModelOption>, AiServiceError> {
         let mut request = super::ProviderHttp::get(OpenCodeRouting::models_endpoint(&self.base_endpoint))
+            .proxy_url(self.proxy_url.clone())
             .key_getter(self.key_getter.clone(), super::ProviderHttp::KeyAuthentication::Bearer)
             .header(CONTENT_TYPE, "application/json");
         for (name, value) in &self.custom_headers {
@@ -368,6 +371,16 @@ macro_rules! delegate_provider_method {
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 impl AIService for OpenCodeProvider {
+    fn set_proxy_url(&mut self, proxy_url: Option<String>) {
+        self.proxy_url = proxy_url.clone();
+        match &mut self.delegate {
+            OpenCodeDelegate::Chat(provider) => provider.inner.set_proxy_url(proxy_url),
+            OpenCodeDelegate::Responses(provider) => provider.inner.set_proxy_url(proxy_url),
+            OpenCodeDelegate::Claude(provider) => provider.inner.set_proxy_url(proxy_url),
+            OpenCodeDelegate::Gemini(provider) => provider.inner.set_proxy_url(proxy_url),
+        }
+    }
+
     /// Reads the server usage from the selected wire protocol.
     fn reported_token_usage(&self) -> Option<operit_model::ProviderUsageSnapshot::ProviderUsageSnapshot> {
         match &self.delegate {

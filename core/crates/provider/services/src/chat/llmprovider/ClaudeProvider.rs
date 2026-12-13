@@ -52,6 +52,7 @@ struct ClaudeProviderState {
     cacheWriteInputTokenCount: i64,
     outputTokenCount: i64,
     cancelled: bool,
+    proxyUrl: Option<String>,
     tokenCacheManager: TokenCacheManager,
 }
 
@@ -131,12 +132,22 @@ impl ClaudeProvider {
         }
     }
 
+    /// The configured proxy URL for this provider, if any.
+    pub fn proxy_url(&self) -> Option<String> {
+        self.state
+            .lock()
+            .expect("ClaudeProvider state mutex poisoned")
+            .proxyUrl
+            .clone()
+    }
+
     async fn sendHttpRequest(
         &self,
         request: super::ProviderHttp::RequestBuilder,
     ) -> Result<super::ProviderHttp::Response, AiServiceError> {
         let request = request.key_getter(self.key_getter.clone(), KeyAuthentication::Header("x-api-key".into()))
-            .gateway_binding(self.gateway_binding.clone());
+            .gateway_binding(self.gateway_binding.clone())
+            .proxy_url(self.proxy_url());
         if self.is_cancelled() {
             return Err(AiServiceError::RequestCancelled);
         }
@@ -756,6 +767,13 @@ impl ClaudeProvider {
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 impl AIService for ClaudeProvider {
+    fn set_proxy_url(&mut self, proxy_url: Option<String>) {
+        self.state
+            .lock()
+            .expect("ClaudeProvider state mutex poisoned")
+            .proxyUrl = proxy_url;
+    }
+
     /// Returns the accumulated server report, with missing fields left unknown.
     fn reported_token_usage(&self) -> Option<operit_model::ProviderUsageSnapshot::ProviderUsageSnapshot> {
         self.state.lock().expect("ClaudeProvider state mutex poisoned").reportedUsage.clone()

@@ -70,7 +70,7 @@ impl Drop for NativeHttpHostState {
 }
 
 /// Identifies the shared connection pool for an exact HTTP request policy.
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
 struct HttpClientPolicy {
     connectTimeoutSeconds: u64,
     readTimeoutSeconds: u64,
@@ -78,6 +78,24 @@ struct HttpClientPolicy {
     ignoreSsl: bool,
     proxyHost: String,
     proxyPort: u16,
+    /// Full proxy URL, possibly with credentials. Part of pool identity,
+    /// never printed.
+    proxyUrl: String,
+}
+
+impl std::fmt::Debug for HttpClientPolicy {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("HttpClientPolicy")
+            .field("connectTimeoutSeconds", &self.connectTimeoutSeconds)
+            .field("readTimeoutSeconds", &self.readTimeoutSeconds)
+            .field("followRedirects", &self.followRedirects)
+            .field("ignoreSsl", &self.ignoreSsl)
+            .field("proxyHost", &self.proxyHost)
+            .field("proxyPort", &self.proxyPort)
+            .field("proxyUrl", &if self.proxyUrl.is_empty() { "" } else { "<redacted>" })
+            .finish()
+    }
 }
 
 /// Owns cancellation independently of a bounded WebSocket send queue.
@@ -563,6 +581,7 @@ async fn sendHttpRequestAsync(
         ignoreSsl: request.ignoreSsl,
         proxyHost: request.proxyHost.clone(),
         proxyPort: request.proxyPort,
+        proxyUrl: request.proxyUrl.clone(),
     };
     let client = {
         let mut clients = clients
@@ -578,6 +597,7 @@ async fn sendHttpRequestAsync(
                 policy.ignoreSsl,
                 &policy.proxyHost,
                 policy.proxyPort,
+                &policy.proxyUrl,
             )?;
             clients.insert(policy, client.clone());
             client
@@ -707,6 +727,7 @@ async fn executeDownloadBatch(
         request.ignoreSsl,
         &request.proxyHost,
         request.proxyPort,
+        &request.proxyUrl,
     )?;
     let results = Arc::new(Mutex::new(BTreeMap::<String, HttpDownloadFileResult>::new()));
     let failure = Arc::new(Mutex::new(None::<HostError>));
@@ -837,6 +858,7 @@ fn buildHttpStreamClient(
     ignoreSsl: bool,
     proxyHost: &str,
     proxyPort: u16,
+    proxyUrl: &str,
 ) -> HostResult<AsyncClient> {
     let mut builder = AsyncClient::builder()
         .connector_layer(connector::ConnectionTaskLayer)
@@ -850,7 +872,13 @@ fn buildHttpStreamClient(
     if !followRedirects {
         builder = builder.redirect(reqwest::redirect::Policy::none());
     }
-    if !proxyHost.trim().is_empty() {
+    if !proxyUrl.trim().is_empty() {
+        // Full proxy URL wins over host and port. It carries the scheme
+        // (http, https, socks5, socks5h) and any credentials, so it is
+        // handed to reqwest as-is and never logged. An invalid URL is an
+        // error, never a silent direct connection.
+        builder = builder.proxy(proxy_from_url(proxyUrl.trim())?);
+    } else if !proxyHost.trim().is_empty() {
         if proxyPort == 0 {
             return Err(HostError::new("HTTP proxy port must be positive"));
         }
@@ -868,6 +896,7 @@ fn buildDownloadHttpClient(
     ignoreSsl: bool,
     proxyHost: &str,
     proxyPort: u16,
+    proxyUrl: &str,
 ) -> HostResult<AsyncClient> {
     buildHttpStreamClient(
         connectTimeoutSeconds,
@@ -876,7 +905,47 @@ fn buildDownloadHttpClient(
         ignoreSsl,
         proxyHost,
         proxyPort,
+        proxyUrl,
     )
+}
+
+/// Validates a full proxy URL and builds the reqwest proxy for it. Only
+/// the four schemes the settings UI offers are accepted, and the error
+/// names the scheme without echoing credentials from the URL.
+fn proxy_from_url(proxyUrl: &str) -> HostResult<Proxy> {
+    let scheme = proxyUrl
+        .split_once("://")
+        .map(|(scheme, _)| scheme.to_ascii_lowercase())
+        .unwrap_or_default();
+    if !matches!(scheme.as_str(), "http" | "https" | "socks5" | "socks5h") {
+        return Err(HostError::new(format!(
+            "HTTP proxy URL scheme must be http, https, socks5 or socks5h, not {scheme}"
+        )));
+    }
+    // reqwest accepts some authority-less URLs, so require an explicit
+    // host and port here. The error never echoes the URL, which can
+    // carry credentials.
+    let authority = proxyUrl
+        .split_once("://")
+        .map(|(_, rest)| rest)
+        .unwrap_or_default()
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or_default();
+    let host_port = authority.rsplit('@').next().unwrap_or_default();
+    let (host, port) = match host_port.rsplit_once(':') {
+        Some((host, port)) => (host, port.parse::<u16>().ok()),
+        None => (host_port, None),
+    };
+    if host.trim().is_empty()
+        || host.chars().any(|c| c.is_whitespace() || c.is_control())
+        || port.is_none_or(|port| port == 0)
+    {
+        return Err(HostError::new(
+            "HTTP proxy URL must include a host and a port from 1 to 65535",
+        ));
+    }
+    Proxy::all(proxyUrl).map_err(|_| HostError::new("HTTP proxy URL is not valid"))
 }
 
 /// Streams one HTTP file while racing every network wait against cancellation.
@@ -1272,6 +1341,7 @@ mod tests {
                     ignoreSsl: false,
                     proxyHost: String::new(),
                     proxyPort: 0,
+                    proxyUrl: String::new(),
                 })
                 .await
                 .unwrap();
@@ -1320,6 +1390,7 @@ mod tests {
                     ignoreSsl: false,
                     proxyHost: String::new(),
                     proxyPort: 0,
+                    proxyUrl: String::new(),
                 },
                 &Target(target.clone()),
             )
@@ -1526,6 +1597,7 @@ mod tests {
                     ignoreSsl: false,
                     proxyHost: String::new(),
                     proxyPort: 0,
+                    proxyUrl: String::new(),
                 },
                 HttpDownloadControl::new(),
                 Arc::new(move |event| {
@@ -1581,6 +1653,7 @@ mod tests {
                     ignoreSsl: false,
                     proxyHost: String::new(),
                     proxyPort: 0,
+                    proxyUrl: String::new(),
                 },
                 control,
                 Arc::new(|_| {}),
@@ -1635,6 +1708,7 @@ mod tests {
                     ignoreSsl: false,
                     proxyHost: String::new(),
                     proxyPort: 0,
+                    proxyUrl: String::new(),
                 },
                 HttpDownloadControl::new(),
                 Arc::new(move |event| {
@@ -1691,6 +1765,7 @@ mod tests {
                     ignoreSsl: false,
                     proxyHost: String::new(),
                     proxyPort: 0,
+                    proxyUrl: String::new(),
                 },
                 taskControl,
                 Arc::new(|_| {}),
@@ -1762,3 +1837,32 @@ mod profiled_tests;
 mod response_stream_tests;
 
 mod stream;
+
+#[cfg(test)]
+mod proxy_url_tests {
+    use super::proxy_from_url;
+
+    #[test]
+    fn accepts_the_four_settings_schemes_with_credentials() {
+        for url in [
+            "http://127.0.0.1:8080",
+            "https://user:pass@proxy.example.com:8443",
+            "socks5://127.0.0.1:1080",
+            "socks5h://user:p%40ss@proxy.example.com:1080",
+        ] {
+            assert!(proxy_from_url(url).is_ok(), "{url}");
+        }
+    }
+
+    #[test]
+    fn rejects_other_schemes_without_echoing_credentials() {
+        let error = proxy_from_url("ftp://user:secret@proxy.example.com:21")
+            .err()
+            .expect("ftp proxy must be rejected")
+            .to_string();
+        assert!(error.contains("ftp"), "{error}");
+        assert!(!error.contains("secret"), "{error}");
+        assert!(proxy_from_url("127.0.0.1:8080").is_err());
+        assert!(proxy_from_url("socks5://").is_err());
+    }
+}

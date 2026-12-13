@@ -371,6 +371,14 @@ jobs:
       - name: AI Providers Hub node tests
         working-directory: plugins/packages/buildin/ai_providers_hub
         run: node --test tests-dist/tests/ai_providers_hub.test.js
+      # image_workbench tests bundle TypeScript through esbuild and use fflate
+      # for packaging checks. Install only those devDependencies into a prefix
+      # and expose them via NODE_PATH, like the character_cards step below.
+      - name: Image Workbench node tests
+        working-directory: plugins/packages/external/image_workbench
+        run: |
+          npm install --prefix "$GITHUB_WORKSPACE/.ci-tools/image-workbench" --no-audit --no-fund esbuild@0.25.10 typescript@5.9.2 fflate@0.8.2
+          NODE_PATH="$GITHUB_WORKSPACE/.ci-tools/image-workbench/node_modules" node --test tests/generation.test.mjs tests/workbench.test.mjs tests/packaging.test.mjs
       - name: Floating Modes node tests
         working-directory: plugins/packages/buildin/floating_modes
         run: node --test tests-dist/tests/floating_modes.test.js

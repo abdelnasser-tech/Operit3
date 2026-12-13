@@ -81,6 +81,8 @@ fn shared_responses_history_images_and_encrypted_reasoning_are_preserved() {
             ..ModelThinkingSpec::default()
         },
         level: None,
+        budget_override: None,
+        thinking_allowed: true,
     };
     let provider = OpenAIResponsesProvider::new(
         "https://example.test/v1/responses".to_string(),

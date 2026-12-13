@@ -181,6 +181,15 @@ pub struct SystemPromptOptions {
     pub app_files_path: String,
     pub host_environment: HostEnvironmentDescriptor,
     pub hook_metadata: HashMap<String, Value>,
+    /// User custom system prompt template from system settings. Blank
+    /// keeps the built-in template. Section placeholders the built-in
+    /// template uses keep working, and any section the custom template
+    /// leaves out is appended so tools never silently vanish.
+    pub custom_system_prompt_template: String,
+    /// AndroidHarness chat instructions, added to every chat.
+    pub chat_instructions: String,
+    /// Name of the active prompt profile, blank for none.
+    pub active_prompt_name: String,
 }
 
 impl Default for SystemPromptOptions {
@@ -215,6 +224,9 @@ impl Default for SystemPromptOptions {
             app_files_path: String::new(),
             host_environment: HostEnvironmentDescriptor::android(),
             hook_metadata: HashMap::new(),
+            custom_system_prompt_template: String::new(),
+            chat_instructions: String::new(),
+            active_prompt_name: String::new(),
         }
     }
 }
@@ -230,7 +242,15 @@ pub struct SystemPromptConfig;
 impl SystemPromptConfig {
     #[allow(non_snake_case)]
     pub fn applyCustomPrompts(system_prompt: &str, custom_intro_prompt: &str) -> String {
-        system_prompt.replace("BEGIN_SELF_INTRODUCTION_SECTION", custom_intro_prompt)
+        if system_prompt.contains("BEGIN_SELF_INTRODUCTION_SECTION") {
+            system_prompt.replace("BEGIN_SELF_INTRODUCTION_SECTION", custom_intro_prompt)
+        } else if custom_intro_prompt.trim().is_empty() {
+            system_prompt.to_string()
+        } else {
+            // A custom template without the introduction placeholder still
+            // gets the character introduction, at the top.
+            format!("{custom_intro_prompt}\n\n{system_prompt}")
+        }
     }
 
     #[allow(non_snake_case)]
@@ -276,7 +296,10 @@ impl SystemPromptConfig {
             packages_section.push_str("<tool name=\"use_package\"><param name=\"package_name\">package_name_here</param></tool>\n");
         }
 
-        let template_to_use = if options.use_english {
+        let custom_template = options.custom_system_prompt_template.trim();
+        let template_to_use: &str = if !custom_template.is_empty() {
+            custom_template
+        } else if options.use_english {
             SYSTEM_PROMPT_TEMPLATE
         } else {
             SYSTEM_PROMPT_TEMPLATE_CN
@@ -291,105 +314,96 @@ impl SystemPromptConfig {
             options.workspace_rule_file.as_ref(),
         );
 
-        let mut prompt = template_to_use
-            .replace(
-                "ACTIVE_PACKAGES_SECTION",
-                if options.enable_tools {
-                    &packages_section
-                } else {
-                    ""
-                },
-            )
-            .replace("WORKSPACE_GUIDELINES_SECTION", &workspace_guidelines);
+        let active_packages = if options.enable_tools {
+            packages_section.as_str()
+        } else {
+            ""
+        };
 
-        let available_tools =
-            if options.use_tool_call_api {
-                String::new()
-            } else if options.use_english {
-                SystemToolPrompts::generateToolsPromptEnForHost(
-                    prompt_hooks,
-                    options.chat_id.clone(),
-                    options.has_image_recognition,
-                    options.chat_model_has_direct_image,
-                    options.has_audio_recognition,
-                    options.has_video_recognition,
-                    options.chat_model_has_direct_audio,
-                    options.chat_model_has_direct_video,
-                    &options.saf_bookmarks,
-                    &options.host_environment,
-                    &options.tool_visibility,
-                    options.hook_metadata.clone(),
-                )
-                .await?
+        let tool_usage = if options.enable_tools && !options.use_tool_call_api {
+            if options.use_english {
+                TOOL_USAGE_GUIDELINES_EN
             } else {
-                SystemToolPrompts::generateToolsPromptCnForHost(
-                    prompt_hooks,
-                    options.chat_id.clone(),
-                    options.has_image_recognition,
-                    options.chat_model_has_direct_image,
-                    options.has_audio_recognition,
-                    options.has_video_recognition,
-                    options.chat_model_has_direct_audio,
-                    options.chat_model_has_direct_video,
-                    &options.saf_bookmarks,
-                    &options.host_environment,
-                    &options.tool_visibility,
-                    options.hook_metadata.clone(),
-                )
-                .await?
-            };
-
-        if options.enable_tools {
+                TOOL_USAGE_GUIDELINES_CN
+            }
+        } else {
+            ""
+        };
+        let package_guidelines = if options.enable_tools && package_system_visible {
             if options.use_tool_call_api {
-                let package_guidelines = if options.use_english {
+                if options.use_english {
                     PACKAGE_SYSTEM_GUIDELINES_TOOL_CALL_EN
                 } else {
                     PACKAGE_SYSTEM_GUIDELINES_TOOL_CALL_CN
-                };
-                prompt = prompt
-                    .replace("TOOL_USAGE_GUIDELINES_SECTION", "")
-                    .replace(
-                        "PACKAGE_SYSTEM_GUIDELINES_SECTION",
-                        if package_system_visible {
-                            package_guidelines
-                        } else {
-                            ""
-                        },
-                    )
-                    .replace("AVAILABLE_TOOLS_SECTION", "");
+                }
+            } else if options.use_english {
+                PACKAGE_SYSTEM_GUIDELINES_EN
             } else {
-                prompt = prompt
-                    .replace(
-                        "TOOL_USAGE_GUIDELINES_SECTION",
-                        if options.use_english {
-                            TOOL_USAGE_GUIDELINES_EN
-                        } else {
-                            TOOL_USAGE_GUIDELINES_CN
-                        },
-                    )
-                    .replace(
-                        "PACKAGE_SYSTEM_GUIDELINES_SECTION",
-                        if package_system_visible {
-                            if options.use_english {
-                                PACKAGE_SYSTEM_GUIDELINES_EN
-                            } else {
-                                PACKAGE_SYSTEM_GUIDELINES_CN
-                            }
-                        } else {
-                            ""
-                        },
-                    )
-                    .replace(
-                        "AVAILABLE_TOOLS_SECTION",
-                        &available_tools,
-                    );
+                PACKAGE_SYSTEM_GUIDELINES_CN
             }
         } else {
-            prompt = prompt
-                .replace("TOOL_USAGE_GUIDELINES_SECTION", "")
-                .replace("PACKAGE_SYSTEM_GUIDELINES_SECTION", "")
-                .replace("AVAILABLE_TOOLS_SECTION", "")
-                .replace(&workspace_guidelines, "");
+            ""
+        };
+        let workspace_section = if options.enable_tools {
+            workspace_guidelines.as_str()
+        } else {
+            ""
+        };
+        let available_tools = if options.use_tool_call_api || !options.enable_tools {
+            String::new()
+        } else if options.use_english {
+            SystemToolPrompts::generateToolsPromptEnForHost(
+                prompt_hooks,
+                options.chat_id.clone(),
+                options.has_image_recognition,
+                options.chat_model_has_direct_image,
+                options.has_audio_recognition,
+                options.has_video_recognition,
+                options.chat_model_has_direct_audio,
+                options.chat_model_has_direct_video,
+                &options.saf_bookmarks,
+                &options.host_environment,
+                &options.tool_visibility,
+                options.hook_metadata.clone(),
+            )
+            .await?
+        } else {
+            SystemToolPrompts::generateToolsPromptCnForHost(
+                prompt_hooks,
+                options.chat_id.clone(),
+                options.has_image_recognition,
+                options.chat_model_has_direct_image,
+                options.has_audio_recognition,
+                options.has_video_recognition,
+                options.chat_model_has_direct_audio,
+                options.chat_model_has_direct_video,
+                &options.saf_bookmarks,
+                &options.host_environment,
+                &options.tool_visibility,
+                options.hook_metadata.clone(),
+            )
+            .await?
+        };
+        let tools_section = available_tools.as_str();
+        let mut prompt = apply_template_sections(
+            template_to_use,
+            &[
+                ("WORKSPACE_GUIDELINES_SECTION", workspace_section),
+                ("TOOL_USAGE_GUIDELINES_SECTION", tool_usage),
+                ("PACKAGE_SYSTEM_GUIDELINES_SECTION", package_guidelines),
+                ("ACTIVE_PACKAGES_SECTION", active_packages),
+                ("AVAILABLE_TOOLS_SECTION", tools_section),
+            ],
+        );
+        if !options.active_prompt_name.trim().is_empty() {
+            prompt.push_str(&format!(
+                "\n\nACTIVE PROMPT PROFILE: {}",
+                options.active_prompt_name.trim()
+            ));
+        }
+        if !options.chat_instructions.trim().is_empty() {
+            prompt.push_str("\n\nCHAT INSTRUCTIONS:\n");
+            prompt.push_str(options.chat_instructions.trim());
         }
         if options.enable_tools {
             prompt.push_str("\n\n");
@@ -527,6 +541,30 @@ impl SystemPromptConfig {
             .await?;
         Ok(after_context.system_prompt.unwrap_or_default())
     }
+}
+
+/// Fills a system prompt template's section placeholders. A section the
+/// template does not name is appended in canonical order when it has
+/// content, so a custom template that only rewrites the introduction
+/// still carries workspace, tool and package guidance instead of
+/// silently dropping the tools the model needs.
+fn apply_template_sections(template: &str, sections: &[(&str, &str)]) -> String {
+    let mut prompt = template.to_string();
+    let mut missing: Vec<&str> = Vec::new();
+    for (placeholder, content) in sections {
+        if prompt.contains(placeholder) {
+            prompt = prompt.replace(placeholder, content);
+        } else if !content.trim().is_empty() {
+            missing.push(content);
+        }
+    }
+    for content in missing {
+        if !prompt.trim().is_empty() {
+            prompt.push_str("\n\n");
+        }
+        prompt.push_str(content);
+    }
+    prompt
 }
 
 #[allow(non_snake_case)]
@@ -713,7 +751,7 @@ fn collapse_blank_lines(input: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{PackageInfo, SystemPromptConfig, SystemPromptOptions};
+    use super::{apply_template_sections, PackageInfo, SystemPromptConfig, SystemPromptOptions};
 
     /// Fresh empty registry per call: these tests assert built-in composition, not hook interplay.
     fn empty_registry() -> crate::chat::hooks::PromptHookRegistry::PromptHookRegistry {
@@ -1097,4 +1135,50 @@ mod tests {
         }
     }
 
+    #[test]
+    fn custom_template_sections_fill_and_missing_sections_append() {
+        let prompt = apply_template_sections(
+            "INTRO\n\nAVAILABLE_TOOLS_SECTION",
+            &[
+                ("WORKSPACE_GUIDELINES_SECTION", "workspace rules"),
+                ("TOOL_USAGE_GUIDELINES_SECTION", ""),
+                ("AVAILABLE_TOOLS_SECTION", "tool list"),
+            ],
+        );
+        assert!(prompt.starts_with("INTRO"));
+        assert!(prompt.contains("tool list"));
+        assert!(prompt.contains("workspace rules"));
+        assert!(!prompt.contains("AVAILABLE_TOOLS_SECTION"));
+        assert!(!prompt.contains("WORKSPACE_GUIDELINES_SECTION"));
+    }
+
+    #[test]
+    fn intro_survives_template_without_placeholder() {
+        assert_eq!(
+            SystemPromptConfig::applyCustomPrompts("custom body", "I am Nova."),
+            "I am Nova.\n\ncustom body"
+        );
+        assert_eq!(
+            SystemPromptConfig::applyCustomPrompts(
+                "BEGIN_SELF_INTRODUCTION_SECTION body",
+                "I am Nova."
+            ),
+            "I am Nova. body"
+        );
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn custom_template_and_chat_instructions_reach_the_prompt() {
+        let prompt = SystemPromptConfig::getSystemPrompt(&empty_registry(), SystemPromptOptions {
+            custom_system_prompt_template: "You are a terse assistant.".into(),
+            chat_instructions: "Answer in bullet points.".into(),
+            active_prompt_name: "Terse".into(),
+            ..SystemPromptOptions::default()
+        }).await.unwrap();
+        assert!(prompt.contains("You are a terse assistant."));
+        assert!(prompt.contains("CHAT INSTRUCTIONS:\nAnswer in bullet points."));
+        assert!(prompt.contains("ACTIVE PROMPT PROFILE: Terse"));
+        // Sections the custom template left out are appended, not dropped.
+        assert!(prompt.contains("ATTACHMENTS:"));
+    }
 }

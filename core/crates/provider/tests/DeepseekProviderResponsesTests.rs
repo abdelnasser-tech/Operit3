@@ -54,6 +54,8 @@ fn tool_continuation_request(reasoning_metadata: &str) -> SendMessageRequest {
                 ..ModelThinkingSpec::default()
             },
             level: None,
+            budget_override: None,
+            thinking_allowed: true,
         },
         stream: false,
         available_tools: vec![ToolPrompt::new(

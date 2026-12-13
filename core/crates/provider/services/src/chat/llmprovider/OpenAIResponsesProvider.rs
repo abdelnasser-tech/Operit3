@@ -56,6 +56,7 @@ struct OpenAIResponsesProviderState {
     reasoningTokenCount: i64,
     outputTokenCount: i64,
     cancelled: bool,
+    proxyUrl: Option<String>,
     activeParent: Option<OpenAIProvider>,
     activeParentGeneration: u64,
 }
@@ -218,6 +219,15 @@ impl OpenAIResponsesProvider {
         }
     }
 
+    /// The configured proxy URL for this provider, if any.
+    pub fn proxy_url(&self) -> Option<String> {
+        self.state
+            .lock()
+            .expect("OpenAIResponsesProvider state mutex poisoned")
+            .proxyUrl
+            .clone()
+    }
+
     /// Creates the transport that owns both request token counting and live response usage.
     fn parentProvider(&self) -> OpenAIProvider {
         let mut parent = OpenAIProvider::new_with_capabilities(
@@ -236,6 +246,7 @@ impl OpenAIResponsesProvider {
         if let Some(binding) = &self.gatewayBinding {
             parent = parent.with_gateway_binding(binding.clone());
         }
+        parent.set_proxy_url(self.proxy_url());
         parent
     }
 
@@ -294,7 +305,7 @@ impl OpenAIResponsesProvider {
             .support()
             .loadCodexTokens()
             .map_err(AiServiceError::RequestFailed)?;
-        let tokens = crate::chat::llmprovider::CodexOAuth::ensure_fresh_tokens(tokens).await?;
+        let tokens = crate::chat::llmprovider::CodexOAuth::ensure_fresh_tokens(tokens, self.proxy_url()).await?;
         self.runtimeContext
             .support()
             .saveCodexTokens(tokens.clone())
@@ -1289,6 +1300,13 @@ fn commentary_to_reasoning_content(content: &[Value]) -> Vec<Value> {
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 impl AIService for OpenAIResponsesProvider {
+    fn set_proxy_url(&mut self, proxy_url: Option<String>) {
+        self.state
+            .lock()
+            .expect("OpenAIResponsesProvider state mutex poisoned")
+            .proxyUrl = proxy_url;
+    }
+
     /// Reads the active transport's report and retains it after transport settlement.
     fn reported_token_usage(&self) -> Option<operit_model::ProviderUsageSnapshot::ProviderUsageSnapshot> {
         let state = self.state.lock().expect("OpenAIResponsesProvider state mutex poisoned");
@@ -1439,6 +1457,7 @@ impl AIService for OpenAIResponsesProvider {
 
         let response = super::ProviderHttp::post(&self.responsesApiEndpoint)
             .gateway_binding(self.gatewayBinding.clone())
+            .proxy_url(self.proxy_url())
             .key_getter(self.key_getter.clone(), KeyAuthentication::Bearer)
             .headers(self.headers()?)
             .json(&requestBody)

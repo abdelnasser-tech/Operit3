@@ -33,6 +33,7 @@ use operit_util::stream::RevisableTextStream::RevisableTextStreamLike;
 pub struct OllamaProvider {
     inner: OpenAIProvider,
     config: LocalServerConfig,
+    proxy_url: Option<String>,
 }
 
 impl OllamaProvider {
@@ -66,6 +67,7 @@ impl OllamaProvider {
                 enable_tool_call,
             ),
             config,
+            proxy_url: None,
         }
     }
 
@@ -118,6 +120,7 @@ impl OllamaProvider {
     async fn list_server_models(&self) -> Result<Vec<ModelOption>, AiServiceError> {
         let base_url = self.config.base_url();
         let tags = ProviderHttp::get(self.config.ollama_tags_url())
+            .proxy_url(self.proxy_url.clone())
             .send()
             .await
             .map_err(|error| self.local_error(error))?;
@@ -136,6 +139,7 @@ impl OllamaProvider {
             }
         }
         let models_response = ProviderHttp::get(self.config.models_url())
+            .proxy_url(self.proxy_url.clone())
             .send()
             .await
             .map_err(|error| self.local_error(error))?;
@@ -163,6 +167,7 @@ impl OllamaProvider {
     pub async fn pull_model(&self, model: &str) -> Result<String, AiServiceError> {
         let response = ProviderHttp::post(self.config.ollama_pull_url())
             .json(&build_pull_body(model, false))
+            .proxy_url(self.proxy_url.clone())
             .send()
             .await
             .map_err(|error| self.local_error(error))?;
@@ -183,6 +188,7 @@ impl OllamaProvider {
     pub async fn delete_model(&self, model: &str) -> Result<String, AiServiceError> {
         let response = ProviderHttp::delete(self.config.ollama_delete_url())
             .json(&build_delete_body(model))
+            .proxy_url(self.proxy_url.clone())
             .send()
             .await
             .map_err(|error| self.local_error(error))?;
@@ -232,6 +238,11 @@ impl OllamaProvider {
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 impl AIService for OllamaProvider {
+    fn set_proxy_url(&mut self, proxy_url: Option<String>) {
+        self.proxy_url = proxy_url.clone();
+        self.inner.set_proxy_url(proxy_url);
+    }
+
     /// Forwards server usage independently of the live display counters.
     fn reported_token_usage(&self) -> Option<operit_model::ProviderUsageSnapshot::ProviderUsageSnapshot> {
         self.inner.reported_token_usage()
@@ -280,6 +291,7 @@ impl AIService for OllamaProvider {
     /// A dead server reports a plain-language unreachable error.
     async fn test_connection(&self) -> Result<String, AiServiceError> {
         let version = ProviderHttp::get(self.config.ollama_version_url())
+            .proxy_url(self.proxy_url.clone())
             .send()
             .await
             .map_err(|error| self.local_error(error))?;
@@ -291,6 +303,7 @@ impl AIService for OllamaProvider {
             return Ok(format!("{} at {}", detail, self.config.base_url()));
         }
         let models = ProviderHttp::get(self.config.models_url())
+            .proxy_url(self.proxy_url.clone())
             .send()
             .await
             .map_err(|error| self.local_error(error))?;

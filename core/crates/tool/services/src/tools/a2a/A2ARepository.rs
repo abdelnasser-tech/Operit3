@@ -283,6 +283,7 @@ impl A2ARepository {
             ignoreSsl: false,
             proxyHost: String::new(),
             proxyPort: 0,
+            proxyUrl: String::new(),
         };
         let mut stream = Response::open(host, request)?;
         let mut status = None;

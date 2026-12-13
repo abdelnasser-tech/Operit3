@@ -416,7 +416,7 @@ mod tests {
             .await
             .unwrap();
         });
-        let client = super::super::buildHttpStreamClient(5, 5, true, true, "", 0).unwrap();
+        let client = super::super::buildHttpStreamClient(5, 5, true, true, "", 0, "").unwrap();
         let response = client
             .get(format!("https://localhost:{}/alpn", address.port()))
             .send()

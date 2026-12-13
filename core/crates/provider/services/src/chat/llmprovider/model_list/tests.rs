@@ -736,7 +736,7 @@ impl DiscoveryProtocol {
     ) -> Result<operit_host_api::HttpRequestData, String> {
         use crate::chat::llmprovider::ApiKeyProvider::{ApiKeyPoolState, KeyGetter};
         use crate::chat::llmprovider::ProviderHttp::apply_key;
-        let mut request = super::super::ModelListFetcher::request(provider, operation, self)?;
+        let mut request = super::super::ModelListFetcher::request(provider, operation, self, None)?;
         let provider = provider.clone();
         let getter = KeyGetter::from_callbacks(
             std::sync::Arc::new(move || {

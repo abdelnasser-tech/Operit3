@@ -354,6 +354,7 @@ impl ChatGuidanceInbox {
     }
 }
 
+#[derive(Clone)]
 pub struct SendMessageOptions {
     pub cancellationToken: Option<MessageCancellationToken>,
     pub guidanceInbox: Option<ChatGuidanceInbox>,
@@ -831,6 +832,12 @@ impl SystemPromptComposer for RuntimeSystemPromptComposer {
                 self.executionContext.clone(),
             );
             let prompt_hooks = self.provider_runtime_context.prompt_hooks();
+            let prompt_settings = self
+                .provider_runtime_context
+                .support()
+                .systemSettings()
+                .unwrap_or_default()
+                .prompt;
             SystemPromptConfig::getSystemPromptWithCustomPrompts(prompt_hooks, SystemPromptWithCustomOptions {
                 base: SystemPromptOptions {
                     chat_id: request.chat_id.clone(),
@@ -855,6 +862,11 @@ impl SystemPromptComposer for RuntimeSystemPromptComposer {
                     mcp_servers,
                     skill_packages,
                     hook_metadata: hookMetadata,
+                    custom_system_prompt_template: prompt_settings
+                        .custom_system_prompt_template
+                        .clone(),
+                    chat_instructions: prompt_settings.chat_instructions.clone(),
+                    active_prompt_name: prompt_settings.active_prompt_name.clone(),
                     ..SystemPromptOptions::default()
                 },
                 custom_intro_prompt: request.intro_prompt.clone(),
@@ -1286,7 +1298,7 @@ impl EnhancedAIService {
         }, &prompt_hooks).await.map_err(AiServiceError::RequestFailed)?;
         let processed = finalized.processed_input.ok_or_else(||
             AiServiceError::RequestFailed("Summary preparation removed processed input".into()))?;
-        Ok(Self::conversationContext(
+        Ok(self.conversationContext(
             &runtime, self.applyFinalizedCurrentUserTurn(finalized.prepared_history, "", &processed),
             tools, true,
         ))
@@ -1294,6 +1306,7 @@ impl EnhancedAIService {
 
     /// Captures model-facing history without recomposing prompts or stripping protocol metadata.
     fn conversationContext(
+        &self,
         runtime: &SendMessageRuntime,
         history: Vec<PromptTurn>,
         tools: Vec<ToolPrompt>,
@@ -1301,9 +1314,7 @@ impl EnhancedAIService {
     ) -> ConversationContext {
         ConversationContext {
             history, available_tools: tools,
-            thinking: RequestThinking::for_model(
-                &runtime.modelConfig.thinking, runtime.modelConfig.thinkingLevel, enableThinking,
-            ),
+            thinking: self.requestThinking(runtime, enableThinking),
             model_parameters: runtime.modelParameters.clone(),
             model_binding: runtime.chatConfiguration.profile.modelBinding.clone(),
         }
@@ -1317,7 +1328,7 @@ impl EnhancedAIService {
         if let Some(chatId) = chatId {
             self.shared_state().conversation_contexts.record(
                 chatId.to_string(), runtime.chatConfiguration.profile.id.clone(),
-                Self::conversationContext(runtime, history.to_vec(), tools.to_vec(), enableThinking),
+                self.conversationContext(runtime, history.to_vec(), tools.to_vec(), enableThinking),
             );
         }
     }
@@ -1767,6 +1778,85 @@ impl EnhancedAIService {
             .await
     }
 
+    /// System settings for this send, read fresh so a settings change
+    /// applies to the next message. A read failure degrades to defaults
+    /// and is logged, never blocking the send.
+    pub fn systemSettings(&self) -> crate::system_settings::ProviderSystemSettings {
+        match self.provider_runtime_context.support().systemSettings() {
+            Ok(settings) => settings,
+            Err(error) => {
+                AppLogger::e(
+                    TAG,
+                    &format!("system settings read failed, using defaults: {error}"),
+                );
+                crate::system_settings::ProviderSystemSettings::default()
+            }
+        }
+    }
+
+    /// The thinking one request asks for: the model's level, then the
+    /// user's global switch, thinking rules and reasoning mapping.
+    fn requestThinking(
+        &self,
+        runtime: &SendMessageRuntime,
+        enableThinking: bool,
+    ) -> RequestThinking {
+        RequestThinking::for_model(
+            &runtime.modelConfig.thinking,
+            runtime.modelConfig.thinkingLevel,
+            enableThinking,
+        )
+        .apply_system_settings(
+            &self.systemSettings().thinking,
+            &runtime.modelConfig.providerId,
+            &runtime.modelConfig.modelId,
+        )
+    }
+
+    /// The fallback chain and retry count for one send, from system
+    /// settings. Mode Off keeps the old single-attempt behavior exactly,
+    /// including ignoring the stored retry count. Default resolves other
+    /// configured models through runtime support and cleans the result the
+    /// same way as a custom chain, so the cap and same-provider filter
+    /// hold no matter what a host returns.
+    fn fallbackPlan(
+        &self,
+        runtime: &SendMessageRuntime,
+    ) -> (Vec<crate::system_settings::FallbackTarget>, usize) {
+        use crate::system_settings::FallbackMode;
+        let settings = self.systemSettings().fallback;
+        let binding = &runtime.chatConfiguration.profile.modelBinding;
+        let targets = match settings.mode {
+            FallbackMode::Off => return (Vec::new(), 0),
+            FallbackMode::Custom => {
+                settings.custom_chain_for(&binding.providerId, &binding.modelId)
+            }
+            FallbackMode::Default => {
+                let candidates = match self.provider_runtime_context.support().defaultFallbackChain(
+                    &binding.providerId,
+                    &binding.modelId,
+                    settings.same_provider_only,
+                ) {
+                    Ok(candidates) => candidates,
+                    Err(error) => {
+                        AppLogger::e(
+                            TAG,
+                            &format!("default fallback chain read failed: {error}"),
+                        );
+                        Vec::new()
+                    }
+                };
+                crate::system_settings::clean_chain(
+                    candidates,
+                    &binding.providerId,
+                    &binding.modelId,
+                    settings.same_provider_only,
+                )
+            }
+        };
+        (targets, settings.retries.min(5))
+    }
+
     /// Builds the chat runtime from its execution profile and recognition function bindings.
     #[allow(non_snake_case)]
     pub fn createSendMessageRuntime(
@@ -1812,8 +1902,10 @@ impl EnhancedAIService {
             userPreferencesText,
             introPrompt,
             // The plugin execution profile already applies its persisted USER.md policy.
-            // Do not let the retired Core preference silently veto the plugin's switch.
-            disableUserPreferenceDescription: false,
+            // The retired Core preference does not veto it, but the
+            // user-facing Personalization switch in system settings does:
+            // off means no profile or preferences text in the prompt.
+            disableUserPreferenceDescription: !self.systemSettings().prompt.personalization_enabled,
             aiName,
             hasImageRecognition: self.multi_service_manager.hasImageRecognitionConfigured()?,
             hasAudioRecognition: self.multi_service_manager.hasAudioRecognitionConfigured()?,
@@ -1827,6 +1919,176 @@ impl EnhancedAIService {
             availableTools: Vec::new(),
             aiService: selectedService,
         })
+    }
+
+    /// Runs one send through the fallback plan. A failed attempt is
+    /// retried on the same target, then on each fallback target in order,
+    /// but only while no output has reached the response stream and the
+    /// send was not cancelled. Once any content is emitted the error is
+    /// final, because replaying the turn on another model would duplicate
+    /// or contradict text the user already saw. Every attempt after the
+    /// first gets a fresh runtime and execution context, so a context the
+    /// failed attempt invalidated is never reused. The terminal failure
+    /// and input processing error state are left to the caller, which
+    /// only sees the final attempt's result.
+    async fn executeSendWithFallback(
+        &mut self,
+        options: SendMessageOptions,
+        runtime: SendMessageRuntime,
+        producerStream: SharedAiResponseStream,
+        execContext: MessageExecutionContext,
+        toolRuntimeContext: ToolRuntimeContext,
+        executionGeneration: u64,
+    ) -> Result<(), AiServiceError> {
+        let baseConfiguration = runtime.chatConfiguration.clone();
+        let (targets, retries) = self.fallbackPlan(&runtime);
+        let attempts = crate::system_settings::fallback_attempt_targets(&targets, retries);
+        let totalAttempts = attempts.len();
+        let mut primaryRuntime = Some(runtime);
+        let mut primaryContext = Some(execContext);
+        let mut primaryToolContext = Some(toolRuntimeContext);
+
+        for (index, target) in attempts.into_iter().enumerate() {
+            let isLastAttempt = index + 1 == totalAttempts;
+            let prepared = if index == 0 {
+                Ok((
+                    options.clone(),
+                    primaryRuntime.take().expect("primary runtime present"),
+                    primaryContext.take().expect("primary context present"),
+                    primaryToolContext.take().expect("primary tool context present"),
+                ))
+            } else {
+                self.prepareFallbackAttempt(
+                    &options,
+                    &baseConfiguration,
+                    target.as_ref(),
+                    executionGeneration,
+                )
+                .await
+            };
+            let (attemptOptions, attemptRuntime, attemptContext, attemptToolContext) =
+                match prepared {
+                    Ok(prepared) => prepared,
+                    Err(error) => {
+                        if isLastAttempt
+                            || matches!(error, AiServiceError::RequestCancelled)
+                            || !producerStream.current_render_content().is_empty()
+                        {
+                            return Err(error);
+                        }
+                        AppLogger::w(
+                            TAG,
+                            &format!(
+                                "fallback attempt {} could not start, trying next target: {error}",
+                                index + 1
+                            ),
+                        );
+                        continue;
+                    }
+                };
+            let cancellationToken = attemptContext.cancellationToken.clone();
+            let cancelled = attemptContext.cancelled();
+            let executionId = attemptContext.executionId;
+            let result = tokio::select! {
+                biased;
+                _ = cancelled => Err(AiServiceError::RequestCancelled),
+                result = ToolExecutionManager::scopeToolRuntimeContext(
+                    attemptToolContext,
+                    self.executeSendMessageWithRuntime(
+                        attemptOptions,
+                        attemptRuntime,
+                        producerStream.clone(),
+                        attemptContext,
+                    ),
+                ) => result,
+            };
+            self.shared_state()
+                .active_execution_contexts
+                .remove(&executionId);
+            match result {
+                Ok(()) => return Ok(()),
+                Err(error) => {
+                    let wasCancelled = matches!(error, AiServiceError::RequestCancelled)
+                        || cancellationToken
+                            .as_ref()
+                            .is_some_and(MessageCancellationToken::isCancelled)
+                        || self.shared_state().execution_generation != executionGeneration;
+                    if wasCancelled
+                        || isLastAttempt
+                        || !producerStream.current_render_content().is_empty()
+                    {
+                        return Err(error);
+                    }
+                    AppLogger::w(
+                        TAG,
+                        &format!(
+                            "provider attempt {} of {} failed before output, trying next fallback target: {error}",
+                            index + 1,
+                            totalAttempts
+                        ),
+                    );
+                }
+            }
+        }
+        Err(AiServiceError::RequestFailed(
+            "fallback attempts exhausted".to_string(),
+        ))
+    }
+
+    /// Builds the runtime, execution context and tool context for a retry
+    /// or fallback attempt. A fallback target swaps only the model binding
+    /// of the executing profile and its matching participant entry, so the
+    /// participant identity, prompt profile, tool access and execution
+    /// data stay exactly as resolved. The provider and model overrides on
+    /// the options move with it, so later model refreshes in the tool loop
+    /// resolve the fallback model instead of switching back.
+    async fn prepareFallbackAttempt(
+        &mut self,
+        options: &SendMessageOptions,
+        baseConfiguration: &ChatConfigurationResult,
+        target: Option<&crate::system_settings::FallbackTarget>,
+        executionGeneration: u64,
+    ) -> Result<
+        (
+            SendMessageOptions,
+            SendMessageRuntime,
+            MessageExecutionContext,
+            ToolRuntimeContext,
+        ),
+        AiServiceError,
+    > {
+        let mut attemptOptions = options.clone();
+        let mut configuration = baseConfiguration.clone();
+        if let Some(target) = target {
+            let binding = ProviderFunctionModelBinding {
+                providerId: target.provider_id.clone(),
+                modelId: target.model_id.clone(),
+            };
+            configuration.profile.modelBinding = binding.clone();
+            for participant in &mut configuration.participants {
+                if participant.id == configuration.profile.id {
+                    participant.modelBinding = binding.clone();
+                }
+            }
+            attemptOptions.chatProviderIdOverride = Some(target.provider_id.clone());
+            attemptOptions.chatModelIdOverride = Some(target.model_id.clone());
+        }
+        attemptOptions.chatConfiguration = Some(configuration.clone());
+        let runtime = self.createSendMessageRuntime(&attemptOptions, configuration)?;
+        let context = {
+            let mut shared = self.shared_state();
+            shared.createExecutionContext(executionGeneration, &attemptOptions)?
+        };
+        let providerModel = runtime.aiService.lock().await.provider_model();
+        self.shared_state()
+            .setRequestModel(&runtime.modelConfig, providerModel);
+        let toolContext = toolRuntimeContextForConfiguration(
+            &runtime.chatConfiguration,
+            attemptOptions.chatId.clone(),
+            attemptOptions.workspacePath.clone(),
+            attemptOptions.workspaceFolders.clone(),
+        )?;
+        Ok((attemptOptions, runtime, context, toolContext))
     }
 
     pub async fn sendMessageWithRuntime(
@@ -1873,22 +2135,16 @@ impl EnhancedAIService {
                             operit_util::AppLogger::VERBOSE_LEVEL_5,
                         );
                         let cancellationToken = execContext.cancellationToken.clone();
-                        let cancelled = execContext.cancelled();
-                        let executionId = execContext.executionId;
-                        let result = tokio::select! {
-                            biased;
-                            _ = cancelled => Err(AiServiceError::RequestCancelled),
-                            result = ToolExecutionManager::scopeToolRuntimeContext(
+                        let result = service
+                            .executeSendWithFallback(
+                                options,
+                                runtime,
+                                producerStream.clone(),
+                                execContext,
                                 toolRuntimeContext,
-                                service.executeSendMessageWithRuntime(
-                                    options,
-                                    runtime,
-                                    producerStream.clone(),
-                                    execContext,
-                                ),
-                            ) => result,
-                        };
-                        service.shared_state().active_execution_contexts.remove(&executionId);
+                                executionGeneration,
+                            )
+                            .await;
                         if let Err(error) = result {
                             let cancelled = matches!(error, AiServiceError::RequestCancelled)
                                 || cancellationToken
@@ -2239,11 +2495,7 @@ impl EnhancedAIService {
                 .send_message(SendMessageRequest {
                     chat_history: requestHistory.clone(),
                     model_parameters: modelParameters.clone(),
-                    thinking: RequestThinking::for_model(
-                        &runtime.modelConfig.thinking,
-                        runtime.modelConfig.thinkingLevel,
-                        enableThinking,
-                    ),
+                    thinking: self.requestThinking(&runtime, enableThinking),
                     stream,
                     available_tools: availableTools.clone(),
                     preserve_think_in_history: false,
@@ -2796,11 +3048,7 @@ impl EnhancedAIService {
                 .send_message(SendMessageRequest {
                     chat_history: currentChatHistory,
                     model_parameters: modelParameters,
-                    thinking: RequestThinking::for_model(
-                        &runtime.modelConfig.thinking,
-                        runtime.modelConfig.thinkingLevel,
-                        enableThinking,
-                    ),
+                    thinking: self.requestThinking(&runtime, enableThinking),
                     stream,
                     available_tools: availableTools.clone(),
                     preserve_think_in_history: false,
@@ -5147,5 +5395,43 @@ mod context_window_breakdown_tests {
         assert_eq!(text_only.fileTokens, 0);
         assert_eq!(text_only.toolResultTokens, 0);
         assert_eq!(text_only.conversationTokens, 50);
+    }
+}
+
+#[cfg(test)]
+mod fallback_attempt_tests {
+    use super::*;
+    use crate::system_settings::FallbackTarget;
+
+    fn target(provider: &str, model: &str) -> FallbackTarget {
+        FallbackTarget {
+            provider_id: provider.to_string(),
+            model_id: model.to_string(),
+        }
+    }
+
+    #[test]
+    fn attempts_run_primary_then_each_target_with_retries_grouped() {
+        let targets = vec![target("b", "m2"), target("c", "m3")];
+        assert_eq!(
+            crate::system_settings::fallback_attempt_targets(&targets, 0),
+            vec![None, Some(target("b", "m2")), Some(target("c", "m3"))]
+        );
+        assert_eq!(
+            crate::system_settings::fallback_attempt_targets(&targets, 2),
+            vec![
+                None,
+                None,
+                None,
+                Some(target("b", "m2")),
+                Some(target("b", "m2")),
+                Some(target("b", "m2")),
+                Some(target("c", "m3")),
+                Some(target("c", "m3")),
+                Some(target("c", "m3")),
+            ]
+        );
+        assert_eq!(crate::system_settings::fallback_attempt_targets(&[], 0), vec![None]);
+        assert_eq!(crate::system_settings::fallback_attempt_targets(&[], 1), vec![None, None]);
     }
 }

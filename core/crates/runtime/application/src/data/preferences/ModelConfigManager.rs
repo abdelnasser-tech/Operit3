@@ -682,6 +682,48 @@ impl ModelConfigManager {
         Ok(modelId)
     }
 
+    /// Applies the per-provider network settings to a discovery copy of a
+    /// provider profile: structured headers merge over the legacy
+    /// customHeaders JSON and the resolved proxy URL comes back for the
+    /// request. The stored profile is never mutated, so secrets from the
+    /// encrypted provider network file do not land in the model config
+    /// store. A read failure or invalid proxy or header is an error, never
+    /// a silent direct connection.
+    fn providerNetworkDiscovery(
+        &self,
+        provider: &ProviderProfile,
+    ) -> Result<(ProviderProfile, Option<String>), ModelConfigError> {
+        let preferences =
+            crate::data::preferences::PreferenceStorageManager::PreferenceStorageManager::withStorage(
+                self.storage.clone(),
+            );
+        let system_settings = preferences
+            .getPreference("extra_settings.preferences.json", "system_settings_v1")
+            .map_err(|error| ModelConfigError::ModelListFetch(error.to_string()))?;
+        let provider_network = preferences
+            .getPreference("provider_network.preferences.json", "provider_network_v1")
+            .map_err(|error| ModelConfigError::ModelListFetch(error.to_string()))?;
+        let settings = operit_providers::system_settings::ProviderSystemSettings::from_stored(
+            system_settings.as_ref(),
+            provider_network.as_ref(),
+        );
+        let network = settings.provider_network;
+        let headers = network
+            .headers_for(&provider.id)
+            .map_err(ModelConfigError::ModelListFetch)?;
+        let mut discovery = provider.clone();
+        discovery.customHeaders =
+            operit_providers::system_settings::merge_custom_headers(
+                &discovery.customHeaders,
+                &headers,
+            )
+            .map_err(ModelConfigError::ModelListFetch)?;
+        let proxy_url = network
+            .proxy_url_for(&provider.id)
+            .map_err(ModelConfigError::ModelListFetch)?;
+        Ok((discovery, proxy_url))
+    }
+
     /// Lists the provider's live models first, then the other models the catalog lists for it.
     ///
     /// Each model is described using the active catalog without waiting for a models.dev
@@ -794,12 +836,12 @@ impl ModelConfigManager {
                     Arc::new(move |key, started, outcome| reportManager.reportProviderApiKey(&reportId, key, started, outcome).map_err(|error| error.to_string())),
                 )
             };
-            let mut discoveryProvider = provider.clone();
+            let (mut discoveryProvider, proxyUrl) = self.providerNetworkDiscovery(&provider)?;
             if provider.providerType == ApiProviderType::LOCAL_GATEWAY {
                 discoveryProvider.providerType = operit_providers::chat::llmprovider::LocalGatewayTransport::protocol(&provider.endpoint)
                     .map_err(ModelConfigError::ModelListFetch)?;
             }
-            let remoteModels = ModelListFetcher::fetch(&discoveryProvider, &providerCatalog, getter)
+            let remoteModels = ModelListFetcher::fetch(&discoveryProvider, &providerCatalog, getter, proxyUrl)
                 .await
                 .map_err(ModelConfigError::ModelListFetch)?;
             for remoteModel in remoteModels {
@@ -912,7 +954,8 @@ impl ModelConfigManager {
                     .map_err(|error| error.to_string())
             }),
         );
-        let remoteModels = ModelListFetcher::fetch(provider, &providerCatalog, getter)
+        let (discoveryProvider, proxyUrl) = self.providerNetworkDiscovery(provider)?;
+        let remoteModels = ModelListFetcher::fetch(&discoveryProvider, &providerCatalog, getter, proxyUrl)
             .await
             .map_err(ModelConfigError::ModelListFetch)?;
         let mut seenModelIds = HashSet::new();

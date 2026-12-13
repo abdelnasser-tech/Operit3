@@ -28,6 +28,7 @@ pub struct CodexSessionStatus {
 /// Owns ChatGPT Codex login, refresh, and credential lookup.
 pub struct CodexOAuthService {
     dataStore: operit_store::PreferencesDataStore::CoreNodeSecretStore,
+    storageHost: std::sync::Arc<dyn operit_host_api::RuntimeStorageHost>,
 }
 
 impl CodexOAuthService {
@@ -48,8 +49,28 @@ impl CodexOAuthService {
         storageHost: std::sync::Arc<dyn operit_host_api::RuntimeStorageHost>,
     ) -> Self {
         Self {
-            dataStore: CodexAuthPreferences::store(storageHost),
+            dataStore: CodexAuthPreferences::store(storageHost.clone()),
+            storageHost,
         }
+    }
+
+    /// The global proxy URL from provider network settings. Codex login
+    /// is account level, before any provider profile exists, so the
+    /// global proxy is the one that applies. A read failure or invalid
+    /// proxy is an error, never a silent direct connection.
+    fn globalProxyUrl(&self) -> Result<Option<String>, String> {
+        let preferences =
+            crate::data::preferences::PreferenceStorageManager::PreferenceStorageManager::withStorage(
+                self.storageHost.clone(),
+            );
+        let provider_network = preferences
+            .getPreference("provider_network.preferences.json", "provider_network_v1")
+            .map_err(|error| error.to_string())?;
+        let settings = operit_providers::system_settings::ProviderSystemSettings::from_stored(
+            None,
+            provider_network.as_ref(),
+        );
+        settings.provider_network.global_proxy.proxy_url()
     }
 
     /// Opens the Codex credential store bound to this service.
@@ -73,7 +94,7 @@ impl CodexOAuthService {
         if state != expectedState {
             return Err("Codex authorization state does not match".to_string());
         }
-        let tokens = exchange_browser_code(&code, &codeVerifier)
+        let tokens = exchange_browser_code(&code, &codeVerifier, self.globalProxyUrl()?)
             .await
             .map_err(|error| error.to_string())?;
         self.store(tokens).await
@@ -81,7 +102,7 @@ impl CodexOAuthService {
 
     /// Requests a device code for a headless Codex login.
     pub async fn startDeviceLogin(&self) -> Result<CodexDeviceAuthorization, String> {
-        start_device_authorization()
+        start_device_authorization(self.globalProxyUrl()?)
             .await
             .map_err(|error| error.to_string())
     }
@@ -91,7 +112,7 @@ impl CodexOAuthService {
         &self,
         authorization: CodexDeviceAuthorization,
     ) -> Result<CodexLoginResult, String> {
-        let tokens = poll_codex_device(&authorization).await?;
+        let tokens = poll_codex_device(&authorization, self.globalProxyUrl()?).await?;
         self.store(tokens).await
     }
 
@@ -118,7 +139,7 @@ impl CodexOAuthService {
             .load()?
             .ok_or_else(|| "Codex authorization is required".to_string())?;
         let previousExpiry = stored.expiresAtMillis;
-        let tokens = ensure_fresh_tokens(stored)
+        let tokens = ensure_fresh_tokens(stored, self.globalProxyUrl()?)
             .await
             .map_err(|error| error.to_string())?;
         if tokens.expiresAtMillis != previousExpiry {
@@ -146,6 +167,7 @@ impl CodexOAuthService {
 /// Polls until the device login is approved or the Codex device timeout elapses.
 async fn poll_codex_device(
     authorization: &CodexDeviceAuthorization,
+proxyUrl: Option<String>,
 ) -> Result<CodexOAuthTokens, String> {
     let startedAtMillis = operit_host_api::TimeUtils::currentTimeMillisU128();
     let timeoutMillis = 15 * 60 * 1000;
@@ -155,7 +177,7 @@ async fn poll_codex_device(
         {
             return Err("Codex device authorization timed out".to_string());
         }
-        match poll_device_authorization_once(&authorization.deviceAuthId, &authorization.userCode)
+        match poll_device_authorization_once(&authorization.deviceAuthId, &authorization.userCode, proxyUrl.clone())
             .await
             .map_err(|error| error.to_string())?
         {

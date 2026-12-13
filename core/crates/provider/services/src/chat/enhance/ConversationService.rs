@@ -46,18 +46,29 @@ pub struct SummaryTriggerContext {
     pub max_tokens: i32,
     pub token_usage_threshold: f64,
     pub trigger_point: SummaryTriggerPoint,
+    /// User and AI messages since the last summary, when the message
+    /// count rule was part of the decision.
+    pub message_count: Option<usize>,
+    pub message_count_threshold: Option<usize>,
 }
 
 impl SummaryTriggerContext {
     /// Projects the captured decision into the existing summary hook contract.
     fn metadata(self) -> Value {
-        json!({
+        let mut metadata = json!({
             "currentTokens": self.current_tokens,
             "maxTokens": self.max_tokens,
             "tokenUsageThreshold": self.token_usage_threshold,
             "usageRatio": self.current_tokens as f64 / f64::from(self.max_tokens),
             "triggerPoint": self.trigger_point,
-        })
+        });
+        if let Some(message_count) = self.message_count {
+            metadata["messageCount"] = json!(message_count);
+        }
+        if let Some(threshold) = self.message_count_threshold {
+            metadata["messageCountThreshold"] = json!(threshold);
+        }
+        metadata
     }
 }
 
@@ -192,6 +203,19 @@ impl ConversationService {
                 _ => prepared_history.push(turn.clone()),
             }
         }
+        // Image and media history limits from system settings. The
+        // after-prepare hooks still see the exact history sent.
+        let prompt_settings = self
+            .runtime_context
+            .support()
+            .systemSettings()
+            .unwrap_or_default()
+            .prompt;
+        trim_media_history(
+            &mut prepared_history,
+            prompt_settings.max_image_history_user_turns,
+            prompt_settings.max_media_history_user_turns,
+        );
         let after_context = history_hooks
             .dispatch_prompt_history_hooks(HistoryHookContext {
                 stage: "after_prepare_history".to_string(),
@@ -449,8 +473,30 @@ impl ConversationService {
         let summaryConfig = multiServiceManager.getModelConfigForFunction(FunctionType::SUMMARY)?;
         let sameModel = summaryConfig.providerId == context.model_binding.providerId
             && summaryConfig.modelId == context.model_binding.modelId;
-        let modelParameters = if sameModel { context.model_parameters } else { summaryConfig.parameters };
-        let thinking = if sameModel { context.thinking } else { RequestThinking::default() };
+        let system_settings = self
+            .runtime_context
+            .support()
+            .systemSettings()
+            .unwrap_or_default();
+        let modelParameters = if sameModel {
+            context.model_parameters
+        } else {
+            summaryConfig.parameters.clone()
+        };
+        let thinking = if sameModel {
+            context.thinking
+        } else {
+            RequestThinking::for_model(
+                &summaryConfig.thinking,
+                summaryConfig.thinkingLevel,
+                true,
+            )
+            .apply_system_settings(
+                &system_settings.thinking,
+                &summaryConfig.providerId,
+                &summaryConfig.modelId,
+            )
+        };
         let availableTools = context.available_tools;
         let mut summaryHistory = context.history;
         let mut systemPrompt = summaryHistory.iter().find(|turn| turn.kind == PromptTurnKind::SYSTEM)
@@ -462,6 +508,11 @@ impl ConversationService {
             service.provider_model()
         };
         let mut summaryPrompt = FunctionalPrompts::summaryContinuationInstruction(useEnglish);
+        // Custom summary rules and the dialogue review section from system
+        // settings ride on the summary prompt itself, so summary hooks see
+        // and can still rewrite the exact text sent to the model.
+        let prompt_settings = system_settings.prompt.clone();
+        summaryPrompt = append_summary_settings(&summaryPrompt, &prompt_settings);
         let executionContext = ToolExecutionManager::currentToolRuntimeContext();
         let summaryChatId = executionContext.as_ref().and_then(|context| context.callerChatId.clone());
         let mut baseSummaryMetadata = std::collections::HashMap::from([
@@ -548,36 +599,163 @@ impl ConversationService {
         if let Some(callback) = &progress { callback("summary_preparing"); }
         let startedAtMs = currentTimeMillis();
         let mut firstOutputAtMs = None::<i64>;
-        let mut summaryStream = {
-            let mut service = summaryService.lock().await;
-            service.reset_token_counts();
-            service
-                .send_message(SendMessageRequest {
-                    chat_history: preparedHistory.clone(),
-                    model_parameters: modelParameters,
-                    thinking,
-                    stream: true,
-                    available_tools: availableTools,
-                    preserve_think_in_history: false,
-                    enable_retry: true,
-                    on_non_fatal_error: Some(onNonFatalError),
-                    on_tool_invocation: None,
-                })
-                .await?
-        };
-        let content = collect_response_text_observed(summaryStream, || {
-            if firstOutputAtMs.is_none() {
-                firstOutputAtMs = Some(currentTimeMillis());
+        // Summary generation follows the same fallback plan as chat
+        // sends: retries on the same target, then each fallback target,
+        // only while no summary output has arrived and not cancelled.
+        let fallback_settings = &system_settings.fallback;
+        let (fallback_targets, fallback_retries) = match fallback_settings.mode {
+            crate::system_settings::FallbackMode::Off => (Vec::new(), 0),
+            crate::system_settings::FallbackMode::Custom => (
+                fallback_settings
+                    .custom_chain_for(&summaryConfig.providerId, &summaryConfig.modelId),
+                fallback_settings.retries.min(5),
+            ),
+            crate::system_settings::FallbackMode::Default => {
+                let candidates = self
+                    .runtime_context
+                    .support()
+                    .defaultFallbackChain(
+                        &summaryConfig.providerId,
+                        &summaryConfig.modelId,
+                        fallback_settings.same_provider_only,
+                    )
+                    .unwrap_or_default();
+                (
+                    crate::system_settings::clean_chain(
+                        candidates,
+                        &summaryConfig.providerId,
+                        &summaryConfig.modelId,
+                        fallback_settings.same_provider_only,
+                    ),
+                    fallback_settings.retries.min(5),
+                )
             }
-        })
-        .await?;
+        };
+        let attempts =
+            crate::system_settings::fallback_attempt_targets(&fallback_targets, fallback_retries);
+        let total_attempts = attempts.len();
+        let mut content = None::<String>;
+        let mut final_service = summaryService.clone();
+        let mut last_error = None::<AiServiceError>;
+        for (index, target) in attempts.into_iter().enumerate() {
+            let is_last = index + 1 == total_attempts;
+            let (attempt_service, attempt_parameters, attempt_thinking) = match &target {
+                None => (
+                    summaryService.clone(),
+                    modelParameters.clone(),
+                    thinking.clone(),
+                ),
+                Some(target) => {
+                    let config = match multiServiceManager.getModelConfigForModel(
+                        target.provider_id.clone(),
+                        target.model_id.clone(),
+                    ) {
+                        Ok(config) => config,
+                        Err(error) => {
+                            if is_last {
+                                return Err(error);
+                            }
+                            last_error = Some(error);
+                            continue;
+                        }
+                    };
+                    let service = match multiServiceManager.getServiceForModel(
+                        target.provider_id.clone(),
+                        target.model_id.clone(),
+                    ) {
+                        Ok(service) => service,
+                        Err(error) => {
+                            if is_last {
+                                return Err(error);
+                            }
+                            last_error = Some(error);
+                            continue;
+                        }
+                    };
+                    let attempt_thinking = RequestThinking::for_model(
+                        &config.thinking,
+                        config.thinkingLevel,
+                        true,
+                    )
+                    .apply_system_settings(
+                        &system_settings.thinking,
+                        &config.providerId,
+                        &config.modelId,
+                    );
+                    (service, config.parameters.clone(), attempt_thinking)
+                }
+            };
+            let emitted = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let emitted_flag = emitted.clone();
+            let attempt_result = async {
+                let mut summary_stream = {
+                    let mut service = attempt_service.lock().await;
+                    service.reset_token_counts();
+                    service
+                        .send_message(SendMessageRequest {
+                            chat_history: preparedHistory.clone(),
+                            model_parameters: attempt_parameters,
+                            thinking: attempt_thinking,
+                            stream: true,
+                            available_tools: availableTools.clone(),
+                            preserve_think_in_history: false,
+                            enable_retry: true,
+                            on_non_fatal_error: Some(onNonFatalError.clone()),
+                            on_tool_invocation: None,
+                        })
+                        .await?
+                };
+                collect_response_text_observed(summary_stream, || {
+                    emitted_flag.store(true, std::sync::atomic::Ordering::SeqCst);
+                })
+                .await
+            }
+            .await;
+            match attempt_result {
+                Ok(text) => {
+                    if firstOutputAtMs.is_none() && emitted.load(std::sync::atomic::Ordering::SeqCst) {
+                        firstOutputAtMs = Some(currentTimeMillis());
+                    }
+                    final_service = attempt_service;
+                    content = Some(text);
+                    break;
+                }
+                Err(error) => {
+                    let cancelled =
+                        matches!(error, AiServiceError::RequestCancelled);
+                    if cancelled
+                        || is_last
+                        || emitted.load(std::sync::atomic::Ordering::SeqCst)
+                    {
+                        return Err(error);
+                    }
+                    operit_util::AppLogger::AppLogger::w(
+                        "ConversationService",
+                        &format!(
+                            "summary attempt {} of {} failed before output, trying next fallback target: {error}",
+                            index + 1,
+                            total_attempts
+                        ),
+                    );
+                    last_error = Some(error);
+                }
+            }
+        }
+        let content = match content {
+            Some(content) => content,
+            None => {
+                return Err(last_error.unwrap_or_else(|| {
+                    AiServiceError::RequestFailed("summary fallback attempts exhausted".into())
+                }))
+            }
+        };
         let completedAtMs = currentTimeMillis();
         if !ToolExecutionManager::extractToolInvocations(&content).is_empty() {
             return Err(AiServiceError::RequestFailed("Conversation summary attempted to call a tool".into()));
         }
         let mut summaryContent = ChatMarkupRegex::remove_meta_tags(&removeThinkingContent(content.trim()));
         let (usage, cacheWriteTokens, reasoningTokens, reportedUsage) = {
-            let service = summaryService.lock().await;
+            let service = final_service.lock().await;
             (
                 TokenCounts {
                     input: service.input_token_count(),
@@ -1221,6 +1399,61 @@ fn sanitizeConversationTitle(raw_title: &str) -> String {
 }
 
 /// Combines the generic system prompt with the explicitly supplied user profile.
+/// Appends the user's custom summary rules and dialogue review section to
+/// the built-in summary instruction. Blank rules and a disabled review
+/// leave the prompt byte-identical to the built-in one.
+fn append_summary_settings(
+    summary_prompt: &str,
+    prompt: &crate::system_settings::PromptSystemSettings,
+) -> String {
+    let mut result = summary_prompt.to_string();
+    if !prompt.custom_summary_rules.trim().is_empty() {
+        result.push_str("\n\nCUSTOM SUMMARY RULES:\n");
+        result.push_str(prompt.custom_summary_rules.trim());
+    }
+    if prompt.dialogue_review_enabled {
+        let title = if prompt.dialogue_review_title.trim().is_empty() {
+            "Dialogue review"
+        } else {
+            prompt.dialogue_review_title.trim()
+        };
+        result.push_str(&format!(
+            "\n\nDIALOGUE REVIEW:\nAfter the summary, add a section titled \"{title}\" that reviews the dialogue itself: what the user asked for, what was decided, what is still open, and any correction the user made to earlier statements. Keep it factual and do not invent dialogue that did not happen."
+        ));
+    }
+    result
+}
+
+/// Keeps image and media links only in the newest user turns the settings
+/// allow. Older links are removed from the provider-facing copy so a long
+/// chat does not resend every image it ever contained. A limit of 0
+/// removes links from every turn except the current input, which the
+/// caller appends after preparation.
+fn trim_media_history(
+    history: &mut [PromptTurn],
+    max_image_user_turns: usize,
+    max_media_user_turns: usize,
+) {
+    use crate::chat::llmprovider::MediaLinkParser::MediaLinkParser;
+    let user_turns: Vec<usize> = history
+        .iter()
+        .enumerate()
+        .filter(|(_, turn)| turn.kind == PromptTurnKind::USER)
+        .map(|(index, _)| index)
+        .collect();
+    let image_keep_from = user_turns.len().saturating_sub(max_image_user_turns);
+    let media_keep_from = user_turns.len().saturating_sub(max_media_user_turns);
+    for (position, index) in user_turns.into_iter().enumerate() {
+        let turn = &mut history[index];
+        if position < image_keep_from && MediaLinkParser::has_image_links(&turn.content) {
+            turn.content = MediaLinkParser::remove_image_links(&turn.content);
+        }
+        if position < media_keep_from && MediaLinkParser::has_audio_video_links(&turn.content) {
+            turn.content = MediaLinkParser::remove_audio_video_links(&turn.content);
+        }
+    }
+}
+
 fn build_final_system_prompt(
     system_prompt: &str,
     preferences_text: &str,
@@ -1388,6 +1621,7 @@ mod summary_tests {
             let trigger = SummaryTriggerContext {
                 current_tokens: 6094, max_tokens: 2000,
                 token_usage_threshold: 0.25, trigger_point: point,
+                message_count: None, message_count_threshold: None,
             }.metadata();
             assert_eq!(trigger, json!({
                 "currentTokens": 6094, "maxTokens": 2000,
@@ -1641,4 +1875,36 @@ mod relative_attachment_tests {
     }
 
 
+    #[test]
+    fn summary_settings_append_rules_and_dialogue_review() {
+        let prompt = crate::system_settings::PromptSystemSettings {
+            custom_summary_rules: "Keep every date.".into(),
+            dialogue_review_enabled: true,
+            dialogue_review_title: "What we decided".into(),
+            ..crate::system_settings::PromptSystemSettings::default()
+        };
+        let result = append_summary_settings("Summarize.", &prompt);
+        assert!(result.contains("CUSTOM SUMMARY RULES:\nKeep every date."));
+        assert!(result.contains("titled \"What we decided\""));
+        let plain = append_summary_settings(
+            "Summarize.",
+            &crate::system_settings::PromptSystemSettings::default(),
+        );
+        assert_eq!(plain, "Summarize.");
+    }
+
+    #[test]
+    fn media_history_keeps_only_newest_user_turns() {
+        let image = |id: &str| format!("<link type=\"image\" id=\"{id}\"/>");
+        let mut history = vec![
+            PromptTurn::new(PromptTurnKind::USER, format!("old {}", image("a"))),
+            PromptTurn::new(PromptTurnKind::ASSISTANT, "reply".to_string()),
+            PromptTurn::new(PromptTurnKind::USER, format!("mid {}", image("b"))),
+            PromptTurn::new(PromptTurnKind::USER, format!("new {}", image("c"))),
+        ];
+        trim_media_history(&mut history, 2, 1);
+        assert!(!history[0].content.contains("image"));
+        assert!(history[2].content.contains("image"));
+        assert!(history[3].content.contains("image"));
+    }
 }

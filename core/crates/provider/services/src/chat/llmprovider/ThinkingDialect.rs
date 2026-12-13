@@ -21,6 +21,13 @@ pub struct RequestThinking {
     pub spec: ModelThinkingSpec,
     /// The level to ask for; `None` leaves the request as the model's defaults have it.
     pub level: Option<ThinkingLevel>,
+    /// User reasoning-token budget from a thinking rule. Only APIs that
+    /// spell a budget read it, clamped to the model's own budget range.
+    pub budget_override: Option<i64>,
+    /// Whether the caller allows thinking on this request at all. A
+    /// caller that turned thinking off for this send wins over rules:
+    /// a rule sets the level, it does not re-enable a disabled send.
+    pub thinking_allowed: bool,
 }
 
 impl RequestThinking {
@@ -33,7 +40,76 @@ impl RequestThinking {
             } else {
                 Some(ThinkingLevel::Off)
             },
+            budget_override: None,
+            thinking_allowed: enabled,
         }
+    }
+
+    /// Applies the user's thinking settings to one request: the global
+    /// switch, the first matching user rule, then the reasoning mapping.
+    /// A rule level the model does not offer carries over to the nearest
+    /// offered level, the same rule a level picked on another model uses.
+    /// With no rule and no mapping the request is unchanged.
+    pub fn apply_system_settings(
+        mut self,
+        settings: &crate::system_settings::ThinkingSystemSettings,
+        provider_id: &str,
+        model_id: &str,
+    ) -> Self {
+        if !self.thinking_allowed || !settings.global_enabled {
+            self.level = Some(ThinkingLevel::Off);
+            self.budget_override = None;
+            return self;
+        }
+        if let Some(rule) = settings.matching_rule(provider_id, model_id) {
+            let offered = self.offered_levels();
+            self.level = if offered.is_empty() {
+                Some(rule.level)
+            } else {
+                rule.level.nearestIn(&offered)
+            };
+            self.budget_override = (rule.budget_tokens > 0).then_some(rule.budget_tokens);
+        }
+        if let Some(level) = self.level {
+            let mapped = settings.map_level(level);
+            if mapped != level {
+                let offered = self.offered_levels();
+                self.level = if offered.is_empty() {
+                    Some(mapped)
+                } else {
+                    mapped.nearestIn(&offered)
+                };
+            }
+        }
+        self
+    }
+
+    /// Levels this model offers through any control, for nearest-level
+    /// carry-over. Empty when the model takes no thinking control.
+    fn offered_levels(&self) -> Vec<ThinkingLevel> {
+        if !self.spec.supported {
+            return Vec::new();
+        }
+        let mut levels: Vec<ThinkingLevel> = Vec::new();
+        if self.spec.toggle || self.spec.efforts.contains(&ThinkingLevel::Off) {
+            levels.push(ThinkingLevel::Off);
+        }
+        for level in &self.spec.efforts {
+            if level.isOn() && !levels.contains(level) {
+                levels.push(*level);
+            }
+        }
+        if let Some(budget) = self.spec.budget {
+            for option in budget.levels() {
+                if !levels.contains(&option.level) {
+                    levels.push(option.level);
+                }
+            }
+        }
+        if levels.iter().all(|level| !level.isOn()) && self.spec.toggle {
+            levels.push(ThinkingLevel::Enabled);
+        }
+        levels
     }
 
     /// Returns whether the model reasons on this request.
@@ -199,6 +275,12 @@ impl ThinkingDialect {
         if level == ThinkingLevel::Off {
             self.write_off(request, &thinking.spec)
         } else {
+            let mut option = option;
+            if let Some(budget) = thinking.budget_override {
+                if self.spells_budget() {
+                    option.budgetTokens = Some(clamp_budget(budget, &thinking.spec));
+                }
+            }
             self.write_on(request, &thinking.spec, option)
         }
     }
@@ -416,6 +498,21 @@ impl ThinkingDialect {
     }
 }
 
+/// Clamps a user budget override to the model's own budget range when the
+/// catalog gives one, so a rule cannot ask for a budget the API rejects.
+fn clamp_budget(budget: i64, spec: &ModelThinkingSpec) -> i64 {
+    let mut clamped = budget.max(1);
+    if let Some(range) = spec.budget {
+        if let Some(min) = range.min {
+            clamped = clamped.max(min);
+        }
+        if let Some(max) = range.max {
+            clamped = clamped.min(max);
+        }
+    }
+    clamped
+}
+
 /// Writes the thinking a request asks for through an API that may take no thinking control.
 pub fn apply_thinking(
     dialect: Option<ThinkingDialect>,
@@ -482,6 +579,8 @@ mod tests {
                 &RequestThinking {
                     spec: spec.clone(),
                     level: Some(level),
+                    budget_override: None,
+                    thinking_allowed: true,
                 },
             )
             .expect("level applies");
@@ -606,6 +705,8 @@ mod tests {
                 &RequestThinking {
                     spec: pro.clone(),
                     level: Some(Off),
+                    budget_override: None,
+                    thinking_allowed: true,
                 },
             )
             .expect("a model that cannot be switched off is left as built");
@@ -616,6 +717,8 @@ mod tests {
                 &RequestThinking {
                     spec: pro,
                     level: Some(Low),
+                    budget_override: None,
+                    thinking_allowed: true,
                 },
             )
             .is_err());
@@ -641,5 +744,74 @@ mod tests {
             ThinkingDialect::for_provider("ALIYUN", "", "qwen3-max"),
             Some(ThinkingDialect::DashScope)
         );
+    }
+    #[test]
+    fn user_rule_mapping_and_budget_override_apply() {
+        use crate::system_settings::{ThinkingRule, ThinkingSystemSettings};
+        let settings = ThinkingSystemSettings {
+            global_enabled: true,
+            rules: vec![ThinkingRule {
+                id: "r1".into(),
+                name: "Sonnet budget".into(),
+                enabled: true,
+                provider_id: String::new(),
+                model_pattern: "*sonnet*".into(),
+                level: High,
+                budget_tokens: 6000,
+            }],
+            reasoning_mapping: vec![(High, Medium)],
+        };
+        let sonnet = spec(false, &[], Some((Some(1024), Some(32768))));
+        let thinking = RequestThinking::for_model(&sonnet, Some(Low), true)
+            .apply_system_settings(&settings, "anthropic", "claude-sonnet-4");
+        assert_eq!(thinking.level, Some(Medium));
+        assert_eq!(thinking.budget_override, Some(6000));
+        let mut request = json!({});
+        ThinkingDialect::Anthropic.apply(&mut request, &thinking).unwrap();
+        assert_eq!(
+            request,
+            json!({"thinking": {"type": "enabled", "budget_tokens": 6000}})
+        );
+        // A model the rule does not match keeps its own level, still mapped.
+        let other = RequestThinking::for_model(&sonnet, Some(High), true)
+            .apply_system_settings(&settings, "anthropic", "claude-haiku");
+        assert_eq!(other.level, Some(Medium));
+        assert_eq!(other.budget_override, None);
+    }
+
+    #[test]
+    fn global_thinking_switch_forces_off() {
+        use crate::system_settings::ThinkingSystemSettings;
+        let settings = ThinkingSystemSettings {
+            global_enabled: false,
+            ..ThinkingSystemSettings::default()
+        };
+        let deepseek = spec(true, &[Low, High, Max], None);
+        let thinking = RequestThinking::for_model(&deepseek, Some(High), true)
+            .apply_system_settings(&settings, "deepseek", "deepseek-v4");
+        assert_eq!(thinking.level, Some(Off));
+        let mut request = json!({});
+        ThinkingDialect::ChatThinkingType
+            .apply(&mut request, &thinking)
+            .unwrap();
+        assert_eq!(request, json!({"thinking": {"type": "disabled"}}));
+        // A caller that disabled thinking for this send also wins over
+        // rules, even with the global switch on.
+        let ruled = crate::system_settings::ThinkingSystemSettings {
+            global_enabled: true,
+            rules: vec![crate::system_settings::ThinkingRule {
+                id: "r".into(),
+                name: String::new(),
+                enabled: true,
+                provider_id: String::new(),
+                model_pattern: String::new(),
+                level: Max,
+                budget_tokens: 0,
+            }],
+            reasoning_mapping: Vec::new(),
+        };
+        let thinking = RequestThinking::for_model(&deepseek, Some(High), false)
+            .apply_system_settings(&ruled, "deepseek", "deepseek-v4");
+        assert_eq!(thinking.level, Some(Off));
     }
 }

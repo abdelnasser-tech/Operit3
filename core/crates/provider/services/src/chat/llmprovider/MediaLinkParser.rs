@@ -161,6 +161,25 @@ impl MediaLinkParser {
         Self::replace_media_links(message, |_, _| String::new())
     }
 
+    /// Removes audio and video media-link tags, preserving image and file
+    /// tags. File references are not history media the user asked to trim.
+    pub fn remove_audio_video_links(message: &str) -> String {
+        Self::replace_links(message, |tag| {
+            if matches!(tag.link_type.as_str(), "audio" | "video") {
+                String::new()
+            } else {
+                tag.raw.to_string()
+            }
+        })
+    }
+
+    /// Reports whether the message contains audio or video media-link tags.
+    pub fn has_audio_video_links(message: &str) -> bool {
+        parsed_link_tags(message)
+            .iter()
+            .any(|tag| matches!(tag.link_type.as_str(), "audio" | "video"))
+    }
+
     /// Reports whether the message contains audio, video, or file media-link tags.
     pub fn has_media_links(message: &str) -> bool {
         parsed_link_tags(message)

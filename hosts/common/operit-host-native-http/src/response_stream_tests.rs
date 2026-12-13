@@ -26,6 +26,7 @@ fn request(address: std::net::SocketAddr) -> HttpRequestData {
         ignoreSsl: false,
         proxyHost: String::new(),
         proxyPort: 0,
+        proxyUrl: String::new(),
     }
 }
 

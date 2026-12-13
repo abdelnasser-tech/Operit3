@@ -1349,6 +1349,7 @@ fn remoteHttpRequest(
         ignoreSsl: false,
         proxyHost: String::new(),
         proxyPort: 0,
+        proxyUrl: String::new(),
     }
 }
 

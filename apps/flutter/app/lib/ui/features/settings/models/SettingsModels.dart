@@ -6,11 +6,122 @@ import '../../../../l10n/generated/app_localizations.dart';
 
 /// One settings entry that matched a search query, with its section label.
 class SettingsSearchMatch {
-  const SettingsSearchMatch({required this.groupTitle, required this.category});
+  const SettingsSearchMatch({
+    required this.groupTitle,
+    required this.category,
+    this.controlTitle,
+  });
 
   final String groupTitle;
   final SettingsCategory category;
+
+  /// Individual control inside the category that matched, for example
+  /// Ball size inside Floating. Null for a whole-category match.
+  /// Tapping opens the category where that control lives.
+  final String? controlTitle;
 }
+
+/// Individual settings controls, searchable by their own names, mapped
+/// to the category panel that contains them. Titles match the panel
+/// control titles exactly.
+const Map<SettingsCategory, List<String>> settingsControlIndex =
+    <SettingsCategory, List<String>>{
+      SettingsCategory.browser: <String>[
+        'Homepage URL',
+        'New tab URL',
+        'Search engine',
+        'Custom search URL',
+        'JavaScript',
+        'Cookies',
+        'User agent',
+        'Custom user agent',
+        'Desktop mode for new tabs',
+        'Pinch zoom',
+        'Ask where to save downloads',
+        'Download directory',
+        'Clear cookies when a tab closes',
+        'Clear cache when a tab closes',
+        'Visit web wait',
+      ],
+      SettingsCategory.notifications: <String>[
+        'Reply notification',
+        'Notification sound',
+        'Notification vibration',
+        'Only when the app is in the background',
+        'Run error notifications',
+        'Run result notifications',
+        'FPS counter',
+        'Navigation animation',
+        'Start with a new chat',
+        'Keep screen on while outputting',
+        'Background keep-alive',
+        'Experimental virtual display',
+        'Hide runtime task view',
+        'Tool collapse mode',
+        'Automation status indicator',
+        'Screenshot format',
+        'Screenshot quality',
+        'Screenshot scale',
+        'Virtual display bitrate',
+      ],
+      SettingsCategory.accessibility: <String>[
+        'UI accessibility mode',
+        'Readable operation steps first',
+        'Cautious auto-click',
+        'Large touch targets',
+        'Accessibility service setup',
+      ],
+      SettingsCategory.floating: <String>[
+        'Start floating',
+        'Stop floating',
+        'Default mode',
+        'Ball size',
+        'Snap ball to edge',
+        'Save window state',
+        'Startup timeout',
+        'Keep existing floating service',
+        'Widget title',
+        'Widget subtitle',
+        'Widget button mode',
+      ],
+      SettingsCategory.scheduler: <String>[
+        'Scheduled automations',
+        'Add schedule',
+        'Run now',
+        'Snooze 10 minutes',
+        'Mark done',
+        'Execute in chat',
+        'Reminder',
+      ],
+      SettingsCategory.device: <String>[
+        'Access mode',
+        'Automatic fallback',
+        'Shizuku setup',
+        'Accessibility setup',
+        'Root execution mode',
+        'Custom su command',
+        'Root scope limit',
+      ],
+      SettingsCategory.prompt: <String>[
+        'Custom system prompt template',
+        'Chat instructions',
+        'Personalization',
+        'Active prompt name',
+        'Summary by message count',
+        'Message count threshold',
+        'Custom summary rules',
+        'Dialogue review',
+        'Image history turns kept',
+        'Media history turns kept',
+      ],
+      SettingsCategory.chatHistory: <String>[
+        'Search chats',
+        'Delete selected',
+        'Move selected to group',
+        'Select all unlocked',
+        'Clean up empty chats',
+      ],
+    };
 
 /// The settings entries shown in the Settings list, in display order, grouped
 /// by section. Profile and Speech are not top-level list entries, so they are
@@ -19,10 +130,7 @@ List<(String, List<SettingsCategory>)> settingsListGroups(
   AppLocalizations l10n,
 ) {
   return <(String, List<SettingsCategory>)>[
-    (
-      '',
-      const <SettingsCategory>[SettingsCategory.accessLinks],
-    ),
+    ('', const <SettingsCategory>[SettingsCategory.accessLinks]),
     (
       l10n.settingsCategoryGroupAssistant,
       const <SettingsCategory>[
@@ -79,12 +187,26 @@ List<SettingsSearchMatch> searchSettingsCategories(
   for (final (groupTitle, categories) in settingsListGroups(l10n)) {
     for (final category in categories) {
       final spec = SettingsCategorySpec.of(category, l10n);
-      final haystack =
-          '${spec.title} ${spec.subtitle} ${spec.description}'.toLowerCase();
+      final haystack = '${spec.title} ${spec.subtitle} ${spec.description}'
+          .toLowerCase();
       if (needle.isEmpty || haystack.contains(needle)) {
         matches.add(
           SettingsSearchMatch(groupTitle: groupTitle, category: category),
         );
+      }
+      if (needle.isNotEmpty) {
+        for (final control
+            in settingsControlIndex[category] ?? const <String>[]) {
+          if (control.toLowerCase().contains(needle)) {
+            matches.add(
+              SettingsSearchMatch(
+                groupTitle: groupTitle,
+                category: category,
+                controlTitle: control,
+              ),
+            );
+          }
+        }
       }
     }
   }
@@ -230,7 +352,8 @@ class SettingsCategorySpec {
       ),
       SettingsCategory.browser => const SettingsCategorySpec(
         title: 'Browser',
-        subtitle: 'Homepage, search engine, JavaScript, cookies, user agent, downloads',
+        subtitle:
+            'Homepage, search engine, JavaScript, cookies, user agent, downloads',
         description:
             'Browser preferences: homepage and new tab URL, address bar search engine, JavaScript, cookie policy, user agent, desktop mode, pinch zoom, download location, clear on tab close, and visit-web wait time.',
         icon: Icons.public_outlined,
@@ -244,21 +367,24 @@ class SettingsCategorySpec {
       ),
       SettingsCategory.accessibility => const SettingsCategorySpec(
         title: 'Accessibility',
-        subtitle: 'UI accessibility mode, TalkBack automation, cautious auto-click',
+        subtitle:
+            'UI accessibility mode, TalkBack automation, cautious auto-click',
         description:
             'UI accessibility mode for TalkBack users, readable operation steps, cautious auto-click, large touch targets, and accessibility service setup.',
         icon: Icons.accessibility_new_outlined,
       ),
       SettingsCategory.floating => const SettingsCategorySpec(
         title: 'Floating',
-        subtitle: 'Floating ball, voice ball, window, fullscreen, screen OCR, widget',
+        subtitle:
+            'Floating ball, voice ball, window, fullscreen, screen OCR, widget',
         description:
             'Floating modes: default mode, ball size, snap to edge, save window state, startup timeout, keep existing service, and home screen widget title, subtitle, and mode.',
         icon: Icons.picture_in_picture_alt_outlined,
       ),
       SettingsCategory.scheduler => const SettingsCategorySpec(
         title: 'Scheduler',
-        subtitle: 'Scheduled automations, once, daily, hourly, manual, reminders',
+        subtitle:
+            'Scheduled automations, once, daily, hourly, manual, reminders',
         description:
             'Scheduled automations and reminders: once, daily, hourly, and manual schedules with pause, resume, and cancel, and no double-send for a slot.',
         icon: Icons.schedule_outlined,
@@ -272,7 +398,8 @@ class SettingsCategorySpec {
       ),
       SettingsCategory.prompt => const SettingsCategorySpec(
         title: 'Prompt and summary',
-        subtitle: 'Custom system prompt, chat instructions, context summary rules',
+        subtitle:
+            'Custom system prompt, chat instructions, context summary rules',
         description:
             'Custom system prompt template, active prompt, personalization, chat instructions, summary by message count and threshold, custom summary rules, dialogue review, and image and media history retention.',
         icon: Icons.psychology_outlined,

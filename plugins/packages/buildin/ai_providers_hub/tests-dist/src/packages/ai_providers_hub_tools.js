@@ -5,7 +5,7 @@
     "name": "ai_providers_hub_tools",
     "display_name": { "en": "AI Providers Hub Tools" },
     "description": {
-        "en": "Poolside coding models (OpenAI-compatible, hosted, self-managed, or OpenRouter), Querit AI web search, Hugging Face Hub model/dataset/space search, and an A2A agent client (discover agent cards, send message/send, poll tasks/get) plus an agent card builder and validator. API keys are allowed and live only in this package settings; no tool ever returns a key. A ToolPkg cannot listen on HTTP, so build_agent_card produces the card JSON for a host or proxy to serve, it does not by itself serve Operit as an A2A agent."
+        "en": "Poolside coding models (OpenAI-compatible, hosted, self-managed, or OpenRouter), Querit AI web search, Hugging Face Hub model/dataset/space search, and an A2A agent client (discover agent cards, send message/send, poll tasks/get) plus an agent card builder and validator. API keys are allowed and live only in this package settings; no tool ever returns a key. Operit now serves itself as an A2A agent natively: enable it in External HTTP Chat settings, and the host serves /.well-known/agent-card.json plus JSON-RPC message/send and tasks/get at /a2a. build_agent_card remains for building or validating a card for another agent or a proxy; it does not start or configure the native server."
     },
     "category": "AI",
     "tools": [
@@ -52,7 +52,7 @@
             { "name": "bearer_token", "description": { "en": "Bearer token for this call. Default is the configured A2A token." }, "type": "string", "required": false },
             { "name": "history_length", "description": { "en": "History messages to include." }, "type": "number", "required": false }
         ] },
-        { "name": "build_agent_card", "description": { "en": "Build and validate an A2A agent card JSON for serving Operit or another agent. A ToolPkg cannot listen on HTTP, so a host or proxy must serve the card at /.well-known/agent-card.json and forward message/send; this tool does not start a server." }, "parameters": [
+        { "name": "build_agent_card", "description": { "en": "Build and validate an A2A agent card JSON for another agent or a proxy. Operit serves itself natively when A2A is enabled in External HTTP Chat settings (card at /.well-known/agent-card.json, JSON-RPC at /a2a); this tool does not start or configure that native server." }, "parameters": [
             { "name": "name", "description": { "en": "Agent name." }, "type": "string", "required": true },
             { "name": "description", "description": { "en": "What the agent does." }, "type": "string", "required": true },
             { "name": "url", "description": { "en": "JSON-RPC endpoint URL callers will POST to." }, "type": "string", "required": true },

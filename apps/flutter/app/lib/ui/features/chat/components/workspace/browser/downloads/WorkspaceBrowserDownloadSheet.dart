@@ -112,6 +112,7 @@ class _WorkspaceBrowserDownloadSheetState
                     onLocation: opening
                         ? null
                         : () => _showLocation(context, item),
+                    onConfirm: () => run(() => widget.store.confirm(item)),
                     onCancel: () => run(() => widget.store.cancel(item)),
                     onRetry: () => run(() => widget.store.retry(item)),
                     onRemove: () => run(() => widget.store.remove(item.id)),
@@ -191,6 +192,7 @@ class _DownloadCard extends StatelessWidget {
     required this.onOpen,
     required this.onSave,
     required this.onLocation,
+    required this.onConfirm,
     required this.onCancel,
     required this.onRetry,
     required this.onRemove,
@@ -201,6 +203,7 @@ class _DownloadCard extends StatelessWidget {
   final AsyncCallback? onOpen;
   final AsyncCallback? onSave;
   final AsyncCallback? onLocation;
+  final AsyncCallback onConfirm;
   final AsyncCallback onCancel;
   final AsyncCallback onRetry;
   final AsyncCallback onRemove;
@@ -214,6 +217,8 @@ class _DownloadCard extends StatelessWidget {
         item.state == WorkspaceBrowserDownloadState.pending ||
         item.state == WorkspaceBrowserDownloadState.running;
     final completed = item.state == WorkspaceBrowserDownloadState.completed;
+    final awaitingConfirmation =
+        item.detail == downloadAwaitingConfirmationDetail && !completed;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       child: DecoratedBox(
@@ -355,6 +360,16 @@ class _DownloadCard extends StatelessWidget {
                       onPressed: onSave,
                       child: Text(l10n.browserDownloadSaveToWorkspace),
                     ),
+                  ] else if (awaitingConfirmation) ...<Widget>[
+                    FilledButton.tonalIcon(
+                      onPressed: opening ? null : onConfirm,
+                      icon: const Icon(Icons.download, size: 18),
+                      label: const Text('Save download'),
+                    ),
+                    TextButton(
+                      onPressed: opening ? null : onCancel,
+                      child: Text(l10n.cancel),
+                    ),
                   ] else if (active)
                     TextButton(
                       onPressed: opening ? null : onCancel,
@@ -382,7 +397,10 @@ String workspaceDownloadStatus(
 ) {
   final bytes = _formatBytes(item.receivedBytes);
   return switch (item.state) {
-    WorkspaceBrowserDownloadState.pending => l10n.pending,
+    WorkspaceBrowserDownloadState.pending =>
+      item.detail == downloadAwaitingConfirmationDetail
+          ? downloadAwaitingConfirmationDetail
+          : l10n.pending,
     WorkspaceBrowserDownloadState.running =>
       item.totalBytes == null
           ? '${l10n.downloading} · $bytes'

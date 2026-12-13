@@ -496,6 +496,7 @@ pub(crate) fn http_request_to_js(request: HttpRequestData) -> JsValue {
         "proxyPort",
         JsValue::from_f64(request.proxyPort as f64),
     );
+    set_property(&object, "proxyUrl", JsValue::from_str(&request.proxyUrl));
     object.into()
 }
 

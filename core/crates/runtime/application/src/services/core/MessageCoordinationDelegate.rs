@@ -85,13 +85,18 @@ struct SummarySendPolicy {
 impl SummarySendPolicy {
     fn new(
         settings: &ModelSummarySettings,
+        promptSettings: &operit_providers::system_settings::PromptSystemSettings,
         turnOptions: &ChatTurnOptions,
         checkBeforeSend: bool,
         isBackgroundSend: bool,
     ) -> Self {
-        let enabled = settings.enableSummary && turnOptions.persistTurn;
+        // The message-count rule is a user setting of its own, so it can
+        // schedule a summary even when the model's token rule is off.
+        let enabled = (settings.enableSummary
+            || promptSettings.enable_summary_by_message_count)
+            && turnOptions.persistTurn;
         Self {
-            tokenUsageThreshold: if enabled {
+            tokenUsageThreshold: if settings.enableSummary && turnOptions.persistTurn {
                 settings.tokenThresholdRatio()
             } else {
                 f64::MAX
@@ -873,8 +878,9 @@ impl MessageCoordinationDelegate {
             .getResolvedModelConfig(&providerId, &modelId)
             .map_err(|error| error.to_string())?;
         let maxTokens = settings.context.maxContextTokens;
+        let promptSettings = enhancedAiService.systemSettings().prompt;
         let policy = SummarySendPolicy::new(
-            &settings.summary, turnOptions, checkBeforeSend, isBackgroundSend,
+            &settings.summary, &promptSettings, turnOptions, checkBeforeSend, isBackgroundSend,
         );
         if policy.checkBeforeSend
             && self
@@ -891,13 +897,21 @@ impl MessageCoordinationDelegate {
                 .loadChatHistory(chatId.to_string())
                 .map_err(|error| error.to_string())?
                 .ok_or_else(|| format!("Chat does not exist: {chatId}"))?;
+            let messageCount = operit_providers::system_settings::messages_since_last_summary(
+                messages.iter().map(|message| message.sender.as_str()),
+            );
+            let countDue = operit_providers::system_settings::summary_by_message_count_due(
+                &promptSettings,
+                messageCount,
+            );
             if !messages.is_empty()
-                && AIMessageManager::shouldGenerateSummary(
-                    chat.currentWindowSize,
-                    maxTokens,
-                    policy.tokenUsageThreshold,
-                    true,
-                )
+                && (countDue
+                    || AIMessageManager::shouldGenerateSummary(
+                        chat.currentWindowSize,
+                        maxTokens,
+                        policy.tokenUsageThreshold,
+                        settings.summary.enableSummary,
+                    ))
             {
                 let _summaryCompletion = self.launchSummary(
                     enhancedAiService,
@@ -916,6 +930,10 @@ impl MessageCoordinationDelegate {
                             max_tokens: maxTokens,
                             token_usage_threshold: policy.tokenUsageThreshold,
                             trigger_point: SummaryTriggerPoint::BeforeSend,
+                            message_count: Some(messageCount),
+                            message_count_threshold: Some(
+                                promptSettings.summary_message_count_threshold,
+                            ),
                         }),
                     },
                 )?;
@@ -960,14 +978,24 @@ impl MessageCoordinationDelegate {
             ).await.ok_or_else(|| format!("Failed to refresh context after reply: {chatId}"))?
         };
         let messages = self.chatHistoryDelegate.getRuntimeChatHistory(chatId.clone());
+        let promptSettings = service.systemSettings().prompt;
+        let messageCount = operit_providers::system_settings::messages_since_last_summary(
+            messages.iter().map(|message| message.sender.as_str()),
+        );
+        let countDue = operit_providers::system_settings::summary_by_message_count_due(
+            &promptSettings,
+            messageCount,
+        );
         for participant in &configuration.participants {
             let settings = self.messageProcessingDelegate.modelConfigManager.getResolvedModelConfig(
                 &participant.modelBinding.providerId, &participant.modelBinding.modelId,
             ).map_err(|error| error.to_string())?;
-            if AIMessageManager::shouldGenerateSummary(
-                window, settings.context.maxContextTokens,
-                settings.summary.tokenThresholdRatio(), settings.summary.enableSummary,
-            ) {
+            if countDue
+                || AIMessageManager::shouldGenerateSummary(
+                    window, settings.context.maxContextTokens,
+                    settings.summary.tokenThresholdRatio(), settings.summary.enableSummary,
+                )
+            {
                 return self.launchSummary(service, messages, ConversationSummaryRequest {
                     chatId, participantId: Some(configuration.profile.id.clone()),
                     configuration: configuration.clone(), promptFunctionType: PromptFunctionType::CHAT,
@@ -978,6 +1006,10 @@ impl MessageCoordinationDelegate {
                         max_tokens: settings.context.maxContextTokens,
                         token_usage_threshold: settings.summary.tokenThresholdRatio(),
                         trigger_point: SummaryTriggerPoint::AfterReply,
+                        message_count: Some(messageCount),
+                        message_count_threshold: Some(
+                            promptSettings.summary_message_count_threshold,
+                        ),
                     }),
                 })?.await;
             }
@@ -1399,7 +1431,7 @@ mod summary_send_policy_tests {
                     deferSummary: deferred,
                     ..Default::default()
                 };
-                let policy = SummarySendPolicy::new(&settings, &options, false, background);
+                let policy = SummarySendPolicy::new(&settings, &operit_providers::system_settings::PromptSystemSettings::default(), &options, false, background);
                 assert!(!policy.checkBeforeSend);
                 assert!(AIMessageManager::shouldGenerateSummary(
                     i64::from(maxTokens) * 98 / 100,
@@ -1415,9 +1447,10 @@ mod summary_send_policy_tests {
     #[test]
     fn proactive_summary_keeps_the_same_token_threshold_as_tool_continuations() {
         let settings = ModelSummarySettings::default();
-        let initial = SummarySendPolicy::new(&settings, &ChatTurnOptions::default(), true, false);
+        let initial = SummarySendPolicy::new(&settings, &operit_providers::system_settings::PromptSystemSettings::default(), &ChatTurnOptions::default(), true, false);
         let continued = SummarySendPolicy::new(
             &settings,
+            &operit_providers::system_settings::PromptSystemSettings::default(),
             &ChatTurnOptions {
                 deferSummary: true,
                 ..Default::default()
@@ -1443,7 +1476,11 @@ mod summary_send_policy_tests {
                 persistTurn: persisted,
                 ..Default::default()
             };
-            let policy = SummarySendPolicy::new(&settings, &options, true, false);
+            let prompt = operit_providers::system_settings::PromptSystemSettings {
+                enable_summary_by_message_count: false,
+                ..Default::default()
+            };
+            let policy = SummarySendPolicy::new(&settings, &prompt, &options, true, false);
             assert!(!policy.checkBeforeSend);
             assert!(!AIMessageManager::shouldGenerateSummary(
                 196_000,
@@ -1452,6 +1489,25 @@ mod summary_send_policy_tests {
                 true,
             ));
         }
+    }
+    /// The message-count rule alone schedules the before-send check, while
+    /// the token guard stays off when the model summary rule is disabled.
+    #[test]
+    fn message_count_rule_alone_enables_before_send_check() {
+        let settings = ModelSummarySettings {
+            enableSummary: false,
+            ..Default::default()
+        };
+        let prompt = operit_providers::system_settings::PromptSystemSettings::default();
+        let policy = SummarySendPolicy::new(
+            &settings,
+            &prompt,
+            &ChatTurnOptions::default(),
+            true,
+            false,
+        );
+        assert!(policy.checkBeforeSend);
+        assert_eq!(policy.tokenUsageThreshold, f64::MAX);
     }
 }
 

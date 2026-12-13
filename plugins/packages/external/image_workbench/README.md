@@ -1,7 +1,7 @@
 # 生图工作台
 
 官方额外插件 `com.operit.image_workbench` 将原先六个独立绘图包收为内部适配器，
-并扩展为 10 个图片方式与 5 个视频方式。在“更多插件”中添加并启用后，侧边栏和
+并扩展为 10 个图片方式与 10 个视频方式。在“更多插件”中添加并启用后，侧边栏和
 工具箱均可打开原生 Compose 工作台，界面与 AI 调用同一个公共工具。插件随应用
 附带，默认不启用。
 
@@ -9,7 +9,7 @@
 
 - `image_workbench:list_methods`：列出生图与视频方式、默认模型、支持的选项与密钥配置状态，不返回密钥。
 - `image_workbench:generate_image`：通过 `provider` 选择 `openai`、`qwen`、`zhipu`、`xai`、`minimax`、`nanobanana`、`flux`、`qwen_edit`、`zimage`、`recraft`。
-- `image_workbench:generate_video`：通过 `provider` 选择 `xai`、`veo`、`wan`、`pixverse`、`minimax_video`。
+- `image_workbench:generate_video`：通过 `provider` 选择 `xai`、`veo`、`wan`、`pixverse`、`minimax_video`、`kling`、`luma`、`runway`、`fal`、`seedance`。
 - `image_workbench:edit_image`：按提示词编辑图片，`flux`（Kontext）、`qwen_edit`、`recraft`（可传 mask 做 inpaint）。
 - `image_workbench:outpaint_image`：扩展画布；Recraft 用原生 outpaint 接口，Flux/Qwen 为提示词驱动扩展。
 - `image_workbench:upscale_image`：放大，仅 Recraft（crisp/creative）。
@@ -69,6 +69,28 @@ OpenAI 兼容响应支持 `b64_json`、`url` 或同时返回两个字段。同�
 - MiniMax 视频：Hailuo API（`MINIMAX_API_KEY`），`MiniMax-Hailuo-02`，6 或 10 秒
   （`Video-01` 固定 6 秒），768P/1080P；视频接口默认 `https://api.minimax.chat`，
   可用 `MINIMAX_VIDEO_API_BASE_URL` 单独覆盖，与图片的 `MINIMAX_API_BASE_URL` 分开。
+- Kling 可灵：官方 API（`KLING_ACCESS_KEY` 与 `KLING_SECRET_KEY` 一起签发
+  HS256 JWT，缺一不可），默认 `kling-v2-5-turbo`，文生 `text2video` 与图生
+  `image2video`，时长仅 5 或 10 秒，比例 16:9/9:16/1:1，`mode` 为 std/pro，
+  `cfg_scale` 为 0 到 1；本地参考图以原始 base64 发送，不经过 Beeimg。
+- Luma Dream Machine：官方 API（`LUMA_API_KEY`），默认 `ray-2`（另有
+  `ray-flash-2`），540p/720p/1080p/4k，时长 5 或 10 秒，可 `loop`；首帧图生
+  视频走 `keyframes.frame0`，Luma 只接受图片 URL，本地参考图经 Beeimg 上传。
+- Runway：官方开发者 API（`RUNWAYML_API_SECRET`，另带
+  `X-Runway-Version: 2024-11-06`），默认 `gen4.5`（提示词上限 1000 字符，
+  2 到 10 秒），`model` 可换 Runway 上的其他视频模型，其比例、时长与负面
+  提示词规则由服务端按模型校验；共享 `aspect_ratio` 映射为 Runway 像素比，
+  也可直接填像素比例如 `1280:720`；输出 URL 会过期，生成后立即下载保存。
+- fal：官方队列 API（`FAL_KEY`，`Authorization: Key ...`），`model` 是 fal
+  端点 ID，默认 `bytedance/seedance-2.5/flash/text-to-video`，可换任意 fal
+  视频模型；带参考图时默认端点自动切到其 `image-to-video` 兄弟端点，自定义
+  模型需本身是 image-to-video 或 reference-to-video 端点；提交后轮询服务端
+  返回的 `status_url`，完成后再取 `response_url`，不自行拼 URL。
+- Seedance：ByteDance 直连 BytePlus ModelArk（`SEEDANCE_API_KEY`），默认
+  `dreamina-seedance-2-5-260628`，4 到 30 秒（2.0 系列上限 15 秒），
+  480p/720p/1080p/4k，比例含 21:9 与 adaptive，支持首帧图、参考视频
+  （公网 URL）、`seed`、`watermark` 与 `generate_audio`。BytePlus 服务地区
+  不含美国，美国用户请用上面的 fal 方式调用 Seedance。
 
 图片编辑：
 
@@ -85,7 +107,10 @@ OpenAI 兼容响应支持 `b64_json`、`url` 或同时返回两个字段。同�
 未接入（诚实限制，不假装可用）：FramePack 与 IOPaint 是本地/自托管工具，没有
 可直接用 API Key 调用的托管接口；Civitai 是模型库，不是生成 API；Google Flow
 没有公开 API（见上）；Nano Banana 3（Gemini 原生图片模型）需 Gemini API 的
-图片生成权限，不在本插件的 DashScope/Grsai 路径内。
+图片生成权限，不在本插件的 DashScope/Grsai 路径内；Mage（mage.space）有官方
+API 与 SDK（`MAGE_API_KEY`，图片架构 `mango`），但其文档域名在本轮抓取中被
+策略拦截，原始 HTTP 路径与认证头格式未能核实，因此没有凭猜测接入，详见
+`FMHY-NEXT-PASS.md` 的清单。
 
 ## 配置
 

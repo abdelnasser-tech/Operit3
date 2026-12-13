@@ -139,6 +139,7 @@ pub(crate) fn response(
                 ignoreSsl: false,
                 proxyHost: String::new(),
                 proxyPort: 0,
+                proxyUrl: String::new(),
             },
             Arc::new(move |value| {
                 head(GatewayEvent::Head {

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createHmac } from 'node:crypto';
 import { host, plain, toolRuntime } from './runtime.mjs';
 
-const keys = { OPENAI_API_KEY: 'openai-secret', DASHSCOPE_API_KEY: 'qwen-secret', ZHIPU_API_KEY: 'zhipu-secret', XAI_API_KEY: 'xai-secret', MINIMAX_API_KEY: 'minimax-secret', NANOBANANA_API_KEY: 'nano-secret', BFL_API_KEY: 'flux-secret', RECRAFT_API_KEY: 'recraft-secret', GEMINI_API_KEY: 'gemini-secret', PIXVERSE_API_KEY: 'pixverse-secret' };
+const keys = { OPENAI_API_KEY: 'openai-secret', DASHSCOPE_API_KEY: 'qwen-secret', ZHIPU_API_KEY: 'zhipu-secret', XAI_API_KEY: 'xai-secret', MINIMAX_API_KEY: 'minimax-secret', NANOBANANA_API_KEY: 'nano-secret', BFL_API_KEY: 'flux-secret', RECRAFT_API_KEY: 'recraft-secret', GEMINI_API_KEY: 'gemini-secret', PIXVERSE_API_KEY: 'pixverse-secret', KLING_ACCESS_KEY: 'kling-access', KLING_SECRET_KEY: 'kling-secret', LUMA_API_KEY: 'luma-secret', RUNWAYML_API_SECRET: 'runway-secret', FAL_KEY: 'fal-secret', SEEDANCE_API_KEY: 'seedance-secret' };
 
 const dashscopeImage = url => ({ output: { choices: [{ message: { content: [{ image: url }] } }] } });
 
@@ -85,9 +86,9 @@ test('HTTP, malformed JSON, failed tasks and failed file writes propagate withou
 test('only the selected credential is required and list_methods never returns credentials', async () => {
   const io = host([{ data: [{ b64_json: 'aQ==' }] }], { OPENAI_API_KEY: 'one-secret' });
   const tools = await toolRuntime(io), methods = plain(tools.list_methods());
-  assert.equal(methods.data.length, 15);
+  assert.equal(methods.data.length, 20);
   assert.deepEqual(methods.data.filter(item => item.configured).map(item => item.id), ['openai']);
-  assert.deepEqual(methods.data.filter(item => item.kind === 'video').map(item => item.id), ['xai', 'veo', 'wan', 'pixverse', 'minimax_video']);
+  assert.deepEqual(methods.data.filter(item => item.kind === 'video').map(item => item.id), ['xai', 'veo', 'wan', 'pixverse', 'minimax_video', 'kling', 'luma', 'runway', 'fal', 'seedance']);
   assert.ok(!JSON.stringify(methods).includes('one-secret'));
   await tools.generate_image({ provider: 'openai', prompt: 'garden' });
   await assert.rejects(tools.generate_image({ provider: 'zhipu', prompt: 'garden' }), /API Key/);
@@ -270,4 +271,99 @@ test('test_key probes auth without a generation and rejects a 401 key', async ()
   assert.equal(bad.requests[0].headers['x-key'], 'flux-secret');
   const missing = host([], {});
   await assert.rejects((await toolRuntime(missing)).test_key({ provider: 'recraft' }), /API Key/);
+});
+
+test('Kling signs a verifiable HS256 JWT and polls text and image tasks', async () => {
+  const io = host([{ code: 0, data: { task_id: 'k1' } }, { code: 0, data: { task_status: 'processing' } }, { code: 0, data: { task_status: 'succeed', task_result: { videos: [{ url: 'https://images.test/kling.mp4' }] } } }], keys);
+  const out = await (await toolRuntime(io)).generate_video({ provider: 'kling', prompt: 'a cat', duration: 10, mode: 'pro', cfg_scale: 0.7, aspect_ratio: '9:16', negative_prompt: 'blur' });
+  assert.equal(out.data.model, 'kling-v2-5-turbo');
+  assert.equal(io.requests[0].url, 'https://api.klingai.com/v1/videos/text2video');
+  assert.equal(io.requests[0].body.duration, '10');
+  assert.equal(io.requests[0].body.mode, 'pro');
+  assert.equal(io.requests[0].body.cfg_scale, 0.7);
+  const token = io.requests[0].headers.Authorization.replace('Bearer ', '');
+  const [header, payload, signature] = token.split('.');
+  assert.deepEqual(JSON.parse(Buffer.from(header, 'base64url').toString()), { alg: 'HS256', typ: 'JWT' });
+  assert.equal(JSON.parse(Buffer.from(payload, 'base64url').toString()).iss, 'kling-access');
+  assert.equal(signature, createHmac('sha256', 'kling-secret').update(`${header}.${payload}`).digest('base64url'));
+  assert.ok(!JSON.stringify(out).includes('kling-secret'));
+  const img = host([{ code: 0, data: { task_id: 'k2' } }, { code: 0, data: { task_status: 'succeed', task_result: { videos: [{ url: 'https://images.test/k2.mp4' }] } } }], keys);
+  await (await toolRuntime(img)).generate_video({ provider: 'kling', prompt: 'animate', reference_image: '/selected/ref.png' });
+  assert.equal(img.requests[0].url, 'https://api.klingai.com/v1/videos/image2video');
+  assert.equal(img.requests[0].body.image, Buffer.from('/selected/ref.png').toString('base64'));
+  const noSecret = host([], { KLING_ACCESS_KEY: 'kling-access' });
+  await assert.rejects((await toolRuntime(noSecret)).generate_video({ provider: 'kling', prompt: 'a cat' }), /KLING_SECRET_KEY/);
+  assert.equal(noSecret.requests.length, 0);
+});
+
+test('Luma, Runway, fal and Seedance share assets through their documented transports', async () => {
+  const luma = host([{ id: 'luma-1', state: 'dreaming' }, { id: 'luma-1', state: 'completed', assets: { video: 'https://images.test/luma.mp4' } }], keys);
+  const lumaOut = await (await toolRuntime(luma)).generate_video({ provider: 'luma', prompt: 'a tiger', duration: 5, resolution: '720p', aspect_ratio: '16:9', loop: true });
+  assert.equal(lumaOut.data.model, 'ray-2');
+  assert.equal(luma.requests[0].url, 'https://api.lumalabs.ai/dream-machine/v1/generations');
+  assert.equal(luma.requests[0].body.duration, '5s');
+  assert.equal(luma.requests[0].body.loop, true);
+  assert.equal(luma.requests[0].headers.Authorization, 'Bearer luma-secret');
+  const lumaImg = host([{ id: 'luma-2' }, { id: 'luma-2', state: 'completed', assets: { video: 'https://images.test/luma2.mp4' } }], { ...keys, BEEIMG_API_KEY: 'bee-key' });
+  await (await toolRuntime(lumaImg)).generate_video({ provider: 'luma', prompt: 'animate', reference_image: '/selected/ref.png' });
+  assert.equal(lumaImg.requests[0].body.keyframes.frame0.url, 'https://images.test/uploaded.png');
+  const runway = host([{ id: 'rw-1', status: 'PENDING' }, { id: 'rw-1', status: 'SUCCEEDED', output: ['https://images.test/runway.mp4'] }], keys);
+  const runwayOut = await (await toolRuntime(runway)).generate_video({ provider: 'runway', prompt: 'mist over a valley', duration: 5, aspect_ratio: '9:16', seed: 42 });
+  assert.equal(runwayOut.data.model, 'gen4.5');
+  assert.equal(runway.requests[0].url, 'https://api.dev.runwayml.com/v1/text_to_video');
+  assert.equal(runway.requests[0].body.ratio, '720:1280');
+  assert.equal(runway.requests[0].headers['X-Runway-Version'], '2024-11-06');
+  const runwayImg = host([{ id: 'rw-2' }, { id: 'rw-2', status: 'SUCCEEDED', output: ['https://images.test/rw2.mp4'] }], keys);
+  await (await toolRuntime(runwayImg)).generate_video({ provider: 'runway', prompt: 'push in', reference_image: '/selected/ref.png', aspect_ratio: '1280:720' });
+  assert.equal(runwayImg.requests[0].url, 'https://api.dev.runwayml.com/v1/image_to_video');
+  assert.match(runwayImg.requests[0].body.promptImage, /^data:image\/png;base64,/);
+  const fal = host([
+    { request_id: 'fal-1', status_url: 'https://queue.fal.run/bytedance/seedance-2.5/requests/fal-1/status', response_url: 'https://queue.fal.run/bytedance/seedance-2.5/requests/fal-1' },
+    { status: 'IN_PROGRESS' }, { status: 'COMPLETED' }, { video: { url: 'https://images.test/fal.mp4' } },
+  ], keys);
+  const falOut = await (await toolRuntime(fal)).generate_video({ provider: 'fal', prompt: 'a garden', duration: 5, resolution: '720p', aspect_ratio: '16:9', generate_audio: false, seed: 3 });
+  assert.equal(falOut.data.model, 'bytedance/seedance-2.5/flash/text-to-video');
+  assert.equal(fal.requests[0].url, 'https://queue.fal.run/bytedance/seedance-2.5/flash/text-to-video');
+  assert.equal(fal.requests[0].headers.Authorization, 'Key fal-secret');
+  assert.equal(fal.requests[0].body.generate_audio, false);
+  assert.equal(fal.requests[3].url, 'https://queue.fal.run/bytedance/seedance-2.5/requests/fal-1');
+  const falImg = host([
+    { request_id: 'fal-2', status_url: 'https://queue.fal.run/bytedance/seedance-2.5/requests/fal-2/status', response_url: 'https://queue.fal.run/bytedance/seedance-2.5/requests/fal-2' },
+    { status: 'COMPLETED' }, { video: { url: 'https://images.test/fal2.mp4' } },
+  ], keys);
+  const falImgOut = await (await toolRuntime(falImg)).generate_video({ provider: 'fal', prompt: 'animate', reference_image: 'https://images.test/ref.png' });
+  assert.equal(falImg.requests[0].url, 'https://queue.fal.run/bytedance/seedance-2.5/flash/image-to-video');
+  assert.equal(falImgOut.data.model, 'bytedance/seedance-2.5/flash/image-to-video');
+  const seedance = host([{ id: 'sd-1', status: 'queued' }, { id: 'sd-1', status: 'succeeded', content: { video_url: 'https://images.test/seedance.mp4' } }], keys);
+  const sdOut = await (await toolRuntime(seedance)).generate_video({ provider: 'seedance', prompt: 'a fox', duration: 5, resolution: '720p', aspect_ratio: '16:9', watermark: false, generate_audio: true, reference_image: 'https://images.test/ref.png' });
+  assert.equal(sdOut.data.model, 'dreamina-seedance-2-5-260628');
+  assert.equal(seedance.requests[0].url, 'https://ark.ap-southeast.bytepluses.com/api/v3/contents/generations/tasks');
+  assert.deepEqual(seedance.requests[0].body.content[1], { type: 'image_url', image_url: { url: 'https://images.test/ref.png' }, role: 'first_frame' });
+  assert.equal(seedance.requests[0].body.ratio, '16:9');
+  assert.equal(seedance.requests[0].headers.Authorization, 'Bearer seedance-secret');
+});
+
+test('new video validation rejects bad options before any paid call', async () => {
+  const io = host([], keys), tools = await toolRuntime(io);
+  for (const input of [
+    { provider: 'kling', prompt: 'garden', duration: 6 },
+    { provider: 'kling', prompt: 'garden', mode: 'turbo' },
+    { provider: 'kling', prompt: 'garden', cfg_scale: 2 },
+    { provider: 'kling', prompt: 'garden', resolution: '720p' },
+    { provider: 'luma', prompt: 'garden', duration: 6 },
+    { provider: 'luma', prompt: 'garden', resolution: '360p' },
+    { provider: 'runway', prompt: 'garden', duration: 11 },
+    { provider: 'runway', prompt: 'x'.repeat(1001) },
+    { provider: 'runway', prompt: 'garden', aspect_ratio: 'wide' },
+    { provider: 'fal', prompt: 'garden', model: 'not-an-endpoint' },
+    { provider: 'fal', prompt: 'garden', model: 'fal-ai/kling-video/v3/pro/text-to-video', loop: true },
+    { provider: 'seedance', prompt: 'garden', duration: 31 },
+    { provider: 'seedance', prompt: 'garden', aspect_ratio: '3:2' },
+    { provider: 'seedance', prompt: 'garden', reference_video: '/selected/in.mp4' },
+  ]) await assert.rejects(tools.generate_video(input));
+  assert.equal(io.requests.length, 0);
+  const falProbe = host([{ status: 'NOT_FOUND' }], keys);
+  const probe = await (await toolRuntime(falProbe)).test_key({ provider: 'fal' });
+  assert.equal(probe.data.authenticated, true);
+  assert.equal(falProbe.requests[0].headers.Authorization, 'Key fal-secret');
 });

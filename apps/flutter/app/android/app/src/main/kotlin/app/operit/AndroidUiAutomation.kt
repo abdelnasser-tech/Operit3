@@ -275,7 +275,22 @@ internal class AndroidUiAutomation(
             parameters.remove("window_id")
             parameters.put("display_id", displayId)
         }
+        if ((operation == "tap" || operation == "long_press") &&
+            AndroidPrivilegeAuthorization.cautiousAutoClick(context)
+        ) {
+            cautiousClickCheck(operation, parameters)
+        }
         val result = readProviderResponse(JSONObject().put("operation", operation).put("parameters", parameters))
+        if (AndroidPrivilegeAuthorization.readableStepsFirst(context)) {
+            readableStepFor(operation, parameters, result)?.let { result.put("readableStep", it) }
+            if (operation == "get_page_info") {
+                result.optJSONObject("uiElements")?.let { root ->
+                    val steps = JSONArray()
+                    collectReadableSteps(root, steps, 0)
+                    result.put("readableSteps", steps)
+                }
+            }
+        }
         if (operation == "focus_window") selectedWindowId = checkNotNull(targetId)
         if (virtual != null && operation == "get_page_info") result.put("windowId", targetId)
         if (operation == "get_page_info" && targetId != null) selectedWindowId = targetId
@@ -332,6 +347,86 @@ internal class AndroidUiAutomation(
             released = true
             connection?.let { context.unbindService(it); it.service = null; it.ready.countDown() }
             connection = null
+        }
+    }
+
+    /**
+     * Cautious auto-click: wait, re-read the page, and abort when the
+     * target point no longer lands on any element. An unreadable or
+     * empty tree does not block the click, only a proven miss does.
+     */
+    private fun cautiousClickCheck(operation: String, parameters: JSONObject) {
+        Thread.sleep(600)
+        val x = parameters.optDouble("x", Double.NaN)
+        val y = parameters.optDouble("y", Double.NaN)
+        if (x.isNaN() || y.isNaN()) return
+        val page = runCatching {
+            readProviderResponse(
+                JSONObject().put("operation", "get_page_info")
+                    .put("parameters", JSONObject(parameters.toString()).apply {
+                        remove("x"); remove("y")
+                    }),
+            )
+        }.getOrNull() ?: return
+        val root = page.optJSONObject("uiElements") ?: return
+        var elements = 0
+        var hit = false
+        fun visit(node: JSONObject) {
+            val bounds = parseBounds(node.optString("bounds"))
+            if (bounds != null) {
+                elements++
+                if (x >= bounds[0] && x <= bounds[2] && y >= bounds[1] && y <= bounds[3]) hit = true
+            }
+            val children = node.optJSONArray("children") ?: return
+            for (index in 0 until children.length()) {
+                children.optJSONObject(index)?.let(::visit)
+            }
+        }
+        visit(root)
+        check(elements == 0 || hit) {
+            "Cautious auto-click aborted $operation at ($x, $y): no element there after re-check"
+        }
+    }
+
+    /** Parses "[left,top][right,bottom]" or "left,top,right,bottom" bounds. */
+    private fun parseBounds(raw: String?): IntArray? {
+        if (raw.isNullOrBlank()) return null
+        val numbers = Regex("-?\\d+").findAll(raw).map { it.value.toInt() }.toList()
+        return if (numbers.size >= 4) numbers.take(4).toIntArray() else null
+    }
+
+    /** One readable sentence for an automation operation. */
+    private fun readableStepFor(
+        operation: String,
+        parameters: JSONObject,
+        result: JSONObject,
+    ): String? = when (operation) {
+        "tap" -> "Tap at (${parameters.optDouble("x")}, ${parameters.optDouble("y")})"
+        "long_press" -> "Long press at (${parameters.optDouble("x")}, ${parameters.optDouble("y")})"
+        "swipe" -> "Swipe from (${parameters.optDouble("start_x")}, ${parameters.optDouble("start_y")}) " +
+            "to (${parameters.optDouble("end_x")}, ${parameters.optDouble("end_y")})"
+        "set_input_text" -> "Type text: ${parameters.optString("text").take(80)}"
+        "press_key" -> "Press key ${parameters.optString("key_code")}"
+        "focus_window" -> "Focus window ${parameters.optString("window_id", "primary")}"
+        "get_page_info" -> "Read page ${result.optString("packageName")} ${result.optString("activityName")}".trim()
+        else -> null
+    }
+
+    /** Flattens clickable labeled elements into readable tap steps. */
+    private fun collectReadableSteps(node: JSONObject, out: JSONArray, depth: Int) {
+        if (depth > 40 || out.length() >= 200) return
+        val label = node.optString("text").ifBlank { node.optString("contentDesc") }
+        val bounds = parseBounds(node.optString("bounds"))
+        if (label.isNotBlank() && bounds != null) {
+            val kind = node.optString("className").substringAfterLast('.').ifBlank { "Element" }
+            val centerX = (bounds[0] + bounds[2]) / 2
+            val centerY = (bounds[1] + bounds[3]) / 2
+            val action = if (node.optBoolean("isClickable")) "Tap" else "See"
+            out.put("$action $kind '$label' at ($centerX, $centerY)")
+        }
+        val children = node.optJSONArray("children") ?: return
+        for (index in 0 until children.length()) {
+            children.optJSONObject(index)?.let { collectReadableSteps(it, out, depth + 1) }
         }
     }
 }

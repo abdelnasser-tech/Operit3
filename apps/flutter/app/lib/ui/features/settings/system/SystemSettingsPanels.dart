@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../../data/preferences/SystemSettings.dart';
+import '../../../../core/host/FloatingModeLauncher.dart';
+import '../../../../core/notifications/ScheduledAutomationService.dart';
 import '../../../../data/preferences/SystemSettingsStore.dart';
 import '../../../theme/OperitGlassSurface.dart';
 import '../components/SettingsControlStyles.dart';
@@ -229,6 +231,7 @@ class _Slider extends StatelessWidget {
 
 class _TextField extends StatefulWidget {
   const _TextField({
+    super.key,
     required this.title,
     required this.help,
     required this.value,
@@ -236,6 +239,8 @@ class _TextField extends StatefulWidget {
     this.validator,
     this.maxLines = 1,
     this.maxLength,
+    this.obscureText = false,
+    this.trimValue = true,
   });
 
   final String title;
@@ -245,6 +250,8 @@ class _TextField extends StatefulWidget {
   final String? Function(String value)? validator;
   final int maxLines;
   final int? maxLength;
+  final bool obscureText;
+  final bool trimValue;
 
   @override
   State<_TextField> createState() => _TextFieldState();
@@ -272,7 +279,7 @@ class _TextFieldState extends State<_TextField> {
   }
 
   void _submit() {
-    final value = _controller.text.trim();
+    final value = widget.trimValue ? _controller.text.trim() : _controller.text;
     final error = widget.validator?.call(value);
     setState(() => _error = error);
     if (error == null) widget.onSaved(value);
@@ -284,6 +291,7 @@ class _TextFieldState extends State<_TextField> {
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: TextField(
         controller: _controller,
+        obscureText: widget.obscureText,
         maxLines: widget.maxLines,
         maxLength: widget.maxLength,
         decoration: InputDecoration(
@@ -714,6 +722,20 @@ class NotificationsSettingsPanel extends StatelessWidget {
 class AccessibilitySettingsPanel extends StatelessWidget {
   const AccessibilitySettingsPanel({super.key});
 
+  static const MethodChannel _channel = MethodChannel('operit/runtime');
+
+  static void _applyNative(AccessibilitySettings next) {
+    unawaited(
+      _channel
+          .invokeMethod<void>('setAccessibilityAutomation', <String, Object?>{
+            'uiAccessibilityMode': next.uiAccessibilityMode,
+            'readableStepsFirst': next.readableStepsFirst,
+            'cautiousAutoClick': next.cautiousAutoClick,
+          })
+          .catchError((_) {}),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return _Panel(
@@ -731,24 +753,33 @@ class AccessibilitySettingsPanel extends StatelessWidget {
                   help:
                       'Optimize UI automation for TalkBack users: readable operation steps first and cautious auto-click. Operit 1 default off.',
                   value: a11y.uiAccessibilityMode,
-                  onChanged: (value) =>
-                      update(a11y.copyWith(uiAccessibilityMode: value)),
+                  onChanged: (value) {
+                    final next = a11y.copyWith(uiAccessibilityMode: value);
+                    update(next);
+                    _applyNative(next);
+                  },
                 ),
                 _Switch(
                   title: 'Readable operation steps first',
                   help:
                       'Present automation steps as readable text before coordinates and raw actions.',
                   value: a11y.readableStepsFirst,
-                  onChanged: (value) =>
-                      update(a11y.copyWith(readableStepsFirst: value)),
+                  onChanged: (value) {
+                    final next = a11y.copyWith(readableStepsFirst: value);
+                    update(next);
+                    _applyNative(next);
+                  },
                 ),
                 _Switch(
                   title: 'Cautious auto-click',
                   help:
                       'Automation waits and re-checks the target before clicking, instead of clicking immediately.',
                   value: a11y.cautiousAutoClick,
-                  onChanged: (value) =>
-                      update(a11y.copyWith(cautiousAutoClick: value)),
+                  onChanged: (value) {
+                    final next = a11y.copyWith(cautiousAutoClick: value);
+                    update(next);
+                    _applyNative(next);
+                  },
                 ),
                 _Switch(
                   title: 'Large touch targets',
@@ -788,6 +819,40 @@ class AccessibilitySettingsPanel extends StatelessWidget {
 class FloatingSettingsPanel extends StatelessWidget {
   const FloatingSettingsPanel({super.key});
 
+  static const MethodChannel _channel = MethodChannel('operit/runtime');
+
+  static void _applyWidget(FloatingSettings next) {
+    unawaited(
+      _channel
+          .invokeMethod<void>('updateFloatingWidget', <String, Object?>{
+            'title': next.widgetTitle,
+            'subtitle': next.widgetSubtitle,
+            'mode': FloatingSettings.initialModeName(next.widgetMode),
+          })
+          .catchError((_) {}),
+    );
+  }
+
+  static Future<void> _start(
+    BuildContext context,
+    FloatingSettings floating,
+  ) async {
+    try {
+      final status = await FloatingModeLauncher.start(floating.defaultMode);
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(status)));
+      }
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not start floating: $error')),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return _Panel(
@@ -805,6 +870,37 @@ class FloatingSettingsPanel extends StatelessWidget {
         ];
         return Column(
           children: <Widget>[
+            _Card(
+              title: 'Floating service',
+              children: <Widget>[
+                const Text(
+                  'Start the default floating mode now. Ball size, snap to edge, save window state, timeout, and keep existing service apply on start. The home screen widget button starts the widget mode below.',
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  children: <Widget>[
+                    FilledButton.icon(
+                      icon: const Icon(Icons.play_arrow),
+                      label: const Text('Start floating'),
+                      onPressed: () => unawaited(_start(context, floating)),
+                    ),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.stop),
+                      label: const Text('Stop floating'),
+                      onPressed: () async {
+                        final status = await FloatingModeLauncher.stop();
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(
+                            context,
+                          ).showSnackBar(SnackBar(content: Text(status)));
+                        }
+                      },
+                    ),
+                  ],
+                ),
+              ],
+            ),
             _Card(
               title: 'Floating modes',
               children: <Widget>[
@@ -883,16 +979,22 @@ class FloatingSettingsPanel extends StatelessWidget {
                   help: 'Subtitle shown under the widget title.',
                   value: floating.widgetSubtitle,
                   maxLength: 120,
-                  onSaved: (value) =>
-                      update(floating.copyWith(widgetSubtitle: value)),
+                  onSaved: (value) {
+                    final next = floating.copyWith(widgetSubtitle: value);
+                    update(next);
+                    _applyWidget(next);
+                  },
                 ),
                 _Choice<FloatingModeKind>(
                   title: 'Widget button mode',
                   help: 'Mode the widget button starts.',
                   value: floating.widgetMode,
                   options: modes,
-                  onChanged: (value) =>
-                      update(floating.copyWith(widgetMode: value)),
+                  onChanged: (value) {
+                    final next = floating.copyWith(widgetMode: value);
+                    update(next);
+                    _applyWidget(next);
+                  },
                 ),
               ],
             ),
@@ -932,13 +1034,54 @@ class SchedulerSettingsPanel extends StatelessWidget {
                       '${schedule.kind.name} at '
                       '${schedule.hour.toString().padLeft(2, '0')}:'
                       '${schedule.minute.toString().padLeft(2, '0')}'
+                      ', ${schedule.action.name}'
                       '${schedule.enabled ? '' : ', paused'}'
+                      '${schedule.snoozedUntilMs > DateTime.now().millisecondsSinceEpoch ? ', snoozed' : ''}'
+                      '${schedule.doneAtMs > 0 ? ', done' : ''}'
                       '\n${schedule.prompt}',
                     ),
                     isThreeLine: true,
                     trailing: Wrap(
                       spacing: 0,
                       children: <Widget>[
+                        IconButton(
+                          icon: const Icon(Icons.play_arrow),
+                          tooltip: 'Run now',
+                          onPressed: () async {
+                            final fired = await ScheduledAutomationService
+                                .instance
+                                .runNow(schedule.id);
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    fired
+                                        ? 'Schedule fired.'
+                                        : 'Schedule could not fire.',
+                                  ),
+                                ),
+                              );
+                            }
+                          },
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.snooze),
+                          tooltip: 'Snooze 10 minutes',
+                          onPressed: () => unawaited(
+                            ScheduledAutomationService.instance.snooze(
+                              schedule.id,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.done),
+                          tooltip: 'Mark done',
+                          onPressed: () => unawaited(
+                            ScheduledAutomationService.instance.markDone(
+                              schedule.id,
+                            ),
+                          ),
+                        ),
                         IconButton(
                           icon: Icon(
                             schedule.enabled
@@ -1003,6 +1146,7 @@ class _ScheduleDialogState extends State<_ScheduleDialog> {
   final TextEditingController _title = TextEditingController();
   final TextEditingController _prompt = TextEditingController();
   ScheduleKind _kind = ScheduleKind.daily;
+  ScheduleAction _action = ScheduleAction.notify;
   TimeOfDay _time = const TimeOfDay(hour: 9, minute: 0);
   String? _error;
 
@@ -1033,7 +1177,8 @@ class _ScheduleDialogState extends State<_ScheduleDialog> {
               maxLength: 8000,
               decoration: const InputDecoration(
                 labelText: 'Prompt',
-                helperText: 'Sent as the scheduled reminder text.',
+                helperText:
+                    'Notify shows it, Execute in chat sends it as a chat prompt, Reminder adds snooze and done.',
               ),
             ),
             const SizedBox(height: 8),
@@ -1045,6 +1190,22 @@ class _ScheduleDialogState extends State<_ScheduleDialog> {
                     label: Text(kind.name),
                     selected: kind == _kind,
                     onSelected: (_) => setState(() => _kind = kind),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              children: <Widget>[
+                for (final action in ScheduleAction.values)
+                  ChoiceChip(
+                    label: Text(switch (action) {
+                      ScheduleAction.notify => 'Notify',
+                      ScheduleAction.executeInChat => 'Execute in chat',
+                      ScheduleAction.reminder => 'Reminder',
+                    }),
+                    selected: action == _action,
+                    onSelected: (_) => setState(() => _action = action),
                   ),
               ],
             ),
@@ -1089,6 +1250,7 @@ class _ScheduleDialogState extends State<_ScheduleDialog> {
                 title: _title.text.trim(),
                 prompt: _prompt.text.trim(),
                 kind: _kind,
+                action: _action,
                 hour: _time.hour,
                 minute: _time.minute,
                 createdAtMs: now.millisecondsSinceEpoch,
@@ -1230,8 +1392,11 @@ class DeviceSettingsPanel extends StatelessWidget {
                     ('action', 'One action'),
                     ('projects', 'Allowed projects'),
                   ],
-                  onChanged: (value) =>
-                      update(device.copyWith(rootScope: value)),
+                  onChanged: (value) {
+                    final next = device.copyWith(rootScope: value);
+                    update(next);
+                    unawaited(_applyAccessMode(next));
+                  },
                 ),
               ],
             ),
@@ -1243,13 +1408,12 @@ class DeviceSettingsPanel extends StatelessWidget {
 
   Future<void> _applyAccessMode(DeviceSettings device) async {
     try {
-      await _channel.invokeMethod<void>(
-        'setDeviceAccessMode',
-        <String, Object?>{
-          'accessMode': device.accessMode.name,
-          'autoFallback': device.autoFallback,
-        },
-      );
+      await _channel
+          .invokeMethod<void>('setDeviceAccessMode', <String, Object?>{
+            'accessMode': device.accessMode.name,
+            'autoFallback': device.autoFallback,
+            'rootScope': device.rootScope,
+          });
     } catch (_) {
       // Non-Android hosts have no native privileged route to gate.
       // The stored setting still applies when Android runs it.
@@ -1285,6 +1449,211 @@ class DeviceSettingsPanel extends StatelessWidget {
   }
 }
 
+class _Dropdown extends StatelessWidget {
+  const _Dropdown({
+    required this.title,
+    required this.value,
+    required this.options,
+    required this.onChanged,
+  });
+
+  final String title;
+  final String value;
+  final List<(String, String)> options;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: <Widget>[
+          Expanded(child: Text(title)),
+          DropdownButton<String>(
+            value: options.any((option) => option.$1 == value)
+                ? value
+                : options.first.$1,
+            items: <DropdownMenuItem<String>>[
+              for (final (optionValue, label) in options)
+                DropdownMenuItem<String>(
+                  value: optionValue,
+                  child: Text(label),
+                ),
+            ],
+            onChanged: (next) {
+              if (next != null) onChanged(next);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Add, remove, and reorder controls for one editor list.
+class _ListControls extends StatelessWidget {
+  const _ListControls({
+    required this.canAdd,
+    required this.addLabel,
+    required this.onAdd,
+  });
+
+  final bool canAdd;
+  final String addLabel;
+  final VoidCallback onAdd;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton.icon(
+        onPressed: canAdd ? onAdd : null,
+        icon: const Icon(Icons.add),
+        label: Text(addLabel),
+      ),
+    );
+  }
+}
+
+class _RowHeader extends StatelessWidget {
+  const _RowHeader({
+    required this.title,
+    required this.onRemove,
+    this.onMoveUp,
+    this.onMoveDown,
+  });
+
+  final String title;
+  final VoidCallback onRemove;
+  final VoidCallback? onMoveUp;
+  final VoidCallback? onMoveDown;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: <Widget>[
+        Expanded(
+          child: Text(
+            title,
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+        ),
+        IconButton(
+          icon: const Icon(Icons.arrow_upward),
+          tooltip: 'Move up',
+          onPressed: onMoveUp,
+        ),
+        IconButton(
+          icon: const Icon(Icons.arrow_downward),
+          tooltip: 'Move down',
+          onPressed: onMoveDown,
+        ),
+        IconButton(
+          icon: const Icon(Icons.delete_outline),
+          tooltip: 'Remove',
+          onPressed: onRemove,
+        ),
+      ],
+    );
+  }
+}
+
+/// Proxy endpoint editor shared by the global proxy and each
+/// provider override. [allowInherit] is false for the global proxy,
+/// which has nothing above it to inherit from.
+class _ProxyEditor extends StatelessWidget {
+  const _ProxyEditor({
+    required this.value,
+    required this.allowInherit,
+    required this.onChanged,
+  });
+
+  final ProxySettings value;
+  final bool allowInherit;
+  final ValueChanged<ProxySettings> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final error = value.validate();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        _Choice<ProxyMode>(
+          title: 'Proxy mode',
+          help: allowInherit
+              ? 'Inherit uses the global proxy. Direct never uses a proxy. Custom uses the endpoint below.'
+              : 'Direct means no proxy. Custom uses the endpoint below for every provider set to inherit.',
+          value: value.mode,
+          options: <(ProxyMode, String)>[
+            if (allowInherit) (ProxyMode.inherit, 'Inherit'),
+            (ProxyMode.direct, 'Direct'),
+            (ProxyMode.custom, 'Custom'),
+          ],
+          onChanged: (mode) => onChanged(value.copyWith(mode: mode)),
+        ),
+        if (value.mode == ProxyMode.custom) ...<Widget>[
+          _Dropdown(
+            title: 'Scheme',
+            value: value.scheme,
+            options: <(String, String)>[
+              for (final scheme in proxySchemes) (scheme, scheme),
+            ],
+            onChanged: (scheme) => onChanged(value.copyWith(scheme: scheme)),
+          ),
+          _TextField(
+            title: 'Proxy host',
+            help: 'Host name or IP, 1 to 253 characters, no scheme or port.',
+            value: value.host,
+            validator: (host) =>
+                value.copyWith(host: host).validate() != null &&
+                    (host.trim().isEmpty ||
+                        RegExp(r'[\s/@:?#\[\]]').hasMatch(host.trim()))
+                ? 'Enter a valid proxy host.'
+                : null,
+            onSaved: (host) => onChanged(value.copyWith(host: host)),
+          ),
+          _TextField(
+            title: 'Proxy port',
+            help: 'Port, 1 to 65535.',
+            value: value.port == 0 ? '' : '${value.port}',
+            validator: (port) {
+              final parsed = int.tryParse(port);
+              return parsed == null || parsed < 1 || parsed > 65535
+                  ? 'Enter a port from 1 to 65535.'
+                  : null;
+            },
+            onSaved: (port) =>
+                onChanged(value.copyWith(port: int.tryParse(port) ?? 0)),
+          ),
+          _TextField(
+            title: 'Proxy username',
+            help: 'Optional. Stored in the encrypted provider network file.',
+            value: value.username,
+            trimValue: false,
+            onSaved: (username) =>
+                onChanged(value.copyWith(username: username)),
+          ),
+          _TextField(
+            title: 'Proxy password',
+            help: 'Optional. Stored in the encrypted provider network file.',
+            value: value.password,
+            obscureText: true,
+            trimValue: false,
+            onSaved: (password) =>
+                onChanged(value.copyWith(password: password)),
+          ),
+          if (error != null)
+            Text(
+              '$error Sends fail with this error until the proxy is fixed, '
+              'they never fall back to a direct connection.',
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+        ],
+      ],
+    );
+  }
+}
+
 class PromptSettingsPanel extends StatelessWidget {
   const PromptSettingsPanel({super.key});
 
@@ -1293,8 +1662,17 @@ class PromptSettingsPanel extends StatelessWidget {
     return _Panel(
       builder: (context, settings) {
         final prompt = settings.prompt;
+        final thinking = settings.thinking;
+        final fallback = settings.fallback;
+        final network = settings.providerNetwork;
         void update(PromptSettings next) =>
             unawaited(_save(context, settings.copyWith(prompt: next)));
+        void updateThinking(ThinkingSettings next) =>
+            unawaited(_save(context, settings.copyWith(thinking: next)));
+        void updateFallback(FallbackSettings next) =>
+            unawaited(_save(context, settings.copyWith(fallback: next)));
+        void updateNetwork(ProviderNetworkSettings next) =>
+            unawaited(_save(context, settings.copyWith(providerNetwork: next)));
         return Column(
           children: <Widget>[
             _Card(
@@ -1408,6 +1786,467 @@ class PromptSettingsPanel extends StatelessWidget {
                   valueText: '${prompt.maxMediaHistoryUserTurns}',
                   onChanged: (value) =>
                       update(prompt.copyWith(maxMediaHistoryUserTurns: value)),
+                ),
+              ],
+            ),
+
+            _Card(
+              title: 'Thinking',
+              children: <Widget>[
+                _Switch(
+                  title: 'Thinking enabled',
+                  help:
+                      'Global switch. Off forces every request to not think, whatever the model and rules say. Default on.',
+                  value: thinking.globalEnabled,
+                  onChanged: (value) =>
+                      updateThinking(thinking.copyWith(globalEnabled: value)),
+                ),
+                const Text(
+                  'Rules are checked top to bottom, the first enabled rule '
+                  'that matches wins. Blank provider matches every provider. '
+                  'Model pattern is a glob: * matches any run, ? one '
+                  'character, case-insensitive, for example gpt-5* or '
+                  '*sonnet*.',
+                ),
+                for (var i = 0; i < thinking.rules.length; i++) ...<Widget>[
+                  _RowHeader(
+                    title: thinking.rules[i].name.trim().isEmpty
+                        ? 'Rule ${i + 1}'
+                        : thinking.rules[i].name,
+                    onRemove: () => updateThinking(
+                      thinking.copyWith(
+                        rules: <ThinkingRule>[...thinking.rules]..removeAt(i),
+                      ),
+                    ),
+                    onMoveUp: i == 0
+                        ? null
+                        : () {
+                            final rules = <ThinkingRule>[...thinking.rules];
+                            final rule = rules.removeAt(i);
+                            rules.insert(i - 1, rule);
+                            updateThinking(thinking.copyWith(rules: rules));
+                          },
+                    onMoveDown: i == thinking.rules.length - 1
+                        ? null
+                        : () {
+                            final rules = <ThinkingRule>[...thinking.rules];
+                            final rule = rules.removeAt(i);
+                            rules.insert(i + 1, rule);
+                            updateThinking(thinking.copyWith(rules: rules));
+                          },
+                  ),
+                  _Switch(
+                    title: 'Rule enabled',
+                    help: 'Disabled rules are kept but never match.',
+                    value: thinking.rules[i].enabled,
+                    onChanged: (value) {
+                      final rules = <ThinkingRule>[...thinking.rules];
+                      rules[i] = rules[i].copyWith(enabled: value);
+                      updateThinking(thinking.copyWith(rules: rules));
+                    },
+                  ),
+                  _TextField(
+                    key: ValueKey<String>('rule-name-${thinking.rules[i].id}'),
+                    title: 'Rule name',
+                    help: 'Label only, shown in this list.',
+                    value: thinking.rules[i].name,
+                    maxLength: 120,
+                    onSaved: (value) {
+                      final rules = <ThinkingRule>[...thinking.rules];
+                      rules[i] = rules[i].copyWith(name: value);
+                      updateThinking(thinking.copyWith(rules: rules));
+                    },
+                  ),
+                  _TextField(
+                    key: ValueKey<String>(
+                      'rule-provider-${thinking.rules[i].id}',
+                    ),
+                    title: 'Provider id',
+                    help:
+                        'Exact provider profile id. Blank matches every provider.',
+                    value: thinking.rules[i].providerId,
+                    maxLength: 200,
+                    onSaved: (value) {
+                      final rules = <ThinkingRule>[...thinking.rules];
+                      rules[i] = rules[i].copyWith(providerId: value);
+                      updateThinking(thinking.copyWith(rules: rules));
+                    },
+                  ),
+                  _TextField(
+                    key: ValueKey<String>(
+                      'rule-pattern-${thinking.rules[i].id}',
+                    ),
+                    title: 'Model pattern',
+                    help: 'Glob over the model id. Blank matches every model.',
+                    value: thinking.rules[i].modelPattern,
+                    maxLength: 200,
+                    onSaved: (value) {
+                      final rules = <ThinkingRule>[...thinking.rules];
+                      rules[i] = rules[i].copyWith(modelPattern: value);
+                      updateThinking(thinking.copyWith(rules: rules));
+                    },
+                  ),
+                  _Dropdown(
+                    title: 'Thinking level',
+                    value: thinking.rules[i].level,
+                    options: <(String, String)>[
+                      for (final level in thinkingLevelNames) (level, level),
+                    ],
+                    onChanged: (level) {
+                      final rules = <ThinkingRule>[...thinking.rules];
+                      rules[i] = rules[i].copyWith(level: level);
+                      updateThinking(thinking.copyWith(rules: rules));
+                    },
+                  ),
+                  _TextField(
+                    key: ValueKey<String>(
+                      'rule-budget-${thinking.rules[i].id}',
+                    ),
+                    title: 'Budget tokens',
+                    help:
+                        'Reasoning token budget override, 0 to 1000000. 0 means no override. Only APIs that spell a budget read it.',
+                    value: '${thinking.rules[i].budgetTokens}',
+                    validator: (value) {
+                      final parsed = int.tryParse(value);
+                      return parsed == null || parsed < 0 || parsed > 1000000
+                          ? 'Enter 0 to 1000000.'
+                          : null;
+                    },
+                    onSaved: (value) {
+                      final rules = <ThinkingRule>[...thinking.rules];
+                      rules[i] = rules[i].copyWith(
+                        budgetTokens: int.tryParse(value) ?? 0,
+                      );
+                      updateThinking(thinking.copyWith(rules: rules));
+                    },
+                  ),
+                ],
+                _ListControls(
+                  canAdd: thinking.rules.length < 64,
+                  addLabel: 'Add thinking rule',
+                  onAdd: () => updateThinking(
+                    thinking.copyWith(
+                      rules: <ThinkingRule>[
+                        ...thinking.rules,
+                        ThinkingRule(
+                          id: '${DateTime.now().microsecondsSinceEpoch}',
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Reasoning mapping remaps the level a request would ask '
+                  'for, after rules. Same keeps the level.',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                for (final level in thinkingLevelNames)
+                  _Dropdown(
+                    title: '$level becomes',
+                    value: thinking.reasoningMapping[level] ?? level,
+                    options: <(String, String)>[
+                      (level, 'Same ($level)'),
+                      for (final target in thinkingLevelNames)
+                        if (target != level) (target, target),
+                    ],
+                    onChanged: (target) {
+                      final mapping = <String, String>{
+                        ...thinking.reasoningMapping,
+                      };
+                      if (target == level) {
+                        mapping.remove(level);
+                      } else {
+                        mapping[level] = target;
+                      }
+                      updateThinking(
+                        thinking.copyWith(reasoningMapping: mapping),
+                      );
+                    },
+                  ),
+              ],
+            ),
+            _Card(
+              title: 'Provider fallback',
+              children: <Widget>[
+                _Choice<FallbackMode>(
+                  title: 'Fallback mode',
+                  help:
+                      'Off surfaces the first error. Default tries other configured models, same provider first. Custom tries your ordered chain below. Fallback only happens before any output reaches the chat.',
+                  value: fallback.mode,
+                  options: const <(FallbackMode, String)>[
+                    (FallbackMode.off, 'Off'),
+                    (FallbackMode.defaultChain, 'Default'),
+                    (FallbackMode.custom, 'Custom'),
+                  ],
+                  onChanged: (mode) =>
+                      updateFallback(fallback.copyWith(mode: mode)),
+                ),
+                _Slider(
+                  title: 'Retries per target',
+                  help:
+                      'Repeat the same target before moving to the next, 0 to 5. Applies in Default and Custom modes.',
+                  value: fallback.retries,
+                  min: 0,
+                  max: 5,
+                  valueText: '${fallback.retries}',
+                  onChanged: (value) =>
+                      updateFallback(fallback.copyWith(retries: value)),
+                ),
+                _Switch(
+                  title: 'Same provider only',
+                  help:
+                      'Only fall back to models on the same provider profile.',
+                  value: fallback.sameProviderOnly,
+                  onChanged: (value) => updateFallback(
+                    fallback.copyWith(sameProviderOnly: value),
+                  ),
+                ),
+                const Text(
+                  'Custom chain, at most four targets, tried in order. '
+                  'Provider id is the provider profile id, model id is '
+                  'the model on that provider.',
+                ),
+                for (var i = 0; i < fallback.chain.length; i++) ...<Widget>[
+                  _RowHeader(
+                    title: 'Target ${i + 1}',
+                    onRemove: () => updateFallback(
+                      fallback.copyWith(
+                        chain: <FallbackTarget>[...fallback.chain]..removeAt(i),
+                      ),
+                    ),
+                    onMoveUp: i == 0
+                        ? null
+                        : () {
+                            final chain = <FallbackTarget>[...fallback.chain];
+                            final target = chain.removeAt(i);
+                            chain.insert(i - 1, target);
+                            updateFallback(fallback.copyWith(chain: chain));
+                          },
+                    onMoveDown: i == fallback.chain.length - 1
+                        ? null
+                        : () {
+                            final chain = <FallbackTarget>[...fallback.chain];
+                            final target = chain.removeAt(i);
+                            chain.insert(i + 1, target);
+                            updateFallback(fallback.copyWith(chain: chain));
+                          },
+                  ),
+                  _TextField(
+                    key: ValueKey<String>('fallback-provider-$i'),
+                    title: 'Provider id',
+                    help: 'Provider profile id for this target.',
+                    value: fallback.chain[i].providerId,
+                    maxLength: 200,
+                    onSaved: (value) {
+                      final chain = <FallbackTarget>[...fallback.chain];
+                      chain[i] = chain[i].copyWith(providerId: value);
+                      updateFallback(fallback.copyWith(chain: chain));
+                    },
+                  ),
+                  _TextField(
+                    key: ValueKey<String>('fallback-model-$i'),
+                    title: 'Model id',
+                    help: 'Model id on that provider.',
+                    value: fallback.chain[i].modelId,
+                    maxLength: 200,
+                    onSaved: (value) {
+                      final chain = <FallbackTarget>[...fallback.chain];
+                      chain[i] = chain[i].copyWith(modelId: value);
+                      updateFallback(fallback.copyWith(chain: chain));
+                    },
+                  ),
+                ],
+                _ListControls(
+                  canAdd: fallback.chain.length < 4,
+                  addLabel: 'Add fallback target',
+                  onAdd: () => updateFallback(
+                    fallback.copyWith(
+                      chain: <FallbackTarget>[
+                        ...fallback.chain,
+                        const FallbackTarget(),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            _Card(
+              title: 'Provider network',
+              children: <Widget>[
+                const Text(
+                  'Proxy credentials and structured header values are '
+                  'stored in the encrypted provider network file, never in '
+                  'the plain system settings. Structured headers merge '
+                  'over the provider profile custom headers, structured '
+                  'rows win. ToolPkg plugin providers do their own '
+                  'networking, so a proxy cannot be forced on them, but '
+                  'structured headers still reach them.',
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Global proxy',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                _ProxyEditor(
+                  value: network.globalProxy,
+                  allowInherit: false,
+                  onChanged: (proxy) =>
+                      updateNetwork(network.copyWith(globalProxy: proxy)),
+                ),
+                for (var i = 0; i < network.providers.length; i++) ...<Widget>[
+                  _RowHeader(
+                    title: network.providers[i].providerId.trim().isEmpty
+                        ? 'Provider override ${i + 1}'
+                        : network.providers[i].providerId,
+                    onRemove: () => updateNetwork(
+                      network.copyWith(
+                        providers: <ProviderNetworkOverride>[
+                          ...network.providers,
+                        ]..removeAt(i),
+                      ),
+                    ),
+                  ),
+                  _TextField(
+                    key: ValueKey<String>('network-provider-$i'),
+                    title: 'Provider id',
+                    help: 'Provider profile id this override applies to.',
+                    value: network.providers[i].providerId,
+                    maxLength: 200,
+                    onSaved: (value) {
+                      final providers = <ProviderNetworkOverride>[
+                        ...network.providers,
+                      ];
+                      providers[i] = providers[i].copyWith(providerId: value);
+                      updateNetwork(network.copyWith(providers: providers));
+                    },
+                  ),
+                  _ProxyEditor(
+                    value: network.providers[i].proxy,
+                    allowInherit: true,
+                    onChanged: (proxy) {
+                      final providers = <ProviderNetworkOverride>[
+                        ...network.providers,
+                      ];
+                      providers[i] = providers[i].copyWith(proxy: proxy);
+                      updateNetwork(network.copyWith(providers: providers));
+                    },
+                  ),
+                  const Text(
+                    'Structured headers',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  for (
+                    var h = 0;
+                    h < network.providers[i].headers.length;
+                    h++
+                  ) ...<Widget>[
+                    _RowHeader(
+                      title: network.providers[i].headers[h].name.trim().isEmpty
+                          ? 'Header ${h + 1}'
+                          : network.providers[i].headers[h].name,
+                      onRemove: () {
+                        final providers = <ProviderNetworkOverride>[
+                          ...network.providers,
+                        ];
+                        final headers = <StructuredHeader>[
+                          ...providers[i].headers,
+                        ]..removeAt(h);
+                        providers[i] = providers[i].copyWith(headers: headers);
+                        updateNetwork(network.copyWith(providers: providers));
+                      },
+                    ),
+                    _Switch(
+                      title: 'Header enabled',
+                      help: 'Disabled headers are kept but not sent.',
+                      value: network.providers[i].headers[h].enabled,
+                      onChanged: (value) {
+                        final providers = <ProviderNetworkOverride>[
+                          ...network.providers,
+                        ];
+                        final headers = <StructuredHeader>[
+                          ...providers[i].headers,
+                        ];
+                        headers[h] = headers[h].copyWith(enabled: value);
+                        providers[i] = providers[i].copyWith(headers: headers);
+                        updateNetwork(network.copyWith(providers: providers));
+                      },
+                    ),
+                    _TextField(
+                      key: ValueKey<String>('header-name-$i-$h'),
+                      title: 'Header name',
+                      help: 'HTTP header name, for example X-Custom-Auth.',
+                      value: network.providers[i].headers[h].name,
+                      maxLength: 200,
+                      validator: (name) => validateStructuredHeader(
+                        name,
+                        network.providers[i].headers[h].value,
+                      ),
+                      onSaved: (value) {
+                        final providers = <ProviderNetworkOverride>[
+                          ...network.providers,
+                        ];
+                        final headers = <StructuredHeader>[
+                          ...providers[i].headers,
+                        ];
+                        headers[h] = headers[h].copyWith(name: value);
+                        providers[i] = providers[i].copyWith(headers: headers);
+                        updateNetwork(network.copyWith(providers: providers));
+                      },
+                    ),
+                    _TextField(
+                      key: ValueKey<String>('header-value-$i-$h'),
+                      title: 'Header value',
+                      help: 'Stored in the encrypted provider network file.',
+                      value: network.providers[i].headers[h].value,
+                      maxLength: 4096,
+                      obscureText: true,
+                      trimValue: false,
+                      validator: (value) => validateStructuredHeader(
+                        network.providers[i].headers[h].name,
+                        value,
+                      ),
+                      onSaved: (value) {
+                        final providers = <ProviderNetworkOverride>[
+                          ...network.providers,
+                        ];
+                        final headers = <StructuredHeader>[
+                          ...providers[i].headers,
+                        ];
+                        headers[h] = headers[h].copyWith(value: value);
+                        providers[i] = providers[i].copyWith(headers: headers);
+                        updateNetwork(network.copyWith(providers: providers));
+                      },
+                    ),
+                  ],
+                  _ListControls(
+                    canAdd: network.providers[i].headers.length < 64,
+                    addLabel: 'Add header',
+                    onAdd: () {
+                      final providers = <ProviderNetworkOverride>[
+                        ...network.providers,
+                      ];
+                      providers[i] = providers[i].copyWith(
+                        headers: <StructuredHeader>[
+                          ...providers[i].headers,
+                          const StructuredHeader(),
+                        ],
+                      );
+                      updateNetwork(network.copyWith(providers: providers));
+                    },
+                  ),
+                ],
+                _ListControls(
+                  canAdd: network.providers.length < 256,
+                  addLabel: 'Add provider override',
+                  onAdd: () => updateNetwork(
+                    network.copyWith(
+                      providers: <ProviderNetworkOverride>[
+                        ...network.providers,
+                        const ProviderNetworkOverride(),
+                      ],
+                    ),
+                  ),
                 ),
               ],
             ),

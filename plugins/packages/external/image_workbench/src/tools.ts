@@ -7,8 +7,8 @@
     "en": "Image Workbench"
   },
   "description": {
-    "zh": "统一生图与视频工具。通过provider选择服务；可先调用list_methods查询支持的参数。生成结果统一返回assets文件列表和markdown引用。图片：OpenAI、Qwen、智谱、xAI、MiniMax、Nano Banana、Flux、Qwen 图片编辑、Z-Image、Recraft。视频：xAI、Google Veo/Omni、Wan、PixVerse、MiniMax。另有图片编辑、扩展画布、放大、向量化、去背景、反推提示词与密钥探测。",
-    "en": "Unified image and video generation. Select a provider and inspect list_methods for supported options. All methods return assets and Markdown. Images: OpenAI, Qwen, Zhipu, xAI, MiniMax, Nano Banana, Flux, Qwen Image Edit, Z-Image, Recraft. Video: xAI, Google Veo/Omni, Wan, PixVerse, MiniMax. Also image editing, outpaint, upscale, vectorize, background removal, prompt interrogation and key testing."
+    "zh": "统一生图与视频工具。通过provider选择服务；可先调用list_methods查询支持的参数。生成结果统一返回assets文件列表和markdown引用。图片：OpenAI、Qwen、智谱、xAI、MiniMax、Nano Banana、Flux、Qwen 图片编辑、Z-Image、Recraft。视频：xAI、Google Veo/Omni、Wan、PixVerse、MiniMax、Kling、Luma、Runway、fal、Seedance。另有图片编辑、扩展画布、放大、向量化、去背景、反推提示词与密钥探测。",
+    "en": "Unified image and video generation. Select a provider and inspect list_methods for supported options. All methods return assets and Markdown. Images: OpenAI, Qwen, Zhipu, xAI, MiniMax, Nano Banana, Flux, Qwen Image Edit, Z-Image, Recraft. Video: xAI, Google Veo/Omni, Wan, PixVerse, MiniMax, Kling, Luma, Runway, fal, Seedance. Also image editing, outpaint, upscale, vectorize, background removal, prompt interrogation and key testing."
   },
   "category": "Draw",
   "env": [
@@ -28,6 +28,15 @@
     { "name": "RECRAFT_API_KEY", "description": { "zh": "RECRAFT_API_KEY（Recraft API Token）", "en": "RECRAFT_API_KEY (Recraft API token)" }, "required": false },
     { "name": "GEMINI_API_KEY", "description": { "zh": "GEMINI_API_KEY（Google Gemini API Key，用于 Veo/Omni 视频）", "en": "GEMINI_API_KEY (Google Gemini API key, for Veo/Omni video)" }, "required": false },
     { "name": "PIXVERSE_API_KEY", "description": { "zh": "PIXVERSE_API_KEY", "en": "PIXVERSE_API_KEY" }, "required": false },
+    { "name": "KLING_ACCESS_KEY", "description": { "zh": "KLING_ACCESS_KEY（Kling Access Key，与 Secret Key 一起签发 JWT）", "en": "KLING_ACCESS_KEY (Kling Access Key, paired with the Secret Key to sign a JWT)" }, "required": false },
+    { "name": "KLING_SECRET_KEY", "description": { "zh": "KLING_SECRET_KEY（Kling Secret Key）", "en": "KLING_SECRET_KEY (Kling Secret Key)" }, "required": false },
+    { "name": "KLING_API_BASE_URL", "description": { "zh": "KLING_API_BASE_URL", "en": "KLING_API_BASE_URL" }, "required": false },
+    { "name": "LUMA_API_KEY", "description": { "zh": "LUMA_API_KEY（Luma Dream Machine）", "en": "LUMA_API_KEY (Luma Dream Machine)" }, "required": false },
+    { "name": "LUMA_API_BASE_URL", "description": { "zh": "LUMA_API_BASE_URL", "en": "LUMA_API_BASE_URL" }, "required": false },
+    { "name": "RUNWAYML_API_SECRET", "description": { "zh": "RUNWAYML_API_SECRET（Runway API 密钥）", "en": "RUNWAYML_API_SECRET (Runway API secret)" }, "required": false },
+    { "name": "FAL_KEY", "description": { "zh": "FAL_KEY（fal API Key）", "en": "FAL_KEY (fal API key)" }, "required": false },
+    { "name": "SEEDANCE_API_KEY", "description": { "zh": "SEEDANCE_API_KEY（BytePlus ModelArk API Key，Seedance 直连）", "en": "SEEDANCE_API_KEY (BytePlus ModelArk API key for direct Seedance)" }, "required": false },
+    { "name": "SEEDANCE_API_BASE_URL", "description": { "zh": "SEEDANCE_API_BASE_URL", "en": "SEEDANCE_API_BASE_URL" }, "required": false },
     { "name": "BEEIMG_API_KEY", "description": { "zh": "BEEIMG_API_KEY", "en": "BEEIMG_API_KEY" }, "required": false }
   ],
   "tools": [
@@ -55,21 +64,21 @@
     },
     {
       "name": "generate_video",
-      "description": { "zh": "生成或编辑视频：xAI、Google Veo/Omni、Wan、PixVerse、MiniMax。结果使用与图片相同的assets文件列表结构。", "en": "Generate or edit a video through xAI, Google Veo/Omni, Wan, PixVerse or MiniMax with the shared asset result structure." },
+      "description": { "zh": "生成或编辑视频：xAI、Google Veo/Omni、Wan、PixVerse、MiniMax、Kling、Luma、Runway、fal、Seedance。结果使用与图片相同的assets文件列表结构。fal 的 model 是 fal 端点 ID，可用任意 fal 视频模型；Seedance 直连 BytePlus（服务地区不含美国，美国请用 fal）。", "en": "Generate or edit a video through xAI, Google Veo/Omni, Wan, PixVerse, MiniMax, Kling, Luma, Runway, fal or Seedance with the shared asset result structure. For fal, model is the fal endpoint ID, so any fal video model works. Direct Seedance uses BytePlus ModelArk, which is not offered in the United States; use fal there." },
       "parameters": [
-        { "name": "provider", "description": { "zh": "视频方式：xai、veo、wan、pixverse、minimax_video", "en": "视频方式：xai、veo、wan、pixverse、minimax_video" }, "type": "string", "required": true },
+        { "name": "provider", "description": { "zh": "视频方式：xai、veo、wan、pixverse、minimax_video、kling、luma、runway、fal、seedance", "en": "Video provider: xai, veo, wan, pixverse, minimax_video, kling, luma, runway, fal, seedance" }, "type": "string", "required": true },
         { "name": "prompt", "description": { "zh": "提示词 / Prompt", "en": "提示词 / Prompt" }, "type": "string", "required": true },
         { "name": "model", "description": { "zh": "模型名（可选，默认模型见 list_methods）", "en": "模型名（可选，默认模型见 list_methods）" }, "type": "string", "required": false },
         { "name": "file_name", "description": { "zh": "输出文件名，不包含目录或扩展名", "en": "输出文件名，不包含目录或扩展名" }, "type": "string", "required": false },
-        { "name": "aspect_ratio", "description": { "zh": "画面比例；xAI 为 1:1/16:9/9:16/4:3/3:4/3:2/2:3，Veo/Omni 为 16:9/9:16，Wan 为 16:9/9:16/1:1/4:3/3:4，PixVerse 为 16:9/9:16/1:1/4:3/3:4", "en": "画面比例" }, "type": "string", "required": false },
-        { "name": "resolution", "description": { "zh": "分辨率；xAI 为 480p/720p，Veo/Omni 为 360p/720p/1080p/4k，Wan 为 720P/1080P，PixVerse 为 360p/540p/720p/1080p，MiniMax 为 768P/1080P", "en": "分辨率" }, "type": "string", "required": false },
-        { "name": "duration", "description": { "zh": "视频时长（秒）；xAI 1-15，Veo/Omni 3-15，Wan 2-15（wan2.2 固定 5），PixVerse 仅 5 或 8，MiniMax 仅 6 或 10（Video-01 固定 6）", "en": "视频时长（秒）" }, "type": "number", "required": false },
-        { "name": "reference_image", "description": { "zh": "图生视频输入图片URL或VFS路径；xAI、Veo/Omni、Wan（首帧）、PixVerse、MiniMax（首帧）支持", "en": "图生视频输入图片URL或VFS路径" }, "type": "string", "required": false },
-        { "name": "reference_video", "description": { "zh": "视频编辑输入视频URL，与reference_image互斥；xAI、Veo/Omni支持，Wan、PixVerse、MiniMax不支持", "en": "视频编辑输入视频URL，与reference_image互斥" }, "type": "string", "required": false },
-        { "name": "negative_prompt", "description": { "zh": "负面提示词；Wan、PixVerse支持", "en": "负面提示词；Wan、PixVerse支持" }, "type": "string", "required": false },
-        { "name": "seed", "description": { "zh": "随机种子；Wan、PixVerse支持", "en": "随机种子；Wan、PixVerse支持" }, "type": "number", "required": false },
+        { "name": "aspect_ratio", "description": { "zh": "画面比例；xAI 为 1:1/16:9/9:16/4:3/3:4/3:2/2:3，Veo/Omni 为 16:9/9:16，Wan 与 PixVerse 为 16:9/9:16/1:1/4:3/3:4，Kling 为 16:9/9:16/1:1，Runway 另可填像素比例如 1280:720，Seedance 另可填 21:9/adaptive，Luma 与 fal 按模型支持填写", "en": "画面比例" }, "type": "string", "required": false },
+        { "name": "resolution", "description": { "zh": "分辨率；xAI 为 480p/720p，Veo/Omni 为 360p/720p/1080p/4k，Wan 为 720P/1080P，PixVerse 为 360p/540p/720p/1080p，MiniMax 为 768P/1080P，Luma 为 540p/720p/1080p/4k，Seedance 为 480p/720p/1080p/4k，fal 按模型支持填写", "en": "分辨率" }, "type": "string", "required": false },
+        { "name": "duration", "description": { "zh": "视频时长（秒）；xAI 1-15，Veo/Omni 3-15，Wan 2-15（wan2.2 固定 5），PixVerse 仅 5 或 8，MiniMax 仅 6 或 10（Video-01 固定 6），Kling 与 Luma 仅 5 或 10，Runway 2-15（gen4.5 上限 10），Seedance 4-30（2.0 系列上限 15），fal 按模型支持填写", "en": "视频时长（秒）" }, "type": "number", "required": false },
+        { "name": "reference_image", "description": { "zh": "图生视频输入图片URL或VFS路径；xAI、Veo/Omni、Wan（首帧）、PixVerse、MiniMax（首帧）、Kling、Luma（首帧，本地图经 Beeimg 上传）、Runway、fal（自动切到 image-to-video 端点）、Seedance（首帧）支持", "en": "图生视频输入图片URL或VFS路径" }, "type": "string", "required": false },
+        { "name": "reference_video", "description": { "zh": "视频编辑或参考输入视频公网URL，与reference_image互斥；xAI、Veo/Omni、Seedance（参考视频）支持，其余不支持", "en": "视频编辑输入视频URL，与reference_image互斥" }, "type": "string", "required": false },
+        { "name": "negative_prompt", "description": { "zh": "负面提示词；Wan、PixVerse、Kling、Runway（视模型）、fal（视模型）支持", "en": "负面提示词；Wan、PixVerse支持" }, "type": "string", "required": false },
+        { "name": "seed", "description": { "zh": "随机种子；Wan、PixVerse、Runway、fal、Seedance支持", "en": "随机种子；Wan、PixVerse支持" }, "type": "number", "required": false },
         { "name": "optimize_prompt", "description": { "zh": "提示词优化；Wan（prompt_extend）、MiniMax（prompt_optimizer）支持", "en": "提示词优化" }, "type": "boolean", "required": false },
-        { "name": "watermark", "description": { "zh": "是否添加水印；Wan支持", "en": "是否添加水印；Wan支持" }, "type": "boolean", "required": false }
+        { "name": "watermark", "description": { "zh": "是否添加水印；Wan、Seedance支持", "en": "是否添加水印；Wan支持" }, "type": "boolean", "required": false }
       ]
     },
     {

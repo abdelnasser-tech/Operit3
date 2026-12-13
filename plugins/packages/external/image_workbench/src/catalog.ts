@@ -20,6 +20,11 @@ export const VIDEO_PROVIDERS: VideoProvider[] = [
   { id: 'wan', title: 'Wan 万相', description: '阿里 Wan 2.7 文生与图生视频，首帧可选', model: 'wan2.7-t2v', apiKey: 'DASHSCOPE_API_KEY', endpointKey: 'DASHSCOPE_API_BASE_URL', endpoint: 'https://dashscope.aliyuncs.com', options: ['aspect_ratio', 'resolution', 'duration', 'reference_image', 'negative_prompt', 'seed', 'optimize_prompt', 'watermark'] },
   { id: 'pixverse', title: 'PixVerse', description: 'PixVerse OpenAPI v2，文生与图生视频', model: 'v6', apiKey: 'PIXVERSE_API_KEY', options: ['aspect_ratio', 'resolution', 'duration', 'reference_image', 'negative_prompt', 'seed'] },
   { id: 'minimax_video', title: 'MiniMax 视频', description: 'MiniMax Hailuo 视频，文生与首帧图生视频', model: 'MiniMax-Hailuo-02', apiKey: 'MINIMAX_API_KEY', endpointKey: 'MINIMAX_VIDEO_API_BASE_URL', endpoint: 'https://api.minimax.chat', options: ['resolution', 'duration', 'reference_image', 'optimize_prompt'] },
+  { id: 'kling', title: 'Kling 可灵', description: 'Kling 官方 API，文生与图生视频；需 Access Key 与 Secret Key 签发 JWT', model: 'kling-v2-5-turbo', apiKey: 'KLING_ACCESS_KEY', endpointKey: 'KLING_API_BASE_URL', endpoint: 'https://api.klingai.com', options: ['aspect_ratio', 'duration', 'reference_image', 'negative_prompt', 'mode', 'cfg_scale'] },
+  { id: 'luma', title: 'Luma Dream Machine', description: 'Luma Ray 文生与首帧图生视频，可循环', model: 'ray-2', apiKey: 'LUMA_API_KEY', endpointKey: 'LUMA_API_BASE_URL', endpoint: 'https://api.lumalabs.ai', options: ['aspect_ratio', 'resolution', 'duration', 'reference_image', 'loop'] },
+  { id: 'runway', title: 'Runway', description: 'Runway Gen-4.5 等模型，文生与图生视频；model 可换 Runway 上的其他视频模型', model: 'gen4.5', apiKey: 'RUNWAYML_API_SECRET', options: ['aspect_ratio', 'duration', 'reference_image', 'negative_prompt', 'seed'] },
+  { id: 'fal', title: 'fal', description: 'fal 队列 API；model 是 fal 端点 ID，默认 Seedance 2.5 Flash，可换任意 fal 视频模型', model: 'bytedance/seedance-2.5/flash/text-to-video', apiKey: 'FAL_KEY', options: ['aspect_ratio', 'resolution', 'duration', 'reference_image', 'negative_prompt', 'seed', 'generate_audio'] },
+  { id: 'seedance', title: 'Seedance (BytePlus)', description: 'ByteDance Seedance 直连 BytePlus ModelArk，文生、首帧图生与参考视频；BytePlus 服务地区不含美国，美国用户请用 fal 的 Seedance', model: 'dreamina-seedance-2-5-260628', apiKey: 'SEEDANCE_API_KEY', endpointKey: 'SEEDANCE_API_BASE_URL', endpoint: 'https://ark.ap-southeast.bytepluses.com/api/v3', options: ['aspect_ratio', 'resolution', 'duration', 'reference_image', 'reference_video', 'seed', 'watermark', 'generate_audio'] },
 ];
 
 /** Resolves a provider by its exact public identifier. */
@@ -84,13 +89,14 @@ export function validateVideoRequest(input: VideoRequest): VideoProvider {
   validateCommon(input);
   const allowed = new Set(['provider', 'prompt', 'model', 'file_name', ...provider.options]);
   for (const [key, value] of Object.entries(input)) if (value !== undefined && !allowed.has(key)) throw new Error(`视频生成不支持参数 ${key}。`);
-  for (const key of ['aspect_ratio', 'resolution', 'reference_image', 'reference_video', 'negative_prompt'] as const) if (input[key] !== undefined && (typeof input[key] !== 'string' || !input[key]!.trim())) throw new Error(`${key} 需要填写非空文字。`);
+  for (const key of ['aspect_ratio', 'resolution', 'reference_image', 'reference_video', 'negative_prompt', 'mode'] as const) if (input[key] !== undefined && (typeof input[key] !== 'string' || !input[key]!.trim())) throw new Error(`${key} 需要填写非空文字。`);
   if (input.seed !== undefined && !Number.isInteger(input.seed)) throw new Error('随机种子必须为整数。');
-  for (const key of ['optimize_prompt', 'watermark'] as const) {
+  if (input.cfg_scale !== undefined && (typeof input.cfg_scale !== 'number' || !Number.isFinite(input.cfg_scale))) throw new Error('cfg_scale 必须是数字。');
+  for (const key of ['optimize_prompt', 'watermark', 'loop', 'generate_audio'] as const) {
     if (input[key] !== undefined && typeof input[key] !== 'boolean') throw new Error(`${key} 必须是布尔值。`);
   }
   if (input.reference_image && input.reference_video) throw new Error('参考图片和参考视频只能选择一种。');
-  if (input.reference_video && !/^https?:\/\//.test(input.reference_video) && provider.id === 'xai') throw new Error('参考视频需要填写公网 URL。');
+  if (input.reference_video && !/^https?:\/\//.test(input.reference_video) && (provider.id === 'xai' || provider.id === 'seedance')) throw new Error('参考视频需要填写公网 URL。');
   if (input.duration !== undefined && !Number.isInteger(input.duration)) throw new Error('视频时长应为整数秒。');
   return provider;
 }

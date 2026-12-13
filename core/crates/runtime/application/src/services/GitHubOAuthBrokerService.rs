@@ -209,6 +209,7 @@ impl GitHubOAuthBrokerService {
                 ignoreSsl: false,
                 proxyHost: String::new(),
                 proxyPort: 0,
+                proxyUrl: String::new(),
             }).await
             .map_err(|error| format!("GitHub OAuth broker request failed: {error}"))?;
         if response.statusCode != 200 {

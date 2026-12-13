@@ -2,8 +2,8 @@ import type { ComposeDslContext, ComposeNode } from '../../../../../types/v200/c
 import { imageRequestFromFields, PACKAGE_NAME, PROVIDERS, VIDEO_PROVIDERS, displayProvider, providerById, videoProviderById } from '../catalog';
 import type { GenerationResult, ToolResponse, VideoProviderId, VideoRequest } from '../model';
 
-const LABELS: Record<string, string> = { model: '模型', size: '像素尺寸 · 例如 1024x1024', aspect_ratio: '画面比例 · 例如 16:9', resolution: '分辨率', count: '图片数量', negative_prompt: '负面提示词', optimize_prompt: '提示词优化', watermark: '水印', seed: '随机种子', reference_images: '参考图片 · URL 或文件路径，每行一张', style: '风格 · 仅 Recraft V2/V3', substyle: '子风格 · 仅 Recraft V2/V3', file_name: '保存名称（可选）', duration: '视频时长（秒）', reference_image: '参考图片 · URL 或文件路径', reference_video: '参考视频 URL' };
-const VIDEO_RESOLUTION_HINTS: Record<VideoProviderId, string> = { xai: '480p 或 720p', veo: '360p、720p、1080p 或 4k', wan: '720P 或 1080P', pixverse: '360p、540p、720p 或 1080p', minimax_video: '768P 或 1080P' };
+const LABELS: Record<string, string> = { model: '模型', size: '像素尺寸 · 例如 1024x1024', aspect_ratio: '画面比例 · 例如 16:9', resolution: '分辨率', count: '图片数量', negative_prompt: '负面提示词', optimize_prompt: '提示词优化', watermark: '水印', seed: '随机种子', reference_images: '参考图片 · URL 或文件路径，每行一张', style: '风格 · 仅 Recraft V2/V3', substyle: '子风格 · 仅 Recraft V2/V3', file_name: '保存名称（可选）', duration: '视频时长（秒）', reference_image: '参考图片 · URL 或文件路径', reference_video: '参考视频 URL', mode: '生成模式 · Kling std 或 pro', cfg_scale: 'CFG 贴合度 · 0 到 1', loop: '循环播放', generate_audio: '生成同步音频' };
+const VIDEO_RESOLUTION_HINTS: Record<VideoProviderId, string> = { xai: '480p 或 720p', veo: '360p、720p、1080p 或 4k', wan: '720P 或 1080P', pixverse: '360p、540p、720p 或 1080p', minimax_video: '768P 或 1080P', kling: 'Kling 用 mode 控制质量，无分辨率选项', luma: '540p、720p、1080p 或 4k', runway: 'Runway 用画面比例控制尺寸', fal: '按 fal 模型支持填写，如 720p', seedance: '480p、720p、1080p 或 4k' };
 
 /** Renders a shared generation flow with provider-specific capabilities and uniform results. */
 export default function Workbench(ctx: ComposeDslContext): ComposeNode {
@@ -27,7 +27,7 @@ export default function Workbench(ctx: ComposeDslContext): ComposeNode {
   const [error, setError] = ctx.useState('error', '');
   const [history, setHistory] = ctx.useState<GenerationResult[]>('history', []);
   const historyRef = ctx.useRef<GenerationResult[]>('historyRef', history);
-  const credentialKeys = [current.apiKey, ...(current.endpointKey ? [current.endpointKey] : []), ...((mode === 'image' && provider.options.includes('reference_images') && provider.id !== 'flux') || (mode === 'video' && videoProvider.id === 'wan') ? ['BEEIMG_API_KEY'] : [])];
+  const credentialKeys = [current.apiKey, ...(current.id === 'kling' ? ['KLING_SECRET_KEY'] : []), ...(current.endpointKey ? [current.endpointKey] : []), ...((mode === 'image' && provider.options.includes('reference_images') && provider.id !== 'flux') || (mode === 'video' && (videoProvider.id === 'wan' || videoProvider.id === 'luma')) ? ['BEEIMG_API_KEY'] : [])];
 
   ctx.useEffect('credentials', () => {
     let active = true;
@@ -84,8 +84,8 @@ export default function Workbench(ctx: ComposeDslContext): ComposeNode {
         const video: VideoRequest = { provider: videoProviderId, prompt };
         for (const [key, value] of Object.entries(fields)) {
           if (!value.trim()) continue;
-          if (key === 'duration' || key === 'seed') (video as unknown as Record<string, unknown>)[key] = Number(value);
-          else if (key === 'optimize_prompt' || key === 'watermark') (video as unknown as Record<string, unknown>)[key] = value === 'true';
+          if (key === 'duration' || key === 'seed' || key === 'cfg_scale') (video as unknown as Record<string, unknown>)[key] = Number(value);
+          else if (key === 'optimize_prompt' || key === 'watermark' || key === 'loop' || key === 'generate_audio') (video as unknown as Record<string, unknown>)[key] = value === 'true';
           else (video as unknown as Record<string, unknown>)[key] = value.trim();
         }
         request = { ...video };
@@ -99,7 +99,7 @@ export default function Workbench(ctx: ComposeDslContext): ComposeNode {
 
   /** Builds a consistent labeled parameter field with the native Compose input component. */
   function field(key: string): ComposeNode {
-    if (key === 'optimize_prompt' || key === 'watermark') return UI.Column({ spacing: 6 }, [
+    if (key === 'optimize_prompt' || key === 'watermark' || key === 'loop' || key === 'generate_audio') return UI.Column({ spacing: 6 }, [
       UI.Text({ text: LABELS[key], style: 'labelLarge' }),
       UI.FlowRow({ spacing: 6, runSpacing: 6 }, [['', '默认'], ['true', '开启'], ['false', '关闭']].map(([value, text]) => choice(text, fields[key] === value || fields[key] === undefined && value === '', () => edit(key, value)))),
     ]);
@@ -129,7 +129,7 @@ export default function Workbench(ctx: ComposeDslContext): ComposeNode {
     ]),
   ];
   if (settingsOpen && settingsReady) content.push(card('接口配置', [
-    ...credentialKeys.map(key => UI.TextField({ label: key === current.apiKey ? `${current.title} API Key` : key === 'BEEIMG_API_KEY' ? 'Beeimg API Key（本地参考图上传）' : '接口地址（可选）', value: envValues[key], onValueChange: value => setEnvValues({ ...envValues, [key]: value }), isPassword: key.endsWith('_API_KEY'), singleLine: true, fillMaxWidth: true, readOnly: !!busy, ...(key === current.endpointKey ? { placeholder: current.endpoint } : {}) })),
+    ...credentialKeys.map(key => UI.TextField({ label: key === current.apiKey ? `${current.title} API Key` : key === 'KLING_SECRET_KEY' ? 'Kling Secret Key' : key === 'BEEIMG_API_KEY' ? 'Beeimg API Key（本地参考图上传）' : '接口地址（可选）', value: envValues[key], onValueChange: value => setEnvValues({ ...envValues, [key]: value }), isPassword: key.includes('KEY') || key.includes('SECRET'), singleLine: true, fillMaxWidth: true, readOnly: !!busy, ...(key === current.endpointKey ? { placeholder: current.endpoint } : {}) })),
     UI.Button({ text: '保存配置', enabled: !busy, onClick: saveSettings }),
   ]));
   content.push(card(mode === 'image' ? '画面描述' : '视频描述', [

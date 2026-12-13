@@ -13,6 +13,7 @@ import '../../l10n/generated/app_localizations.dart';
 import '../features/chat/voice_input/VoiceFloatingWindow.dart';
 import '../features/packages/screens/ToolPkgUiLauncherScreen.dart';
 import '../theme/OperitTheme.dart' show operitColorScheme;
+import 'FloatingModeWindow.dart';
 import 'FloatingWindowFrame.dart';
 import 'FloatingWindowScope.dart';
 
@@ -131,6 +132,7 @@ class _FloatingWindowAppState extends State<FloatingWindowApp>
   ) {
     final payload = widget.launch.payload;
     final isVoiceWindow = payload['kind'] == 'voice';
+    final isFloatingMode = payload['kind'] == 'floatingMode';
 
     /// Matches the main app's colors for either system brightness.
     ThemeData transparentTheme(Brightness brightness) => ThemeData(
@@ -140,7 +142,9 @@ class _FloatingWindowAppState extends State<FloatingWindowApp>
       canvasColor: Colors.transparent,
     );
 
-    final Widget launcher = isVoiceWindow
+    final Widget launcher = isFloatingMode
+        ? FloatingModeWindow(launch: widget.launch, clients: widget.clients)
+        : isVoiceWindow
         ? VoiceFloatingWindow(
             wakeLaunched: payload['wakeLaunched'] == true,
             clients: widget.clients,

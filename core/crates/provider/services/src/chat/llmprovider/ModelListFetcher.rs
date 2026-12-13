@@ -20,6 +20,7 @@ impl ModelListFetcher {
         provider: &ProviderProfile,
         provider_catalog: &ProviderCatalogEntry,
         getter: KeyGetter,
+        proxy_url: Option<String>,
     ) -> Result<Vec<AvailableProviderModel>, String> {
         let operation = match provider_catalog
             .operations
@@ -30,7 +31,7 @@ impl ModelListFetcher {
             None => return Ok(Vec::new()),
         };
         let protocol = DiscoveryProtocol::for_provider(&provider.providerType);
-        let response = Self::request_json(provider, operation, protocol, getter).await?;
+        let response = Self::request_json(provider, operation, protocol, getter, proxy_url).await?;
         protocol.parse_response(&response, operation)
     }
 
@@ -40,6 +41,7 @@ impl ModelListFetcher {
         operation: &ProviderOperationSpec,
         protocol: DiscoveryProtocol,
         getter: KeyGetter,
+        proxy_url: Option<String>,
     ) -> Result<Value, String> {
         if operation.handlerId != "http_json" {
             return Err(format!(
@@ -53,7 +55,7 @@ impl ModelListFetcher {
                 operation.method
             ));
         }
-        let request = Self::request(provider, operation, protocol)?;
+        let request = Self::request(provider, operation, protocol, proxy_url)?;
         let getter = if operation.requiresApiKey || protocol == DiscoveryProtocol::Gemini {
             getter.required()
         } else {
@@ -80,6 +82,7 @@ impl ModelListFetcher {
         provider: &ProviderProfile,
         operation: &ProviderOperationSpec,
         protocol: DiscoveryProtocol,
+        proxy_url: Option<String>,
     ) -> Result<HttpRequestData, String> {
         Ok(HttpRequestData {
             tlsProfile: None,
@@ -95,6 +98,7 @@ impl ModelListFetcher {
             ignoreSsl: false,
             proxyHost: String::new(),
             proxyPort: 0,
+            proxyUrl: proxy_url.unwrap_or_default(),
         })
     }
 }

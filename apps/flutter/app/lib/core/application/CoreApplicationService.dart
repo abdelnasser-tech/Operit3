@@ -7,13 +7,16 @@ import 'AppVisibilityService.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:operit_keep_alive/operit_keep_alive.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../bridge/PlatformCoreProxy.dart';
 import '../bridge/ProxyCoreRuntimeBridge.dart';
 import '../host/RuntimeHostInteractionSubscriber.dart';
 import '../logging/ClientLogger.dart';
+import '../../data/preferences/SystemSettings.dart';
 import '../../data/preferences/SystemSettingsStore.dart';
+import '../host/FloatingModeLauncher.dart';
 import '../notifications/AppNotificationService.dart';
 import '../notifications/ScheduledAutomationService.dart';
 import '../proxy/generated/CoreProxyClients.g.dart';
@@ -75,7 +78,9 @@ class CoreApplicationService with WidgetsBindingObserver {
     if (_ownsRuntime) {
       OperitKeepAlive.instance.report.addListener(_handleResidencyChanged);
       _exitActions ??= OperitKeepAlive.instance.exitActions.listen(
-        (action) { unawaited(_handleTrayExitAction(action)); },
+        (action) {
+          unawaited(_handleTrayExitAction(action));
+        },
         onError: (Object error) {
           ClientLogger.e(
             'invalid tray exit request',
@@ -88,6 +93,7 @@ class CoreApplicationService with WidgetsBindingObserver {
     PluginHotReload.register(_coreClients);
     unawaited(SystemSettingsStore.instance.load());
     ScheduledAutomationService.instance.initialize();
+    unawaited(_startPendingFloatingMode());
     WidgetsBinding.instance.addObserver(this);
     AppVisibilityService.instance.addListener(_handleVisibilityChanged);
     unawaited(AppVisibilityService.instance.initialize());
@@ -102,6 +108,25 @@ class CoreApplicationService with WidgetsBindingObserver {
       tag: _logTag,
       verboseLevel: VerboseLevel.level1,
     );
+  }
+
+  /// Starts the floating mode the home screen widget button asked
+  /// for, when the app was opened from the widget.
+  Future<void> _startPendingFloatingMode() async {
+    try {
+      await SystemSettingsStore.instance.load();
+      final mode = await const MethodChannel(
+        'operit/runtime',
+      ).invokeMethod<String>('pendingFloatingMode');
+      if (mode == null) return;
+      final kind = FloatingModeKind.values.firstWhere(
+        (value) => FloatingSettings.initialModeName(value) == mode,
+        orElse: () => SystemSettingsStore.current.value.floating.widgetMode,
+      );
+      await FloatingModeLauncher.start(kind);
+    } catch (_) {
+      // No widget launch pending, or overlay permission missing.
+    }
   }
 
   /// Delivers product visibility in order; raw Flutter events remain independent diagnostics.
@@ -441,7 +466,6 @@ class CoreApplicationService with WidgetsBindingObserver {
         await OperitKeepAlive.instance.quit();
     }
   }
-
 
   /// Synchronizes owner-host event handling with the selected runtime role.
   Future<void> _syncHostSubscriber() async {

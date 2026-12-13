@@ -43,6 +43,7 @@ fn request(url: String) -> HttpRequestData {
         ignoreSsl: true,
         proxyHost: String::new(),
         proxyPort: 0,
+        proxyUrl: String::new(),
     }
 }
 

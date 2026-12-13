@@ -24,6 +24,7 @@ import 'ComposeDslFilePickerService.dart';
 import 'ComposeDslFileSaveService.dart';
 import 'ComposeWebViewControllerBridge.dart';
 import 'browser/RuntimeBrowserSessionRegistry.dart';
+import '../../data/preferences/SystemSettingsStore.dart';
 
 class _BrowserInteractHostTiming {
   const _BrowserInteractHostTiming({
@@ -566,8 +567,14 @@ class RuntimeHostInteractionSubscriber {
 
   static Future<RuntimeHostInteractionResponse>
   _handleSystemCaptureScreenshot() async {
+    final display = SystemSettingsStore.current.value.display;
     final rawResponse = await _channel.invokeMethod<Object?>(
       'ownerSystemCaptureScreenshot',
+      <String, Object?>{
+        'format': display.screenshotFormat.name,
+        'quality': display.screenshotQuality,
+        'scalePercent': display.screenshotScalePercent,
+      },
     );
     final response =
         RuntimeHostInteractionSystemCaptureScreenshotResponse.fromJson(

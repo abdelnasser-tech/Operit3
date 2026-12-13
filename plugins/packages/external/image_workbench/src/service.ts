@@ -14,13 +14,18 @@ import { generateVideo as veoVideo } from './providers/veo_draw';
 import { generateVideo as wanVideo } from './providers/wan_draw';
 import { generateVideo as pixverseVideo } from './providers/pixverse_draw';
 import { generateVideo as minimaxVideo } from './providers/minimax_video_draw';
+import { generateVideo as klingVideo, klingHeaders } from './providers/kling_draw';
+import { generateVideo as lumaVideo } from './providers/luma_draw';
+import { generateVideo as runwayVideo, runwayHeaders } from './providers/runway_draw';
+import { generateVideo as falVideo } from './providers/fal_draw';
+import { generateVideo as seedanceVideo } from './providers/seedance_draw';
 import { interrogateImage as interrogateWithVision } from './providers/interrogate';
 import { probe } from './providers/shared';
 import type { ProviderResult, ResolvedImageRequest } from './providers/shared';
 
 const ADAPTERS: Record<ImageRequest['provider'], (input: ResolvedImageRequest) => Promise<ProviderResult>> = { openai, qwen, zhipu, xai, minimax, nanobanana, flux, qwen_edit: qwenEditImage, zimage, recraft };
-const VIDEO_ADAPTERS: Record<VideoProviderId, (input: VideoRequest & { model: string }) => Promise<ProviderResult>> = { xai: xaiVideo, veo: veoVideo, wan: wanVideo, pixverse: pixverseVideo, minimax_video: minimaxVideo };
-const VIDEO_DEFAULT_MODELS: Record<VideoProviderId, string> = { xai: 'grok-imagine-video', veo: 'gemini-omni-1.2-flash', wan: 'wan2.7-t2v', pixverse: 'v6', minimax_video: 'MiniMax-Hailuo-02' };
+const VIDEO_ADAPTERS: Record<VideoProviderId, (input: VideoRequest & { model: string }) => Promise<ProviderResult>> = { xai: xaiVideo, veo: veoVideo, wan: wanVideo, pixverse: pixverseVideo, minimax_video: minimaxVideo, kling: klingVideo, luma: lumaVideo, runway: runwayVideo, fal: falVideo, seedance: seedanceVideo };
+const VIDEO_DEFAULT_MODELS: Record<VideoProviderId, string> = { xai: 'grok-imagine-video', veo: 'gemini-omni-1.2-flash', wan: 'wan2.7-t2v', pixverse: 'v6', minimax_video: 'MiniMax-Hailuo-02', kling: 'kling-v2-5-turbo', luma: 'ray-2', runway: 'gen4.5', fal: 'bytedance/seedance-2.5/flash/text-to-video', seedance: 'dreamina-seedance-2-5-260628' };
 /** Image providers whose reference images are uploaded through Beeimg. Flux, Qwen Edit video and xAI use data URIs instead. */
 const BEEIMG_IMAGE_PROVIDERS: ProviderId[] = ['minimax', 'nanobanana', 'qwen_edit', 'recraft'];
 
@@ -34,6 +39,7 @@ export function listMethods() {
 /** Requires only the selected provider's credential before starting network or file operations. */
 function requireCredentials(provider: Provider | VideoProvider, references: string[] = []): void {
   if (!getEnv(provider.apiKey)?.trim()) throw new Error(`请在生图工作台中配置 ${provider.title} 的 API Key。`);
+  if (provider.id === 'kling' && !getEnv('KLING_SECRET_KEY')?.trim()) throw new Error('Kling 需要同时配置 KLING_ACCESS_KEY 与 KLING_SECRET_KEY，两者一起签发 JWT。');
   if (references.some(uri => !/^https?:\/\//.test(uri)) && !getEnv('BEEIMG_API_KEY')?.trim()) throw new Error('使用本地参考图需要先配置 Beeimg API Key，参考图将上传到 Beeimg。');
 }
 
@@ -56,7 +62,7 @@ export async function generateImage(input: ImageRequest): Promise<GenerationResu
 /** Dispatches video generation to the selected provider's async job transport. */
 export async function generateVideo(input: VideoRequest): Promise<GenerationResult> {
   const provider = validateVideoRequest(input);
-  requireCredentials(provider);
+  requireCredentials(provider, provider.id === 'luma' && input.reference_image ? [input.reference_image] : []);
   const model = input.model === undefined ? VIDEO_DEFAULT_MODELS[provider.id] : input.model.trim();
   return result(provider, 'video', await VIDEO_ADAPTERS[provider.id]({ ...input, prompt: input.prompt.trim(), model }));
 }
@@ -145,6 +151,11 @@ export async function testKey(providerId: string): Promise<{ provider: string; a
     case 'minimax_video': url = 'https://api.minimax.chat/v1/files/retrieve?file_id=probe'; headers = { Authorization: `Bearer ${key}` }; break;
     case 'qwen': case 'qwen_edit': case 'zimage': case 'wan': url = `${(base || 'https://dashscope.aliyuncs.com').replace(/\/+$/, '')}/api/v1/tasks/00000000-0000-0000-0000-000000000000`; headers = { Authorization: `Bearer ${key}` }; break;
     case 'minimax': url = 'https://api.minimax.chat/v1/files/retrieve?file_id=probe'; headers = { Authorization: `Bearer ${key}` }; break;
+    case 'kling': url = `${(base || 'https://api.klingai.com').replace(/\/+$/, '')}/v1/videos/text2video/probe`; headers = klingHeaders(); break;
+    case 'luma': url = `${(base || 'https://api.lumalabs.ai').replace(/\/+$/, '')}/dream-machine/v1/generations?limit=1`; headers = { Authorization: `Bearer ${key}` }; break;
+    case 'runway': url = 'https://api.dev.runwayml.com/v1/tasks/probe'; headers = runwayHeaders(key); break;
+    case 'fal': url = 'https://queue.fal.run/fal-ai/flux/requests/probe/status'; headers = { Authorization: `Key ${key}` }; break;
+    case 'seedance': url = `${(base || 'https://ark.ap-southeast.bytepluses.com/api/v3').replace(/\/+$/, '')}/contents/generations/tasks/probe`; headers = { Authorization: `Bearer ${key}` }; break;
     default: url = `${(base || 'https://grsai.dakka.com.cn').replace(/\/+$/, '')}/v1/draw/nano-banana`; headers = { Authorization: `Bearer ${key}` }; break;
   }
   const { status } = await probe(url, headers);

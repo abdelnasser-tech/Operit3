@@ -243,6 +243,7 @@ async fn download(url: &str) -> Result<Vec<u8>, String> {
             ignoreSsl: false,
             proxyHost: String::new(),
             proxyPort: 0,
+            proxyUrl: String::new(),
         }).await
         .map_err(|error| format!("{url}: {error}"))?;
     if !(200..300).contains(&response.statusCode) {

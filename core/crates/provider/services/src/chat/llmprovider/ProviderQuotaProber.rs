@@ -124,6 +124,7 @@ pub async fn probe_single_key(
     api_key: &str,
     config: Option<&ProviderQuotaProbeConfig>,
     codex: Option<&CodexQuotaCredentials>,
+    proxy_url: Option<String>,
 ) -> ProviderQuotaProbeOutcome {
     let protocol = resolve_effective_protocol(provider, config);
     let console_url = console_url_for_provider(provider);
@@ -170,6 +171,7 @@ pub async fn probe_single_key(
                 };
             };
             let mut builder = ProviderHttp::get(CODEX_WHAM_USAGE_URL)
+                .proxy_url(proxy_url.clone())
                 .header(ACCEPT, HeaderValue::from_static("application/json"));
             if let Ok(auth_val) =
                 HeaderValue::from_str(&format!("Bearer {}", creds.accessToken.trim()))
@@ -204,7 +206,7 @@ pub async fn probe_single_key(
                     return error_outcome(QuotaAccountKind::BALANCE, protocol, console_url, error)
                 }
             };
-            match send_bearer_get(&format!("{origin}/user/balance"), key).await {
+            match send_bearer_get(&format!("{origin}/user/balance"), key, proxy_url.clone()).await {
                 Ok((status, body)) => parse_deepseek_balance(status, &body, console_url),
                 Err(error) => error_outcome(QuotaAccountKind::BALANCE, protocol, console_url, error),
             }
@@ -222,7 +224,7 @@ pub async fn probe_single_key(
                         )
                     }
                 };
-            match send_bearer_get(&format!("{origin}/api/v1/key"), key).await {
+            match send_bearer_get(&format!("{origin}/api/v1/key"), key, proxy_url.clone()).await {
                 Ok((status, body)) => parse_openrouter_key(status, &body, console_url),
                 Err(error) => error_outcome(QuotaAccountKind::BALANCE, protocol, console_url, error),
             }
@@ -240,7 +242,7 @@ pub async fn probe_single_key(
                         )
                     }
                 };
-            match send_bearer_get(&format!("{origin}/api/v1/credits"), key).await {
+            match send_bearer_get(&format!("{origin}/api/v1/credits"), key, proxy_url.clone()).await {
                 Ok((status, body)) => parse_openrouter_credits(status, &body, console_url),
                 Err(error) => error_outcome(QuotaAccountKind::BALANCE, protocol, console_url, error),
             }
@@ -257,7 +259,7 @@ pub async fn probe_single_key(
                     )
                 }
             };
-            match send_bearer_get(&format!("{origin}/api/monitor/usage/quota/limit"), key).await {
+            match send_bearer_get(&format!("{origin}/api/monitor/usage/quota/limit"), key, proxy_url.clone()).await {
                 Ok((status, body)) => parse_zhipu_coding_plan(status, &body, console_url),
                 Err(error) => error_outcome(
                     QuotaAccountKind::SUBSCRIPTION,
@@ -277,6 +279,7 @@ pub async fn probe_single_key(
             match send_bearer_get(
                 &format!("{origin}/api/biz/account/query-customer-account-report"),
                 key,
+                proxy_url.clone(),
             )
             .await
             {
@@ -297,7 +300,7 @@ pub async fn probe_single_key(
                     )
                 }
             };
-            match send_bearer_get(&format!("{origin}/v1/token_plan/remains"), key).await {
+            match send_bearer_get(&format!("{origin}/v1/token_plan/remains"), key, proxy_url.clone()).await {
                 Ok((status, body)) => parse_minimax_token_plan(status, &body, console_url),
                 Err(error) => error_outcome(
                     QuotaAccountKind::SUBSCRIPTION,
@@ -320,7 +323,7 @@ pub async fn probe_single_key(
                         )
                     }
                 };
-            match send_bearer_get(&format!("{origin}/v1/users/me/balance"), key).await {
+            match send_bearer_get(&format!("{origin}/v1/users/me/balance"), key, proxy_url.clone()).await {
                 Ok((status, body)) => parse_moonshot_balance(status, &body, console_url),
                 Err(error) => error_outcome(QuotaAccountKind::BALANCE, protocol, console_url, error),
             }
@@ -349,7 +352,7 @@ pub async fn probe_single_key(
             } else {
                 format!("{origin}/v1/usages")
             };
-            match send_bearer_get(&url, key).await {
+            match send_bearer_get(&url, key, proxy_url.clone()).await {
                 Ok((status, body)) => parse_kimi_coding_usages(status, &body, console_url),
                 Err(error) => error_outcome(
                     QuotaAccountKind::SUBSCRIPTION,
@@ -372,7 +375,7 @@ pub async fn probe_single_key(
                         )
                     }
                 };
-            match send_bearer_get(&format!("{origin}/v1/user/info"), key).await {
+            match send_bearer_get(&format!("{origin}/v1/user/info"), key, proxy_url.clone()).await {
                 Ok((status, body)) => parse_siliconflow_user_info(status, &body, console_url),
                 Err(error) => error_outcome(QuotaAccountKind::BALANCE, protocol, console_url, error),
             }
@@ -384,7 +387,7 @@ pub async fn probe_single_key(
                     return error_outcome(QuotaAccountKind::BALANCE, protocol, console_url, error)
                 }
             };
-            match send_bearer_get(&format!("{origin}/api/usage/token"), key).await {
+            match send_bearer_get(&format!("{origin}/api/usage/token"), key, proxy_url.clone()).await {
                 Ok((status, body)) => parse_new_api_token(status, &body, console_url),
                 Err(error) => error_outcome(QuotaAccountKind::BALANCE, protocol, console_url, error),
             }
@@ -397,12 +400,12 @@ pub async fn probe_single_key(
                 }
             };
             let sub_res =
-                send_bearer_get(&format!("{origin}/v1/dashboard/billing/subscription"), key).await;
+                send_bearer_get(&format!("{origin}/v1/dashboard/billing/subscription"), key, proxy_url.clone()).await;
             let (start_date, end_date) = rolling_month_date_range_utc();
             let usage_url = format!(
                 "{origin}/v1/dashboard/billing/usage?start_date={start_date}&end_date={end_date}"
             );
-            let usage_res = send_bearer_get(&usage_url, key).await;
+            let usage_res = send_bearer_get(&usage_url, key, proxy_url.clone()).await;
             match (sub_res, usage_res) {
                 (Ok((sub_status, sub_body)), Ok((usage_status, usage_body))) => {
                     parse_openai_legacy_billing(
@@ -457,7 +460,7 @@ pub async fn probe_single_key(
                     format!("{origin}/{path}")
                 }
             };
-            match send_bearer_get(&url, key).await {
+            match send_bearer_get(&url, key, proxy_url.clone()).await {
                 Ok((status, body)) => parse_custom_http_json(
                     status,
                     &body,
@@ -477,12 +480,17 @@ pub async fn probe_single_key(
     }
 }
 
-async fn send_bearer_get(url: &str, key: &str) -> Result<(u16, String), String> {
+async fn send_bearer_get(
+    url: &str,
+    key: &str,
+    proxy_url: Option<String>,
+) -> Result<(u16, String), String> {
     if key.is_empty() {
         return Err("API key is empty".to_string());
     }
-    let mut builder =
-        ProviderHttp::get(url).header(ACCEPT, HeaderValue::from_static("application/json"));
+    let mut builder = ProviderHttp::get(url)
+        .proxy_url(proxy_url)
+        .header(ACCEPT, HeaderValue::from_static("application/json"));
     let auth_value = HeaderValue::from_str(&format!("Bearer {key}"))
         .map_err(|error| format!("invalid API key header: {error}"))?;
     builder = builder.header(AUTHORIZATION, auth_value);

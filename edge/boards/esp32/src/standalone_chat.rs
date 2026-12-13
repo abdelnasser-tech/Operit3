@@ -315,6 +315,7 @@ pub fn send(text: String) -> Result<(), String> {
         ignoreSsl: false,
         proxyHost: String::new(),
         proxyPort: 0,
+        proxyUrl: String::new(),
     };
     let response = Arc::new(Mutex::new(Response::default()));
     let head = response.clone();

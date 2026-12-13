@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:operit2/core/logging/ClientLogger.dart';
 import 'package:operit2/core/bridge/PlatformCoreProxy.dart';
 import 'package:operit2/core/bridge/ProxyCoreRuntimeBridge.dart';
@@ -95,6 +96,7 @@ class RuntimeBrowserOwner extends ChangeNotifier {
     }
     return 'about:blank';
   }
+
   static const String _logTag = 'WorkspaceBrowser';
   static const double _defaultZoomFactor = 0.4;
   static const double _minZoomFactor = 0.1;
@@ -791,6 +793,24 @@ class RuntimeBrowserOwner extends ChangeNotifier {
 
   final _pageDownloads = <String, RuntimeBrowserPageDownloads>{};
 
+  /// Applies the Browser cookie policy natively: acceptAll allows
+  /// third-party cookies, acceptFirstParty blocks them per WebView,
+  /// blockAll also clears cookies after each page load. Android only,
+  /// other platforms keep their engine default.
+  Future<void> _applyCookiePolicy(BrowserCookiePolicy policy) async {
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await const MethodChannel(
+        'operit/runtime',
+      ).invokeMethod<void>('setCookiePolicy', <String, Object?>{
+        'acceptCookies': policy != BrowserCookiePolicy.blockAll,
+        'acceptThirdParty': policy == BrowserCookiePolicy.acceptAll,
+      });
+    } catch (_) {
+      // Host without the handler, for example desktop tests.
+    }
+  }
+
   /// Configures browser behavior shared by every owner WebView session.
   Future<void> _configureTab(WorkspaceBrowserTabState tab) async {
     if (tab.controller.localResourceScheme != null) {
@@ -811,6 +831,7 @@ class RuntimeBrowserOwner extends ChangeNotifier {
       )
       ..setBackgroundColor(Colors.transparent)
       ..enableZoom(browserSettings.zoomEnabled);
+    unawaited(_applyCookiePolicy(browserSettings.cookiePolicy));
     await _automation[tab.id]?.applyDefaultSurfaceSize();
     _requireLiveTab(tab);
     await tab.controller.platform.setOnDownloadEvent((event) {
@@ -995,10 +1016,12 @@ class RuntimeBrowserOwner extends ChangeNotifier {
           if (tab.isDisposed) {
             return;
           }
-          if (SystemSettingsStore.current.value.browser.cookiePolicy ==
-              BrowserCookiePolicy.blockAll) {
+          final cookiePolicy =
+              SystemSettingsStore.current.value.browser.cookiePolicy;
+          if (cookiePolicy == BrowserCookiePolicy.blockAll) {
             await WebViewCookieManager().clearCookies();
           }
+          unawaited(_applyCookiePolicy(cookiePolicy));
           if (tab.desktopMode && _supportsPageJavaScript(tab)) {
             await _applyDesktopViewport(tab);
           }
@@ -1597,6 +1620,8 @@ class RuntimeBrowserOwner extends ChangeNotifier {
     if (operation != 'list') {
       final item = stores.downloads.items.singleWhere((item) => item.id == url);
       switch (operation) {
+        case 'confirm':
+          await stores.downloads.confirm(item);
         case 'cancel':
           await stores.downloads.cancel(item);
         case 'retry':

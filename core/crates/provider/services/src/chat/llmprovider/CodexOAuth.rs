@@ -106,15 +106,19 @@ pub fn browser_authorization() -> Result<CodexBrowserAuthorization, AiServiceErr
 pub async fn exchange_browser_code(
     code: &str,
     codeVerifier: &str,
+    proxy_url: Option<String>,
 ) -> Result<CodexOAuthTokens, AiServiceError> {
-    exchange_authorization_code(code, CODEX_BROWSER_REDIRECT_URI, codeVerifier).await
+    exchange_authorization_code(code, CODEX_BROWSER_REDIRECT_URI, codeVerifier, proxy_url).await
 }
 
 /// Starts a headless device-code login.
-pub async fn start_device_authorization() -> Result<CodexDeviceAuthorization, AiServiceError> {
+pub async fn start_device_authorization(
+    proxy_url: Option<String>,
+) -> Result<CodexDeviceAuthorization, AiServiceError> {
     let response = super::ProviderHttp::post(format!(
             "{CODEX_OAUTH_ISSUER}/api/accounts/deviceauth/usercode"
         ))
+        .proxy_url(proxy_url.clone())
         .json(&serde_json::json!({ "client_id": CODEX_OAUTH_CLIENT_ID }))
         .send()
         .await?;
@@ -151,10 +155,12 @@ pub async fn start_device_authorization() -> Result<CodexDeviceAuthorization, Ai
 pub async fn poll_device_authorization_once(
     deviceAuthId: &str,
     userCode: &str,
+    proxy_url: Option<String>,
 ) -> Result<Option<CodexOAuthTokens>, AiServiceError> {
     let response = super::ProviderHttp::post(format!(
             "{CODEX_OAUTH_ISSUER}/api/accounts/deviceauth/token"
         ))
+        .proxy_url(proxy_url.clone())
         .json(&serde_json::json!({
             "device_auth_id": deviceAuthId,
             "user_code": userCode,
@@ -179,6 +185,7 @@ pub async fn poll_device_authorization_once(
         &parsed.authorization_code,
         CODEX_DEVICE_REDIRECT_URI,
         &parsed.code_verifier,
+        proxy_url.clone(),
     )
     .await
     .map(Some)
@@ -187,6 +194,7 @@ pub async fn poll_device_authorization_once(
 /// Refreshes an access token when it is missing or inside the refresh window.
 pub async fn ensure_fresh_tokens(
     tokens: CodexOAuthTokens,
+    proxy_url: Option<String>,
 ) -> Result<CodexOAuthTokens, AiServiceError> {
     let now = current_millis()?;
     if !tokens.accessToken.trim().is_empty()
@@ -200,6 +208,7 @@ pub async fn ensure_fresh_tokens(
         ));
     }
     let response = super::ProviderHttp::post(format!("{CODEX_OAUTH_ISSUER}/oauth/token"))
+        .proxy_url(proxy_url.clone())
         .form(&[
             ("grant_type", "refresh_token"),
             ("refresh_token", tokens.refreshToken.as_str()),
@@ -240,8 +249,10 @@ async fn exchange_authorization_code(
     code: &str,
     redirectUri: &str,
     codeVerifier: &str,
+    proxy_url: Option<String>,
 ) -> Result<CodexOAuthTokens, AiServiceError> {
     let response = super::ProviderHttp::post(format!("{CODEX_OAUTH_ISSUER}/oauth/token"))
+        .proxy_url(proxy_url.clone())
         .form(&[
             ("grant_type", "authorization_code"),
             ("client_id", CODEX_OAUTH_CLIENT_ID),

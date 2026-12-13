@@ -30,6 +30,25 @@ pub struct ProviderQuotaService {
 }
 
 impl ProviderQuotaService {
+    /// The proxy URL for one provider from provider network settings.
+    /// Quota probes are provider traffic, so they follow the same
+    /// inherit, direct, custom resolution as sends. A read failure or
+    /// invalid proxy is an error, never a silent direct connection.
+    fn providerProxyUrl(&self, providerId: &str) -> Result<Option<String>, String> {
+        let preferences =
+            crate::data::preferences::PreferenceStorageManager::PreferenceStorageManager::withStorage(
+                self.storageHost.clone(),
+            );
+        let provider_network = preferences
+            .getPreference("provider_network.preferences.json", "provider_network_v1")
+            .map_err(|error| error.to_string())?;
+        let settings = operit_providers::system_settings::ProviderSystemSettings::from_stored(
+            None,
+            provider_network.as_ref(),
+        );
+        settings.provider_network.proxy_url_for(providerId)
+    }
+
     /// Returns the quota service bound to the requesting runtime's storage host.
     pub fn getInstance(context: &operit_host_api::HostManager::HostManager) -> Self {
         Self {
@@ -203,7 +222,7 @@ impl ProviderQuotaService {
                         accountId,
                         email,
                     };
-                    probe_single_key(&profile, "", cfg.as_ref(), Some(&creds)).await
+                    probe_single_key(&profile, "", cfg.as_ref(), Some(&creds), self.providerProxyUrl(&profile.id)?).await
                 }
                 Err(error) => ProviderQuotaProbeOutcome {
                     accountKind: QuotaAccountKind::SUBSCRIPTION,
@@ -287,7 +306,7 @@ impl ProviderQuotaService {
                     error: Some("API key is empty".to_string()),
                 }
             } else {
-                probe_single_key(&profile, &raw_key, cfg.as_ref(), None).await
+                probe_single_key(&profile, &raw_key, cfg.as_ref(), None, self.providerProxyUrl(&profile.id)?).await
             };
             key_snapshots.push(KeyQuotaSnapshot {
                 keyId: key_id,

@@ -1,7 +1,7 @@
 export type ProviderId = 'openai' | 'qwen' | 'zhipu' | 'xai' | 'minimax' | 'nanobanana' | 'flux' | 'qwen_edit' | 'zimage' | 'recraft';
-export type VideoProviderId = 'xai' | 'veo' | 'wan' | 'pixverse' | 'minimax_video';
+export type VideoProviderId = 'xai' | 'veo' | 'wan' | 'pixverse' | 'minimax_video' | 'kling' | 'luma' | 'runway' | 'fal' | 'seedance';
 export type ImageOption = 'size' | 'aspect_ratio' | 'resolution' | 'count' | 'negative_prompt' | 'optimize_prompt' | 'watermark' | 'seed' | 'reference_images' | 'style' | 'substyle';
-export type VideoOption = 'aspect_ratio' | 'resolution' | 'duration' | 'reference_image' | 'reference_video' | 'negative_prompt' | 'seed' | 'optimize_prompt' | 'watermark';
+export type VideoOption = 'aspect_ratio' | 'resolution' | 'duration' | 'reference_image' | 'reference_video' | 'negative_prompt' | 'seed' | 'optimize_prompt' | 'watermark' | 'mode' | 'cfg_scale' | 'loop' | 'generate_audio';
 
 export interface Provider {
   id: ProviderId;
@@ -56,6 +56,10 @@ export interface VideoRequest {
   seed?: number;
   optimize_prompt?: boolean;
   watermark?: boolean;
+  mode?: string;
+  cfg_scale?: number;
+  loop?: boolean;
+  generate_audio?: boolean;
   file_name?: string;
 }
 

@@ -9,6 +9,13 @@ import 'package:http/http.dart' as http;
 import 'package:webview_all/webview_all.dart';
 
 import '../../../../../../../core/proxy/generated/CoreProxyClients.g.dart';
+import '../../../../../../../data/preferences/SystemSettingsStore.dart';
+
+/// Detail marker for a download held until the user confirms saving it.
+/// The Browser setting Ask where to save downloads sets this state, and
+/// the downloads sheet shows Save and Cancel for it.
+const String downloadAwaitingConfirmationDetail =
+    'Waiting for confirmation to save';
 
 enum WorkspaceBrowserDownloadState {
   pending,
@@ -140,6 +147,7 @@ class WorkspaceBrowserDownloadStore extends ChangeNotifier {
   bool _disposed = false;
   int _nextFileId = 0;
   final Map<String, Map<String, String>> _requestHeaders = {};
+  final Map<String, Uint8List> _heldEngineBytes = {};
   Future<void> Function(String action, String url)? remoteControl;
   String? _pendingPersistence;
   bool _persisting = false;
@@ -210,12 +218,88 @@ class WorkspaceBrowserDownloadStore extends ChangeNotifier {
     _changed(persist: true);
   }
 
+  /// Directory downloads save to: the Browser setting download
+  /// directory when set, otherwise the built-in browser download store.
+  Future<String> _effectiveDirectory() async {
+    final custom = SystemSettingsStore.current.value.browser.downloadDirectory
+        .trim();
+    if (custom.isNotEmpty) {
+      return custom.endsWith('/')
+          ? custom.substring(0, custom.length - 1)
+          : custom;
+    }
+    return _downloadDirectoryPath();
+  }
+
+  bool get _askWhereToSave =>
+      SystemSettingsStore.current.value.browser.downloadAskWhereToSave;
+
+  /// Confirms a download held by Ask where to save downloads. Held
+  /// engine bytes are written now, a held HTTP download starts now.
+  Future<void> confirm(WorkspaceBrowserDownloadItem item) async {
+    if (observer) return _control('confirm', item.id);
+    final held = _heldEngineBytes.remove(item.id);
+    if (held != null) {
+      final directory = await _effectiveDirectory();
+      final storedName =
+          '${item.createdAt.microsecondsSinceEpoch}_${_nextFileId++}_${item.fileName}';
+      final runtimePath = '$directory/$storedName';
+      try {
+        await _runtimeStorage.writeBase64(
+          path: runtimePath,
+          base64Content: base64Encode(held),
+        );
+        _replace(
+          item.id,
+          (current) => current.copyWith(
+            state: WorkspaceBrowserDownloadState.completed,
+            progress: 100,
+            receivedBytes: held.length,
+            runtimePath: runtimePath,
+            savedPath: 'downloads/$storedName',
+            detail: '',
+          ),
+          persist: true,
+        );
+      } catch (error) {
+        _replace(
+          item.id,
+          (current) => current.copyWith(
+            state: WorkspaceBrowserDownloadState.failed,
+            detail: error.toString(),
+          ),
+          persist: true,
+        );
+      }
+      return;
+    }
+    if (!item.canRetry) {
+      // Held engine bytes do not survive a restart.
+      _replace(
+        item.id,
+        (current) => current.copyWith(
+          state: WorkspaceBrowserDownloadState.failed,
+          detail: 'Restart this download from its original webpage',
+        ),
+        persist: true,
+      );
+      return;
+    }
+    await startDownload(
+      item.url,
+      downloadId: item.id,
+      headers: _requestHeaders[item.id] ?? const {},
+      confirmed: true,
+    );
+  }
+
   /// Downloads on the browser owner and publishes byte progress to every viewer.
   Future<void> startDownload(
     String url, {
     Map<String, String> headers = const {},
     String? contentDisposition,
     String? downloadId,
+    bool confirmed = false,
   }) async {
     if (observer) {
       throw StateError('Only the browser owner may start a download');
@@ -228,6 +312,22 @@ class WorkspaceBrowserDownloadStore extends ChangeNotifier {
     _activeClients[id] = client;
     _requestHeaders[id] = Map.of(headers);
     final createdAt = DateTime.now();
+    if (_askWhereToSave && !confirmed) {
+      _items.removeWhere((item) => item.id == id);
+      _items.insert(
+        0,
+        WorkspaceBrowserDownloadItem(
+          url: url,
+          id: id,
+          fileName: _fileName(url, contentDisposition),
+          state: WorkspaceBrowserDownloadState.pending,
+          createdAt: createdAt,
+          detail: downloadAwaitingConfirmationDetail,
+        ),
+      );
+      _changed(persist: true);
+      return;
+    }
     _items.removeWhere((item) => item.id == id);
     _items.insert(
       0,
@@ -257,7 +357,7 @@ class WorkspaceBrowserDownloadStore extends ChangeNotifier {
       );
       final storedName =
           '${createdAt.microsecondsSinceEpoch}_${_nextFileId++}_$fileName';
-      final directory = await _downloadDirectoryPath();
+      final directory = await _effectiveDirectory();
       if (!_owns(id, client)) return;
       final runtimePath = '$directory/$storedName';
       final encoding = response.headers['content-encoding'];
@@ -393,7 +493,21 @@ class WorkspaceBrowserDownloadStore extends ChangeNotifier {
       }
       final bytes = await reader();
       if (_disposed || !identical(_engineTokens[id], token)) return;
-      final directory = await _downloadDirectoryPath();
+      if (_askWhereToSave) {
+        _heldEngineBytes[id] = bytes;
+        _replace(
+          id,
+          (item) => item.copyWith(
+            state: WorkspaceBrowserDownloadState.pending,
+            progress: 100,
+            receivedBytes: bytes.length,
+            detail: downloadAwaitingConfirmationDetail,
+          ),
+          persist: true,
+        );
+        return;
+      }
+      final directory = await _effectiveDirectory();
       if (_disposed || !identical(_engineTokens[id], token)) return;
       final item = _items.singleWhere((item) => item.id == id);
       final storedName =
@@ -469,6 +583,7 @@ class WorkspaceBrowserDownloadStore extends ChangeNotifier {
         item.url,
         downloadId: item.id,
         headers: _requestHeaders[item.id] ?? const {},
+        confirmed: true,
       ),
     );
   }
@@ -477,6 +592,7 @@ class WorkspaceBrowserDownloadStore extends ChangeNotifier {
   Future<void> cancel(WorkspaceBrowserDownloadItem item) async {
     if (observer) return _control('cancel', item.id);
     _engineTokens.remove(item.id);
+    _heldEngineBytes.remove(item.id);
     final cancelEngine = _engineCancellation.remove(item.id);
     if (cancelEngine != null) await cancelEngine();
     _activeClients.remove(item.id)?.close();
@@ -495,6 +611,7 @@ class WorkspaceBrowserDownloadStore extends ChangeNotifier {
     if (observer) return _control('remove', url);
     _engineDismissed.add(url);
     _engineTokens.remove(url);
+    _heldEngineBytes.remove(url);
     final cancelEngine = _engineCancellation.remove(url);
     if (cancelEngine != null) await cancelEngine();
     _activeClients.remove(url)?.close();

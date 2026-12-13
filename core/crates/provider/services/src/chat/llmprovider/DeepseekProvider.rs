@@ -313,6 +313,7 @@ struct DeepseekProviderState {
     reasoningTokenCount: i64,
     outputTokenCount: i64,
     cancelled: bool,
+    proxyUrl: Option<String>,
     tokenCacheManager: TokenCacheManager,
     activeParent: Option<OpenAIProvider>,
     activeParentGeneration: u64,
@@ -524,9 +525,18 @@ impl DeepseekProvider {
         }
     }
 
+    /// The configured proxy URL for this provider, if any.
+    pub fn proxy_url(&self) -> Option<String> {
+        self.state
+            .lock()
+            .expect("DeepseekProvider state mutex poisoned")
+            .proxyUrl
+            .clone()
+    }
+
     /// Reuses the same rich-content and transport behavior as Kotlin's OpenAI parent.
     fn open_ai_parent(&self, use_responses_api: bool) -> OpenAIProvider {
-        OpenAIProvider::new_with_capabilities(
+        let mut parent = OpenAIProvider::new_with_capabilities(
             self.api_endpoint.clone(),
             self.key_getter.clone(),
             self.model_name.clone(),
@@ -543,7 +553,9 @@ impl DeepseekProvider {
             ResponsesStreamProtocol::Deepseek
         } else {
             ResponsesStreamProtocol::OpenAi
-        })
+        });
+        parent.set_proxy_url(self.proxy_url());
+        parent
     }
 
     pub fn create_request_body(
@@ -912,6 +924,13 @@ mod responses_tests;
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 impl AIService for DeepseekProvider {
+    fn set_proxy_url(&mut self, proxy_url: Option<String>) {
+        self.state
+            .lock()
+            .expect("DeepseekProvider state mutex poisoned")
+            .proxyUrl = proxy_url;
+    }
+
     /// Reads the current transport's server report and retains it after settlement.
     fn reported_token_usage(&self) -> Option<operit_model::ProviderUsageSnapshot::ProviderUsageSnapshot> {
         let state = self.state.lock().expect("DeepseekProvider state mutex poisoned");
@@ -1010,6 +1029,7 @@ impl AIService for DeepseekProvider {
         }
 
         let response = super::ProviderHttp::post(&self.api_endpoint)
+            .proxy_url(self.proxy_url())
             .key_getter(self.key_getter.clone(), KeyAuthentication::Bearer)
             .headers(self.headers()?)
             .json(&request_body)
@@ -1053,6 +1073,7 @@ impl AIService for DeepseekProvider {
             })
         };
         let response = super::ProviderHttp::post(&self.api_endpoint)
+            .proxy_url(self.proxy_url())
             .key_getter(self.key_getter.clone(), KeyAuthentication::Bearer)
             .headers(self.headers()?)
             .json(&request_body)

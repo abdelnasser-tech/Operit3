@@ -315,6 +315,27 @@ pub trait ProviderRuntimeSupport: Send + Sync {
     /// Returns whether profile-document descriptions are excluded from prompt composition.
     fn disableUserPreferenceDescription(&self) -> Result<bool, String>;
 
+    /// Returns the system settings the settings screens stored: custom
+    /// system prompt template, chat instructions, context summary rules,
+    /// thinking rules and reasoning mapping, the provider fallback chain,
+    /// and per-provider proxy and structured headers. Hosts without a
+    /// settings store keep the defaults, which match the Dart model.
+    fn systemSettings(&self) -> Result<crate::system_settings::ProviderSystemSettings, String> {
+        Ok(crate::system_settings::ProviderSystemSettings::default())
+    }
+
+    /// Resolves the default fallback chain for one primary model: other
+    /// configured models, same provider first, at most four. Only read
+    /// when the fallback mode is Default.
+    fn defaultFallbackChain(
+        &self,
+        _providerId: &str,
+        _modelId: &str,
+        _sameProviderOnly: bool,
+    ) -> Result<Vec<crate::system_settings::FallbackTarget>, String> {
+        Ok(Vec::new())
+    }
+
     /// Returns the application's explicit current speech configuration binding.
     fn defaultTtsConfigId(&self) -> Result<String, String>;
 

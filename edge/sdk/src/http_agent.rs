@@ -120,6 +120,7 @@ impl Backend for HttpBackend {
                         ignoreSsl: false,
                         proxyHost: String::new(),
                         proxyPort: 0,
+                        proxyUrl: String::new(),
                     },
                     Arc::new(move |value| {
                         head.lock().unwrap_or_else(|p| p.into_inner()).status = value.statusCode;

@@ -1053,6 +1053,7 @@ pub(crate) fn updateHttpRequest(url: &str, method: &str) -> HttpRequestData {
         ignoreSsl: false,
         proxyHost: String::new(),
         proxyPort: 0,
+        proxyUrl: String::new(),
     }
 }
 

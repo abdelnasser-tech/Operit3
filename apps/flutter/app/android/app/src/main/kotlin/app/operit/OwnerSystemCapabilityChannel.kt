@@ -98,7 +98,7 @@ class OwnerSystemCapabilityChannel(
     private val uiAutomation = AndroidUiAutomation(activity.applicationContext, uiServer, {
         checkNotNull(ensureMediaProjectionCaptureManager()) { "Grant screen recording permission before opening remote video" }
     }) {
-        val file = File(captureScreenshotToFile())
+        val file = File(captureScreenshotToFile("png", 100, 100))
         try { file.readBytes() } finally { file.delete() }
     }
     private var cachedMediaProjection: MediaProjection? = null
@@ -201,7 +201,7 @@ class OwnerSystemCapabilityChannel(
     /** Routes one owner-host channel request to its native implementation. */
     fun handle(call: MethodCall, result: MethodChannel.Result): Boolean {
         when (call.method) {
-            "ownerSystemCaptureScreenshot" -> ownerSystemCaptureScreenshot(result)
+            "ownerSystemCaptureScreenshot" -> ownerSystemCaptureScreenshot(call, result)
             "ownerSystemLanguageCode" -> ownerSystemLanguageCode(result)
             "ownerSystemRecognizeText" -> ownerSystemRecognizeText(call, result)
             "ownerSystemOperation" -> ownerSystemOperation(call, result)
@@ -297,10 +297,14 @@ class OwnerSystemCapabilityChannel(
     }
 
     /** Captures screen content without blocking the Android main thread. */
-    private fun ownerSystemCaptureScreenshot(result: MethodChannel.Result) {
+    private fun ownerSystemCaptureScreenshot(call: MethodCall, result: MethodChannel.Result) {
+        // Screenshot format, quality, and scale from Display settings.
+        val format = call.argument<String>("format") ?: "jpg"
+        val quality = call.argument<Int>("quality") ?: 75
+        val scalePercent = call.argument<Int>("scalePercent") ?: 75
         runtimeHost.runBackground {
             try {
-                val response = systemCaptureScreenshotResult()
+                val response = systemCaptureScreenshotResult(format, quality, scalePercent)
                 activity.runOnUiThread { result.success(response) }
             } catch (error: Throwable) {
                 activity.runOnUiThread {
@@ -689,8 +693,12 @@ class OwnerSystemCapabilityChannel(
         return JSONObject(systemCaptureScreenshotResult()).toString()
     }
 
-    private fun systemCaptureScreenshotResult(): Map<String, String> {
-        return mapOf("path" to captureScreenshotToFile())
+    private fun systemCaptureScreenshotResult(
+        format: String = "jpg",
+        quality: Int = 75,
+        scalePercent: Int = 75,
+    ): Map<String, String> {
+        return mapOf("path" to captureScreenshotToFile(format, quality, scalePercent))
     }
 
     private fun systemLanguageCode(): String {
@@ -2461,19 +2469,59 @@ class OwnerSystemCapabilityChannel(
         }
     }
 
-    /** Captures a PNG screen image through the highest-priority approved strategy. */
-    private fun captureScreenshotToFile(): String {
+    /**
+     * Captures a screen image through the highest-priority approved
+     * strategy, then applies the Display screenshot settings: format
+     * jpg or png, JPG quality 10 to 100, scale 25 to 100 percent.
+     * Operit 1 defaults are JPG, quality 75, scale 75.
+     */
+    private fun captureScreenshotToFile(
+        format: String = "jpg",
+        quality: Int = 75,
+        scalePercent: Int = 75,
+    ): String {
         val screenshotDir = File(runtimeHost.prepareAndroidRuntimePaths().runtimeRoot, "temp/clean_on_exit")
         screenshotDir.mkdirs()
 
         val shortName = System.currentTimeMillis().toString().takeLast(4)
-        val file = File(screenshotDir, "$shortName.png")
+        val rawFile = File(screenshotDir, "$shortName-raw.png")
 
         when (selectScreenCaptureStrategy()) {
-            ScreenCaptureStrategy.Root -> captureScreenshotWithRoot(file)
-            ScreenCaptureStrategy.Shizuku -> captureScreenshotWithShizuku(file)
-            ScreenCaptureStrategy.MediaProjection -> captureScreenshotWithMediaProjection(file)
+            ScreenCaptureStrategy.Root -> captureScreenshotWithRoot(rawFile)
+            ScreenCaptureStrategy.Shizuku -> captureScreenshotWithShizuku(rawFile)
+            ScreenCaptureStrategy.MediaProjection -> captureScreenshotWithMediaProjection(rawFile)
         }
+        val jpg = format.lowercase() != "png"
+        val scale = scalePercent.coerceIn(25, 100)
+        if (!jpg && scale == 100) {
+            val file = File(screenshotDir, "$shortName.png")
+            rawFile.renameTo(file)
+            return file.absolutePath
+        }
+        val bitmap = android.graphics.BitmapFactory.decodeFile(rawFile.absolutePath)
+            ?: throw IllegalStateException("Screen capture could not be decoded")
+        val scaled = if (scale == 100) {
+            bitmap
+        } else {
+            android.graphics.Bitmap.createScaledBitmap(
+                bitmap,
+                (bitmap.width * scale / 100).coerceAtLeast(1),
+                (bitmap.height * scale / 100).coerceAtLeast(1),
+                true,
+            )
+        }
+        val file = File(screenshotDir, if (jpg) "$shortName.jpg" else "$shortName.png")
+        file.outputStream().use { output ->
+            scaled.compress(
+                if (jpg) android.graphics.Bitmap.CompressFormat.JPEG
+                else android.graphics.Bitmap.CompressFormat.PNG,
+                quality.coerceIn(10, 100),
+                output,
+            )
+        }
+        if (scaled !== bitmap) scaled.recycle()
+        bitmap.recycle()
+        rawFile.delete()
         return file.absolutePath
     }
 

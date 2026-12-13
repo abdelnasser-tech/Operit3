@@ -11,6 +11,8 @@ import '../../../../../util/ChatMarkupRegex.dart';
 import '../../../../common/interactions/ChainedScrollController.dart';
 import '../../../../common/interactions/MessagePressShield.dart';
 import '../../../../common/markdown/MarkdownNodeGrouper.dart';
+import '../../../../../data/preferences/SystemSettings.dart';
+import '../../../../../data/preferences/SystemSettingsStore.dart';
 
 const Duration _groupFadeDuration = Duration(milliseconds: 800);
 const Duration _contentFadeDuration = Duration(milliseconds: 200);
@@ -345,6 +347,21 @@ class _ThinkToolsXmlGroupState extends State<_ThinkToolsXmlGroup> {
         widget.isLastNode || tailNodes.every(_isToolGroupingSeparatorNode);
     final isExecutionActive =
         hasLiveXmlStream && isLastContentGroup && !hasNonConformingAfterGroup;
+    // Tool collapse mode from Display settings. Full never collapses,
+    // All collapses any finished group, Read-only collapses only
+    // groups whose tools are all read-only.
+    final collapseMode =
+        SystemSettingsStore.current.value.display.toolCollapseMode;
+    final toolNames = <String>[
+      for (final node in slice)
+        if (_extractToolNameFromToolOrResult(node) != null)
+          _extractToolNameFromToolOrResult(node)!,
+    ];
+    final neverCollapse =
+        widget.forceExpandGroups ||
+        collapseMode == ToolCollapseMode.full ||
+        (collapseMode == ToolCollapseMode.readOnly &&
+            (toolNames.isEmpty || !toolNames.every(isReadOnlyToolName)));
 
     if (isExecutionActive) {
       if (!_wasExecutionActive && _userOverride == null) {
@@ -361,9 +378,7 @@ class _ThinkToolsXmlGroupState extends State<_ThinkToolsXmlGroup> {
     } else {
       // Execution finished (body text arrived, a later group took over, or
       // the stream closed): fold the phase away unless the user opened it.
-      if (_wasExecutionActive &&
-          !widget.forceExpandGroups &&
-          _userOverride == null) {
+      if (_wasExecutionActive && !neverCollapse && _userOverride == null) {
         _expanded = false;
       }
       if (_wasStreaming && _stopwatch.isRunning) {
@@ -405,14 +420,14 @@ class _ThinkToolsXmlGroupState extends State<_ThinkToolsXmlGroup> {
     }
 
     final nextStateKey =
-        '${widget.rendererId}-${widget.group.stableKey}-${widget.forceExpandGroups}';
+        '${widget.rendererId}-${widget.group.stableKey}-$neverCollapse';
     if (_stateKey != nextStateKey) {
       _stateKey = nextStateKey;
       _userOverride = null;
-      _expanded = widget.forceExpandGroups || isExecutionActive;
+      _expanded = neverCollapse || isExecutionActive;
       _followLatest = true;
     }
-    if (widget.forceExpandGroups) {
+    if (neverCollapse && _userOverride == null) {
       _expanded = true;
     }
     _wasExecutionActive = isExecutionActive;
@@ -791,4 +806,67 @@ String formatExecutionDuration(Duration duration) {
     return '${minutes}min ${seconds}s';
   }
   return '${minutes}min';
+}
+
+/// Read-only tool names for Tool collapse mode Read-only. A group
+/// collapses in that mode only when every named tool is read-only:
+/// reads, searches, lists, and lookups, never writes or execution.
+bool isReadOnlyToolName(String name) {
+  final lower = name.toLowerCase();
+  const readOnlyPrefixes = <String>[
+    'read',
+    'get',
+    'list',
+    'search',
+    'find',
+    'query',
+    'view',
+    'show',
+    'check',
+    'fetch',
+    'lookup',
+    'describe',
+    'inspect',
+    'stat',
+    'exists',
+    'info',
+    'visit',
+    'open',
+    'load',
+    'count',
+  ];
+  const mutating = <String>[
+    'write',
+    'edit',
+    'delete',
+    'remove',
+    'create',
+    'update',
+    'move',
+    'copy',
+    'rename',
+    'execute',
+    'run',
+    'send',
+    'post',
+    'put',
+    'patch',
+    'install',
+    'uninstall',
+    'click',
+    'tap',
+    'type',
+    'input',
+    'set',
+    'save',
+    'upload',
+    'download',
+    'kill',
+    'stop',
+    'start',
+  ];
+  if (mutating.any(lower.contains)) return false;
+  return readOnlyPrefixes.any(
+    (prefix) => lower.startsWith(prefix) || lower.contains('_$prefix'),
+  );
 }

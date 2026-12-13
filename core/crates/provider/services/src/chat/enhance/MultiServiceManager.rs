@@ -103,12 +103,13 @@ impl MultiServiceManager {
             .support()
             .modelBindingForFunction(functionType.clone())
             .map_err(AiServiceError::RequestFailed)?;
-        let config = inner
+        let mut config = inner
             .runtime_context
             .support()
             .resolvedModelConfig(&binding.providerId, &binding.modelId)
             .map_err(AiServiceError::RequestFailed)?;
-        let runtimeFingerprint = Self::toolPkgRuntimeFingerprint(&inner, &config);
+        let proxyUrl = Self::applyProviderNetwork(&inner, &mut config)?;
+        let runtimeFingerprint = Self::runtimeFingerprint(&inner, &config, &proxyUrl);
         if !Self::functionServiceMatchesBinding(
             inner.serviceInstances.get(&functionType),
             &binding.providerId,
@@ -151,12 +152,13 @@ impl MultiServiceManager {
             .lock()
             .expect("MultiServiceManager mutex poisoned");
         let serviceKey = Self::modelServiceKey(&providerId, &modelId);
-        let config = inner
+        let mut config = inner
             .runtime_context
             .support()
             .resolvedModelConfig(&providerId, &modelId)
             .map_err(AiServiceError::RequestFailed)?;
-        let runtimeFingerprint = Self::toolPkgRuntimeFingerprint(&inner, &config);
+        let proxyUrl = Self::applyProviderNetwork(&inner, &mut config)?;
+        let runtimeFingerprint = Self::runtimeFingerprint(&inner, &config, &proxyUrl);
         if !Self::modelServiceMatchesConfig(
             inner.modelServiceInstances.get(&serviceKey),
             &config,
@@ -207,13 +209,14 @@ impl MultiServiceManager {
             .support()
             .modelBindingForFunction(functionType.clone())
             .map_err(AiServiceError::RequestFailed)?;
-        let config = inner
+        let mut config = inner
             .runtime_context
             .support()
             .resolvedModelConfig(&binding.providerId, &binding.modelId)
             .map_err(AiServiceError::RequestFailed)?;
         let modelParameters = config.parameters.clone();
-        let runtimeFingerprint = Self::toolPkgRuntimeFingerprint(&inner, &config);
+        let proxyUrl = Self::applyProviderNetwork(&inner, &mut config)?;
+        let runtimeFingerprint = Self::runtimeFingerprint(&inner, &config, &proxyUrl);
         if !Self::functionServiceMatchesBinding(
             inner.serviceInstances.get(&functionType),
             &binding.providerId,
@@ -263,13 +266,14 @@ impl MultiServiceManager {
             .lock()
             .expect("MultiServiceManager mutex poisoned");
         let serviceKey = Self::modelServiceKey(&providerId, &modelId);
-        let config = inner
+        let mut config = inner
             .runtime_context
             .support()
             .resolvedModelConfig(&providerId, &modelId)
             .map_err(AiServiceError::RequestFailed)?;
         let modelParameters = config.parameters.clone();
-        let runtimeFingerprint = Self::toolPkgRuntimeFingerprint(&inner, &config);
+        let proxyUrl = Self::applyProviderNetwork(&inner, &mut config)?;
+        let runtimeFingerprint = Self::runtimeFingerprint(&inner, &config, &proxyUrl);
         if !Self::modelServiceMatchesConfig(
             inner.modelServiceInstances.get(&serviceKey),
             &config,
@@ -458,6 +462,59 @@ impl MultiServiceManager {
         Ok(())
     }
 
+    /// Applies the per-provider network settings to a resolved config:
+    /// structured headers from the encrypted provider network file merge
+    /// over the profile's legacy customHeaders JSON, and the resolved
+    /// proxy URL is returned for the service. A settings read failure or
+    /// an invalid proxy or header is an error, never a silent direct
+    /// connection, so traffic cannot leak around a configured proxy.
+    /// Merging is idempotent, so applying it again at service creation is
+    /// harmless.
+    fn applyProviderNetwork(
+        inner: &MultiServiceManagerState,
+        config: &mut ResolvedModelConfig,
+    ) -> Result<Option<String>, AiServiceError> {
+        let settings = inner
+            .runtime_context
+            .support()
+            .systemSettings()
+            .map_err(|error| {
+                AiServiceError::RequestFailed(format!("system settings read failed: {error}"))
+            })?;
+        let network = settings.provider_network;
+        let headers = network
+            .headers_for(&config.providerId)
+            .map_err(AiServiceError::RequestFailed)?;
+        config.customHeaders =
+            crate::system_settings::merge_custom_headers(&config.customHeaders, &headers)
+                .map_err(AiServiceError::RequestFailed)?;
+        network
+            .proxy_url_for(&config.providerId)
+            .map_err(AiServiceError::RequestFailed)
+    }
+
+    /// Cache identity for one service: the ToolPkg runtime identity plus a
+    /// hash of the proxy URL, so changing proxy settings rebuilds the
+    /// service instead of reusing one bound to the old proxy. The URL
+    /// itself, which can carry credentials, is never stored or logged.
+    /// Structured headers need no extra hash because the merged result is
+    /// part of the compared config.
+    fn runtimeFingerprint(
+        inner: &MultiServiceManagerState,
+        config: &ResolvedModelConfig,
+        proxyUrl: &Option<String>,
+    ) -> String {
+        use std::collections::hash_map::DefaultHasher;
+        use std::hash::{Hash, Hasher};
+        let mut hasher = DefaultHasher::new();
+        proxyUrl.hash(&mut hasher);
+        format!(
+            "{}|net:{:x}",
+            Self::toolPkgRuntimeFingerprint(inner, config),
+            hasher.finish()
+        )
+    }
+
     /// Captures the active ToolPkg package and handler identity for service-cache invalidation.
     /// The runtime support registration contains the source-backed handler identity, so a
     /// package update cannot reuse a service built from the old handler. Built-ins have no
@@ -573,8 +630,9 @@ impl MultiServiceManager {
     /// Builds an AI service from a resolved model config and wraps configured limits.
     fn createServiceFromResolvedConfigLocked(
         inner: &MultiServiceManagerState,
-        config: ResolvedModelConfig,
+        mut config: ResolvedModelConfig,
     ) -> Result<Box<dyn AIService>, AiServiceError> {
+        let proxyUrl = Self::applyProviderNetwork(inner, &mut config)?;
         let providerTypeId = config.apiProviderTypeId.trim().to_string();
         let dynamicProviderType = ApiProviderType::isToolPkgProviderTypeId(&providerTypeId);
         let toolPkgProviderRegistered = dynamicProviderType
@@ -604,7 +662,8 @@ impl MultiServiceManager {
             provider_type_id: providerTypeId,
             tool_pkg_provider_registered: toolPkgProviderRegistered,
         })?;
-        let rawService = Self::instantiateServiceLocked(&inner.runtime_context, spec)?;
+        let mut rawService = Self::instantiateServiceLocked(&inner.runtime_context, spec)?;
+        rawService.set_proxy_url(proxyUrl);
 
         if requestLimitPerMinute == 0 && maxConcurrentRequests == 0 {
             return Ok(rawService);

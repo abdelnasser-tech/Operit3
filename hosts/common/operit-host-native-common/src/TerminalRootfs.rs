@@ -322,6 +322,7 @@ pub fn install(
                 ignoreSsl: false,
                 proxyHost: String::new(),
                 proxyPort: 0,
+                proxyUrl: String::new(),
             },
             control.clone(),
             std::sync::Arc::new(move |value| {

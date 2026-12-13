@@ -7,6 +7,7 @@ import '../../data/preferences/SystemSettingsStore.dart';
 import '../bridge/ProxyCoreRuntimeBridge.dart';
 import '../logging/ClientLogger.dart';
 import '../proxy/generated/CoreProxyClients.g.dart';
+import '../proxy/generated/CoreProxyModels.g.dart' as core_proxy;
 
 /// Fires scheduled automations while the app process is alive.
 ///
@@ -60,6 +61,7 @@ class ScheduledAutomationService {
           due.any((item) => item.id == schedule.id)
               ? schedule.copyWith(
                   lastFiredAtMs: at.millisecondsSinceEpoch,
+                  snoozedUntilMs: 0,
                   enabled: schedule.kind == ScheduleKind.once
                       ? false
                       : schedule.enabled,
@@ -71,28 +73,157 @@ class ScheduledAutomationService {
       );
       var fired = 0;
       for (final schedule in due) {
-        try {
-          await _clients.servicesRuntimeHostInteractionService
-              .sendSystemNotification(
-                title: schedule.title.isEmpty
-                    ? 'Scheduled automation'
-                    : schedule.title,
-                message: schedule.prompt,
-                chatId: null,
-              );
-          fired++;
-        } catch (error, stackTrace) {
-          ClientLogger.e(
-            'scheduled automation notification failed id=${schedule.id}',
-            tag: 'Scheduler',
-            error: error,
-            stackTrace: stackTrace,
-          );
-        }
+        if (await _fire(schedule)) fired++;
       }
       return fired;
     } finally {
       _checking = false;
+    }
+  }
+
+  /// Fires one schedule now, whatever its kind. Manual schedules and
+  /// the Scheduler panel Run now button use this. Records the fire
+  /// first, same no-double-send rule as timed firing.
+  Future<bool> runNow(String scheduleId) async {
+    final settings = await SystemSettingsStore.instance.load();
+    final schedule = settings.schedules
+        .where((item) => item.id == scheduleId)
+        .firstOrNull;
+    if (schedule == null) return false;
+    final at = DateTime.now();
+    await SystemSettingsStore.instance.save(
+      settings.copyWith(
+        schedules: <ScheduledAutomation>[
+          for (final item in settings.schedules)
+            item.id == scheduleId
+                ? item.copyWith(
+                    lastFiredAtMs: at.millisecondsSinceEpoch,
+                    snoozedUntilMs: 0,
+                    enabled: item.kind == ScheduleKind.once
+                        ? false
+                        : item.enabled,
+                  )
+                : item,
+        ],
+      ),
+    );
+    return _fire(schedule);
+  }
+
+  /// Snoozes a reminder: it fires again after [minutes], once.
+  Future<void> snooze(String scheduleId, {int minutes = 10}) async {
+    final settings = await SystemSettingsStore.instance.load();
+    final until = DateTime.now().add(Duration(minutes: minutes));
+    await SystemSettingsStore.instance.save(
+      settings.copyWith(
+        schedules: <ScheduledAutomation>[
+          for (final item in settings.schedules)
+            item.id == scheduleId
+                ? item.copyWith(
+                    snoozedUntilMs: until.millisecondsSinceEpoch,
+                    enabled: true,
+                  )
+                : item,
+        ],
+      ),
+    );
+  }
+
+  /// Marks a schedule done: clears any snooze, records done time,
+  /// and disables once schedules. Recurring schedules stay enabled
+  /// for their next slot.
+  Future<void> markDone(String scheduleId) async {
+    final settings = await SystemSettingsStore.instance.load();
+    final at = DateTime.now();
+    await SystemSettingsStore.instance.save(
+      settings.copyWith(
+        schedules: <ScheduledAutomation>[
+          for (final item in settings.schedules)
+            item.id == scheduleId
+                ? item.copyWith(
+                    doneAtMs: at.millisecondsSinceEpoch,
+                    snoozedUntilMs: 0,
+                    enabled: item.kind == ScheduleKind.once
+                        ? false
+                        : item.enabled,
+                  )
+                : item,
+        ],
+      ),
+    );
+  }
+
+  /// Delivers one fired schedule by its action. Execute in chat sends
+  /// the prompt as a user message in the current chat, creating one
+  /// when none is current, and falls back to a notification carrying
+  /// the prompt when sending fails so nothing is silently lost.
+  Future<bool> _fire(ScheduledAutomation schedule) async {
+    final title = schedule.title.isEmpty
+        ? 'Scheduled automation'
+        : schedule.title;
+    try {
+      if (schedule.action == ScheduleAction.executeInChat) {
+        var chatId = await _clients.chatRuntimeHolderMain
+            .currentChatIdFlow()
+            .first;
+        chatId ??= await _clients.chatRuntimeHolderMain.createNewChat(
+          setAsCurrentChat: true,
+          sourceChatId: null,
+          parentChatId: null,
+          workspaceId: null,
+          input: null,
+        );
+        await _clients.chatRuntimeHolderMain.sendUserMessage(
+          promptFunctionType: core_proxy.PromptFunctionType.chat,
+          participantId: null,
+          chatIdOverride: chatId,
+          messageText: schedule.prompt,
+          proxySenderNameOverride: null,
+          chatProviderIdOverride: null,
+          chatModelIdOverride: null,
+          attachments: const <core_proxy.AttachmentInfo>[],
+          replyToMessage: null,
+          turnOptions: const core_proxy.ChatTurnOptions(
+            persistTurn: true,
+            notifyReply: null,
+            hideUserMessage: false,
+            disableWarning: false,
+            continuation: null,
+            chatInputSubmitRequestedHandled: true,
+          ),
+        );
+        return true;
+      }
+      await _clients.servicesRuntimeHostInteractionService
+          .sendSystemNotification(
+            title: schedule.action == ScheduleAction.reminder
+                ? 'Reminder: $title'
+                : title,
+            message: schedule.prompt,
+            chatId: null,
+          );
+      return true;
+    } catch (error, stackTrace) {
+      ClientLogger.e(
+        'scheduled automation fire failed id=${schedule.id}',
+        tag: 'Scheduler',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (schedule.action == ScheduleAction.executeInChat) {
+        try {
+          await _clients.servicesRuntimeHostInteractionService
+              .sendSystemNotification(
+                title: title,
+                message: schedule.prompt,
+                chatId: null,
+              );
+          return true;
+        } catch (_) {
+          return false;
+        }
+      }
+      return false;
     }
   }
 }

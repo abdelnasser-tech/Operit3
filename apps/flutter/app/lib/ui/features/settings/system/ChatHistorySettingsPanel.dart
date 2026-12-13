@@ -12,8 +12,9 @@ import '../../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
 /// ChatHistorySettingsScreen: per-group stats, search, batch select
 /// and delete, and residual cleanup of empty unlocked chats. Locked
 /// chats are never deleted, matching the drawer's delete rule.
-/// Memory rebuild with window size and time scope stays in the
-/// Memory package, which owns the memory store.
+/// Batch group moves selected chats with updateChatGroups. Memory
+/// rebuild with window size and time scope stays in the Memory
+/// package, which owns the memory store and has no Dart proxy.
 class ChatHistorySettingsPanel extends StatefulWidget {
   const ChatHistorySettingsPanel({super.key, this.clients});
 
@@ -126,6 +127,88 @@ class _ChatHistorySettingsPanelState extends State<ChatHistorySettingsPanel> {
     await _load();
   }
 
+  /// Moves every selected chat to one group, a new group name, or
+  /// Ungrouped. Locked chats can move, grouping never deletes.
+  Future<void> _moveSelectedToGroup() async {
+    final targets = _visible
+        .where((chat) => _selected.contains(chat.id))
+        .toList(growable: false);
+    if (targets.isEmpty) return;
+    final existing = <String>{
+      for (final chat in _chats ?? const <core_proxy.ChatHistoryListItem>[])
+        if (chat.group != null && chat.group!.isNotEmpty) chat.group!,
+    }.toList()..sort();
+    final controller = TextEditingController();
+    final groupName = await showDialog<String?>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Move ${targets.length} chats to group'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              for (final group in existing)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: Text(group),
+                  onTap: () => Navigator.of(context).pop(group),
+                ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('Ungrouped'),
+                onTap: () => Navigator.of(context).pop(''),
+              ),
+              TextField(
+                controller: controller,
+                decoration: const InputDecoration(labelText: 'New group name'),
+              ),
+            ],
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(null),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
+            child: const Text('Move'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (groupName == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await _clients.chatRuntimeHolderMain.updateChatGroups(
+        chatIds: targets.map((chat) => chat.id).toList(growable: false),
+        groupName: groupName.isEmpty ? null : groupName,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Moved ${targets.length} chats to '
+            '${groupName.isEmpty ? 'Ungrouped' : groupName}.',
+          ),
+        ),
+      );
+      _selected.clear();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Group move failed: $error')));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+    await _load();
+  }
+
   Future<void> _cleanupResidual() async {
     final residual = (_chats ?? const <core_proxy.ChatHistoryListItem>[])
         .where((chat) => chat.messageCount == 0 && !chat.locked && !chat.pinned)
@@ -206,6 +289,13 @@ class _ChatHistorySettingsPanelState extends State<ChatHistorySettingsPanel> {
               onPressed: _busy || _selected.isEmpty ? null : _deleteSelected,
               icon: const Icon(Icons.delete_outline),
               label: Text('Delete selected (${_selected.length})'),
+            ),
+            OutlinedButton.icon(
+              onPressed: _busy || _selected.isEmpty
+                  ? null
+                  : _moveSelectedToGroup,
+              icon: const Icon(Icons.drive_file_move_outline),
+              label: Text('Move selected to group (${_selected.length})'),
             ),
             OutlinedButton.icon(
               onPressed: _busy

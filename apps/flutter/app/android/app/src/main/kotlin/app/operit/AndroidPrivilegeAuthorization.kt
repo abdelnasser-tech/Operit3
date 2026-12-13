@@ -22,6 +22,9 @@ object AndroidPrivilegeAuthorization {
     private const val ROOT_SU_COMMAND_KEY = "root_su_command"
     private const val DEVICE_ACCESS_MODE_KEY = "device_access_mode"
     private const val DEVICE_AUTO_FALLBACK_KEY = "device_auto_fallback"
+    private const val ROOT_SCOPE_KEY = "root_scope"
+    private const val ROOT_CONSENT_AT_KEY = "root_consent_at_ms"
+    private const val ROOT_CONSENT_CHAT_KEY = "root_consent_chat_id"
 
     /** Returns the current Shizuku availability and authorization state. */
     fun shizukuAuthorizationStatus(): ShizukuAuthorizationStatus {
@@ -47,10 +50,32 @@ object AndroidPrivilegeAuthorization {
         return granted
     }
 
-    /** Reads the last verified authorization without starting a su process or prompt. */
-    fun hasRootConsent(context: Context): Boolean =
+    /** Root scope limit from Device settings: session, chat, action, projects. */
+    fun rootScope(context: Context): String =
         context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
-            .getBoolean(ROOT_AUTHORIZED_KEY, false)
+            .getString(ROOT_SCOPE_KEY, "session") ?: "session"
+
+    /**
+     * Reads the last verified authorization without starting a su process
+     * or prompt, honoring the root scope limit. Action scope consent is
+     * single use: reading it consumes it, so the next root action needs
+     * a fresh authorization. Chat scope consent only counts for the
+     * chat that granted it when a chat id is supplied. Session and
+     * projects keep consent until revoked or settings change.
+     */
+    fun hasRootConsent(context: Context, chatId: String? = null): Boolean {
+        val preferences = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+        if (!preferences.getBoolean(ROOT_AUTHORIZED_KEY, false)) return false
+        return when (rootScope(context)) {
+            "action" -> {
+                preferences.edit().putBoolean(ROOT_AUTHORIZED_KEY, false).apply()
+                true
+            }
+            "chat" -> chatId == null ||
+                preferences.getString(ROOT_CONSENT_CHAT_KEY, null) == chatId
+            else -> true
+        }
+    }
 
     /** Reads the Root transport and executable used by both detection and commands. */
     fun rootExecutionSettings(context: Context): AndroidRootExecutionSettings {
@@ -87,20 +112,66 @@ object AndroidPrivilegeAuthorization {
             .getBoolean(DEVICE_AUTO_FALLBACK_KEY, true)
 
     /** Records the Device settings access mode for native privileged consumers. */
-    fun configureDeviceAccess(context: Context, mode: String, autoFallback: Boolean) {
+    fun configureDeviceAccess(
+        context: Context,
+        mode: String,
+        autoFallback: Boolean,
+        rootScope: String = "session",
+    ) {
         require(mode in setOf("auto", "normal", "shizuku", "root", "both")) {
             "unsupported device access mode: $mode"
         }
-        context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE).edit()
+        require(rootScope in setOf("session", "chat", "action", "projects")) {
+            "unsupported root scope: $rootScope"
+        }
+        val preferences = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+        val editor = preferences.edit()
             .putString(DEVICE_ACCESS_MODE_KEY, mode)
             .putBoolean(DEVICE_AUTO_FALLBACK_KEY, autoFallback)
+            .putString(ROOT_SCOPE_KEY, rootScope)
+        // Tightening the scope drops consent granted under the wider one.
+        if (preferences.getString(ROOT_SCOPE_KEY, "session") != rootScope &&
+            rootScope in setOf("action", "chat")
+        ) {
+            editor.putBoolean(ROOT_AUTHORIZED_KEY, false)
+        }
+        editor.apply()
+    }
+
+    /** Accessibility automation settings from the Accessibility panel. */
+    fun configureAccessibilityAutomation(
+        context: Context,
+        uiAccessibilityMode: Boolean,
+        readableStepsFirst: Boolean,
+        cautiousAutoClick: Boolean,
+    ) {
+        context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean("a11y_ui_mode", uiAccessibilityMode)
+            .putBoolean("a11y_readable_steps", readableStepsFirst)
+            .putBoolean("a11y_cautious_click", cautiousAutoClick)
             .apply()
     }
 
+    /** Readable operation steps first, on by default, or UI accessibility mode. */
+    fun readableStepsFirst(context: Context): Boolean {
+        val preferences = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+        return preferences.getBoolean("a11y_readable_steps", true) ||
+            preferences.getBoolean("a11y_ui_mode", false)
+    }
+
+    /** Cautious auto-click, or UI accessibility mode which implies it. */
+    fun cautiousAutoClick(context: Context): Boolean {
+        val preferences = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+        return preferences.getBoolean("a11y_cautious_click", false) ||
+            preferences.getBoolean("a11y_ui_mode", false)
+    }
+
     /** Records verification for consumers that must not initiate an authorization probe. */
-    fun setRootAuthorized(context: Context, authorized: Boolean = true) {
-        context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE).edit()
+    fun setRootAuthorized(context: Context, authorized: Boolean = true, chatId: String? = null) {
+        val editor = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE).edit()
             .putBoolean(ROOT_AUTHORIZED_KEY, authorized)
-            .apply()
+            .putLong(ROOT_CONSENT_AT_KEY, if (authorized) System.currentTimeMillis() else 0L)
+        if (chatId != null) editor.putString(ROOT_CONSENT_CHAT_KEY, chatId)
+        editor.apply()
     }
 }

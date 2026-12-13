@@ -572,6 +572,7 @@ async fn getGithubDefaultBranch(owner: &str, repoName: &str) -> Option<String> {
             ignoreSsl: false,
             proxyHost: String::new(),
             proxyPort: 0,
+            proxyUrl: String::new(),
         }).await
         .ok()?;
     if !(200..300).contains(&response.statusCode) {
@@ -607,6 +608,7 @@ async fn downloadArchiveBytes(
             ignoreSsl: false,
             proxyHost: String::new(),
             proxyPort: 0,
+            proxyUrl: String::new(),
         }).await
         .map_err(|error| error.to_string())?;
     if !(200..300).contains(&response.statusCode) {

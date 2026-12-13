@@ -17,8 +17,13 @@
 /// AndroidHarness sources: FEATURES.md scheduled automations
 /// (once, daily, hourly, manual, pause, resume, cancel, no double
 /// send), chatInstructions 4000 character cap, encrypted backup
-/// password minimum 6 characters, provider proxy and fallback shapes
-/// are documented in the audit and remain Rust-side work.
+/// password minimum 6 characters, thinking rules and reasoning
+/// mapping, provider fallback chain, per-provider proxy and
+/// structured custom headers. The Rust consumer is
+/// system_settings.rs in the provider crate; defaults and ranges
+/// here mirror it exactly. Proxy credentials and header values are
+/// secrets: SystemSettingsStore persists them only in the encrypted
+/// provider_network file, never in system_settings_v1.
 ///
 /// Every field here has a live consumer. Fields without a consumer in
 /// this build are not stored, so no toggle is dead.
@@ -52,6 +57,10 @@ enum FloatingModeKind {
 }
 
 enum ScheduleKind { once, daily, hourly, manual }
+
+/// What a fired schedule does: notify only, execute the prompt in
+/// chat, or remind with snooze and done actions in the Scheduler panel.
+enum ScheduleAction { notify, executeInChat, reminder }
 
 enum DeviceAccessMode { auto, normal, shizuku, root, both }
 
@@ -523,6 +532,10 @@ class FloatingSettings {
     this.widgetTitle = 'Operit 3',
     this.widgetSubtitle = 'Floating chat and screen OCR',
     this.widgetMode = FloatingModeKind.ball,
+    this.savedX,
+    this.savedY,
+    this.savedWidth = 0,
+    this.savedHeight = 0,
   });
 
   factory FloatingSettings.fromJson(Object? value) {
@@ -549,6 +562,10 @@ class FloatingSettings {
         json['widgetMode'],
         FloatingModeKind.ball,
       ),
+      savedX: json['savedX'] is num ? (json['savedX'] as num).toDouble() : null,
+      savedY: json['savedY'] is num ? (json['savedY'] as num).toDouble() : null,
+      savedWidth: _int(json['savedWidth'], 0, 0, 4096).toDouble(),
+      savedHeight: _int(json['savedHeight'], 0, 0, 4096).toDouble(),
     );
   }
 
@@ -561,6 +578,13 @@ class FloatingSettings {
   final String widgetTitle;
   final String widgetSubtitle;
   final FloatingModeKind widgetMode;
+
+  /// Last floating window position and size, restored on start when
+  /// save window state is on.
+  final double? savedX;
+  final double? savedY;
+  final double savedWidth;
+  final double savedHeight;
 
   /// Operit 1 initial mode name for the floating service.
   static String initialModeName(FloatingModeKind mode) => switch (mode) {
@@ -582,6 +606,10 @@ class FloatingSettings {
     String? widgetTitle,
     String? widgetSubtitle,
     FloatingModeKind? widgetMode,
+    double? savedX,
+    double? savedY,
+    double? savedWidth,
+    double? savedHeight,
   }) {
     return FloatingSettings(
       defaultMode: defaultMode ?? this.defaultMode,
@@ -593,6 +621,10 @@ class FloatingSettings {
       widgetTitle: widgetTitle ?? this.widgetTitle,
       widgetSubtitle: widgetSubtitle ?? this.widgetSubtitle,
       widgetMode: widgetMode ?? this.widgetMode,
+      savedX: savedX ?? this.savedX,
+      savedY: savedY ?? this.savedY,
+      savedWidth: savedWidth ?? this.savedWidth,
+      savedHeight: savedHeight ?? this.savedHeight,
     );
   }
 
@@ -606,6 +638,10 @@ class FloatingSettings {
     'widgetTitle': widgetTitle,
     'widgetSubtitle': widgetSubtitle,
     'widgetMode': widgetMode.name,
+    'savedX': savedX,
+    'savedY': savedY,
+    'savedWidth': savedWidth,
+    'savedHeight': savedHeight,
   };
 }
 
@@ -620,6 +656,9 @@ class ScheduledAutomation {
     this.enabled = true,
     this.lastFiredAtMs = 0,
     this.createdAtMs = 0,
+    this.action = ScheduleAction.notify,
+    this.snoozedUntilMs = 0,
+    this.doneAtMs = 0,
   });
 
   factory ScheduledAutomation.fromJson(Object? value) {
@@ -634,6 +673,13 @@ class ScheduledAutomation {
       enabled: _bool(json['enabled'], true),
       lastFiredAtMs: _int(json['lastFiredAtMs'], 0, 0, 1 << 62),
       createdAtMs: _int(json['createdAtMs'], 0, 0, 1 << 62),
+      action: _enum(
+        ScheduleAction.values,
+        json['action'],
+        ScheduleAction.notify,
+      ),
+      snoozedUntilMs: _int(json['snoozedUntilMs'], 0, 0, 1 << 62),
+      doneAtMs: _int(json['doneAtMs'], 0, 0, 1 << 62),
     );
   }
 
@@ -646,6 +692,13 @@ class ScheduledAutomation {
   final bool enabled;
   final int lastFiredAtMs;
   final int createdAtMs;
+  final ScheduleAction action;
+
+  /// Reminder snooze: not due again until this time, then due once.
+  final int snoozedUntilMs;
+
+  /// Last time the user marked this schedule done in the panel.
+  final int doneAtMs;
 
   /// Next fire time after [now], or null for manual and disabled and
   /// already fired once schedules. Daily and hourly never double-send:
@@ -688,6 +741,13 @@ class ScheduledAutomation {
   /// the current slot yet.
   bool isDue(DateTime now) {
     if (!enabled || kind == ScheduleKind.manual) return false;
+    if (snoozedUntilMs > 0) {
+      // Snoozed reminder: due when the snooze ends, once, until fired
+      // or marked done after that.
+      return now.millisecondsSinceEpoch >= snoozedUntilMs &&
+          lastFiredAtMs < snoozedUntilMs &&
+          doneAtMs < snoozedUntilMs;
+    }
     final slot = switch (kind) {
       ScheduleKind.once => DateTime(now.year, now.month, now.day, hour, minute),
       ScheduleKind.daily => DateTime(
@@ -718,6 +778,9 @@ class ScheduledAutomation {
     int? minute,
     bool? enabled,
     int? lastFiredAtMs,
+    ScheduleAction? action,
+    int? snoozedUntilMs,
+    int? doneAtMs,
   }) {
     return ScheduledAutomation(
       id: id,
@@ -729,6 +792,9 @@ class ScheduledAutomation {
       enabled: enabled ?? this.enabled,
       lastFiredAtMs: lastFiredAtMs ?? this.lastFiredAtMs,
       createdAtMs: createdAtMs,
+      action: action ?? this.action,
+      snoozedUntilMs: snoozedUntilMs ?? this.snoozedUntilMs,
+      doneAtMs: doneAtMs ?? this.doneAtMs,
     );
   }
 
@@ -742,6 +808,9 @@ class ScheduledAutomation {
     'enabled': enabled,
     'lastFiredAtMs': lastFiredAtMs,
     'createdAtMs': createdAtMs,
+    'action': action.name,
+    'snoozedUntilMs': snoozedUntilMs,
+    'doneAtMs': doneAtMs,
   };
 }
 
@@ -953,6 +1022,472 @@ class PromptSettings {
   };
 }
 
+/// Thinking levels a rule or mapping can name, matching the Rust
+/// ThinkingLevel names.
+const List<String> thinkingLevelNames = <String>[
+  'off',
+  'enabled',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+];
+
+/// One user-authored thinking rule. The first enabled rule whose
+/// provider and model pattern match wins. Blank provider matches
+/// every provider, blank model pattern matches every model. The
+/// pattern is a case-insensitive glob: * matches any run, ? one
+/// character, so gpt-5*, *sonnet* and an exact model id all work.
+class ThinkingRule {
+  const ThinkingRule({
+    this.id = '',
+    this.name = '',
+    this.enabled = true,
+    this.providerId = '',
+    this.modelPattern = '',
+    this.level = 'high',
+    this.budgetTokens = 0,
+  });
+
+  factory ThinkingRule.fromJson(Object? value) {
+    final json = _map(value);
+    final level = _string(json['level'], 'high', maxLength: 16);
+    return ThinkingRule(
+      id: _string(json['id'], '', maxLength: 120),
+      name: _string(json['name'], '', maxLength: 120),
+      enabled: _bool(json['enabled'], true),
+      providerId: _string(json['providerId'], '', maxLength: 200),
+      modelPattern: _string(json['modelPattern'], '', maxLength: 200),
+      level: thinkingLevelNames.contains(level) ? level : 'high',
+      budgetTokens: _int(json['budgetTokens'], 0, 0, 1000000),
+    );
+  }
+
+  final String id;
+  final String name;
+  final bool enabled;
+  final String providerId;
+  final String modelPattern;
+  final String level;
+
+  /// Reasoning token budget override, 0 means no override. Only APIs
+  /// that spell a budget read it.
+  final int budgetTokens;
+
+  ThinkingRule copyWith({
+    String? id,
+    String? name,
+    bool? enabled,
+    String? providerId,
+    String? modelPattern,
+    String? level,
+    int? budgetTokens,
+  }) {
+    return ThinkingRule(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      enabled: enabled ?? this.enabled,
+      providerId: providerId ?? this.providerId,
+      modelPattern: modelPattern ?? this.modelPattern,
+      level: level ?? this.level,
+      budgetTokens: (budgetTokens ?? this.budgetTokens).clamp(0, 1000000),
+    );
+  }
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'id': id,
+    'name': name,
+    'enabled': enabled,
+    'providerId': providerId,
+    'modelPattern': modelPattern,
+    'level': level,
+    'budgetTokens': budgetTokens,
+  };
+}
+
+/// Global thinking switch, user rules, and the reasoning level
+/// mapping. The mapping remaps the level a request would ask for,
+/// after rules. The global switch defaults on, matching this
+/// build's behavior before the switch existed.
+class ThinkingSettings {
+  const ThinkingSettings({
+    this.globalEnabled = true,
+    this.rules = const <ThinkingRule>[],
+    this.reasoningMapping = const <String, String>{},
+  });
+
+  factory ThinkingSettings.fromJson(Object? value) {
+    final json = _map(value);
+    final mapping = <String, String>{};
+    for (final entry in _map(json['reasoningMapping']).entries) {
+      final to = entry.value;
+      if (thinkingLevelNames.contains(entry.key) &&
+          to is String &&
+          thinkingLevelNames.contains(to) &&
+          to != entry.key) {
+        mapping[entry.key] = to;
+      }
+    }
+    return ThinkingSettings(
+      globalEnabled: _bool(json['globalEnabled'], true),
+      rules: <ThinkingRule>[
+        for (final entry in (json['rules'] as List? ?? const <Object?>[]))
+          if (entry is Map) ThinkingRule.fromJson(entry),
+      ].take(64).toList(),
+      reasoningMapping: mapping,
+    );
+  }
+
+  final bool globalEnabled;
+  final List<ThinkingRule> rules;
+  final Map<String, String> reasoningMapping;
+
+  ThinkingSettings copyWith({
+    bool? globalEnabled,
+    List<ThinkingRule>? rules,
+    Map<String, String>? reasoningMapping,
+  }) {
+    return ThinkingSettings(
+      globalEnabled: globalEnabled ?? this.globalEnabled,
+      rules: (rules ?? this.rules).take(64).toList(),
+      reasoningMapping: reasoningMapping ?? this.reasoningMapping,
+    );
+  }
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'globalEnabled': globalEnabled,
+    'rules': rules.map((rule) => rule.toJson()).toList(),
+    'reasoningMapping': reasoningMapping,
+  };
+}
+
+enum FallbackMode { off, defaultChain, custom }
+
+/// Stored name for a fallback mode. The default-chain mode stores
+/// as "default", which is a Dart keyword and cannot be the enum
+/// value name.
+String fallbackModeStoredName(FallbackMode mode) => switch (mode) {
+  FallbackMode.off => 'off',
+  FallbackMode.defaultChain => 'default',
+  FallbackMode.custom => 'custom',
+};
+
+FallbackMode fallbackModeFromStoredName(Object? name) => switch (name) {
+  'default' => FallbackMode.defaultChain,
+  'custom' => FallbackMode.custom,
+  _ => FallbackMode.off,
+};
+
+class FallbackTarget {
+  const FallbackTarget({this.providerId = '', this.modelId = ''});
+
+  factory FallbackTarget.fromJson(Object? value) {
+    final json = _map(value);
+    return FallbackTarget(
+      providerId: _string(json['providerId'], '', maxLength: 200),
+      modelId: _string(json['modelId'], '', maxLength: 200),
+    );
+  }
+
+  final String providerId;
+  final String modelId;
+
+  FallbackTarget copyWith({String? providerId, String? modelId}) {
+    return FallbackTarget(
+      providerId: providerId ?? this.providerId,
+      modelId: modelId ?? this.modelId,
+    );
+  }
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'providerId': providerId,
+    'modelId': modelId,
+  };
+}
+
+/// Provider fallback chain. A failed send retries the same target
+/// [retries] times, 0 to 5, then moves to the next target, but only
+/// while no output has reached the chat. Custom chain holds at
+/// most four targets. Default mode uses other configured models,
+/// same provider first.
+class FallbackSettings {
+  const FallbackSettings({
+    this.mode = FallbackMode.off,
+    this.retries = 0,
+    this.sameProviderOnly = false,
+    this.chain = const <FallbackTarget>[],
+  });
+
+  factory FallbackSettings.fromJson(Object? value) {
+    final json = _map(value);
+    return FallbackSettings(
+      mode: fallbackModeFromStoredName(json['mode']),
+      retries: _int(json['retries'], 0, 0, 5),
+      sameProviderOnly: _bool(json['sameProviderOnly'], false),
+      chain: <FallbackTarget>[
+        for (final entry in (json['chain'] as List? ?? const <Object?>[]))
+          if (entry is Map) FallbackTarget.fromJson(entry),
+      ].take(4).toList(),
+    );
+  }
+
+  final FallbackMode mode;
+  final int retries;
+  final bool sameProviderOnly;
+  final List<FallbackTarget> chain;
+
+  FallbackSettings copyWith({
+    FallbackMode? mode,
+    int? retries,
+    bool? sameProviderOnly,
+    List<FallbackTarget>? chain,
+  }) {
+    return FallbackSettings(
+      mode: mode ?? this.mode,
+      retries: (retries ?? this.retries).clamp(0, 5),
+      sameProviderOnly: sameProviderOnly ?? this.sameProviderOnly,
+      chain: (chain ?? this.chain).take(4).toList(),
+    );
+  }
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'mode': fallbackModeStoredName(mode),
+    'retries': retries,
+    'sameProviderOnly': sameProviderOnly,
+    'chain': chain.map((target) => target.toJson()).toList(),
+  };
+}
+
+enum ProxyMode { inherit, direct, custom }
+
+const List<String> proxySchemes = <String>[
+  'http',
+  'https',
+  'socks5',
+  'socks5h',
+];
+
+/// One proxy endpoint. Credentials are secrets and persist only in
+/// the encrypted provider network file.
+class ProxySettings {
+  const ProxySettings({
+    this.mode = ProxyMode.inherit,
+    this.scheme = 'http',
+    this.host = '',
+    this.port = 0,
+    this.username = '',
+    this.password = '',
+  });
+
+  factory ProxySettings.fromJson(Object? value) {
+    final json = _map(value);
+    final scheme = _string(json['scheme'], 'http', maxLength: 16);
+    return ProxySettings(
+      mode: _enum(ProxyMode.values, json['mode'], ProxyMode.inherit),
+      scheme: proxySchemes.contains(scheme) ? scheme : 'http',
+      host: _string(json['host'], '', maxLength: 253),
+      port: _int(json['port'], 0, 0, 65535),
+      username: _string(json['username'], '', maxLength: 512),
+      password: _string(json['password'], '', maxLength: 512),
+    );
+  }
+
+  final ProxyMode mode;
+  final String scheme;
+  final String host;
+  final int port;
+  final String username;
+  final String password;
+
+  /// Validation mirroring the Rust consumer: a custom proxy needs a
+  /// host of 1 to 253 characters with no whitespace or URL
+  /// delimiters, and a port of 1 to 65535. Returns an error message
+  /// or null. Inherit and direct need no endpoint.
+  String? validate() {
+    if (mode != ProxyMode.custom) return null;
+    if (!proxySchemes.contains(scheme)) {
+      return 'Proxy scheme must be http, https, socks5 or socks5h.';
+    }
+    final trimmed = host.trim();
+    if (trimmed.isEmpty || trimmed.length > 253) {
+      return 'Proxy host must be 1 to 253 characters.';
+    }
+    if (RegExp(r'[\s/@:?#\[\]]').hasMatch(trimmed)) {
+      return 'Proxy host contains characters a host name cannot have.';
+    }
+    if (port < 1 || port > 65535) {
+      return 'Proxy port must be 1 to 65535.';
+    }
+    return null;
+  }
+
+  ProxySettings copyWith({
+    ProxyMode? mode,
+    String? scheme,
+    String? host,
+    int? port,
+    String? username,
+    String? password,
+  }) {
+    return ProxySettings(
+      mode: mode ?? this.mode,
+      scheme: scheme ?? this.scheme,
+      host: host ?? this.host,
+      port: (port ?? this.port).clamp(0, 65535),
+      username: username ?? this.username,
+      password: password ?? this.password,
+    );
+  }
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'mode': mode.name,
+    'scheme': scheme,
+    'host': host,
+    'port': port,
+    'username': username,
+    'password': password,
+  };
+}
+
+/// Validates a structured header name and value the way the Rust
+/// consumer does: the name must be an HTTP token and the value must
+/// not contain line breaks. Blank names are allowed while editing
+/// and are skipped when sending.
+String? validateStructuredHeader(String name, String value) {
+  final trimmed = name.trim();
+  if (trimmed.isNotEmpty &&
+      !RegExp(r"^[A-Za-z0-9!#$%&'*+.^_`|~-]+$").hasMatch(trimmed)) {
+    return 'Header name must be a valid HTTP token.';
+  }
+  if (value.contains('\r') || value.contains('\n')) {
+    return 'Header value must not contain line breaks.';
+  }
+  return null;
+}
+
+class StructuredHeader {
+  const StructuredHeader({
+    this.name = '',
+    this.value = '',
+    this.enabled = true,
+  });
+
+  factory StructuredHeader.fromJson(Object? value) {
+    final json = _map(value);
+    return StructuredHeader(
+      name: _string(json['name'], '', maxLength: 200),
+      value: _string(json['value'], '', maxLength: 4096),
+      enabled: _bool(json['enabled'], true),
+    );
+  }
+
+  final String name;
+  final String value;
+  final bool enabled;
+
+  StructuredHeader copyWith({String? name, String? value, bool? enabled}) {
+    return StructuredHeader(
+      name: name ?? this.name,
+      value: value ?? this.value,
+      enabled: enabled ?? this.enabled,
+    );
+  }
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'name': name,
+    'value': value,
+    'enabled': enabled,
+  };
+}
+
+class ProviderNetworkOverride {
+  const ProviderNetworkOverride({
+    this.providerId = '',
+    this.proxy = const ProxySettings(),
+    this.headers = const <StructuredHeader>[],
+  });
+
+  factory ProviderNetworkOverride.fromJson(Object? value) {
+    final json = _map(value);
+    return ProviderNetworkOverride(
+      providerId: _string(json['providerId'], '', maxLength: 200),
+      proxy: ProxySettings.fromJson(json['proxy']),
+      headers: <StructuredHeader>[
+        for (final entry in (json['headers'] as List? ?? const <Object?>[]))
+          if (entry is Map) StructuredHeader.fromJson(entry),
+      ].take(64).toList(),
+    );
+  }
+
+  final String providerId;
+  final ProxySettings proxy;
+  final List<StructuredHeader> headers;
+
+  ProviderNetworkOverride copyWith({
+    String? providerId,
+    ProxySettings? proxy,
+    List<StructuredHeader>? headers,
+  }) {
+    return ProviderNetworkOverride(
+      providerId: providerId ?? this.providerId,
+      proxy: proxy ?? this.proxy,
+      headers: (headers ?? this.headers).take(64).toList(),
+    );
+  }
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'providerId': providerId,
+    'proxy': proxy.toJson(),
+    'headers': headers.map((header) => header.toJson()).toList(),
+  };
+}
+
+/// Global proxy plus per-provider overrides. Persisted only in the
+/// encrypted provider_network file. The global proxy defaults to
+/// direct, so a provider set to inherit goes direct until a global
+/// proxy is configured.
+class ProviderNetworkSettings {
+  const ProviderNetworkSettings({
+    this.globalProxy = const ProxySettings(mode: ProxyMode.direct),
+    this.providers = const <ProviderNetworkOverride>[],
+  });
+
+  factory ProviderNetworkSettings.fromJson(Object? value) {
+    final json = _map(value);
+    final global = ProxySettings.fromJson(json['globalProxy']);
+    return ProviderNetworkSettings(
+      // Nothing sits above the global proxy, so inherit reads as direct.
+      globalProxy: global.mode == ProxyMode.inherit
+          ? global.copyWith(mode: ProxyMode.direct)
+          : global,
+      providers: <ProviderNetworkOverride>[
+        for (final entry in (json['providers'] as List? ?? const <Object?>[]))
+          if (entry is Map) ProviderNetworkOverride.fromJson(entry),
+      ].take(256).toList(),
+    );
+  }
+
+  final ProxySettings globalProxy;
+  final List<ProviderNetworkOverride> providers;
+
+  ProviderNetworkSettings copyWith({
+    ProxySettings? globalProxy,
+    List<ProviderNetworkOverride>? providers,
+  }) {
+    return ProviderNetworkSettings(
+      globalProxy: globalProxy ?? this.globalProxy,
+      providers: (providers ?? this.providers).take(256).toList(),
+    );
+  }
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'globalProxy': globalProxy.toJson(),
+    'providers': providers.map((entry) => entry.toJson()).toList(),
+  };
+}
+
 class SystemSettings {
   const SystemSettings({
     this.browser = const BrowserSettings(),
@@ -961,6 +1496,9 @@ class SystemSettings {
     this.floating = const FloatingSettings(),
     this.device = const DeviceSettings(),
     this.prompt = const PromptSettings(),
+    this.thinking = const ThinkingSettings(),
+    this.fallback = const FallbackSettings(),
+    this.providerNetwork = const ProviderNetworkSettings(),
     this.schedules = const <ScheduledAutomation>[],
   });
 
@@ -973,6 +1511,11 @@ class SystemSettings {
       floating: FloatingSettings.fromJson(json['floating']),
       device: DeviceSettings.fromJson(json['device']),
       prompt: PromptSettings.fromJson(json['prompt']),
+      thinking: ThinkingSettings.fromJson(json['thinking']),
+      fallback: FallbackSettings.fromJson(json['fallback']),
+      providerNetwork: ProviderNetworkSettings.fromJson(
+        json['providerNetwork'],
+      ),
       schedules: <ScheduledAutomation>[
         for (final entry in (json['schedules'] as List? ?? const <Object?>[]))
           if (entry is Map) ScheduledAutomation.fromJson(entry),
@@ -986,6 +1529,12 @@ class SystemSettings {
   final FloatingSettings floating;
   final DeviceSettings device;
   final PromptSettings prompt;
+  final ThinkingSettings thinking;
+  final FallbackSettings fallback;
+
+  /// Secrets. In memory and in encrypted backup only;
+  /// SystemSettingsStore never writes this into system_settings_v1.
+  final ProviderNetworkSettings providerNetwork;
   final List<ScheduledAutomation> schedules;
 
   SystemSettings copyWith({
@@ -995,6 +1544,9 @@ class SystemSettings {
     FloatingSettings? floating,
     DeviceSettings? device,
     PromptSettings? prompt,
+    ThinkingSettings? thinking,
+    FallbackSettings? fallback,
+    ProviderNetworkSettings? providerNetwork,
     List<ScheduledAutomation>? schedules,
   }) {
     return SystemSettings(
@@ -1004,6 +1556,9 @@ class SystemSettings {
       floating: floating ?? this.floating,
       device: device ?? this.device,
       prompt: prompt ?? this.prompt,
+      thinking: thinking ?? this.thinking,
+      fallback: fallback ?? this.fallback,
+      providerNetwork: providerNetwork ?? this.providerNetwork,
       schedules: schedules ?? this.schedules,
     );
   }
@@ -1015,6 +1570,17 @@ class SystemSettings {
     'floating': floating.toJson(),
     'device': device.toJson(),
     'prompt': prompt.toJson(),
+    'thinking': thinking.toJson(),
+    'fallback': fallback.toJson(),
+    'providerNetwork': providerNetwork.toJson(),
     'schedules': schedules.map((item) => item.toJson()).toList(),
   };
+
+  /// The object written to system_settings_v1: everything except the
+  /// provider network secrets, which live in the encrypted
+  /// provider_network file.
+  Map<String, Object?> toStoredJson() {
+    final json = toJson()..remove('providerNetwork');
+    return json;
+  }
 }

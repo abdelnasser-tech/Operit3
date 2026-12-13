@@ -497,6 +497,11 @@ pub const MODEL_FILTERS_PREFERENCES_PATH: &str =
 /// Owns the Tag Market, Persona Card, and Custom Emoji lists.
 pub const EXTRA_SETTINGS_PREFERENCES_PATH: &str =
     "runtime/config/preferences/extra_settings.preferences.json";
+/// Owns per-provider proxy credentials and structured custom headers.
+/// Encrypted at rest, unlike extra_settings, because header values and
+/// proxy passwords are secrets.
+pub const PROVIDER_NETWORK_PREFERENCES_PATH: &str =
+    "runtime/config/preferences/provider_network.preferences.json";
 /// Owns pinned message timestamps, one key per chat.
 pub const PINNED_MESSAGES_PREFERENCES_PATH: &str =
     "runtime/config/preferences/pinned_messages.preferences.json";

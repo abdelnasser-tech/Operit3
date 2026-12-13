@@ -101,6 +101,7 @@ impl SpeechToTextService for HttpSpeechToTextProvider {
                 ignoreSsl: false,
                 proxyHost: String::new(),
                 proxyPort: 0,
+                proxyUrl: String::new(),
             })
             .await
             .map_err(|error| error.to_string())?;

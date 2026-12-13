@@ -59,11 +59,11 @@ test('settings write the unified namespace and generation failures remain visibl
   assert.equal(page.nodes().some(node => node.type === 'Image'), false);
 });
 
-test('video mode lists all five video providers and keeps their form state separate', async () => {
+test('video mode lists all ten video providers and keeps their form state separate', async () => {
   const io = host([], { XAI_API_KEY: 'configured', GEMINI_API_KEY: 'configured' });
   const page = await screen(io, {}, async () => { throw new Error('Unexpected tool call'); });
   await page.dispatch(button(page, '生成视频'));
-  for (const title of ['xAI / Grok', 'Google Veo / Omni', 'Wan 万相', 'PixVerse', 'MiniMax 视频']) assert.ok(button(page, title), title);
+  for (const title of ['xAI / Grok', 'Google Veo / Omni', 'Wan 万相', 'PixVerse', 'MiniMax 视频', 'Kling 可灵', 'Luma Dream Machine', 'Runway', 'fal', 'Seedance (BytePlus)']) assert.ok(button(page, title), title);
   await page.dispatch(button(page, 'Wan 万相'));
   assert.ok(page.nodes().some(node => node.type === 'TextField' && node.props.value === 'wan2.7-t2v'));
   await page.dispatch(button(page, 'PixVerse'));

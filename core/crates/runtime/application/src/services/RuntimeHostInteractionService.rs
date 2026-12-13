@@ -1222,6 +1222,7 @@ impl RuntimeImageStream {
                     ignoreSsl: false,
                     proxyHost: String::new(),
                     proxyPort: 0,
+                    proxyUrl: String::new(),
                 },
                 Arc::new(|| {}),
                 Arc::new(move |chunk| chunkBuffer.lock().expect("image buffer lock").push(chunk)),

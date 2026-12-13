@@ -623,6 +623,67 @@ impl ProviderRuntimeSupport for RuntimeProviderSupport {
         )
     }
 
+    /// Reads system_settings_v1 plus the encrypted provider network
+    /// secrets and parses them with the provider crate's single parser, so
+    /// the custom system prompt template, chat instructions, summary
+    /// threshold and rules, thinking rules, fallback chain, per-provider
+    /// proxy and structured headers the settings screens write are the
+    /// values every send actually uses.
+    fn systemSettings(
+        &self,
+    ) -> Result<operit_providers::system_settings::ProviderSystemSettings, String> {
+        let preferences = crate::data::preferences::PreferenceStorageManager::PreferenceStorageManager::withStorage(
+            self.storage_host.clone(),
+        );
+        let system_settings = preferences
+            .getPreference("extra_settings.preferences.json", "system_settings_v1")
+            .map_err(|error| error.to_string())?;
+        let provider_network = preferences
+            .getPreference("provider_network.preferences.json", "provider_network_v1")
+            .map_err(|error| error.to_string())?;
+        Ok(operit_providers::system_settings::ProviderSystemSettings::from_stored(
+            system_settings.as_ref(),
+            provider_network.as_ref(),
+        ))
+    }
+
+    /// Default fallback: the primary provider's other models first, then
+    /// the first model of every other configured provider, cleaned and
+    /// capped at four by the shared chain rules.
+    fn defaultFallbackChain(
+        &self,
+        providerId: &str,
+        modelId: &str,
+        sameProviderOnly: bool,
+    ) -> Result<Vec<operit_providers::system_settings::FallbackTarget>, String> {
+        let profiles = ModelConfigManager::withStorage(self.storage_host.clone())
+            .getProviderProfiles()
+            .map_err(|error| error.to_string())?;
+        let mut candidates = Vec::new();
+        for profile in profiles.iter().filter(|profile| profile.id == providerId) {
+            for model in &profile.models {
+                candidates.push(operit_providers::system_settings::FallbackTarget {
+                    provider_id: profile.id.clone(),
+                    model_id: model.id.clone(),
+                });
+            }
+        }
+        for profile in profiles.iter().filter(|profile| profile.id != providerId) {
+            if let Some(model) = profile.models.first() {
+                candidates.push(operit_providers::system_settings::FallbackTarget {
+                    provider_id: profile.id.clone(),
+                    model_id: model.id.clone(),
+                });
+            }
+        }
+        Ok(operit_providers::system_settings::clean_chain(
+            candidates,
+            providerId,
+            modelId,
+            sameProviderOnly,
+        ))
+    }
+
     /// Returns the deliberate application-default speech configuration.
     fn defaultTtsConfigId(&self) -> Result<String, String> {
         TtsConfigManager::newWithStorage(

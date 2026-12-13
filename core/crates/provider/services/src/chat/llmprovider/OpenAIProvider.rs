@@ -78,6 +78,7 @@ struct OpenAIProviderState {
     reasoningTokenCount: i64,
     outputTokenCount: i64,
     cancelled: bool,
+    proxyUrl: Option<String>,
     cancelGeneration: u64,
     cancelSignal: watch::Sender<u64>,
     tokenCacheManager: TokenCacheManager,
@@ -95,6 +96,7 @@ impl Default for OpenAIProviderState {
             reasoningTokenCount: 0,
             outputTokenCount: 0,
             cancelled: false,
+            proxyUrl: None,
             cancelGeneration: 0,
             cancelSignal,
             tokenCacheManager: TokenCacheManager::default(),
@@ -733,13 +735,23 @@ impl OpenAIProvider {
         }
     }
 
+    /// The configured proxy URL for this provider, if any.
+    pub fn proxy_url(&self) -> Option<String> {
+        self.state
+            .lock()
+            .expect("OpenAIProvider state mutex poisoned")
+            .proxyUrl
+            .clone()
+    }
+
     /// Sends one provider request and records the response-header boundary.
     async fn sendHttpRequest(
         &self,
         request: super::ProviderHttp::RequestBuilder,
     ) -> Result<super::ProviderHttp::Response, AiServiceError> {
         let request = request.key_getter(self.key_getter.clone(), self.key_authentication())
-            .gateway_binding(self.gateway_binding.clone());
+            .gateway_binding(self.gateway_binding.clone())
+            .proxy_url(self.proxy_url());
         let provider_model = self.provider_model();
         let endpoint = self.diagnosticEndpoint()?;
         let started_at = currentTimeMillis();
@@ -2549,6 +2561,13 @@ impl OpenAIProvider {
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 impl AIService for OpenAIProvider {
+    fn set_proxy_url(&mut self, proxy_url: Option<String>) {
+        self.state
+            .lock()
+            .expect("OpenAIProvider state mutex poisoned")
+            .proxyUrl = proxy_url;
+    }
+
     /// Includes reported failed attempts while identifying sends whose usage is unknown.
     fn reported_token_usage(&self) -> Option<ProviderUsageSnapshot> {
         let state = self.state.lock().expect("OpenAIProvider state mutex poisoned");

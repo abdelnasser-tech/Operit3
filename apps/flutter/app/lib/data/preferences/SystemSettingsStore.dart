@@ -13,10 +13,14 @@ import 'SystemSettings.dart';
 /// Stored in Core's generic preference store, file
 /// extra_settings.preferences.json (already a declared preference
 /// owner in Rust PreferenceSpaceMerge), key system_settings_v1, so
-/// reads never hit the undeclared-owner crash and no Rust declaration
-/// change is needed. The in-memory [current] notifier is the live
-/// cache every consumer reads synchronously: browser navigation,
-/// notification delivery, the FPS overlay, and the scheduler.
+/// reads never hit the undeclared-owner crash. Provider network
+/// secrets, proxy credentials and structured header values, are
+/// split out on save into the encrypted provider_network file, key
+/// provider_network_v1, and merged back on load, so they never sit
+/// in the plaintext system settings object. The in-memory [current]
+/// notifier is the live cache every consumer reads synchronously:
+/// browser navigation, notification delivery, the FPS overlay, and
+/// the scheduler. Rust reads both files directly for sends.
 class SystemSettingsStore {
   SystemSettingsStore({GeneratedCoreProxyClients? clients})
     : _clients =
@@ -26,6 +30,9 @@ class SystemSettingsStore {
 
   static const String fileName = 'extra_settings.preferences.json';
   static const String key = 'system_settings_v1';
+  static const String providerNetworkFileName =
+      'provider_network.preferences.json';
+  static const String providerNetworkKey = 'provider_network_v1';
 
   final GeneratedCoreProxyClients _clients;
 
@@ -46,8 +53,21 @@ class SystemSettingsStore {
     try {
       final stored = await _clients.preferencesPreferenceStorageManager
           .getPreference(fileName: fileName, key: key);
-      if (stored != null) {
-        current.value = SystemSettings.fromJson(stored);
+      final storedNetwork = await _clients.preferencesPreferenceStorageManager
+          .getPreference(
+            fileName: providerNetworkFileName,
+            key: providerNetworkKey,
+          );
+      if (stored != null || storedNetwork != null) {
+        final merged = <String, Object?>{
+          if (stored is Map) ...Map<String, Object?>.from(stored),
+          // The encrypted file is the authority for provider network
+          // secrets. A providerNetwork object inside system_settings_v1
+          // only exists in an imported backup and is ignored here so a
+          // stale plaintext copy cannot shadow the encrypted one.
+          'providerNetwork': storedNetwork,
+        };
+        current.value = SystemSettings.fromJson(merged);
       }
     } catch (_) {
       // Core not ready yet, for example during early startup or in
@@ -68,7 +88,12 @@ class SystemSettingsStore {
     await _clients.preferencesPreferenceStorageManager.setPreference(
       fileName: fileName,
       key: key,
-      value: next.toJson(),
+      value: next.toStoredJson(),
+    );
+    await _clients.preferencesPreferenceStorageManager.setPreference(
+      fileName: providerNetworkFileName,
+      key: providerNetworkKey,
+      value: next.providerNetwork.toJson(),
     );
   }
 

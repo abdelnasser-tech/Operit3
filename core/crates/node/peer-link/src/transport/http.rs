@@ -41,6 +41,7 @@ fn request(url: String, method: &str, id: &str, body: Vec<u8>) -> HttpRequestDat
         ignoreSsl: false,
         proxyHost: String::new(),
         proxyPort: 0,
+        proxyUrl: String::new(),
     }
 }
 struct Client {

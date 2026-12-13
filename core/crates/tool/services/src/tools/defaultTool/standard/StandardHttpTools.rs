@@ -479,6 +479,7 @@ fn buildHostRequest(
         proxyPort: optionalParameterValue(tool, "proxy_port")
             .and_then(|value| value.parse::<u16>().ok())
             .unwrap_or(0),
+        proxyUrl: parameterValue(tool, "proxy_url"),
     })
 }
 
@@ -1121,6 +1122,7 @@ mod response_tests {
             ignoreSsl: false,
             proxyHost: String::new(),
             proxyPort: 0,
+            proxyUrl: String::new(),
         }
     }
 

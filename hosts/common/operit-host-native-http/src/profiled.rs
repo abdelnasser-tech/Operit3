@@ -398,7 +398,7 @@ pub(super) async fn send(
     if profile.alpn != [b"http/1.1".to_vec()] {
         return Err(HostError::new("TLS profiles require ALPN http/1.1"));
     }
-    if !request.proxyHost.trim().is_empty() {
+    if !request.proxyHost.trim().is_empty() || !request.proxyUrl.trim().is_empty() {
         return Err(HostError::new(
             "A TLS profile cannot be presented through a proxy",
         ));

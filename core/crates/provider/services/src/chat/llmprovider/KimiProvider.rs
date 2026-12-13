@@ -85,6 +85,10 @@ impl KimiProvider {
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 impl AIService for KimiProvider {
+    fn set_proxy_url(&mut self, proxy_url: Option<String>) {
+        self.inner.set_proxy_url(proxy_url);
+    }
+
     /// Forwards server usage independently of the live display counters.
     fn reported_token_usage(&self) -> Option<operit_model::ProviderUsageSnapshot::ProviderUsageSnapshot> {
         self.inner.reported_token_usage()

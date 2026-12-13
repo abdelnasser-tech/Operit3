@@ -9,6 +9,7 @@ import '../../../core/bridge/ProxyCoreRuntimeBridge.dart';
 import '../../../core/logging/ClientLogger.dart';
 import '../../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../../core/proxy/generated/CoreProxyModels.g.dart' as core;
+import '../../../data/preferences/SystemSettings.dart';
 import '../../../data/preferences/SystemSettingsStore.dart';
 import '../../../l10n/generated/app_localizations.dart';
 
@@ -109,9 +110,7 @@ class _RuntimeActivityOverlayState extends State<RuntimeActivityOverlay> {
     // Display settings: hide runtime task view, and the automation
     // status indicator style, top bar or fullscreen rainbow border.
     final display = SystemSettingsStore.current.value.display;
-    if (!widget.enabled ||
-        !_loadingPackages ||
-        display.hideRuntimeTaskView) {
+    if (!widget.enabled || !_loadingPackages || display.hideRuntimeTaskView) {
       return const SizedBox.shrink();
     }
     final l10n = AppLocalizations.of(context)!;
@@ -124,198 +123,266 @@ class _RuntimeActivityOverlayState extends State<RuntimeActivityOverlay> {
           '${packages.pluginsStarted}/${packages.pluginsTotal} · ${packages.currentTask.isEmpty ? l10n.pluginLoadingWaiting : packages.currentTask}',
       value: packages.progress.clamp(0.0, 1.0),
     );
+    final rainbow =
+        display.statusIndicatorStyle == StatusIndicatorStyle.fullscreenRainbow;
     return Positioned.fill(
-      child: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final width = math.min(
-              _expanded ? 360.0 : 156.0,
-              math.max(0.0, constraints.maxWidth - 24),
-            );
-            final height = _expanded
-                ? math.min(440.0, constraints.maxHeight)
-                : 36.0;
-            final maxRight = math.max(0.0, constraints.maxWidth - width);
-            final maxTop = math.max(0.0, constraints.maxHeight - height);
-            void drag(DragUpdateDetails details) => setState(() {
-              _dockTopRight = Offset(
-                (_dockTopRight.dx - details.delta.dx).clamp(0.0, maxRight),
-                (_dockTopRight.dy + details.delta.dy).clamp(0.0, maxTop),
-              );
-            });
-            return Stack(
-              children: [
-                Positioned(
-                  right: _dockTopRight.dx.clamp(0.0, maxRight),
-                  top: _dockTopRight.dy.clamp(0.0, maxTop),
-                  child: _ActivitySurface(
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(maxWidth: width),
-                      child: _expanded
-                          ? ConstrainedBox(
-                              constraints: BoxConstraints(maxHeight: height),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  GestureDetector(
-                                    onPanUpdate: drag,
-                                    behavior: HitTestBehavior.opaque,
-                                    child: Padding(
-                                      padding: const EdgeInsets.only(
-                                        left: 16,
-                                        right: 4,
-                                        top: 4,
-                                      ),
-                                      child: Row(
-                                        children: [
-                                          Expanded(
-                                            child: Text(
-                                              l10n.runtimeActivityTitle,
-                                              style: Theme.of(
-                                                context,
-                                              ).textTheme.titleSmall,
-                                            ),
-                                          ),
-                                          IconButton(
-                                            tooltip: l10n.pluginLoadingCollapse,
-                                            onPressed: () => setState(
-                                              () => _expanded = false,
-                                            ),
-                                            icon: const Icon(
-                                              Icons.keyboard_arrow_up_rounded,
-                                              size: 20,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
+      child: Stack(
+        children: <Widget>[
+          if (rainbow)
+            const Positioned.fill(
+              child: IgnorePointer(child: _RainbowBorder()),
+            ),
+          SafeArea(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final width = math.min(
+                  _expanded ? 360.0 : 156.0,
+                  math.max(0.0, constraints.maxWidth - 24),
+                );
+                final height = _expanded
+                    ? math.min(440.0, constraints.maxHeight)
+                    : 36.0;
+                final maxRight = math.max(0.0, constraints.maxWidth - width);
+                final maxTop = math.max(0.0, constraints.maxHeight - height);
+                void drag(DragUpdateDetails details) => setState(() {
+                  _dockTopRight = Offset(
+                    (_dockTopRight.dx - details.delta.dx).clamp(0.0, maxRight),
+                    (_dockTopRight.dy + details.delta.dy).clamp(0.0, maxTop),
+                  );
+                });
+                return Stack(
+                  children: [
+                    Positioned(
+                      right: _dockTopRight.dx.clamp(0.0, maxRight),
+                      top: _dockTopRight.dy.clamp(0.0, maxTop),
+                      child: _ActivitySurface(
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(maxWidth: width),
+                          child: _expanded
+                              ? ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    maxHeight: height,
                                   ),
-                                  Flexible(
-                                    child: SingleChildScrollView(
-                                      padding: const EdgeInsets.fromLTRB(
-                                        16,
-                                        0,
-                                        16,
-                                        12,
-                                      ),
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.stretch,
-                                        children: [
-                                          _ActivityProgress(
-                                            activity: primary,
-                                            trailing: TextButton(
-                                              onPressed: () => unawaited(
-                                                widget.clients.application
-                                                    .skipPluginLoading(),
-                                              ),
-                                              child: Text(
-                                                l10n.pluginLoadingSkip,
-                                              ),
-                                            ),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      GestureDetector(
+                                        onPanUpdate: drag,
+                                        behavior: HitTestBehavior.opaque,
+                                        child: Padding(
+                                          padding: const EdgeInsets.only(
+                                            left: 16,
+                                            right: 4,
+                                            top: 4,
                                           ),
-                                          for (final item in packages.plugins)
-                                            _PluginLoadingRow(item: item),
-                                        ],
+                                          child: Row(
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                  l10n.runtimeActivityTitle,
+                                                  style: Theme.of(
+                                                    context,
+                                                  ).textTheme.titleSmall,
+                                                ),
+                                              ),
+                                              IconButton(
+                                                tooltip:
+                                                    l10n.pluginLoadingCollapse,
+                                                onPressed: () => setState(
+                                                  () => _expanded = false,
+                                                ),
+                                                icon: const Icon(
+                                                  Icons
+                                                      .keyboard_arrow_up_rounded,
+                                                  size: 20,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
                                       ),
-                                    ),
+                                      Flexible(
+                                        child: SingleChildScrollView(
+                                          padding: const EdgeInsets.fromLTRB(
+                                            16,
+                                            0,
+                                            16,
+                                            12,
+                                          ),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.stretch,
+                                            children: [
+                                              _ActivityProgress(
+                                                activity: primary,
+                                                trailing: TextButton(
+                                                  onPressed: () => unawaited(
+                                                    widget.clients.application
+                                                        .skipPluginLoading(),
+                                                  ),
+                                                  child: Text(
+                                                    l10n.pluginLoadingSkip,
+                                                  ),
+                                                ),
+                                              ),
+                                              for (final item
+                                                  in packages.plugins)
+                                                _PluginLoadingRow(item: item),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                ],
-                              ),
-                            )
-                          : IntrinsicWidth(
-                              child: Tooltip(
-                                message: l10n.runtimeActivityExpand,
-                                child: GestureDetector(
-                                  onPanUpdate: drag,
-                                  onTap: () => setState(() => _expanded = true),
-                                  child: Semantics(
-                                    button: true,
-                                    label: l10n.runtimeActivityExpand,
-                                    child: SizedBox(
-                                      height: height,
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.stretch,
-                                        children: [
-                                          Expanded(
-                                            child: Padding(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 8,
-                                                  ),
-                                              child: Row(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  Icon(
-                                                    primary.icon,
-                                                    size: 14,
-                                                    color: Theme.of(
-                                                      context,
-                                                    ).colorScheme.primary,
-                                                  ),
-                                                  const SizedBox(width: 4),
-                                                  Flexible(
-                                                    child: Text(
-                                                      primary.title,
-                                                      maxLines: 1,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                      style: Theme.of(
-                                                        context,
-                                                      ).textTheme.labelMedium,
-                                                    ),
-                                                  ),
-                                                  if (primary.compactDetail !=
-                                                      null)
-                                                    Flexible(
-                                                      child: Text(
-                                                        ' ${primary.compactDetail!}',
-                                                        maxLines: 1,
-                                                        overflow: TextOverflow
-                                                            .ellipsis,
-                                                        style: Theme.of(context)
-                                                            .textTheme
-                                                            .labelSmall
-                                                            ?.copyWith(
-                                                              color: Theme.of(context)
-                                                                  .colorScheme
-                                                                  .onSurfaceVariant,
-                                                            ),
+                                )
+                              : IntrinsicWidth(
+                                  child: Tooltip(
+                                    message: l10n.runtimeActivityExpand,
+                                    child: GestureDetector(
+                                      onPanUpdate: drag,
+                                      onTap: () =>
+                                          setState(() => _expanded = true),
+                                      child: Semantics(
+                                        button: true,
+                                        label: l10n.runtimeActivityExpand,
+                                        child: SizedBox(
+                                          height: height,
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.stretch,
+                                            children: [
+                                              Expanded(
+                                                child: Padding(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 8,
                                                       ),
-                                                    ),
-                                                  const SizedBox(width: 4),
-                                                  Icon(
-                                                    Icons
-                                                        .keyboard_arrow_down_rounded,
-                                                    size: 14,
-                                                    color: Theme.of(context)
-                                                        .colorScheme
-                                                        .onSurfaceVariant,
+                                                  child: Row(
+                                                    mainAxisSize:
+                                                        MainAxisSize.min,
+                                                    children: [
+                                                      Icon(
+                                                        primary.icon,
+                                                        size: 14,
+                                                        color: Theme.of(
+                                                          context,
+                                                        ).colorScheme.primary,
+                                                      ),
+                                                      const SizedBox(width: 4),
+                                                      Flexible(
+                                                        child: Text(
+                                                          primary.title,
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                          style:
+                                                              Theme.of(context)
+                                                                  .textTheme
+                                                                  .labelMedium,
+                                                        ),
+                                                      ),
+                                                      if (primary
+                                                              .compactDetail !=
+                                                          null)
+                                                        Flexible(
+                                                          child: Text(
+                                                            ' ${primary.compactDetail!}',
+                                                            maxLines: 1,
+                                                            overflow:
+                                                                TextOverflow
+                                                                    .ellipsis,
+                                                            style: Theme.of(context)
+                                                                .textTheme
+                                                                .labelSmall
+                                                                ?.copyWith(
+                                                                  color: Theme.of(
+                                                                    context,
+                                                                  ).colorScheme.onSurfaceVariant,
+                                                                ),
+                                                          ),
+                                                        ),
+                                                      const SizedBox(width: 4),
+                                                      Icon(
+                                                        Icons
+                                                            .keyboard_arrow_down_rounded,
+                                                        size: 14,
+                                                        color: Theme.of(context)
+                                                            .colorScheme
+                                                            .onSurfaceVariant,
+                                                      ),
+                                                    ],
                                                   ),
-                                                ],
+                                                ),
                                               ),
-                                            ),
+                                              _SmoothProgress(
+                                                value: primary.value,
+                                                minHeight: 2,
+                                              ),
+                                            ],
                                           ),
-                                          _SmoothProgress(
-                                            value: primary.value,
-                                            minHeight: 2,
-                                          ),
-                                        ],
+                                        ),
                                       ),
                                     ),
                                   ),
                                 ),
-                              ),
-                            ),
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-              ],
-            );
-          },
-        ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
       ),
+    );
+  }
+}
+
+/// Operit 1 fullscreen rainbow automation status indicator: an
+/// animated rainbow border around the screen while activity runs.
+/// The top bar style keeps only the dock surface.
+class _RainbowBorder extends StatefulWidget {
+  const _RainbowBorder();
+
+  @override
+  State<_RainbowBorder> createState() => _RainbowBorderState();
+}
+
+class _RainbowBorderState extends State<_RainbowBorder>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 3),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) {
+        final hue = _controller.value * 360;
+        Color color(double offset) =>
+            HSVColor.fromAHSV(1, (hue + offset) % 360, 0.85, 1).toColor();
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border.all(width: 4, color: color(0)),
+            gradient: LinearGradient(
+              colors: <Color>[
+                color(0).withValues(alpha: 0.12),
+                color(120).withValues(alpha: 0.12),
+                color(240).withValues(alpha: 0.12),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

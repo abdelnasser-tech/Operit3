@@ -230,6 +230,14 @@ pub trait AIService: Send + Sync {
     /// Cancels active streaming work owned by the service.
     fn cancel_streaming(&mut self) {}
 
+    /// Sets the proxy URL every HTTP request from this service must use,
+    /// from the per-provider network settings. None means direct. The URL
+    /// can carry credentials and must never be logged. Providers that do
+    /// their own transport outside the HTTP host, such as ToolPkg plugins
+    /// and the local model engine, keep the default no-op because Core
+    /// cannot force their traffic through a proxy.
+    fn set_proxy_url(&mut self, _proxy_url: Option<String>) {}
+
     /// Lists models available from the provider.
     async fn get_models_list(&self) -> Result<Vec<ModelOption>, AiServiceError> {
         Err(AiServiceError::ProviderNotImplemented(

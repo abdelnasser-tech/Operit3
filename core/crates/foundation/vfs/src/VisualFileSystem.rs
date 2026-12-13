@@ -599,6 +599,7 @@ mod tests {
             ignoreSsl: false,
             proxyHost: String::new(),
             proxyPort: 0,
+            proxyUrl: String::new(),
         };
         let bytes = vfs.downloadFile(&http, request.clone(), &path).unwrap();
         assert_eq!(bytes as usize, vfs.readFileBytes(&path).unwrap().len());

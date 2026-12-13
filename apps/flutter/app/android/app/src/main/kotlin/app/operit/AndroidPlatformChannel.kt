@@ -92,12 +92,61 @@ class AndroidPlatformChannel(
                 }
                 result.success(null)
             }
+            "updateFloatingWidget" -> {
+                OperitFloatingWidgetProvider.configure(
+                    activity,
+                    call.argument<String>("title") ?: "Operit 3",
+                    call.argument<String>("subtitle") ?: "Floating chat and screen OCR",
+                    call.argument<String>("mode") ?: "BALL",
+                )
+                result.success(null)
+            }
+            "pendingFloatingMode" -> {
+                val mode = activity.intent?.getStringExtra(
+                    OperitFloatingWidgetProvider.EXTRA_FLOATING_MODE,
+                )
+                activity.intent?.removeExtra(OperitFloatingWidgetProvider.EXTRA_FLOATING_MODE)
+                result.success(mode)
+            }
+            "setAccessibilityAutomation" -> {
+                AndroidPrivilegeAuthorization.configureAccessibilityAutomation(
+                    activity,
+                    call.argument<Boolean>("uiAccessibilityMode") ?: false,
+                    call.argument<Boolean>("readableStepsFirst") ?: true,
+                    call.argument<Boolean>("cautiousAutoClick") ?: false,
+                )
+                result.success(null)
+            }
+            "setCookiePolicy" -> {
+                // Browser cookie policy: first-party only blocks
+                // third-party cookies on every live WebView, block all
+                // also stops accepting cookies globally.
+                val acceptCookies = call.argument<Boolean>("acceptCookies") ?: true
+                val acceptThirdParty = call.argument<Boolean>("acceptThirdParty") ?: true
+                activity.runOnUiThread {
+                    val manager = android.webkit.CookieManager.getInstance()
+                    manager.setAcceptCookie(acceptCookies)
+                    val stack = ArrayDeque<android.view.View>()
+                    stack.add(activity.window.decorView)
+                    while (stack.isNotEmpty()) {
+                        val view = stack.removeLast()
+                        if (view is android.webkit.WebView) {
+                            manager.setAcceptThirdPartyCookies(view, acceptThirdParty)
+                        }
+                        if (view is android.view.ViewGroup) {
+                            for (index in 0 until view.childCount) stack.add(view.getChildAt(index))
+                        }
+                    }
+                }
+                result.success(null)
+            }
             "setDeviceAccessMode" -> {
                 try {
                     AndroidPrivilegeAuthorization.configureDeviceAccess(
                         activity,
                         call.argument<String>("accessMode") ?: "auto",
                         call.argument<Boolean>("autoFallback") ?: true,
+                        call.argument<String>("rootScope") ?: "session",
                     )
                     result.success(null)
                 } catch (error: Exception) {

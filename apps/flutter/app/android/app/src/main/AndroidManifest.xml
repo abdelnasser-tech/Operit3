@@ -192,6 +192,17 @@
         <receiver
             android:name=".HostEventScheduleReceiver"
             android:exported="false" />
+        <receiver
+            android:name=".OperitFloatingWidgetProvider"
+            android:exported="true"
+            android:label="Operit 3 floating">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/operit_floating_widget_info" />
+        </receiver>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
