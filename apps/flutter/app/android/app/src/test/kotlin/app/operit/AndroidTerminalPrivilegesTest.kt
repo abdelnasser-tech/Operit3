@@ -27,6 +27,16 @@ class AndroidTerminalPrivilegesTest {
             get() = serviceField.get(client)?.let { remote ->
                 remote.javaClass.getDeclaredField("binder").apply { isAccessible = true }.get(remote) as IBinder
             }
+            set(value) {
+                val remote = value?.let {
+                    AndroidTerminalPrivileges::class.java.declaredClasses
+                        .single { it.simpleName == "RemoteService" }
+                        .getDeclaredConstructor(IBinder::class.java, IBinder::class.java, IRemoteProcess::class.java)
+                        .apply { isAccessible = true }
+                        .newInstance(mock(IBinder::class.java), it, mock(IRemoteProcess::class.java))
+                }
+                serviceField.set(client, remote)
+            }
 
         init {
             AndroidTerminalPrivileges::class.java.getDeclaredField("sessions").apply {
@@ -42,16 +52,6 @@ class AndroidTerminalPrivilegesTest {
             cachedService = binder
         }
 
-            set(value) {
-                val remote = value?.let {
-                    AndroidTerminalPrivileges::class.java.declaredClasses
-                        .single { it.simpleName == "RemoteService" }
-                        .getDeclaredConstructor(IBinder::class.java, IBinder::class.java, IRemoteProcess::class.java)
-                        .apply { isAccessible = true }
-                        .newInstance(mock(IBinder::class.java), it, mock(IRemoteProcess::class.java))
-                }
-                serviceField.set(client, remote)
-            }
 
         fun failTransaction() {
             `when`(binder.transact(1, data, reply, 0))
