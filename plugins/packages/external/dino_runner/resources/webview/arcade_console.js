@@ -1011,7 +1011,7 @@
       context.fillStyle = "#535353";
       context.textAlign = "center";
       context.font = "16px 'Microsoft YaHei', sans-serif";
-      context.fillText("正在装载小恐龙资源...", layout.width / 2, layout.height / 2);
+      context.fillText("Loading dino resources...", layout.width / 2, layout.height / 2);
       context.textAlign = "left";
       return;
     }

@@ -16,10 +16,10 @@ interface SeedanceTask { id?: string; status?: string; content?: { video_url?: s
  * reaches Seedance there with a fal key instead.
  */
 export async function generateVideo(input: VideoRequest & { model: string }): Promise<ProviderResult> {
-  if (input.duration !== undefined && (input.duration < 4 || input.duration > 30)) throw new Error('Seedance 视频时长应为 4 到 30 秒的整数（2.0 系列上限 15 秒）。');
-  if (input.resolution && !['480p', '720p', '1080p', '4k'].includes(input.resolution)) throw new Error('Seedance 视频分辨率仅支持 480p、720p、1080p 或 4k。');
-  if (input.aspect_ratio && !['16:9', '4:3', '1:1', '3:4', '9:16', '21:9', 'adaptive'].includes(input.aspect_ratio)) throw new Error('Seedance 视频比例仅支持 16:9、4:3、1:1、3:4、9:16、21:9 或 adaptive。');
-  if (input.seed !== undefined && (input.seed < -1 || input.seed > 2147483647)) throw new Error('Seedance seed 应为 -1 到 2147483647。');
+  if (input.duration !== undefined && (input.duration < 4 || input.duration > 30)) throw new Error('Seedance video duration should be an integer from 4 to 30 seconds (2.0 series cap 15 seconds).');
+  if (input.resolution && !['480p', '720p', '1080p', '4k'].includes(input.resolution)) throw new Error('Seedance video resolution only supports 480p, 720p, 1080p or 4k.');
+  if (input.aspect_ratio && !['16:9', '4:3', '1:1', '3:4', '9:16', '21:9', 'adaptive'].includes(input.aspect_ratio)) throw new Error('Seedance video ratio only supports 16:9, 4:3, 1:1, 3:4, 9:16, 21:9 or adaptive.');
+  if (input.seed !== undefined && (input.seed < -1 || input.seed > 2147483647)) throw new Error('Seedance seed should be -1 to 2147483647.');
   const key = apiKey('SEEDANCE_API_KEY');
   const base = (getEnv('SEEDANCE_API_BASE_URL')?.trim() || 'https://ark.ap-southeast.bytepluses.com/api/v3').replace(/\/+$/, '');
   const content: Record<string, unknown>[] = [{ type: 'text', text: input.prompt }];
@@ -31,9 +31,9 @@ export async function generateVideo(input: VideoRequest & { model: string }): Pr
     switch (value.status) {
       case 'succeeded': return 'done';
       case 'queued': case 'running': return 'pending';
-      default: throw new Error(`Seedance 视频任务失败：${value.error?.message ?? JSON.stringify(value)}`);
+      default: throw new Error(`Seedance video task failed: ${value.error?.message ?? JSON.stringify(value)}`);
     }
   }, 5000);
-  const file = await saveRemote('seedance', requiredString(completed.content?.video_url, '视频 URL'), 'mp4', input.file_name);
+  const file = await saveRemote('seedance', requiredString(completed.content?.video_url, 'video URL'), 'mp4', input.file_name);
   return { prompt: input.prompt, model: input.model, files: [file] };
 }

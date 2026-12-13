@@ -37,6 +37,11 @@ class WorkspaceBrowserMenuSheet extends StatefulWidget {
     this.onMinimize,
     this.contentBlockingEnabled,
     this.onContentBlockingChanged,
+    this.onSelectElement,
+    this.onDevTools,
+    this.onFullscreen,
+    this.isFullscreen = false,
+    this.onCloseBrowser,
   });
 
   final VoidCallback onHistory;
@@ -69,6 +74,14 @@ class WorkspaceBrowserMenuSheet extends StatefulWidget {
   final VoidCallback? onMinimize;
   final bool? contentBlockingEnabled;
   final ValueChanged<bool>? onContentBlockingChanged;
+
+  /// Operit 1 and AndroidHarness overflow entries: Select element to
+  /// fix, DevTools, Fullscreen, and Close.
+  final VoidCallback? onSelectElement;
+  final VoidCallback? onDevTools;
+  final VoidCallback? onFullscreen;
+  final bool isFullscreen;
+  final VoidCallback? onCloseBrowser;
 
   @override
   State<WorkspaceBrowserMenuSheet> createState() =>
@@ -236,6 +249,29 @@ class _WorkspaceBrowserMenuSheetState extends State<WorkspaceBrowserMenuSheet> {
             title: l10n.browserClearBrowsingData,
             onTap: widget.onClearStorage,
           ),
+          if (widget.onSelectElement != null)
+            _MenuTile(
+              icon: Icons.bug_report_outlined,
+              title: l10n.browserSelectElementToFix,
+              onTap: widget.onSelectElement!,
+            ),
+          if (widget.onDevTools != null)
+            _MenuTile(
+              icon: Icons.developer_mode_outlined,
+              title: l10n.browserDevTools,
+              onTap: widget.onDevTools!,
+            ),
+          if (widget.onFullscreen != null)
+            _MenuTile(
+              icon: widget.isFullscreen
+                  ? Icons.fullscreen_exit
+                  : Icons.fullscreen,
+              title: widget.isFullscreen
+                  ? l10n.browserExitFullscreen
+                  : l10n.browserFullscreen,
+              selected: widget.isFullscreen,
+              onTap: widget.onFullscreen!,
+            ),
           if (widget.onMinimize != null)
             _MenuTile(
               icon: Icons.minimize,
@@ -247,6 +283,13 @@ class _WorkspaceBrowserMenuSheetState extends State<WorkspaceBrowserMenuSheet> {
               icon: Icons.close,
               title: l10n.browserCloseTab,
               onTap: widget.onCloseCurrentTab!,
+            ),
+          if (widget.onCloseBrowser != null)
+            _MenuTile(
+              icon: Icons.power_settings_new_outlined,
+              title: l10n.browserCloseBrowser,
+              danger: true,
+              onTap: widget.onCloseBrowser!,
             ),
           if (widget.onCloseAllTabs != null)
             _MenuTile(

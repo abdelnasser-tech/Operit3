@@ -12,10 +12,10 @@ scope.onmessage=({data}:{data:{module:WebAssembly.Module;project:Project}})=>{
     for(let frame=0;frame<length;frame+=128){
       runtime.process(l,r,true);const count=Math.min(128,length-frame);
       left.set(count===128?l:l.subarray(0,count),frame);right.set(count===128?r:r.subarray(0,count),frame);
-      if(frame%(128*1024)===0)scope.postMessage({progress:`WASM DSP 渲染 ${Math.round(frame/length*100)}%`});
+      if(frame%(128*1024)===0)scope.postMessage({progress:`WASM DSP rendering ${Math.round(frame/length*100)}%`});
     }
     let peak=0;for(let i=0;i<length;i++){
-      if(!Number.isFinite(left[i])||!Number.isFinite(right[i]))throw Error('DSP 输出非有限数值');
+      if(!Number.isFinite(left[i])||!Number.isFinite(right[i]))throw Error('DSP output is not a finite number');
       peak=Math.max(peak,Math.abs(left[i]),Math.abs(right[i]));
     }
     const analysis=analyzeAudio({sampleRate:rate,getChannelData:c=>c===0?left:right},project,runtime.api.max_active());

@@ -75,7 +75,7 @@ function normalizeLimit(value: string | number | undefined): number {
 export function set_floor_limit(params: FloorLimitParams) {
   const limit = normalizeLimit(params.n);
   if (!Number.isFinite(limit) || limit < 1) {
-    complete({ success: false, error: "n 必须是大于 0 的整数" });
+    complete({ success: false, error: "n must be an integer greater than 0" });
     return;
   }
 
@@ -84,7 +84,7 @@ export function set_floor_limit(params: FloorLimitParams) {
       complete({
         success: true,
         floor_limit: limit,
-        message: `已设置保留最近 ${limit} 个楼层`,
+        message: `Set to keep the latest ${limit} floors`,
       });
     })
     .catch((error: unknown) => {
@@ -108,6 +108,6 @@ export function get_floor_limit() {
   complete({
     success: true,
     floor_limit: current,
-    message: `当前保留最近 ${current} 个楼层`,
+    message: `Currently keeping the latest ${current} floors`,
   });
 }

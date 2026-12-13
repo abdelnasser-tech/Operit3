@@ -15,11 +15,11 @@ export function consoleAttachment(item: ChannelAttachment) {
 }
 
 export async function downloadConsoleAttachment(item: NonNullable<ReturnType<typeof consoleAttachment>>) {
-  if (!qqMediaUrl.test(item.url)) throw Error("QQ 附件地址不受信任");
+  if (!qqMediaUrl.test(item.url)) throw Error("QQ attachment address is not trusted");
   const result = await Tools.Net.http({url:item.url, method:"GET", responseType:"arraybuffer", follow_redirects:false, connect_timeout:15, read_timeout:45});
-  if (result.statusCode !== 200) throw Error(`QQ 附件下载 HTTP ${result.statusCode}`);
+  if (result.statusCode !== 200) throw Error(`QQ attachment download HTTP ${result.statusCode}`);
   const data = nonblank(result.contentBase64,"attachment data");
-  if (data.length * 3 / 4 > CONSOLE_LIMIT + 2) throw Error("QQ 附件超过 8 MiB");
+  if (data.length * 3 / 4 > CONSOLE_LIMIT + 2) throw Error("QQ attachment exceeds 8 MiB");
   return {fileName:item.fileName, mimeType:item.mimeType, contentBase64:data};
 }
 

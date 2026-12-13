@@ -10,13 +10,13 @@ function buildTodaySummary() {
   const month = now.getMonth() + 1;
   const day = now.getDate();
   const greeting =
-    hour < 6 ? "凌晨模式" : hour < 12 ? "早上好" : hour < 18 ? "下午好" : "晚上好";
+    hour < 6 ? "Late night mode" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   const focus =
     hour < 12
-      ? "优先推进最难的一件事"
+      ? "Push the hardest thing first"
       : hour < 18
-      ? "把正在做的事情收口"
-      : "清理尾项，给明天留空间";
+      ? "Wrap up what you are doing"
+      : "Clear loose ends and leave room for tomorrow";
   const progress = Math.max(0, Math.min(100, Math.round((hour / 24) * 100)));
   return {
     title: `${month}/${day} ${weekday}`,
@@ -81,12 +81,12 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
         },
         [
           UI.Text({
-            text: "今日面板",
+            text: "Today panel",
             style: "headlineMedium",
             color: colors.onSurface,
           }),
           UI.Text({
-            text: "一个桌面小组件的真实示例：桌面展示轻摘要，点进来查看完整页面。",
+            text: "A real desktop widget example: a light summary on the desktop, tap in for the full page.",
             style: "bodyLarge",
             color: colors.onSurfaceVariant,
           }),
@@ -94,22 +94,22 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
       ),
       infoCard(
         ctx,
-        "今天的状态",
-        `${summary.title}\n${summary.greeting}\n当前节奏：${summary.progress}%`
+        "Today status",
+        `${summary.title}\n${summary.greeting}\nCurrent pace: ${summary.progress}%`
       ),
       infoCard(
         ctx,
-        "现在更适合做什么",
+        "What fits best now",
         summary.focus
       ),
       infoCard(
         ctx,
-        "这个示例验证什么",
-        "route 只负责点击后打开完整页面，render 单独负责桌面小组件的渲染来源。"
+        "What this example verifies",
+        "route only opens the full page after a tap; render separately provides the desktop widget rendering source."
       ),
       UI.Button({
         fillMaxWidth: true,
-        text: "刷新这次渲染日志",
+        text: "Refresh this render log",
         onClick: () => {
           console.log(
             `[today_hub] render refreshed: date=${summary.title}, progress=${summary.progress}`

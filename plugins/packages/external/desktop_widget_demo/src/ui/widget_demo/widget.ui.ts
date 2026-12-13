@@ -9,14 +9,14 @@ function buildWidgetModel() {
   const minute = now.getMinutes().toString().padStart(2, "0");
   const month = now.getMonth() + 1;
   const day = now.getDate();
-  const weekday = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][now.getDay()];
+  const weekday = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][now.getDay()];
   const greeting =
-    hour < 6 ? "夜深了" : hour < 12 ? "早安" : hour < 18 ? "午后继续" : "晚上收尾";
+    hour < 6 ? "Late night" : hour < 12 ? "Good morning" : hour < 18 ? "Afternoon, keep going" : "Evening wrap-up";
   const progress = Math.max(8, Math.min(96, Math.round((hour / 24) * 100)));
   const focus =
-    hour < 12 ? "先做最重要的事" : hour < 18 ? "继续推进主线" : "处理尾项并放松";
+    hour < 12 ? "Do the most important thing first" : hour < 18 ? "Keep pushing the main line" : "Handle loose ends and relax";
   return {
-    dateText: `${month}月${day}日 ${weekday}`,
+    dateText: `${month}/${day} ${weekday}`,
     timeText: `${hour}:${minute}`,
     greeting,
     progress,
@@ -56,12 +56,12 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
         progress: model.progress / 100,
       }),
       UI.Text({
-        text: `今日进度 ${model.progress}%`,
+        text: `Today progress ${model.progress}%`,
         style: "labelMedium",
         color: colors.primary,
       }),
       UI.Button({
-        text: "打开今日面板",
+        text: "Open today panel",
         fillMaxWidth: true,
         onClick: () => {},
       }),

@@ -26,7 +26,7 @@ export class ChannelStore {
   }
   async get(key: string): Promise<ChannelConversation> {
     const found = await (await this.open()).collection<ChannelConversation>("conversations").get(key);
-    if (!found) throw Error("Bot 尚未收到这个会话的消息");
+    if (!found) throw Error("The Bot has not received a message from this conversation yet");
     return found.value;
   }
   async conversations(channel: string, accountId: string): Promise<ChannelConversation[]> {
@@ -93,7 +93,7 @@ export class ChannelStore {
   bind(key: string, chatId: string | null): Promise<ChannelConversation> {
     return this.serial(async () => {
       const db = await this.open(), row = await db.collection<ChannelConversation>("conversations").get(key);
-      if (!row) throw Error("Bot 会话不存在");
+      if (!row) throw Error("Bot conversation does not exist");
       const next = {...row.value,chatId};
       await db.commit([{op:"put",collection:"conversations",key,value:value(next),expectedVersion:row.version}]);
       return next;
@@ -110,9 +110,9 @@ export class ChannelStore {
       const timestamp = Date.now();
       const receivedAt = Math.max(timestamp, (conversation?.value.lastMessageAt ?? 0) + 1);
       const item: ContextMessage = { direction: "outgoing", delivery, messageId: `local-${receivedAt}`,
-        authorName: "机器人", authorId: "", timestamp: String(timestamp), receivedAt, text: content.text.slice(0,6000),
+        authorName: "Bot", authorId: "", timestamp: String(timestamp), receivedAt, text: content.text.slice(0,6000),
         ...(content.media ? { media: content.media.slice(0,20).map(({kind,name}) => ({ kind, ...(name ? { name: name.split(/[\\/]/).pop()!.slice(0,150) } : {}) })) } : {}) };
-      const next: ChannelConversation = { key, channel, accountId, scene, conversationId, title: scene === "group" ? "群聊" : "私聊",
+      const next: ChannelConversation = { key, channel, accountId, scene, conversationId, title: scene === "group" ? "Group chat" : "Direct chat",
         chatId: null, ...conversation?.value, lastMessageAt: receivedAt };
       await db.commit([
         {op:"put", collection:"outgoing", key, value:value([...(outgoing?.value ?? []),item].slice(-80)), expectedVersion:outgoing?.version ?? null},
@@ -174,10 +174,10 @@ export class ChannelStore {
     return (await (await this.open()).collection<ChannelMessage>("reply_routes").get(key))?.value??null;
   }
   async attachment(key: string, messageId: string, index: number): Promise<Resource> {
-    if (typeof messageId !== "string" || !messageId || !Number.isSafeInteger(index) || index < 0 || index >= 20) throw Error("无效的附件编号");
+    if (typeof messageId !== "string" || !messageId || !Number.isSafeInteger(index) || index < 0 || index >= 20) throw Error("Invalid attachment number");
     const entry = await (await this.open()).collection<(Resource | null)[]>("attachment_routes").get(JSON.stringify([key,messageId]));
     const item = entry?.value[index];
-    if (!item) throw Error("附件不存在或已不在近期记录中");
+    if (!item) throw Error("Attachment does not exist or is no longer in recent records");
     return item;
   }
   async ack(consumerId:string,key:string):Promise<boolean> {

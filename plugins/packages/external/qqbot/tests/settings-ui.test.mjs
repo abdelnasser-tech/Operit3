@@ -11,7 +11,7 @@ function fixture(options = {}) {
   config.listenerEnabled = options.running === true;
   config.autoReply.enabled = options.running === true;
   let running = options.running === true, reads = 0;
-  const roles = [{ selection: "card:alice", name: "爱丽丝" }, { selection: "group:friends", name: "朋友们（角色组）" }];
+  const roles = [{ selection: "card:alice", name: "爱丽丝" }, { selection: "group:friends", name: "朋友们 (role group)" }];
   function status() {
     return plain({ appId: config.appId, configured: !!config.appId && !!config.appSecret, waifuProfile: config.waifuProfile,
       useSandbox: config.useSandbox, listenerEnabled: config.listenerEnabled,
@@ -70,14 +70,14 @@ function fixture(options = {}) {
 
 test("connection validation uses edited credentials and preserves reply drafts", async () => {
   const f = fixture(); await f.initialize();
-  await f.click("advanced"); f.change("instruction", "尚未保存的回复要求");
+  await f.click("advanced"); f.change("instruction", "尚未保存的Reply requirements");
   await f.click("editConnection"); f.change("appId", "new-app"); f.change("secret", "new-secret");
   await f.click("connect");
   const request = f.requests.find(request => request.action === "configure");
   assert.deepEqual(request.params, { app_id: "new-app", app_secret: "new-secret", use_sandbox: false, test_connection: true });
-  assert.equal(f.find("instruction").props.value, "尚未保存的回复要求");
+  assert.equal(f.find("instruction").props.value, "尚未保存的Reply requirements");
   assert.equal(f.state.get("secret"), "");
-  assert.match(f.text(), /连接验证通过/);
+  assert.match(f.text(), /connection verified/);
 });
 
 test("refresh and stop preserve unsaved drafts across both forms", async () => {
@@ -107,8 +107,8 @@ test("one start action saves current credentials, role and reply scope before ru
   assert.equal(f.config.autoReply.groupEnabled, false);
   assert.equal(f.config.appSecret, "my-secret");
   assert.equal(f.config.listenerEnabled, true);
-  assert.match(f.text(), /机器人运行中/);
-  assert.match(f.find("stop").props.text, /停止机器人/);
+  assert.match(f.text(), /Bot running/);
+  assert.match(f.find("stop").props.text, /Stop bot/);
 });
 
 test("saving reply edits neither starts a stopped bot nor overwrites credential drafts", async () => {
@@ -125,7 +125,7 @@ test("saving reply edits neither starts a stopped bot nor overwrites credential 
 test("saving while running keeps automatic replies active", async () => {
   const f = fixture({ running: true }); await f.initialize();
   f.change("group", false); await f.click("saveReplies");
-  assert.match(f.text(), /机器人运行中/);
+  assert.match(f.text(), /Bot running/);
   assert.equal(f.requests.find(request => request.action === "auto_configure").params.start_now, true);
 });
 
@@ -134,10 +134,10 @@ test("invalid reply scope and timeout fail before any configuration is written",
   await f.click("advanced");
   for (const invalid of ["", "abc", "0", "601"]) {
     f.change("deadline", invalid); await f.click("start");
-    assert.match(f.text(), /1～600 秒/);
+    assert.match(f.text(), /1 to 600 seconds/);
   }
   f.change("deadline", "120"); f.change("c2c", false); f.change("group", false);
-  await f.click("start"); assert.match(f.text(), /至少选择一种回复范围/);
+  await f.click("start"); assert.match(f.text(), /at least one reply scope/);
   assert.equal(f.requests.filter(request => ["configure", "auto_configure"].includes(request.action)).length, 0);
 });
 
@@ -152,7 +152,7 @@ test("failed verification retains entered secret and presents the error beside c
 test("changing AppID requires its own secret instead of reusing the old bot credential", async () => {
   const f = fixture(); await f.initialize();
   await f.click("editConnection"); f.change("appId", "different-app"); await f.click("connect");
-  assert.match(f.text(), /请填写这个机器人的 AppSecret/);
+  assert.match(f.text(), /Enter this bot AppSecret/);
   assert.equal(f.requests.filter(request => request.action === "configure").length, 0);
 });
 
@@ -165,7 +165,7 @@ test("duplicate clicks before re-render start only one operation", async () => {
 
 test("a failed initial read can be retried without leaving the form disabled", async () => {
   const f = fixture({ failFirstLoad: true }); await f.initialize();
-  assert.match(f.text(), /配置读取失败/);
+  assert.match(f.text(), /Failed to read configuration/);
   await f.click("refresh");
   await f.click("editConnection");
   assert.equal(f.find("appId").props.value, "saved-app");
@@ -176,15 +176,15 @@ test("unavailable role choices preserve saved selection and allow retry", async 
   const f = fixture({ failRoles: true }); f.config.autoReply.characterSelection = "card:old";
   await f.initialize();
   assert.equal(f.state.get("selection"), "card:old");
-  assert.match(f.find("role").props.text, /已保存的角色/);
-  assert.match(f.text(), /角色列表读取失败/);
+  assert.match(f.find("role").props.text, /Saved character/);
+  assert.match(f.text(), /Failed to read character list/);
   assert.ok(f.find("reloadRoles"));
 });
 
 test("diagnostics peek messages without consuming them or rendering protocol JSON", async () => {
   const f = fixture({ events: [{ scene: "c2c", timestamp: "2026-10-28", content: "你好", rawPayload: { private: "internal payload" } }] });
   await f.initialize(); await f.click("diagnostics"); await f.click("recentEvents");
-  assert.match(f.text(), /私聊 · 2026-10-28\n你好/);
+  assert.match(f.text(), /Direct chat · 2026-10-28\n你好/);
   assert.doesNotMatch(f.text(), /internal payload/);
   assert.equal(f.requests.find(request => request.action === "receive").params.consume, false);
 });
@@ -206,8 +206,8 @@ test("group context, listening and reply trigger controls persist without starti
  const request=f.requests.find(r=>r.action==="auto_configure");
  assert.equal(request.params.group_context,"member");assert.equal(request.params.group_reply_mode,"all");assert.equal(request.params.listen_group_messages,false);
  assert.equal(f.config.autoReply.groupContext,"member");assert.equal(f.config.listenerEnabled,false);
- assert.match(f.text(),/平台.*权限/);
+ assert.match(f.text(),/event permissions granted by the QQ Open Platform/);
  await f.find("groupReplyMode").props.onClick(2);await f.click("saveReplies");
  assert.equal(f.config.autoReply.groupReplyMode,"ai");
- assert.match(f.text(),/AI 判断是否接话/);
+ assert.match(f.text(),/AI judges whether to join in/);
 });

@@ -15,7 +15,7 @@ test("quotes, cards, voice metadata and author fields are normalized without exp
   assert.equal(messageAttachments(event)[0].kind, "audio");
   const readable = chatText(event);
   assert.match(readable, /> 上一条建议/); assert.match(readable, />> 更早的消息/);
-  assert.match(readable, /\[语音转写\] 语音内容/); assert.match(readable, /公园/);
+  assert.match(readable, /\[Voice transcript\] 语音内容/); assert.match(readable, /公园/);
   assert.doesNotMatch(readable, /REFIDX|internal-author|auth_token|secret/);
 });
 

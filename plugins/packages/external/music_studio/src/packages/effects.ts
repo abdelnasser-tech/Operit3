@@ -4,7 +4,7 @@
   "name": "music_effects",
   "display_name": {
     "zh": "效果器机架",
-    "en": "music_effects"
+    "en": "Effects Rack"
   },
   "description": {
     "zh": "Operit音乐工作台：效果器机架。先 music_project.get/catalog 获取当前模型与限制。修改必须带 projectId 和 revision，默认仅作用于当前工程；播放命令不在后台创建音频设备。",
@@ -13,114 +13,114 @@
   "tools": [
     {
       "name": "catalog",
-      "description": "获取 eq/filter/drive/chorus/delay/reverb/compressor 的默认值和参数范围。每轨最多6个串联插槽。",
+      "description": "Get defaults and parameter ranges for eq/filter/drive/chorus/delay/reverb/compressor. At most 6 serial slots per track.",
       "parameters": []
     },
     {
       "name": "add",
-      "description": "添加效果器。mix 0..1；params为部分参数JSON。延迟beats单位为拍；gain EQ单位dB；合成混响无需IR资源。",
+      "description": "Add an effect. mix 0..1; params is partial parameter JSON. Delay beats are in beats; EQ gain is in dB; synthesized reverb needs no IR resource.",
       "parameters": [
         {
           "name": "projectId",
           "type": "string",
           "required": true,
-          "description": "get 返回的当前工程 ID"
+          "description": "Current project ID returned by get"
         },
         {
           "name": "revision",
           "type": "number",
           "required": true,
-          "description": "get 返回的最新 revision，冲突时重新 get 并重新应用意图"
+          "description": "Latest revision returned by get; on conflict, call get again and reapply the intent"
         },
         {
           "name": "trackId",
           "type": "string",
           "required": true,
-          "description": "轨道 ID"
+          "description": "Track ID"
         },
         {
           "name": "effectType",
           "type": "string",
           "required": true,
-          "description": "效果类型"
+          "description": "Effect type"
         },
         {
           "name": "mix",
           "type": "number",
           "required": false,
-          "description": "干湿比例"
+          "description": "Dry/wet mix"
         },
         {
           "name": "params",
           "type": "string",
           "required": false,
-          "description": "参数JSON"
+          "description": "Parameters JSON"
         }
       ]
     },
     {
       "name": "set",
-      "description": "修改效果器：{enabled:boolean,mix:0..1,params:{...}}，不传字段保持原值。",
+      "description": "Edit an effect: {enabled:boolean, mix:0..1, params:{...}}; omitted fields keep their current values.",
       "parameters": [
         {
           "name": "projectId",
           "type": "string",
           "required": true,
-          "description": "get 返回的当前工程 ID"
+          "description": "Current project ID returned by get"
         },
         {
           "name": "revision",
           "type": "number",
           "required": true,
-          "description": "get 返回的最新 revision，冲突时重新 get 并重新应用意图"
+          "description": "Latest revision returned by get; on conflict, call get again and reapply the intent"
         },
         {
           "name": "trackId",
           "type": "string",
           "required": true,
-          "description": "轨道 ID"
+          "description": "Track ID"
         },
         {
           "name": "effectId",
           "type": "string",
           "required": true,
-          "description": "效果器 ID"
+          "description": "Effect ID"
         },
         {
           "name": "patch",
           "type": "string",
           "required": true,
-          "description": "部分字段JSON"
+          "description": "Partial fields JSON"
         }
       ]
     },
     {
       "name": "remove",
-      "description": "移除指定效果器。",
+      "description": "Remove the specified effect.",
       "parameters": [
         {
           "name": "projectId",
           "type": "string",
           "required": true,
-          "description": "get 返回的当前工程 ID"
+          "description": "Current project ID returned by get"
         },
         {
           "name": "revision",
           "type": "number",
           "required": true,
-          "description": "get 返回的最新 revision，冲突时重新 get 并重新应用意图"
+          "description": "Latest revision returned by get; on conflict, call get again and reapply the intent"
         },
         {
           "name": "trackId",
           "type": "string",
           "required": true,
-          "description": "轨道 ID"
+          "description": "Track ID"
         },
         {
           "name": "effectId",
           "type": "string",
           "required": true,
-          "description": "效果器 ID"
+          "description": "Effect ID"
         }
       ]
     }

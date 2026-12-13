@@ -5,8 +5,8 @@ import '../../../../core/proxy/generated/CoreProxyClients.g.dart';
 /// The storage behind the extra Operit 1 settings screen: Tag Market.
 ///
 /// Operit 1 had a Tag Market screen (`TagMarketScreen.kt`), but Operit 2
-/// has no screen for it, and the Rust side is mostly stubs: `PromptTag`
-/// only exists as a legacy Operit 1 migration type, and there is no live
+/// has no screen for it, and the Rust side is mostly stubs: the prompt
+/// tag model only exists as a legacy Operit 1 migration type, and there is no live
 /// tag-market store. (The Persona Card screen was removed Dec 10, 2026
 /// at the user's request.) So this screen persists through Core's generic
 /// preference store, the same store
@@ -17,7 +17,7 @@ import '../../../../core/proxy/generated/CoreProxyClients.g.dart';
 /// This file is pure Dart plus the Core storage adapter at the bottom, so
 /// the models and the store can be unit-tested with an in-memory fake.
 
-/// What a prompt tag groups. Operit 1's `PromptTag` had a tag type; the
+/// What a prompt tag groups. Operit 1's prompt tag model had a tag type; the
 /// kinds here are the ones the migration code knows about, plus the two
 /// Operit 1 `TagType` values the Tag Market presets use: TONE and FUNCTION.
 /// `system` is kept for tags saved by earlier Operit 3 builds.
@@ -25,7 +25,7 @@ enum PromptTagKind { character, system, custom, tone, function }
 
 /// One prompt tag in the Tag Market.
 ///
-/// Operit 1's `PromptTag` (`data/model/PromptTag.kt`): id, name,
+/// Operit 1's prompt tag model: id, name,
 /// description, promptContent (the prompt text the tag adds when it
 /// applies), tagType, createdAt, updatedAt. A tag groups prompts and
 /// character cards: in Operit 1 a character card carries `attachedTagIds`,

@@ -17,25 +17,25 @@ test('workspace identity and VFS directory come from the host chat binding',asyn
  assert.equal(await chatWorkspace('chat'),native);
  path='/mnt/local/folders/other';native='/Users/demo/other';
  assert.equal(await chatWorkspace('chat'),native,'a later call follows the actual host rebind');
- prefix='subdirectory/';await assert.rejects(chatWorkspace('chat'),/根目录/);
- bound=false;await assert.rejects(chatWorkspace('chat'),/尚未绑定工作区/);
+ prefix='subdirectory/';await assert.rejects(chatWorkspace('chat'),/repository root/);
+ bound=false;await assert.rejects(chatWorkspace('chat'),/no workspace bound/);
  assert.ok(calls.every(args=>args[2]==='list'||args[2]==='exec'),'no binding or workspace mutation is performed');
 });
 
 test('workspace resolution fails closed on invalid host data and inaccessible repositories',async()=>{
  globalThis.Tools={SoftwareSettings:{async exec(){return '{}'}}};
- await assert.rejects(workspaceChats(),/无效/);
+ await assert.rejects(workspaceChats(),/invalid/);
  globalThis.Tools={SoftwareSettings:{async exec(args){return JSON.stringify(args[1]==='chat'?[{id:'c',title:'x',workspaceId:'w',workspacePrimaryPath:'/mount'}]:{exitCode:128,stdout:''})}}};
- await assert.rejects(chatWorkspace('c'),/Git 仓库/);
+ await assert.rejects(chatWorkspace('c'),/Git repository/);
 });
 
 
 test('empty workspaces explain Git initialization and inaccessible directories retain a bounded cause',async()=>{
  let stderr='fatal: not a git repository (or any of the parent directories): .git';
  globalThis.Tools={SoftwareSettings:{async exec(args){return JSON.stringify(args[1]==='chat'?[{id:'c',title:'Test',workspaceId:'w',workspacePrimaryPath:'/workspace/game'}]:{exitCode:128,stdout:'',stderr})}}};
- await assert.rejects(chatWorkspace('c'),error=>/尚未初始化/.test(error.message)&&/首次提交/.test(error.message)&&/\/workspace\/game/.test(error.message));
+ await assert.rejects(chatWorkspace('c'),error=>/not initialized as a Git repository/.test(error.message)&&/first commit/.test(error.message)&&/\/workspace\/game/.test(error.message));
  stderr='Permission denied';
- await assert.rejects(chatWorkspace('c'),/访问权限.*Git.*\nPermission denied/);
+ await assert.rejects(chatWorkspace('c'),/access.*Git.*\nPermission denied/i);
  stderr='x'.repeat(5000);
  await assert.rejects(chatWorkspace('c'),error=>error.message.length<1000);
 });

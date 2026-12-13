@@ -7,7 +7,7 @@ const packId = 'pixel-pet-demo';
 function nodeId(params: { node_id?: string } = {}): string {
     const node = params.node_id || getEnv('EDGE_SCENE_NODE_ID');
     if (!node || typeof node !== 'string')
-        throw new Error('设置 EDGE_SCENE_NODE_ID 或传入环境变量 EDGE_SCENE_NODE_ID');
+        throw new Error('Set EDGE_SCENE_NODE_ID or pass the EDGE_SCENE_NODE_ID environment variable');
     return node;
 }
 
@@ -47,7 +47,7 @@ async function applyConfiguration(params: { node_id?: string } = {}): Promise<an
             { asset: `${packId}:treat`, x: 250, y: 160, scale: 5, anchor: 'bc', target: 'treat' },
         ],
     });
-    return { node, packId, revision: scene.revision, message: '配置已写入设备；设备运行不依赖此 ToolPkg' };
+    return { node, packId, revision: scene.revision, message: 'Configuration written to the device; device operation does not depend on this ToolPkg' };
 }
 
 async function clearConfiguration(params: { node_id?: string } = {}): Promise<any> {

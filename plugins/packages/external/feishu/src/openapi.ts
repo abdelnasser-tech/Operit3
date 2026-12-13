@@ -3,11 +3,11 @@ import type { RecordSend } from "./channel-store.js";
 
 export type Json = Record<string, unknown>;
 export function object(value: unknown): Json {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw Error("飞书返回了无效的数据对象");
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw Error("Feishu returned an invalid data object");
   return value as Json;
 }
 export function required(value: unknown, field: string): string {
-  if (typeof value !== "string" || !value.trim()) throw Error(`缺少 ${field}`);
+  if (typeof value !== "string" || !value.trim()) throw Error(`Missing ${field}`);
   return value.trim();
 }
 export type Media = { kind: "image" | "audio" | "video" | "file"; source: string; fileName?: string; durationMs?: number; cover?: string };
@@ -29,10 +29,10 @@ export class FeishuApi {
   constructor(readonly appId: string, private readonly secret: string, private readonly record?: RecordSend) {}
 
   private response(response: { statusCode: number; content: string }): Json {
-    if (response.statusCode < 200 || response.statusCode >= 300) throw new FeishuSendError(`飞书 HTTP ${response.statusCode}`,
+    if (response.statusCode < 200 || response.statusCode >= 300) throw new FeishuSendError(`Feishu HTTP ${response.statusCode}`,
       response.statusCode >= 400 && response.statusCode < 500 && response.statusCode !== 408);
     const data = object(JSON.parse(response.content));
-    if (data.code !== 0) throw new FeishuSendError(`飞书接口 ${Number(data.code)}：${typeof data.msg === "string" ? data.msg.slice(0, 300) : "请求失败"}`,
+    if (data.code !== 0) throw new FeishuSendError(`Feishu API ${Number(data.code)}: ${typeof data.msg === "string" ? data.msg.slice(0, 300) : "Request failed"}`,
       typeof data.code === "number" && Number.isSafeInteger(data.code));
     return data;
   }
@@ -46,7 +46,7 @@ export class FeishuApi {
     if (this.loading) return this.loading;
     const pending = this.post("/open-apis/auth/v3/tenant_access_token/internal", { app_id:this.appId, app_secret:this.secret }).then(data => {
       const value = required(data.tenant_access_token, "tenant_access_token"), seconds = Number(data.expire);
-      if (!Number.isFinite(seconds) || seconds < 1) throw Error("飞书凭据有效期不正确");
+      if (!Number.isFinite(seconds) || seconds < 1) throw Error("Feishu credential validity period is incorrect");
       this.token = { value, expires: Date.now() + Math.max(0, seconds - 60) * 1000 }; return value;
     });
     this.loading = pending;
@@ -57,17 +57,17 @@ export class FeishuApi {
       const token = await this.access();
       const result = this.response(await Tools.Net.http({url:`${ROOT}/open-apis/bot/v3/info`,method:"GET",
         headers:{Authorization:`Bearer ${token}`},follow_redirects:false,connect_timeout:15,read_timeout:20}));
-      const id = required(object(result.bot).open_id,"机器人身份");
-      if (!/^ou_[a-zA-Z0-9_-]{1,128}$/.test(id)) throw Error("飞书未返回有效的机器人身份");
+      const id = required(object(result.bot).open_id,"Bot identity");
+      if (!/^ou_[a-zA-Z0-9_-]{1,128}$/.test(id)) throw Error("Feishu returned no valid bot identity");
       return id;
     })().catch(error => { this.identity = null; throw error; });
   }
   async endpoint(): Promise<{ url:string; service:number; interval:number }> {
     const data = object((await this.post("/callback/ws/endpoint", { AppID:this.appId, AppSecret:this.secret })).data);
-    const url = required(data.URL,"飞书长连接地址");
-    if (!/^wss:\/\/[a-z\d.-]+(?::443)?\//i.test(url)) throw Error("飞书没有返回安全的长连接地址");
+    const url = required(data.URL,"Feishu long connection address");
+    if (!/^wss:\/\/[a-z\d.-]+(?::443)?\//i.test(url)) throw Error("Feishu returned no safe long connection address");
     const service = Number(/[?&]service_id=(\d+)(?:&|$)/.exec(url)?.[1]);
-    if (!Number.isInteger(service) || service < 0 || service > 2147483647) throw Error("飞书没有返回长连接服务 ID");
+    if (!Number.isInteger(service) || service < 0 || service > 2147483647) throw Error("Feishu returned no long connection service ID");
     const seconds = Number(object(data.ClientConfig).PingInterval);
     return { url, service, interval:Number.isFinite(seconds) ? Math.min(120, Math.max(5, seconds)) * 1000 : 30000 };
   }
@@ -85,29 +85,29 @@ export class FeishuApi {
       url:`${ROOT}/open-apis/im/v1/messages/${encodeURIComponent(messageId)}/resources/${encodeURIComponent(resource.key)}?type=${resource.kind === "image" ? "image" : "file"}`,
       method:"GET", headers:{ Authorization:`Bearer ${await this.access()}` }, responseType:"arraybuffer", follow_redirects:false, read_timeout:45,
     });
-    const data = required(response.contentBase64, "飞书媒体内容");
-    if (response.statusCode !== 200) throw Error(`飞书下载 HTTP ${response.statusCode}`);
-    if (data.length * 3 / 4 > limit + 2) throw Error(`飞书附件超过 ${limit / (1024 * 1024)} MiB`);
+    const data = required(response.contentBase64, "Feishu media content");
+    if (response.statusCode !== 200) throw Error(`Feishu download HTTP ${response.statusCode}`);
+    if (data.length * 3 / 4 > limit + 2) throw Error(`Feishu attachment exceeds ${limit / (1024 * 1024)} MiB`);
     const headers = Object.fromEntries(Object.entries(response.headers).map(([k,v])=>[k.toLowerCase(),v]));
     const reported = headers["content-type"]?.split(";")[0].trim();
-    if (reported === "application/json" && extension(resource.name) !== "json") throw Error("飞书拒绝下载此附件");
+    if (reported === "application/json" && extension(resource.name) !== "json") throw Error("Feishu refused to download this attachment");
     const mimeType = reported && reported !== "application/octet-stream" ? reported : (mimes[extension(resource.name)] ?? "application/octet-stream");
     return { fileName:resource.name, mimeType, contentBase64:data };
   }
   async upload(media: Media): Promise<Json> {
-    const source = required(media.source,"媒体本地路径");
-    if (!/^(?:\/|[a-z]:[\\/])/i.test(source)) throw Error("飞书媒体需要设备上的绝对文件路径");
-    if (!["image","audio","video","file"].includes(media.kind)) throw Error("未知的飞书媒体类型");
-    const name = required(media.fileName ?? source.split(/[\\/]/).pop(),"文件名"), ext = extension(name);
+    const source = required(media.source,"Local media path");
+    if (!/^(?:\/|[a-z]:[\\/])/i.test(source)) throw Error("Feishu media needs an absolute file path on the device");
+    if (!["image","audio","video","file"].includes(media.kind)) throw Error("Unknown Feishu media type");
+    const name = required(media.fileName ?? source.split(/[\\/]/).pop(),"File name"), ext = extension(name);
     const info = await Tools.Files.info(source), size = info.size;
-    if (typeof size !== "number" || size < 1 || size > (media.kind === "image" ? 10 * 1024 * 1024 : MEDIA_LIMIT)) throw Error("媒体文件不在可上传大小范围内");
+    if (typeof size !== "number" || size < 1 || size > (media.kind === "image" ? 10 * 1024 * 1024 : MEDIA_LIMIT)) throw Error("Media file is outside the uploadable size range");
     const image = media.kind === "image";
     const fileType = media.kind === "audio" ? "opus" : media.kind === "video" ? "mp4" : ["pdf","doc","xls","ppt"].includes(ext) ? ext : "stream";
-    if (media.kind === "audio" && !["opus","ogg"].includes(ext)) throw Error("飞书语音需要 Opus 文件，其他格式可作为文件发送");
-    if (media.kind === "video" && ext !== "mp4") throw Error("飞书视频需要 MP4 文件，其他格式可作为文件发送");
+    if (media.kind === "audio" && !["opus","ogg"].includes(ext)) throw Error("Feishu voice needs an Opus file; other formats can be sent as files");
+    if (media.kind === "video" && ext !== "mp4") throw Error("Feishu video needs an MP4 file; other formats can be sent as files");
     const form: Record<string,string> = image ? { image_type:"message" } : { file_type:fileType, file_name:name };
     if (media.durationMs !== undefined) {
-      if (!Number.isSafeInteger(media.durationMs) || media.durationMs < 1) throw Error("媒体时长必须是正整数毫秒数");
+      if (!Number.isSafeInteger(media.durationMs) || media.durationMs < 1) throw Error("Media duration must be a positive integer number of milliseconds");
       form.duration = String(media.durationMs);
     }
     const cover = media.kind === "video" && media.cover ? await this.upload({kind:"image",source:media.cover}) : null;
@@ -118,15 +118,15 @@ export class FeishuApi {
   }
   async send(target: Target, params: { text?:string; media?:Media; post?:Json; card?:Json }, route?: SendRoute, canSend?:()=>boolean): Promise<Json> {
     const text = params.text?.trim() ?? "";
-    if ([!!text, !!params.media, !!params.post, !!params.card].filter(Boolean).length !== 1) throw Error("请选择一种发送内容：文本、媒体、富文本或卡片");
+    if ([!!text, !!params.media, !!params.post, !!params.card].filter(Boolean).length !== 1) throw Error("Choose one send content type: text, media, rich text or card");
     const type = params.media ? (params.media.kind === "video" ? "media" : params.media.kind) : params.post ? "post" : params.card ? "interactive" : "text";
     const content = params.media ? await this.upload(params.media) : params.post ?? params.card ?? {text};
     const serialized=JSON.stringify(content);
-    if (serialized.length > 16000) throw Error("飞书消息内容过长，请分段发送");
+    if (serialized.length > 16000) throw Error("Feishu message content is too long; send it in segments");
     const body = { msg_type:type, content:serialized, uuid:CryptoJS.binary.randomHex(16) };
     const token = await this.access();
-    if(canSend && !canSend())throw Error("飞书自动回复已停止或超时");
-    const summary = { text: text || (params.post ? "[富文本]" : params.card ? "[卡片]" : ""),
+    if(canSend && !canSend())throw Error("Feishu auto-reply stopped or timed out");
+    const summary = { text: text || (params.post ? "[Rich text]" : params.card ? "[Card]" : ""),
       ...(params.media ? { media: [{ kind: params.media.kind, name: params.media.fileName }] } : {}) };
     let result: Json;
     try {
@@ -142,7 +142,7 @@ export class FeishuApi {
   }
   error(error:unknown): string {
     let value = error instanceof Error ? error.message : String(error);
-    for (const secret of [this.secret, this.token?.value]) if (secret) value = value.split(secret).join("[已隐藏]");
-    return value.replace(/(?:https|wss):\/\/[^\s"<>]+/g,"[连接地址]").slice(0,400);
+    for (const secret of [this.secret, this.token?.value]) if (secret) value = value.split(secret).join("[Hidden]");
+    return value.replace(/(?:https|wss):\/\/[^\s"<>]+/g,"[connection address]").slice(0,400);
   }
 }

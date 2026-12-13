@@ -35,11 +35,11 @@ export class GitVerifier {
   }
   /** Refuse to begin with work belonging to someone else or from a subdirectory. */
   async cleanHead(path: string): Promise<string> {
-    if (await this.git(path, "rev-parse --show-prefix") !== "") throw new Error("目标路径必须是 Git 仓库根目录");
+    if (await this.git(path, "rev-parse --show-prefix") !== "") throw new Error("Target path must be a Git repository root");
     const before = await this.head(path);
     const status = await this.git(path, "status --porcelain=v1 --untracked-files=all --ignore-submodules=none");
-    if (status !== "") throw new Error("仓库有已跟踪或未跟踪的未提交改动，请先妥善保存并清理工作区，再重试");
-    if (await this.head(path) !== before) throw new Error("检查仓库基线时 Git HEAD 发生变化");
+    if (status !== "") throw new Error("The repository has tracked or untracked uncommitted changes; save them properly and clean the workspace first, then retry");
+    if (await this.head(path) !== before) throw new Error("Git HEAD changed while checking the repository baseline");
     return before;
   }
   /** Snapshot the worktree including non-ignored new files, without changing the real index. */

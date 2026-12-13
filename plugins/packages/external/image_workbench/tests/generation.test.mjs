@@ -29,7 +29,7 @@ for (const [provider, responses, input = {}] of [
     assert.equal(output.data.assets.length, 1);
     assert.equal(io.writes.length, 1);
     assert.match(output.data.assets[0].uri, new RegExp(`^/operitapp/plugins/image_workbench/generations/${provider}/`));
-    assert.equal(output.data.markdown, `![生成的图片](${io.writes[0].path})`);
+    assert.equal(output.data.markdown, `![Generated image](${io.writes[0].path})`);
     assert.ok(!JSON.stringify(output).includes('-secret'));
     assert.ok(io.requests.filter(request => request.headers.Authorization).every(request => request.headers.Authorization.endsWith('-secret')));
     if (provider === 'flux') assert.equal(io.requests[0].headers['x-key'], 'flux-secret');
@@ -76,7 +76,7 @@ test('HTTP, malformed JSON, failed tasks and failed file writes propagate withou
     assert.equal(io.requests.length, 1); assert.equal(io.writes.length, 0);
   }
   const failed = host([{ output: { task_id: 'failed' } }, { output: { task_status: 'FAILED' } }], keys);
-  await assert.rejects((await toolRuntime(failed)).generate_image({ provider: 'qwen', prompt: 'garden' }), /失败/);
+  await assert.rejects((await toolRuntime(failed)).generate_image({ provider: 'qwen', prompt: 'garden' }), /failed/);
   assert.equal(failed.requests.length, 2);
   const disk = host([{ data: [{ b64_json: 'aQ==' }] }], keys);
   disk.tools.Files.writeBinary = async () => ({ successful: false, details: 'disk full' });
@@ -91,7 +91,7 @@ test('only the selected credential is required and list_methods never returns cr
   assert.deepEqual(methods.data.filter(item => item.kind === 'video').map(item => item.id), ['xai', 'veo', 'wan', 'pixverse', 'minimax_video', 'kling', 'luma', 'runway', 'fal', 'seedance']);
   assert.ok(!JSON.stringify(methods).includes('one-secret'));
   await tools.generate_image({ provider: 'openai', prompt: 'garden' });
-  await assert.rejects(tools.generate_image({ provider: 'zhipu', prompt: 'garden' }), /API Key/);
+  await assert.rejects(tools.generate_image({ provider: 'zhipu', prompt: 'garden' }), /API key/);
 });
 
 test('compatible endpoint configuration produces one canonical URL and supports explicit URL image responses', async () => {
@@ -118,7 +118,7 @@ test('OpenAI responses containing both encodings save base64 without downloading
 test('OpenAI responses without either encoding fail before writing a file', async () => {
   for (const response of [{}, { data: [] }, { data: [null] }, { data: [{}] }, { data: [{ b64_json: '', url: '' }] }]) {
     const io = host([response], keys);
-    await assert.rejects((await toolRuntime(io)).generate_image({ provider: 'openai', prompt: 'garden' }), /b64_json 或 url/);
+    await assert.rejects((await toolRuntime(io)).generate_image({ provider: 'openai', prompt: 'garden' }), /b64_json or url/);
     assert.equal(io.requests.length, 1);
     assert.equal(io.writes.length, 0);
   }
@@ -267,10 +267,10 @@ test('test_key probes auth without a generation and rejects a 401 key', async ()
   assert.ok(!JSON.stringify(ok).includes('-secret'));
   assert.equal(io.requests[0].url, 'https://api.openai.com/v1/models');
   const bad = host([{ httpStatus: 401, error: 'bad credential' }], keys);
-  await assert.rejects((await toolRuntime(bad)).test_key({ provider: 'flux' }), /被拒绝/);
+  await assert.rejects((await toolRuntime(bad)).test_key({ provider: 'flux' }), /was rejected/);
   assert.equal(bad.requests[0].headers['x-key'], 'flux-secret');
   const missing = host([], {});
-  await assert.rejects((await toolRuntime(missing)).test_key({ provider: 'recraft' }), /API Key/);
+  await assert.rejects((await toolRuntime(missing)).test_key({ provider: 'recraft' }), /API key/);
 });
 
 test('Kling signs a verifiable HS256 JWT and polls text and image tasks', async () => {

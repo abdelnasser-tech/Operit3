@@ -27,9 +27,9 @@ for(const channel of ['qq','wechat']) test(`${channel} status questions do not c
  assert.ok(pending.some(x=>x.key===photo.key));assert.ok(pending.some(x=>x.key===mixed.key));
  const notices=await repo.channelNotifications(channel,'parent','/game','group',1);
  const own=notices.find(x=>x.messageKey===q.key), foreign=notices.find(x=>x.messageKey===stranger.key);
- assert.match(own.text,/正在验收/);assert.match(own.text,new RegExp(ticketId));
+ assert.match(own.text,/Accepting/);assert.match(own.text,new RegExp(ticketId));
  assert.match(notices.find(x=>x.messageKey===exact.key).text,new RegExp(ticketId));
- assert.match(foreign.text,/没有找到/);assert.doesNotMatch(foreign.text,new RegExp(ticketId));
+ assert.match(foreign.text,/No ticket matching/);assert.doesNotMatch(foreign.text,new RegExp(ticketId));
  assert.equal(notices.some(x=>x.messageKey===auto.key),false);
  assert.doesNotMatch(JSON.stringify(notices),/private/);
 });

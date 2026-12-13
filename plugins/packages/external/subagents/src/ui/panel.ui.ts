@@ -79,11 +79,11 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
         onClick: () => { setExpanded(!expanded); },
       }, [
         ctx.UI.Icon({ key: "subagents.status-icon", name: "accountTree", tint: "onSurfaceVariant", size: 16 }),
-        ctx.UI.Text({ key: "subagents.title", text: "子代理 · " + activeCount + " 运行中", style: "labelMedium", color: "onSurfaceVariant", weight: 1, maxLines: 1, overflow: "ellipsis" }),
-        ctx.UI.IconButton({ key: "subagents.history", content: ctx.UI.Icon({ name: "history", size: 20 }), tooltip: showClosed ? "隐藏已结束任务" : "查看任务历史", width: 32, height: 32, enabled: loaded,
+        ctx.UI.Text({ key: "subagents.title", text: "Subagents - " + activeCount + " running", style: "labelMedium", color: "onSurfaceVariant", weight: 1, maxLines: 1, overflow: "ellipsis" }),
+        ctx.UI.IconButton({ key: "subagents.history", content: ctx.UI.Icon({ name: "history", size: 20 }), tooltip: showClosed ? "Hide finished tasks" : "View task history", width: 32, height: 32, enabled: loaded,
           /** Shows retained tasks inside the expanded queue surface. */
           onClick: () => { setShowClosed(!showClosed); setExpanded(true); } }),
-        ctx.UI.IconButton({ key: "subagents.expand", content: ctx.UI.Icon({ name: expanded ? "keyboardArrowUp" : "keyboardArrowDown", size: 20 }), tooltip: expanded ? "收起子代理" : "展开子代理", width: 32, height: 32,
+        ctx.UI.IconButton({ key: "subagents.expand", content: ctx.UI.Icon({ name: expanded ? "keyboardArrowUp" : "keyboardArrowDown", size: 20 }), tooltip: expanded ? "Collapse subagents" : "Expand subagents", width: 32, height: 32,
           /** Toggles the task list without changing any running agent. */
           onClick: () => { setExpanded(!expanded); } }),
       ]),
@@ -96,7 +96,7 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
       }, [
         ctx.UI.Icon({ name: statusIcons[child.status], size: 16, tint: child.status === "failed" ? "error" : "onSurfaceVariant" }),
         ctx.UI.Text({ text: child.name, style: "bodySmall", weight: 1, maxLines: 1, overflow: "ellipsis" }),
-        ctx.UI.IconButton({ content: ctx.UI.Icon({ name: "close", size: 16 }), tooltip: "关闭子代理", width: 28, height: 28, enabled: !busy && child.status !== "closing" && child.status !== "closed",
+        ctx.UI.IconButton({ content: ctx.UI.Icon({ name: "close", size: 16 }), tooltip: "Close subagent", width: 28, height: 28, enabled: !busy && child.status !== "closing" && child.status !== "closed",
           /** Cancels and closes the actual child while retaining its transcript. */
           onClick: () => close(child.id) }),
       ]))),

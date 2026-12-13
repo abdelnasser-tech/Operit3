@@ -34,8 +34,8 @@ import 'package:operit2/ui/theme/OperitTheme.dart';
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() {
-    // The catalog interaction assertions use the Chinese application labels.
-    binding.platformDispatcher.localesTestValue = const [Locale('zh')];
+    // Operit 3 is English only; catalog assertions use the English labels.
+    binding.platformDispatcher.localesTestValue = const [Locale('en')];
   });
   tearDown(binding.platformDispatcher.clearLocalesTestValue);
 
@@ -190,7 +190,7 @@ void main() {
             expect(tester.state(list), same(original));
             expect(TickerMode.valuesOf(tester.element(list)).enabled, isFalse);
             if (install) {
-              await tester.tap(find.text('安装'));
+              await tester.tap(find.text('Install'));
               await tester.pumpAndSettle();
               expect(bridge.imports, [candidate.id]);
             }
@@ -511,7 +511,7 @@ void main() {
                           inList: inList,
                         ),
                         currentRouteEntry: entry,
-                        currentRouteTitle: inList ? '包管理' : '扩展详情',
+                        currentRouteTitle: inList ? 'Package manager' : 'Extension details',
                         useTabletLayout: false,
                         isTabletSidebarExpanded: false,
                         canGoBack: router.canPop,
@@ -532,11 +532,11 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.byTooltip('搜索（Ctrl+F）'), findsOneWidget);
+      expect(find.byTooltip('Search (Ctrl+F)'), findsOneWidget);
       await tester.tap(find.text('Demo $kind'));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
-        find.text('移除扩展'),
+        find.text('Remove extension'),
         350,
         scrollable: find
             .descendant(
@@ -549,34 +549,34 @@ void main() {
             )
             .first,
       );
-      await tester.ensureVisible(find.text('移除'));
+      await tester.ensureVisible(find.text('Remove'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('移除'));
+      await tester.tap(find.text('Remove'));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.widgetWithText(FilledButton, '移除'));
+      await tester.ensureVisible(find.widgetWithText(FilledButton, 'Remove'));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, '移除'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
       await tester.pumpAndSettle();
       expect(
         kind == 'skill' ? bridge.skillDeleted : bridge.toolpkgDeleted,
         isTrue,
       );
       expect(router.currentEntry.routeId, 'packages');
-      expect(find.byTooltip('搜索（Ctrl+F）'), findsOneWidget);
-      expect(find.byTooltip('更多'), findsOneWidget);
-      await tester.tap(find.byTooltip('搜索（Ctrl+F）'));
+      expect(find.byTooltip('Search (Ctrl+F)'), findsOneWidget);
+      expect(find.byTooltip('More'), findsOneWidget);
+      await tester.tap(find.byTooltip('Search (Ctrl+F)'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'demo');
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('关闭搜索'));
+      await tester.tap(find.byTooltip('Close search'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('更多'));
+      await tester.tap(find.byTooltip('More'));
       await tester.pumpAndSettle();
-      expect(find.text('重新加载目录'), findsOneWidget);
-      await tester.tap(find.text('重新加载目录'));
+      expect(find.text('Reload catalog'), findsOneWidget);
+      await tester.tap(find.text('Reload catalog'));
       await tester.pumpAndSettle();
-      expect(find.byTooltip('搜索（Ctrl+F）'), findsOneWidget);
-      expect(find.byTooltip('更多'), findsOneWidget);
+      expect(find.byTooltip('Search (Ctrl+F)'), findsOneWidget);
+      expect(find.byTooltip('More'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }
@@ -631,7 +631,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final open = find.text('打开');
+      final open = find.text('Open');
       expect(open, hasStandaloneRoute ? findsOneWidget : findsNothing);
       if (hasStandaloneRoute) {
         await tester.tap(open);
@@ -682,9 +682,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('打开'));
+    await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
-    expect(find.text('选择要打开的界面'), findsOneWidget);
+    expect(find.text('Choose a UI to open'), findsOneWidget);
     expect(find.text('界面 first'), findsOneWidget);
     expect(find.text('界面 second'), findsOneWidget);
     expect(find.text('界面 conversation'), findsNothing);
@@ -695,7 +695,7 @@ void main() {
     expect(bridge.requestedUiModules, ['second']);
   });
 
-  testWidgets('dependency notices follow language changes and plugin names', (
+  testWidgets('dependency notices stay English across platform languages and use plugin names', (
     tester,
   ) async {
     const ownerId = 'com.operit.coding_suite';
@@ -732,21 +732,13 @@ void main() {
         ),
       ),
     );
-    for (final (language, heading, title, description) in [
-      ('zh', '前置插件问题', '编程套装 · 被其他插件暂停', '被「编程套装」的工作环境暂停，插件数据和原有启用设置保留。'),
-      (
-        'en',
-        'Plugin dependency issues',
-        'Coding Suite · Paused by another plugin',
-        'Paused by the workspace of “Coding Suite”. Plugin data and the previous enabled state are preserved.',
-      ),
-      (
-        'fr',
-        'Problèmes de dépendances des plugins',
-        'Suite de programmation · Mis en pause par un autre plugin',
-        'Mis en pause par l’espace de travail de « Suite de programmation ». Les données du plugin et son état d’activation précédent sont conservés.',
-      ),
-    ]) {
+    // Operit 3 forces the English locale, so Chinese and French platform
+    // locales still show the English notice with the English plugin name.
+    for (final language in ['zh', 'en', 'fr']) {
+      const heading = 'Plugin dependency issues';
+      const title = 'Coding Suite · Paused by another plugin';
+      const description =
+          'Paused by the workspace of “Coding Suite”. Plugin data and the previous enabled state are preserved.';
       binding.platformDispatcher.localesTestValue = [Locale(language)];
       await tester.pumpAndSettle();
       expect(find.text(heading), findsOneWidget);
@@ -802,13 +794,13 @@ void main() {
 
       final tree = find.byType(ToolPkgDependencyTree);
       await tester.ensureVisible(tree);
-      expect(find.text('插件依赖'), findsOneWidget);
-      expect(find.text('可选 0/2'), findsOneWidget);
+      expect(find.text('Plugin dependencies'), findsOneWidget);
+      expect(find.text('Optional 0/2'), findsOneWidget);
       expect(find.text('com.operit.qqbot_bundle'), findsOneWidget);
       expect(find.text('≥ 1.1.6 · ≤ 2.0.0'), findsOneWidget);
       expect(find.text('com.operit.wechat_bot'), findsOneWidget);
       expect(find.text('≥ 1.0.7'), findsOneWidget);
-      expect(find.text('必需 0/1'), hasRequired ? findsOneWidget : findsNothing);
+      expect(find.text('Required 0/1'), hasRequired ? findsOneWidget : findsNothing);
       if (hasRequired) {
         expect(find.text('com.operit.subagents'), findsOneWidget);
         expect(find.text('≥ 0.1.4'), findsOneWidget);
@@ -862,16 +854,16 @@ void main() {
       await tester.ensureVisible(find.byType(ToolPkgDependencyTree));
       await tester.pumpAndSettle();
       expect(find.text('1/4'), findsOneWidget);
-      expect(find.text('必需 1/4'), findsOneWidget);
+      expect(find.text('Required 1/4'), findsOneWidget);
       for (final id in ['助手', '旧版本', '停用']) {
         expect(find.text('Demo $id'), findsOneWidget);
         expect(
           find.byTooltip(
             'Demo $id · ${id == '助手'
-                ? '已满足'
+                ? 'Satisfied'
                 : id == '旧版本'
-                ? '版本不满足'
-                : '未启用'} · 查看版本要求',
+                ? 'Version not satisfied'
+                : 'Not enabled'} · View version requirements',
           ),
           findsOneWidget,
         );
@@ -888,7 +880,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('缺失'));
       await tester.pumpAndSettle();
-      expect(find.text('未安装'), findsOneWidget);
+      expect(find.text('Not installed'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -933,24 +925,24 @@ void main() {
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.byType(ToolPkgDependencyTree));
       await tester.pumpAndSettle();
-      expect(find.text('必需 1/3'), findsOneWidget);
-      expect(find.text('可选 0/2'), findsOneWidget);
+      expect(find.text('Required 1/3'), findsOneWidget);
+      expect(find.text('Optional 0/2'), findsOneWidget);
       // Shared nodes appear as a link under their second parent, while the
       // summary still counts each plugin once.
       expect(find.text('Demo 共享'), findsNWidgets(2));
-      expect(find.byTooltip('共享依赖，已在树中展开'), findsOneWidget);
+      expect(find.byTooltip('Shared dependency, already expanded in the tree'), findsOneWidget);
       expect(
         tester.getTopLeft(find.text('Demo 共享').first).dx,
         greaterThan(tester.getTopLeft(find.text('Demo 助手')).dx),
       );
       await tester.ensureVisible(
-        find.byTooltip('Demo 共享 · 已满足 · 查看版本要求').first,
+        find.byTooltip('Demo 共享 · Satisfied · View version requirements').first,
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Demo 共享 · 已满足 · 查看版本要求').first);
+      await tester.tap(find.byTooltip('Demo 共享 · Satisfied · View version requirements').first);
       await tester.pumpAndSettle();
-      expect(find.text('Demo 助手需要'), findsOneWidget);
-      expect(find.text('Demo QQ需要'), findsOneWidget);
+      expect(find.text('Required by Demo 助手'), findsOneWidget);
+      expect(find.text('Required by Demo QQ'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -1037,7 +1029,7 @@ void main() {
                       clients: clients,
                     ),
                     currentRouteEntry: entry,
-                    currentRouteTitle: '扩展详情',
+                    currentRouteTitle: 'Extension details',
                     useTabletLayout: false,
                     isTabletSidebarExpanded: false,
                     canGoBack: router.canPop,
@@ -1157,7 +1149,7 @@ void main() {
           ),
           findsNothing,
         );
-        expect(find.byTooltip('共享依赖，已在树中展开'), findsNWidgets(2));
+        expect(find.byTooltip('Shared dependency, already expanded in the tree'), findsNWidgets(2));
         expect(tester.takeException(), isNull);
         final first = find.text('Demo 0').first;
         final second = find.text('Demo 1').first;
@@ -1284,9 +1276,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('启动'));
+    await tester.ensureVisible(find.text('Start'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('启动'));
+    await tester.tap(find.text('Start'));
     await tester.pumpAndSettle();
     // Let the transient message disappear before inspecting the detail page.
     await tester.pump(const Duration(seconds: 6));
@@ -1300,18 +1292,18 @@ void main() {
     ).first;
     tester.state<ScrollableState>(scrollable).position.jumpTo(0);
     await tester.pumpAndSettle();
-    expect(find.text('MCP 服务启动失败'), findsOneWidget);
+    expect(find.text('MCP service failed to start'), findsOneWidget);
     expect(find.textContaining('Bad credentials'), findsOneWidget);
     expect(bridge.mcpStartAttempts, 1);
 
     bridge.mcpStartupFailure = null;
-    await tester.scrollUntilVisible(find.text('启动'), 500, scrollable: scrollable);
+    await tester.scrollUntilVisible(find.text('Start'), 500, scrollable: scrollable);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('启动'));
+    await tester.tap(find.text('Start'));
     await tester.pumpAndSettle();
     tester.state<ScrollableState>(scrollable).position.jumpTo(0);
     await tester.pumpAndSettle();
-    expect(find.text('MCP 服务启动失败'), findsNothing);
+    expect(find.text('MCP service failed to start'), findsNothing);
     expect(find.textContaining('Bad credentials'), findsNothing);
     expect(bridge.mcpStartAttempts, 2);
     expect(tester.takeException(), isNull);
@@ -1327,14 +1319,14 @@ void main() {
     expect(find.text('Demo toolpkg'), findsOneWidget);
     expect(find.text('Demo skill'), findsOneWidget);
     expect(find.text('Demo mcp'), findsOneWidget);
-    expect(_sectionHeader('插件'), findsOneWidget);
-    expect(_sectionHeader('技能'), findsOneWidget);
+    expect(_sectionHeader('Plugins'), findsOneWidget);
+    expect(_sectionHeader('Skills'), findsOneWidget);
 
-    await tester.tap(find.text('按状态'));
+    await tester.tap(find.text('By status'));
     await tester.pumpAndSettle();
-    expect(_sectionHeader('已启用'), findsOneWidget);
-    expect(_sectionHeader('已停用'), findsOneWidget);
-    expect(_sectionHeader('插件'), findsNothing);
+    expect(_sectionHeader('Enabled'), findsOneWidget);
+    expect(_sectionHeader('Disabled'), findsOneWidget);
+    expect(_sectionHeader('Plugins'), findsNothing);
     expect(bridge.snapshotReads, greaterThanOrEqualTo(1));
     expect(tester.takeException(), isNull);
   });
@@ -1370,11 +1362,11 @@ void main() {
     final bridge = _CatalogBridge();
     await tester.pumpWidget(_manager(bridge));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('市场'));
+    await tester.tap(find.text('Market'));
     await tester.pumpAndSettle();
 
     expect(find.text('Official Extra'), findsOneWidget);
-    final install = find.text('获取').first;
+    final install = find.text('Get').first;
     await tester.ensureVisible(install);
     await tester.tap(install);
     await tester.pumpAndSettle();
@@ -1395,11 +1387,11 @@ void main() {
     addTearDown(AppRouterGateway.clear);
     await tester.pumpWidget(_manager(bridge));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('市场'));
+    await tester.tap(find.text('Market'));
     await tester.pumpAndSettle();
 
     final seeAll = find.descendant(
-      of: _sectionHeader('官方扩展'),
+      of: _sectionHeader('Official Extensions'),
       matching: find.byType(StoreSeeAllButton),
     );
     expect(seeAll, findsOneWidget);
@@ -1419,7 +1411,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Official Extra'), findsOneWidget);
     expect(bridge.marketRequests, isEmpty);
-    await tester.tap(find.text('获取'));
+    await tester.tap(find.text('Get'));
     await tester.pumpAndSettle();
     expect(bridge.imports, <String>['official_extra']);
     expect(tester.takeException(), isNull);
@@ -1444,7 +1436,7 @@ void main() {
         packageId: 'demo',
         displayName: 'Skipped local duplicate',
         code: 'duplicate_scope',
-        message: '重复安装：已使用 space 版本，local 版本已跳过，本地数据保留。',
+        message: 'Duplicate install: using the space version; the local version was skipped and local data kept.',
         packageKind: 'skill',
         canDelete: false,
       ),
@@ -1460,14 +1452,14 @@ void main() {
     ]);
     await tester.pumpWidget(_manager(bridge));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('3 条加载诊断'));
+    await tester.tap(find.text('3 load diagnostics'));
     await tester.pumpAndSettle();
 
-    expect(find.byTooltip('此加载错误没有可删除的安装来源'), findsOneWidget);
-    expect(find.byTooltip('已使用设备空间版本，本机副本和数据保留'), findsOneWidget);
+    expect(find.byTooltip('This load error has no deletable installation source'), findsOneWidget);
+    expect(find.byTooltip('Using the device space version; the local copy and data are kept'), findsOneWidget);
     expect(find.byIcon(Icons.warning_amber_rounded), findsOneWidget);
-    expect(find.byTooltip('删除失败来源'), findsOneWidget);
-    await tester.tap(find.byTooltip('删除失败来源'));
+    expect(find.byTooltip('Delete failed source'), findsOneWidget);
+    await tester.tap(find.byTooltip('Delete failed source'));
     await tester.pumpAndSettle();
 
     expect(bridge.deletedDiagnostics, <String>[
@@ -1507,23 +1499,23 @@ void main() {
     ]);
     await tester.pumpWidget(_manager(bridge));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('2 条加载诊断'));
+    await tester.tap(find.text('2 load diagnostics'));
     await tester.pumpAndSettle();
 
-    expect(find.byTooltip('删除失败记录'), findsNWidgets(2));
-    await tester.tap(find.byTooltip('删除失败记录').last);
+    expect(find.byTooltip('Delete failed record'), findsNWidgets(2));
+    await tester.tap(find.byTooltip('Delete failed record').last);
     await tester.pumpAndSettle();
     expect(bridge.deletedDiagnostics, <String>[marketPath]);
     expect(find.text(marketPath), findsNothing);
     expect(find.text(path), findsOneWidget);
 
-    await tester.tap(find.byTooltip('删除失败记录'));
+    await tester.tap(find.byTooltip('Delete failed record'));
     await tester.pumpAndSettle();
 
     expect(bridge.deletedDiagnostics, <String>[marketPath, path]);
     expect(find.text(path), findsNothing);
-    expect(find.text('已经全部处理完了。'), findsOneWidget);
-    expect(find.text('1 条加载诊断'), findsNothing);
+    expect(find.text('Everything has been handled.'), findsOneWidget);
+    expect(find.text('1 load diagnostics'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -1533,12 +1525,12 @@ void main() {
     final bridge = _CatalogBridge();
     await tester.pumpWidget(_manager(bridge));
     await tester.pumpAndSettle();
-    expect(find.text('设备'), findsNothing);
-    await tester.tap(find.text('按位置'));
+    expect(find.text('Device'), findsNothing);
+    await tester.tap(find.text('By location'));
     await tester.pumpAndSettle();
 
-    expect(_sectionHeader('设备空间'), findsOneWidget);
-    expect(_sectionHeader('仅本机'), findsOneWidget);
+    expect(_sectionHeader('Device space'), findsOneWidget);
+    expect(_sectionHeader('This device only'), findsOneWidget);
     expect(find.text('Demo skill'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -1569,9 +1561,9 @@ void main() {
         ];
         await tester.pumpWidget(_manager(bridge));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('市场'));
+        await tester.tap(find.text('Market'));
         await tester.pumpAndSettle();
-        await tester.tap(find.byTooltip('搜索（Ctrl+F）'));
+        await tester.tap(find.byTooltip('Search (Ctrl+F)'));
         await tester.pumpAndSettle();
 
         tester.testTextInput.updateEditingValue(
@@ -1598,7 +1590,7 @@ void main() {
 
         await tester.enterText(find.byType(TextField), 'no-match');
         await tester.pumpAndSettle();
-        expect(find.text('市场里没有找到「no-match」'), findsOneWidget);
+        expect(find.text('No results in the market for "no-match"'), findsOneWidget);
 
         tester.testTextInput.updateEditingValue(
           const TextEditingValue(
@@ -1617,7 +1609,7 @@ void main() {
         expect(tester.widget<MarketPane>(find.byType(MarketPane)).query, '搜索');
         expect(find.text('搜索助手'), findsOneWidget);
 
-        await tester.tap(find.byTooltip('关闭搜索'));
+        await tester.tap(find.byTooltip('Close search'));
         await tester.pumpAndSettle();
         expect(tester.widget<MarketPane>(find.byType(MarketPane)).query, '');
         expect(tester.takeException(), isNull);
@@ -1649,7 +1641,7 @@ void main() {
         if (failExtraPage) bridge.failedMarketPage = 2;
         await tester.pumpWidget(_manager(bridge));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('市场'));
+        await tester.tap(find.text('Market'));
         await tester.pumpAndSettle();
         expect(
           bridge.marketRequests.where((request) => request.$1 == 'updated'),
@@ -1670,8 +1662,8 @@ void main() {
               .map((banner) => banner.entry.id),
           isNot(contains(startsWith('old-'))),
         );
-        expect(find.text('推荐 · 插件'), findsWidgets);
-        expect(find.text('市场暂时无法连接'), findsNothing);
+        expect(find.text('Recommended · Plugins'), findsWidgets);
+        expect(find.text('The market is temporarily unavailable'), findsNothing);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
       },
@@ -1725,7 +1717,7 @@ void main() {
   );
 
   testWidgets(
-    'Chinese market categories show localized titles and descriptions',
+    'market categories show English titles and descriptions on a Chinese locale',
     (tester) async {
       tester.platformDispatcher.localesTestValue = const [Locale('zh')];
       addTearDown(tester.platformDispatcher.clearLocalesTestValue);
@@ -1739,10 +1731,10 @@ void main() {
       );
       await tester.pumpWidget(_manager(bridge));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('市场'));
+      await tester.tap(find.text('Market'));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
-        find.text('搜索与研究'),
+        find.text('Search & research'),
         250,
         scrollable: find.descendant(
           of: find.byType(MarketPane),
@@ -1755,7 +1747,10 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Search & Research'), findsNothing);
-      expect(find.text('搜索引擎、研究工具与知识检索'), findsOneWidget);
+      expect(
+        find.text('Search engines, research tools, and knowledge retrieval'),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     },
   );

@@ -29,16 +29,16 @@ for(const altered of [false,true]) test(`full maintenance pipeline ${altered?'re
  const store=new Store(), tasks=[];
  const workers={async spawn(_parent,name){tasks.push(name);return {id:String(tasks.length-1)};},async wait(_parent,id){
   const name=tasks[Number(id)]; let response;
-  if(name==='反馈诊断')response={decision:'fix'};
-  else if(name==='实施修复'){await writeFile(join(dir,'game.txt'),'fixed');await writeFile(join(dir,'new-test.txt'),'test');response={summary:'fixed'};}
-  else if(name==='独立验收')response={decision:'pass'};
+  if(name==='Feedback diagnosis')response={decision:'fix'};
+  else if(name==='Implement fix'){await writeFile(join(dir,'game.txt'),'fixed');await writeFile(join(dir,'new-test.txt'),'test');response={summary:'fixed'};}
+  else if(name==='Independent acceptance')response={decision:'pass'};
   else {if(altered)await writeFile(join(dir,'game.txt'),'unreviewed');git(dir,'add','-A');git(dir,'commit','-qm','fix');response={summary:'committed'};}
   return {id,status:'completed',error:null,result:{response:JSON.stringify(response)}};
  },async safeToRetry(){return false;}};
  const engine=new MaintenanceEngine(store,workers,{id:()=> 'ticket',now:()=>Date.now(),report:()=>{},git:new GitVerifier(run)});
  const ticket=await engine.create('chat',dir,'simulated','游戏计分有问题');await engine.start(ticket.id);
  const result=await waitDone(store,ticket.id);
- assert.deepEqual(tasks,['反馈诊断','实施修复','独立验收','交付变更']);
+ assert.deepEqual(tasks,['Feedback diagnosis','Implement fix','Independent acceptance','Deliver changes']);
  if(altered){assert.equal(result.stage,'interrupted');assert.match(result.error,/does not match/);assert.ok(store.claims.has(dir));}
  else {assert.equal(result.stage,'completed');assert.ok(result.notes.some(note=>note.kind==='delivery_verification'));assert.equal(store.claims.has(dir),false);}
 });
@@ -53,7 +53,7 @@ test('a real dirty repository becomes actionable without touching its existing c
  const engine=new MaintenanceEngine(store,workers,{id:()=> 'ticket',now:()=>Date.now(),report:()=>{},git:new GitVerifier(run)});
  const ticket=await engine.create('chat',dir,'simulated','问题');await engine.start(ticket.id);
  for(let i=0;i<300;i++){const current=await store.get(ticket.id);if(current.stage==='needs_info')break;await new Promise(r=>setTimeout(r,5));}
- const blocked=await store.get(ticket.id);assert.equal(blocked.stage,'needs_info');assert.match(blocked.error,/未提交改动/);
+ const blocked=await store.get(ticket.id);assert.equal(blocked.stage,'needs_info');assert.match(blocked.error,/uncommitted changes/);
  assert.equal(tasks.length,0);assert.equal(store.claims.has(dir),false);
  assert.equal(await readFile(join(dir,'personal.txt'),'utf8'),'user data');
  assert.match(git(dir,'status','--porcelain'),/\?\? personal\.txt/);
@@ -77,9 +77,9 @@ for(const remoteHeadMatches of [true,false]) test(`pipeline ${remoteHeadMatches?
  };
  const workers={async spawn(_parent,name){tasks.push(name);return {id:String(tasks.length-1)};},async wait(_parent,id){
   const name=tasks[Number(id)];let response;
-  if(name==='反馈诊断')response={decision:'fix'};
-  else if(name==='实施修复'){await writeFile(join(dir,'game.txt'),'fixed');response={summary:'fixed'};}
-  else if(name==='独立验收')response={decision:'pass'};
+  if(name==='Feedback diagnosis')response={decision:'fix'};
+  else if(name==='Implement fix'){await writeFile(join(dir,'game.txt'),'fixed');response={summary:'fixed'};}
+  else if(name==='Independent acceptance')response={decision:'pass'};
   else {git(dir,'add','-A');git(dir,'commit','-qm','fix');response={summary:'draft PR',pullRequestUrl:url};}
   return {id,status:'completed',error:null,result:{response:JSON.stringify(response)}};
  },async safeToRetry(){return false;}};

@@ -24,7 +24,7 @@ test("status never exposes saved bearer tokens and one start owns one long poll"
 
 test("missing accounts and rejected startup never enable automatic restoration", async () => {
   const f = await fixture({ loggedOut: true });
-  await assert.rejects(f.call({ action: "start" }), /扫码/);
+  await assert.rejects(f.call({ action: "start" }), /Scan to log in/);
   assert.equal(f.config.listenerEnabled, false);
   const g = await fixture({ startFailure: true });
   await assert.rejects(g.call({ action: "start" }), /-14/);
@@ -145,7 +145,7 @@ test('recent WeChat attachments are exported as bytes without exposing CDN param
   assert.doesNotMatch(JSON.stringify(history),/private-cdn-query/);
   assert.deepEqual(plain(await f.service.channel({action:'attachment',conversationKey:session.key,messageId:row.messageId,index:0})),
     {fileName:'wechat-image.png',mimeType:'image/png',contentBase64:data});
-  await assert.rejects(f.service.channel({action:'attachment',conversationKey:session.key,messageId:row.messageId,index:1}),/不存在/);
+  await assert.rejects(f.service.channel({action:'attachment',conversationKey:session.key,messageId:row.messageId,index:1}),/does not exist/);
   await f.stop();
 });
 
@@ -159,7 +159,7 @@ test("automatic reply queue overflow leaves the server batch and cursor uncommit
   await f.batch([message(200, "new-peer-1"), message(201, "new-peer-2")], "overflow");
   assert.equal(f.config.queue.length, 199);
   assert.equal(f.config.cursor, "");
-  assert.match((await f.status()).service.error, /队列已满/);
+  assert.match((await f.status()).service.error, /queue is full/);
 });
 
 test("durable queue, cursor and context are committed together and remote IDs deduplicate", async () => {
@@ -384,7 +384,7 @@ test("multiple failures require an exact selection for manual retry", async () =
   assert.equal(f.sends().length, 3);
   assert.equal(f.sends()[2].body.msg.to_user_id, "carol@im.wechat");
   assert.equal((await f.status()).autoReply.deliveries.length, 2);
-  await assert.rejects(f.call({ action: "delivery_resolve", resolution: "discard" }), /多条/);
+  await assert.rejects(f.call({ action: "delivery_resolve", resolution: "discard" }), /Multiple/);
   await f.call({ action: "delivery_resolve", resolution: "retry", message_id: "2", user_id: "bob@im.wechat" });
   await f.time.advance(800);
   assert.equal(f.sends().length, 4);
@@ -462,7 +462,7 @@ test("reply timeout cancels the actual native model and leaves an actionable fai
   await f.time.advance(1400);
   assert.deepEqual(f.cancelled, ["chat-1"]);
   assert.equal(f.config.failedDeliveries[0].state, "failed");
-  assert.match(f.config.failedDeliveries[0].error, /超时/);
+  assert.match(f.config.failedDeliveries[0].error, /timed out/);
   await f.stop();
 });
 
@@ -525,7 +525,7 @@ test("expired sessions disable startup and leave a direct rescan instruction", a
   await f.batch([], "", { ret: -14, errmsg: "expired" });
   assert.equal(f.config.listenerEnabled, false);
   assert.equal((await f.status()).service.state, "error");
-  assert.match((await f.status()).service.error, /重新扫码/);
+  assert.match((await f.status()).service.error, /scan to log in again/);
   await f.time.advance(5000);
   assert.equal(
     f.requests.filter((request) => request.url.endsWith("/getupdates")).length,
@@ -621,7 +621,7 @@ test("logout deletes retained account credentials and contexts and cannot reuse 
       action: "send_text",
       params: { user_id: "peer", context_token: "ctx", text: "hello" },
     }),
-    /扫码/,
+    /Scan to log in/,
   );
   assert.equal(f.sends().length, 0);
 });

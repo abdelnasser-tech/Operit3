@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:webview_all/webview_all.dart';
 
 import '../../../../../../l10n/generated/app_localizations.dart';
-import '../../../../../theme/OperitGlassSurface.dart';
 import 'WorkspaceHtmlPreviewServer.dart';
 
 class WorkspaceHtmlPreviewWidget extends StatefulWidget {
@@ -208,47 +207,49 @@ class _WorkspaceHtmlPreviewToolbar extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context)!;
-    return OperitGlassSurface(
-      color: theme.colorScheme.surfaceContainerLow.withValues(alpha: 0.5),
-      layer: OperitGlassSurfaceLayer.control,
-      enableBackdropFilter: false,
-      border: Border(
-        bottom: BorderSide(
-          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.36),
+    // Opaque themed toolbar, matching the browser chrome. The old
+    // translucent glass bar washed out to white over a white page.
+    return Material(
+      color: theme.colorScheme.surface,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(color: theme.colorScheme.outlineVariant),
+          ),
         ),
-      ),
-      child: SizedBox(
-        height: 38,
-        child: Row(
-          children: <Widget>[
-            const SizedBox(width: 6),
-            _WorkspaceHtmlPreviewToolbarButton(
-              tooltip: l10n.back,
-              icon: Icons.arrow_back,
-              onPressed: canGoBack ? onBack : null,
-            ),
-            _WorkspaceHtmlPreviewToolbarButton(
-              tooltip: l10n.forward,
-              icon: Icons.arrow_forward,
-              onPressed: canGoForward ? onForward : null,
-            ),
-            _WorkspaceHtmlPreviewToolbarButton(
-              tooltip: l10n.refresh,
-              icon: Icons.refresh,
-              onPressed: onRefresh,
-            ),
-            const Spacer(),
-            if (isLoading)
-              SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: theme.colorScheme.primary,
-                ),
+        child: SizedBox(
+          height: 38,
+          child: Row(
+            children: <Widget>[
+              const SizedBox(width: 6),
+              _WorkspaceHtmlPreviewToolbarButton(
+                tooltip: l10n.back,
+                icon: Icons.arrow_back,
+                onPressed: canGoBack ? onBack : null,
               ),
-            const SizedBox(width: 10),
-          ],
+              _WorkspaceHtmlPreviewToolbarButton(
+                tooltip: l10n.forward,
+                icon: Icons.arrow_forward,
+                onPressed: canGoForward ? onForward : null,
+              ),
+              _WorkspaceHtmlPreviewToolbarButton(
+                tooltip: l10n.refresh,
+                icon: Icons.refresh,
+                onPressed: onRefresh,
+              ),
+              const Spacer(),
+              if (isLoading)
+                SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: theme.colorScheme.primary,
+                  ),
+                ),
+              const SizedBox(width: 10),
+            ],
+          ),
         ),
       ),
     );

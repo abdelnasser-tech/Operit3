@@ -340,7 +340,7 @@ jobs:
         run: |
           export PATH="$PWD/.fvm/flutter_sdk/bin:$PATH"
           flutter pub get
-          flutter test test/stale_ime_inset_guard_test.dart test/chat_message_lookup_requests_test.dart test/app_switch_keyboard_resume_test.dart test/back_press_outcome_test.dart test/settings_search_test.dart test/model_search_test.dart test/model_filter_test.dart test/preference_store_crash_test.dart test/message_copy_preview_test.dart test/message_context_menu_test.dart test/skill_markdown_import_test.dart test/skill_import_dialog_test.dart test/worldbook_manager_toggle_test.dart test/extra_settings_store_test.dart test/extra_settings_panels_test.dart test/link_preview_test.dart test/references_display_test.dart test/browser_standalone_test.dart test/browser_chrome_test.dart test/system_bar_style_test.dart test/startup_conversation_test.dart test/functional_config_panel_test.dart test/subpackages_overview_test.dart test/extension_avatar_test.dart
+          flutter test test/stale_ime_inset_guard_test.dart test/chat_message_lookup_requests_test.dart test/app_switch_keyboard_resume_test.dart test/back_press_outcome_test.dart test/settings_search_test.dart test/model_search_test.dart test/model_filter_test.dart test/preference_store_crash_test.dart test/message_copy_preview_test.dart test/message_context_menu_test.dart test/skill_markdown_import_test.dart test/skill_import_dialog_test.dart test/worldbook_manager_toggle_test.dart test/extra_settings_store_test.dart test/extra_settings_panels_test.dart test/link_preview_test.dart test/references_display_test.dart test/browser_standalone_test.dart test/browser_chrome_test.dart test/system_bar_style_test.dart test/startup_conversation_test.dart test/functional_config_panel_test.dart test/subpackages_overview_test.dart test/extension_avatar_test.dart test/extension_catalog_manager_test.dart test/desktop_window_chrome_test.dart
       - name: World Book node tests
         working-directory: plugins/packages/buildin/worldbook
         run: node --test tests-dist/worldbook.integration.test.js tests-dist/toolpkg_hook_runner.test.js tests-dist/worldbook_character_cards_optional.test.js tests-dist/worldbook_manager_toggle.test.js tests-dist/worldbook_settings.test.js
@@ -385,6 +385,12 @@ jobs:
       - name: Toolbox node tests
         working-directory: plugins/packages/buildin/toolbox
         run: node --test tests-dist/tests/toolbox.test.js
+      - name: GitHub node tests
+        working-directory: plugins/packages/buildin/github
+        run: node --test tests-dist/tests/github.test.js
+      - name: Code Runner node tests
+        working-directory: plugins/packages/buildin/code_runner
+        run: node --test tests-dist/tests/code_runner.test.js
       - name: Extended File Tools node tests (remote suite)
         working-directory: plugins/packages/buildin
         run: node --test tests-dist/tests/extended_file_tools.test.js
@@ -398,11 +404,11 @@ jobs:
       # TypeScript compiler (tests/runtime.mjs). Install only those two
       # devDependencies into a prefix and expose them via NODE_PATH, so CI
       # does not need the package's full pnpm install (playwright included).
-      - name: Character Cards Tavern PNG and character_book node tests
+      - name: Character Cards node tests (Tavern PNG, identity, tool policy, architecture)
         working-directory: plugins/packages/buildin/character_cards
         run: |
           npm install --prefix "$GITHUB_WORKSPACE/.ci-tools/character-cards" --no-audit --no-fund esbuild@0.25.10 typescript@5.9.2
-          NODE_PATH="$GITHUB_WORKSPACE/.ci-tools/character-cards/node_modules" node --test tests/tavern-card.test.mjs tests/import-source.test.mjs
+          NODE_PATH="$GITHUB_WORKSPACE/.ci-tools/character-cards/node_modules" node --test tests/tavern-card.test.mjs tests/import-source.test.mjs tests/chat-identity.test.mjs tests/tool-policy-boundary.test.mjs tests/architecture.test.mjs
       # Reliability wave suites (Dec 12, 2026). These drifted silently
       # while unwired: English labels renamed under the change_review and
       # workflow template tests, WebView controller fakes left on the old
@@ -435,9 +441,9 @@ jobs:
       - name: OpenUI plugin node tests
         working-directory: plugins/packages/external/openui
         run: |
-          npm install --no-save --no-package-lock --no-audit --no-fund esbuild@0.25.10
-          "$GITHUB_WORKSPACE/.ci-tools/typescript/node_modules/.bin/tsc" -p tsconfig.json
-          node --test tests/plugin.test.mjs
+          npm install --prefix "$GITHUB_WORKSPACE/.ci-tools/openui" --no-audit --no-fund esbuild@0.25.10
+          NODE_PATH="$GITHUB_WORKSPACE/.ci-tools/openui/node_modules" "$GITHUB_WORKSPACE/.ci-tools/typescript/node_modules/.bin/tsc" -p tsconfig.json
+          NODE_PATH="$GITHUB_WORKSPACE/.ci-tools/openui/node_modules" node --test tests/plugin.test.mjs
       - name: Project Maintenance web host node tests
         working-directory: plugins/packages/external/project_maintenance
         run: |

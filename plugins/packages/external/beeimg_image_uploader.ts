@@ -96,19 +96,19 @@ const beeimgUploader = (function () {
         const privacy = params?.privacy;
 
         if (!file_path || String(file_path).trim().length === 0) {
-            throw new Error("参数 file_path 不能为空。");
+            throw new Error("Parameter file_path must not be empty.");
         }
 
         // 1. 检查文件是否存在
         const fileExists = await Tools.Files.exists(file_path);
         if (!fileExists.exists) {
-            throw new Error(`文件未找到: ${file_path} (请尝试使用 /sdcard/ 开头的绝对路径)`);
+            throw new Error(`File not found: ${file_path} (try an absolute path starting with /sdcard/)`);
         }
 
         // 2. 准备参数
         const apiKey = getApiKey();
         if (!apiKey) {
-            throw new Error("BEEIMG_API_KEY 未配置，请在环境变量中设置 BeeIMG 的 API Key。");
+            throw new Error("BEEIMG_API_KEY is not configured; set the BeeIMG API key in environment variables.");
         }
 
         const form_data: Record<string, string> = {
@@ -118,7 +118,7 @@ const beeimgUploader = (function () {
         if (privacy) form_data.privacy = String(privacy);
 
         // 3. 发起 multipart 上传
-        console.log("正在执行上传...");
+        console.log("Uploading...");
 
         const resp = await Tools.Net.uploadFile({
             url: API_ENDPOINT,
@@ -138,19 +138,19 @@ const beeimgUploader = (function () {
         });
 
         if (resp.statusCode < 200 || resp.statusCode >= 300) {
-            throw new Error(`上传请求失败 (HTTP ${resp.statusCode})。可能是网络问题或 IP 被屏蔽。\n响应: ${resp.content}`);
+            throw new Error(`Upload request failed (HTTP ${resp.statusCode}). This may be a network problem or blocked IP.\nResponse: ${resp.content}`);
         }
 
         const responseText = (resp.content || "").trim();
         if (!responseText) {
-            throw new Error("上传失败：服务器返回了空内容。请检查网络连接或尝试关闭 VPN。");
+            throw new Error("Upload failed: the server returned empty content. Check the network connection or try turning off VPN.");
         }
 
         let jsonResponse: unknown;
         try {
             jsonResponse = safeJsonParseLoose(responseText);
         } catch (e: unknown) {
-            throw new Error(`API 响应解析失败。服务器返回内容不是 JSON:\n${responseText.substring(0, 200)}...`);
+            throw new Error(`Failed to parse API response. Server content is not JSON:\n${responseText.substring(0, 200)}...`);
         }
 
         const files = isRecord(jsonResponse) && isRecord(jsonResponse["files"]) ? (jsonResponse["files"] as Record<string, unknown>) : null;
@@ -162,20 +162,20 @@ const beeimgUploader = (function () {
                 url: String(url),
                 thumbnail_url: files && files["thumbnail_url"] ? String(files["thumbnail_url"]) : undefined,
                 page_url: files && files["view_url"] ? String(files["view_url"]) : undefined,
-                details: `上传成功! URL: ${String(url)}`
+                details: `Upload succeeded! URL: ${String(url)}`
             };
         } else {
             const errMsg = files
                 ? (files["status"] || files["message"] || JSON.stringify(files))
-                : "未知错误";
-            throw new Error(`BeeIMG API 报错: ${errMsg}`);
+                : "Unknown error";
+            throw new Error(`BeeIMG API error: ${errMsg}`);
         }
     }
 
     async function wrap<TParams, TResult>(func: (params: TParams) => Promise<TResult>, params: TParams) {
         try {
             const result = await func(params);
-            complete({ success: true, message: "图片上传成功", data: result });
+            complete({ success: true, message: "Image uploaded successfully", data: result });
         }
         catch (error: unknown) {
             console.error(`Error: ${getErrorMessage(error)}`);

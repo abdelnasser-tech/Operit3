@@ -35,6 +35,6 @@ export async function interrogateImage(input: InterrogateRequest): Promise<Inter
   const response = await request<ChatResponse>(url, key, { model, messages: [{ role: 'user', content: [{ type: 'text', text: instruction }, { type: 'image_url', image_url: { url: imageUrl } }] }] });
   const content = response.choices?.[0]?.message?.content;
   const text = typeof content === 'string' ? content : content?.map(part => part.text ?? '').join('');
-  const prompt = requiredString(text, '图片描述');
+  const prompt = requiredString(text, 'image description');
   return { provider: input.provider, model, image: input.image, prompt: prompt.trim(), detail };
 }

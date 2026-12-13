@@ -76,7 +76,7 @@ test("ordinary Waifu starts disabled and its switch is bound to the actual chara
   const context = await r.admin({ action: "mode.get" });
   assert.equal(context.target.name, "Alice"); assert.equal(context.mode.enabled, false);
   assert.equal(context.mode.mergeDelayMs, 5000); assert.equal(context.mode.settings.charDelayMs, 250);
-  assert.match(context.mode.settings.customPrompt, /你必须遵守/); assert.match(context.mode.settings.selfiePrompt, /kipfel vrchat/);
+  assert.match(context.mode.settings.customPrompt, /You must comply/); assert.match(context.mode.settings.selfiePrompt, /kipfel vrchat/);
   await r.handlers.menu({ eventPayload: { action: "toggle", chatId: "alice", toggleId: "waifu.mode" } });
   assert.equal(await r.handlers.response(response("started")), true);
   assert.equal(await r.handlers.response(response("started", "", "bob")), false);
@@ -180,8 +180,8 @@ test("native response settings remain stable while the next reply can use edited
   const delta = await r.handlers.response(response("finished", "保留句号。"));
   assert.equal(delta.bubbles[0].parts[0].content, "保留句号。");
   await r.handlers.response(response("closed")); await r.handlers.response(response("started"));
-  const next = await r.handlers.response(response("finished", "移除句号。"));
-  assert.equal(next.bubbles[0].parts[0].content, "移除句号");
+  const next = await r.handlers.response(response("finished", "Remove句号。"));
+  assert.equal(next.bubbles[0].parts[0].content, "Remove句号");
 });
 
 test("human short messages reset one timer and execute exactly one real native send", async () => {
@@ -263,17 +263,17 @@ test("native settings restore role cards, direct switches and sliders without pr
   const r = runtime(), ctx = context();
   let tree = r.handlers.screen(ctx); await tree.props.onLoad(); tree = r.handlers.screen(ctx);
   const all = nodes(tree), texts = all.map(node => node.props.text).filter(Boolean);
-  for (const label of ["Waifu 模式", "绑定到角色卡", "Alice", "合并发送", "打字速度", "自定义 Waifu 提示词", "管理自定义表情包", "自拍"]) assert.ok(texts.includes(label), label);
+  for (const label of ["Waifu Mode", "Bound to character card", "Alice", "Merged sending", "Typing speed", "Custom Waifu prompt", "Manage custom emoji packs", "Selfie"]) assert.ok(texts.includes(label), label);
   assert.ok(!texts.some(text => /QQBot|JSON|配置名称/.test(text)));
   assert.ok(all.some(node => node.type === "Slider" && node.props.min === 200 && node.props.max === 1000));
-  assert.ok(!all.some(node => node.props.label === "角色外貌关键词"));
+  assert.ok(!all.some(node => node.props.label === "Character appearance keywords"));
   await all.find(node => node.type === "Switch").props.onCheckedChange(true); await settle();
   assert.equal((await r.admin({ action: "mode.get" })).mode.enabled, true);
   const manage = all.find(node => node.type === "Card" && node.props.modifier !== undefined);
   await manage.props.modifier.onClick(); tree = r.handlers.screen(ctx);
   const emojiNodes = nodes(tree);
   assert.ok(emojiNodes.some(node => node.type === "Image"));
-  assert.ok(emojiNodes.some(node => node.props.text === "从设备导入图片"));
+  assert.ok(emojiNodes.some(node => node.props.text === "Import images from device"));
 });
 
 

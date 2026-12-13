@@ -13,14 +13,14 @@ interface Task { output?: { task_id?: string; task_status?: string; video_url?: 
  * editing belongs to xAI or Veo/Omni.
  */
 export async function generateVideo(input: VideoRequest & { model: string }): Promise<ProviderResult> {
-  if (input.reference_video) throw new Error('Wan 视频生成不支持以视频作为输入；视频编辑请使用 xAI 或 Veo/Omni。');
-  if (input.duration !== undefined && (!Number.isInteger(input.duration) || input.duration < 2 || input.duration > 15)) throw new Error('Wan 视频时长应为 2–15 秒的整数。');
+  if (input.reference_video) throw new Error('Wan video generation does not support video as input; for video editing use xAI or Veo/Omni.');
+  if (input.duration !== undefined && (!Number.isInteger(input.duration) || input.duration < 2 || input.duration > 15)) throw new Error('Wan video duration should be an integer from 2 to 15 seconds.');
   const isI2V = !!input.reference_image;
   const model = isI2V && input.model === 'wan2.7-t2v' ? 'wan2.7-i2v' : input.model;
-  if (/wan2\.2/.test(model) && input.duration !== undefined && input.duration !== 5) throw new Error('wan2.2 视频时长固定为 5 秒。');
+  if (/wan2\.2/.test(model) && input.duration !== undefined && input.duration !== 5) throw new Error('wan2.2 video duration is fixed at 5 seconds.');
   const resolution = input.resolution ? input.resolution.toUpperCase() : undefined;
-  if (resolution && !['720P', '1080P'].includes(resolution)) throw new Error('Wan 视频分辨率仅支持 720P 或 1080P。');
-  if (input.aspect_ratio && !['16:9', '9:16', '1:1', '4:3', '3:4'].includes(input.aspect_ratio)) throw new Error('Wan 视频比例仅支持 16:9、9:16、1:1、4:3、3:4。');
+  if (resolution && !['720P', '1080P'].includes(resolution)) throw new Error('Wan video resolution only supports 720P or 1080P.');
+  if (input.aspect_ratio && !['16:9', '9:16', '1:1', '4:3', '3:4'].includes(input.aspect_ratio)) throw new Error('Wan video ratio only supports 16:9, 9:16, 1:1, 4:3, 3:4.');
   const key = apiKey('DASHSCOPE_API_KEY');
   const url = endpoint('DASHSCOPE_API_BASE_URL', 'https://dashscope.aliyuncs.com', '/api/v1', 'services/aigc/video-generation/video-synthesis');
   const firstFrame = isI2V ? (await referenceUrls([input.reference_image!]))[0] : undefined;
@@ -30,9 +30,9 @@ export async function generateVideo(input: VideoRequest & { model: string }): Pr
     switch (value.output?.task_status) {
       case 'SUCCEEDED': return 'done';
       case 'PENDING': case 'RUNNING': return 'pending';
-      default: throw new Error(`Wan 视频任务失败：${JSON.stringify(value)}`);
+      default: throw new Error(`Wan video task failed: ${JSON.stringify(value)}`);
     }
   }, 5000);
-  const file = await saveRemote('wan', requiredString(completed.output?.video_url, '视频 URL'), 'mp4', input.file_name);
+  const file = await saveRemote('wan', requiredString(completed.output?.video_url, 'video URL'), 'mp4', input.file_name);
   return { prompt: input.prompt, model, files: [file] };
 }

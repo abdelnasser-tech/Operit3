@@ -2452,6 +2452,102 @@ abstract class AppLocalizations {
   /// **'Not secure'**
   String get browserNotSecure;
 
+  /// No description provided for @browserStopAgent.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop agent'**
+  String get browserStopAgent;
+
+  /// No description provided for @browserDismissAgentStatus.
+  ///
+  /// In en, this message translates to:
+  /// **'Dismiss agent status'**
+  String get browserDismissAgentStatus;
+
+  /// No description provided for @browserSelectElementToFix.
+  ///
+  /// In en, this message translates to:
+  /// **'Select element to fix'**
+  String get browserSelectElementToFix;
+
+  /// No description provided for @browserDevTools.
+  ///
+  /// In en, this message translates to:
+  /// **'DevTools'**
+  String get browserDevTools;
+
+  /// No description provided for @browserFullscreen.
+  ///
+  /// In en, this message translates to:
+  /// **'Fullscreen'**
+  String get browserFullscreen;
+
+  /// No description provided for @browserExitFullscreen.
+  ///
+  /// In en, this message translates to:
+  /// **'Exit fullscreen'**
+  String get browserExitFullscreen;
+
+  /// No description provided for @browserCloseBrowser.
+  ///
+  /// In en, this message translates to:
+  /// **'Close browser'**
+  String get browserCloseBrowser;
+
+  /// No description provided for @browserTapElementToSelect.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap an element on the page to select it'**
+  String get browserTapElementToSelect;
+
+  /// No description provided for @browserElementCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Element copied'**
+  String get browserElementCopied;
+
+  /// No description provided for @browserElementSentToChat.
+  ///
+  /// In en, this message translates to:
+  /// **'Element added to the chat draft'**
+  String get browserElementSentToChat;
+
+  /// No description provided for @browserSendElementToChat.
+  ///
+  /// In en, this message translates to:
+  /// **'Send to chat'**
+  String get browserSendElementToChat;
+
+  /// No description provided for @browserCopyElement.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy element'**
+  String get browserCopyElement;
+
+  /// No description provided for @browserDevToolsRun.
+  ///
+  /// In en, this message translates to:
+  /// **'Run'**
+  String get browserDevToolsRun;
+
+  /// No description provided for @browserDevToolsConsoleHint.
+  ///
+  /// In en, this message translates to:
+  /// **'JavaScript, for example document.title'**
+  String get browserDevToolsConsoleHint;
+
+  /// No description provided for @browserDevToolsCaptureNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Console capture starts when DevTools opens and covers this page session.'**
+  String get browserDevToolsCaptureNote;
+
+  /// No description provided for @browserOpenInBrowser.
+  ///
+  /// In en, this message translates to:
+  /// **'Open in browser'**
+  String get browserOpenInBrowser;
+
   /// No description provided for @open.
   ///
   /// In en, this message translates to:

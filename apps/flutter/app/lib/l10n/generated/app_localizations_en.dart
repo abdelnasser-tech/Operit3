@@ -1313,6 +1313,57 @@ class AppLocalizationsEn extends AppLocalizations {
   String get browserNotSecure => 'Not secure';
 
   @override
+  String get browserStopAgent => 'Stop agent';
+
+  @override
+  String get browserDismissAgentStatus => 'Dismiss agent status';
+
+  @override
+  String get browserSelectElementToFix => 'Select element to fix';
+
+  @override
+  String get browserDevTools => 'DevTools';
+
+  @override
+  String get browserFullscreen => 'Fullscreen';
+
+  @override
+  String get browserExitFullscreen => 'Exit fullscreen';
+
+  @override
+  String get browserCloseBrowser => 'Close browser';
+
+  @override
+  String get browserTapElementToSelect =>
+      'Tap an element on the page to select it';
+
+  @override
+  String get browserElementCopied => 'Element copied';
+
+  @override
+  String get browserElementSentToChat => 'Element added to the chat draft';
+
+  @override
+  String get browserSendElementToChat => 'Send to chat';
+
+  @override
+  String get browserCopyElement => 'Copy element';
+
+  @override
+  String get browserDevToolsRun => 'Run';
+
+  @override
+  String get browserDevToolsConsoleHint =>
+      'JavaScript, for example document.title';
+
+  @override
+  String get browserDevToolsCaptureNote =>
+      'Console capture starts when DevTools opens and covers this page session.';
+
+  @override
+  String get browserOpenInBrowser => 'Open in browser';
+
+  @override
   String get open => 'Open';
 
   @override

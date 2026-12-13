@@ -43,7 +43,7 @@ export async function activeTarget(): Promise<Target> {
     return { selection: `group:${active.CharacterGroup.id}`, name: group.name };
   }
   if (active.Model.id !== "chat") throw new Error("Invalid active model selection");
-  return { selection: "model:chat", name: "模型对话" };
+  return { selection: "model:chat", name: "Model conversation" };
 }
 
 /** Authors a new explicitly selected role binding with the original disabled defaults. */
@@ -94,5 +94,5 @@ export async function inputMenu(event: ToolPkg.InputMenuToggleHookEvent): Promis
   if (selection === null) return;
   const mode = await ensureMode(selection);
   if (action === "toggle") await saveMode(selection, { ...mode, enabled: !mode.enabled });
-  else return { toggles: [{ id: "waifu.mode", title: "Waifu 模式", description: "按句子发送气泡，模拟自然聊天节奏", icon: "Face", isChecked: mode.enabled }] };
+  else return { toggles: [{ id: "waifu.mode", title: "Waifu Mode", description: "Send sentence bubbles to simulate a natural chat rhythm", icon: "Face", isChecked: mode.enabled }] };
 }

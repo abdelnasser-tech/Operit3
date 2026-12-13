@@ -455,7 +455,7 @@ const baiduMap = (function () {
         try {
             return encodeURIComponent(str);
         } catch (e) {
-            logger(LOG_LEVELS.ERROR, `编码失败:`, e);
+            logger(LOG_LEVELS.ERROR, `Encoding failed:`, e);
             return str;
         }
     }
@@ -469,18 +469,18 @@ const baiduMap = (function () {
             const response = await client.get(url, HEADERS);
 
             if (!response.isSuccessful()) {
-                throw new Error(`请求失败: ${response.statusCode} ${response.statusMessage}`);
+                throw new Error(`Request failed: ${response.statusCode} ${response.statusMessage}`);
             }
 
             try {
                 const jsonResponse = response.json();
                 return jsonResponse;
             } catch (e) {
-                logger(LOG_LEVELS.ERROR, `解析JSON失败:`, e);
+                logger(LOG_LEVELS.ERROR, `Failed to parse JSON:`, e);
                 return response.content;
             }
         } catch (e) {
-            logger(LOG_LEVELS.ERROR, `网络请求错误:`, e);
+            logger(LOG_LEVELS.ERROR, `Network request error:`, e);
             throw e;
         }
     }
@@ -497,7 +497,7 @@ const baiduMap = (function () {
             // 参数处理
             const keyword = params.keyword;
             if (!keyword) {
-                throw new Error("关键词不能为空");
+                throw new Error("Keyword must not be empty");
             }
 
             // 处理城市编码 - 改进版
@@ -506,14 +506,14 @@ const baiduMap = (function () {
             if (params.city_name) {
                 // 使用动态获取城市编码功能
                 cityCode = await getCityCode(params.city_name);
-                logger(LOG_LEVELS.DEBUG, `城市 "${params.city_name}" 对应的编码:`, cityCode);
+                logger(LOG_LEVELS.DEBUG, `Code for city "${params.city_name}":`, cityCode);
             }
 
             // 构建URL - 使用搜索API
             const encodedKeyword = encodeURIComponentSafe(keyword);
             const url = `https://map.baidu.com/?newmap=1&qt=s&da_src=searchBox.button&wd=${encodedKeyword}&c=${cityCode}`;
 
-            logger(LOG_LEVELS.INFO, `搜索AOI: ${keyword}, 城市名称: ${params.city_name || '全国'}`);
+            logger(LOG_LEVELS.INFO, `Searching AOI: ${keyword}, city name: ${params.city_name || '全国'}`);
 
             // 发起请求
             const result = await httpGet(url) as BaiduMap.ApiResponse;
@@ -523,7 +523,7 @@ const baiduMap = (function () {
 
             // 如果没有找到任何内容数据结构，返回空结果
             if (!dataContent || dataContent.length === 0) {
-                logger(LOG_LEVELS.INFO, `搜索结果为空或格式不符合预期`);
+                logger(LOG_LEVELS.INFO, `Search results are empty or not in the expected format`);
                 return {
                     success: true,
                     keyword: keyword,
@@ -723,7 +723,7 @@ const baiduMap = (function () {
                 } as AoiDataItem;
             });
 
-            logger(LOG_LEVELS.DEBUG, `找到${potentialAois.length}个AOI结果`);
+            logger(LOG_LEVELS.DEBUG, `Found ${potentialAois.length} AOI results`);
 
             return {
                 success: true,
@@ -733,12 +733,12 @@ const baiduMap = (function () {
                 aois: potentialAois
             };
         } catch (error) {
-            logger(LOG_LEVELS.ERROR, `[search_aoi] 错误:`, error);
-            logger(LOG_LEVELS.ERROR, `错误堆栈:`, error.stack);
+            logger(LOG_LEVELS.ERROR, `[search_aoi] Error:`, error);
+            logger(LOG_LEVELS.ERROR, `Error stack:`, error.stack);
 
             return {
                 success: false,
-                message: `搜索AOI失败: ${error.message}`,
+                message: `AOI search failed: ${error.message}`,
                 keyword: params.keyword,
                 city_name: params.city_name,
                 total: 0,
@@ -754,25 +754,25 @@ const baiduMap = (function () {
         try {
             const uid = params.uid;
             if (!uid) {
-                throw new Error("AOI的UID不能为空");
+                throw new Error("AOI UID must not be empty");
             }
 
             // 构建URL - 使用百度地图地点详情接口
             const url = `https://map.baidu.com/?qt=ext&uid=${uid}`;
 
-            logger(LOG_LEVELS.INFO, `获取AOI边界: ${uid}`);
+            logger(LOG_LEVELS.INFO, `Getting AOI boundary: ${uid}`);
 
             // 发起请求
             const result = await httpGet(url) as BaiduMap.ApiResponse;
 
             // 记录完整响应以便调试
-            logger(LOG_LEVELS.DEBUG, `AOI边界结果结构:`, Object.keys(result || {}));
+            logger(LOG_LEVELS.DEBUG, `AOI boundary result structure:`, Object.keys(result || {}));
 
             // 检查是否有内容数据
             if (!result || !result.content || (Array.isArray(result.content) && result.content.length === 0)) {
                 return {
                     success: false,
-                    message: "未找到AOI边界数据",
+                    message: "No AOI boundary data found",
                     uid: uid
                 };
             }
@@ -783,7 +783,7 @@ const baiduMap = (function () {
             if (!content) {
                 return {
                     success: false,
-                    message: "AOI内容数据为空",
+                    message: "AOI content data is empty",
                     uid: uid
                 };
             }
@@ -820,10 +820,10 @@ const baiduMap = (function () {
                             }
                         }
 
-                        logger(LOG_LEVELS.DEBUG, `从geo字符串解析到${boundary.length}个边界点`);
+                        logger(LOG_LEVELS.DEBUG, `Parsed ${boundary.length} boundary points from the geo string`);
                     }
                 } catch (e) {
-                    logger(LOG_LEVELS.ERROR, `解析geo字符串失败:`, e);
+                    logger(LOG_LEVELS.ERROR, `Failed to parse geo string:`, e);
                 }
             } else if (Array.isArray(geoData)) {
                 // 尝试解析数组形式的边界
@@ -831,7 +831,7 @@ const baiduMap = (function () {
                     lng: parseFloat(String((Array.isArray(point) ? point[0] : point.x) || 0)),
                     lat: parseFloat(String((Array.isArray(point) ? point[1] : point.y) || 0))
                 }));
-                logger(LOG_LEVELS.DEBUG, `解析到${boundary.length}个边界点`);
+                logger(LOG_LEVELS.DEBUG, `Parsed ${boundary.length} boundary points`);
             }
 
             return {
@@ -858,12 +858,12 @@ const baiduMap = (function () {
                 } : {})
             };
         } catch (error) {
-            logger(LOG_LEVELS.ERROR, `[get_aoi_boundary] 错误:`, error);
-            logger(LOG_LEVELS.ERROR, `错误堆栈:`, error.stack);
+            logger(LOG_LEVELS.ERROR, `[get_aoi_boundary] Error:`, error);
+            logger(LOG_LEVELS.ERROR, `Error stack:`, error.stack);
 
             return {
                 success: false,
-                message: `获取AOI边界失败: ${error.message}`,
+                message: `Failed to get AOI boundary: ${error.message}`,
                 uid: params.uid
             };
         }
@@ -881,94 +881,94 @@ const baiduMap = (function () {
      */
     function formatAoiResultAsText(aoiResult: SearchAoiResult): string {
         if (!aoiResult.success) {
-            return `AOI搜索失败: ${aoiResult.message || '未知错误'}`;
+            return `AOI search failed: ${aoiResult.message || 'Unknown error'}`;
         }
 
-        let output = `=== AOI搜索结果 ===\n`;
-        output += `搜索关键词: ${aoiResult.keyword}\n`;
-        output += `搜索城市: ${aoiResult.city_name || '全国'}\n`;
-        output += `找到结果: ${aoiResult.total} 个\n\n`;
+        let output = `=== AOI Search Results ===\n`;
+        output += `Search keyword: ${aoiResult.keyword}\n`;
+        output += `Search city: ${aoiResult.city_name || 'Nationwide'}\n`;
+        output += `Results found: ${aoiResult.total}\n\n`;
 
         if (aoiResult.aois && aoiResult.aois.length > 0) {
             aoiResult.aois.forEach((aoi, index) => {
-                output += `--- 结果 ${index + 1} ---\n`;
-                output += `名称: ${aoi.name}\n`;
-                output += `类型: ${aoi.type || '未知'}\n`;
-                output += `地址: ${aoi.address}\n`;
+                output += `--- Result ${index + 1} ---\n`;
+                output += `Name: ${aoi.name}\n`;
+                output += `Type: ${aoi.type || 'Unknown'}\n`;
+                output += `Address: ${aoi.address}\n`;
 
                 if (aoi.area_name) {
-                    output += `所属区域: ${aoi.area_name}\n`;
+                    output += `Area: ${aoi.area_name}\n`;
                 }
 
                 if (aoi.phone) {
-                    output += `联系电话: ${aoi.phone}\n`;
+                    output += `Phone: ${aoi.phone}\n`;
                 }
 
                 if (aoi.tags) {
-                    output += `标签: ${aoi.tags}\n`;
+                    output += `Tags: ${aoi.tags}\n`;
                 }
 
                 if (aoi.rating !== undefined) {
-                    output += `评分: ${aoi.rating}/5.0`;
+                    output += `Rating: ${aoi.rating}/5.0`;
                     if (aoi.comment_count !== undefined) {
-                        output += ` (${aoi.comment_count}条评论)`;
+                        output += ` (${aoi.comment_count} reviews)`;
                     }
                     output += `\n`;
                 }
 
                 if (aoi.price) {
-                    output += `价格信息: ${aoi.price}\n`;
+                    output += `Price info: ${aoi.price}\n`;
                 }
 
                 if (aoi.ticket_info) {
-                    output += `门票信息:\n`;
-                    if (aoi.ticket_info.title) output += `  - 门票名称: ${aoi.ticket_info.title}\n`;
-                    if (aoi.ticket_info.price) output += `  - 门票价格: ${aoi.ticket_info.price}\n`;
-                    if (aoi.ticket_info.market_price) output += `  - 市场价: ${aoi.ticket_info.market_price}\n`;
-                    if (aoi.ticket_info.sold_info) output += `  - 销售信息: ${aoi.ticket_info.sold_info}\n`;
+                    output += `Ticket info:\n`;
+                    if (aoi.ticket_info.title) output += `  - Ticket name: ${aoi.ticket_info.title}\n`;
+                    if (aoi.ticket_info.price) output += `  - Ticket price: ${aoi.ticket_info.price}\n`;
+                    if (aoi.ticket_info.market_price) output += `  - Market price: ${aoi.ticket_info.market_price}\n`;
+                    if (aoi.ticket_info.sold_info) output += `  - Sales info: ${aoi.ticket_info.sold_info}\n`;
                 }
 
                 if (aoi.opening_hours) {
-                    output += `开放时间: ${aoi.opening_hours}\n`;
+                    output += `Opening hours: ${aoi.opening_hours}\n`;
                 } else if (aoi.shop_hours_simple) {
-                    output += `当前状态: ${aoi.shop_hours_simple}\n`;
+                    output += `Current status: ${aoi.shop_hours_simple}\n`;
                 }
 
                 if (aoi.opening_hours_detail) {
                     const detail = aoi.opening_hours_detail;
                     if (detail.common_hours) {
-                        output += `常规时间: ${detail.common_hours}\n`;
+                        output += `Regular hours: ${detail.common_hours}\n`;
                     }
                     if (detail.festival_hours) {
-                        output += `节假日时间: ${detail.festival_hours}\n`;
+                        output += `Holiday hours: ${detail.festival_hours}\n`;
                     }
                 }
 
                 if (aoi.photo_count) {
-                    output += `照片数量: ${aoi.photo_count} 张\n`;
+                    output += `Photos: ${aoi.photo_count}\n`;
                 }
 
                 const features: string[] = [];
-                if (aoi.has_street_view) features.push('街景');
-                if (aoi.has_indoor_map) features.push('室内地图');
-                if (aoi.has_geo_data) features.push('边界数据');
+                if (aoi.has_street_view) features.push('Street view');
+                if (aoi.has_indoor_map) features.push('Indoor map');
+                if (aoi.has_geo_data) features.push('Boundary data');
                 if (features.length > 0) {
-                    output += `可用功能: ${features.join(', ')}\n`;
+                    output += `Available features: ${features.join(', ')}\n`;
                 }
 
                 if (aoi.rankings && aoi.rankings.length > 0) {
-                    output += `排行榜信息:\n`;
+                    output += `Ranking info:\n`;
                     aoi.rankings.slice(0, 3).forEach(rank => {
                         if (rank.name && rank.rank) {
                             output += `  - ${rank.name}: ${rank.rank}`;
-                            if (rank.score) output += ` (评分: ${rank.score})`;
+                            if (rank.score) output += ` (score: ${rank.score})`;
                             output += `\n`;
                         }
                     });
                 }
 
                 if (aoi.events && aoi.events.length > 0 && aoi.events[0].title) {
-                    output += `当前活动:\n`;
+                    output += `Current activities:\n`;
                     aoi.events.forEach(event => {
                         if (event.title) {
                             output += `  - ${event.title}`;
@@ -979,19 +979,19 @@ const baiduMap = (function () {
                     });
                 }
 
-                output += `坐标: 经度 ${aoi.center.lng}, 纬度 ${aoi.center.lat}\n`;
-                output += `详情链接: ${aoi.detail_url}\n`;
+                output += `Coordinates: longitude ${aoi.center.lng}, latitude ${aoi.center.lat}\n`;
+                output += `Detail link: ${aoi.detail_url}\n`;
 
                 if (Object.keys(aoi.additional_info).length > 0) {
-                    output += `其他信息: `;
+                    output += `Other info: `;
                     const info: string[] = [];
                     for (const [key, value] of Object.entries(aoi.additional_info)) {
                         if (key === 'is_free' && value === 2) {
-                            info.push('收费景点');
+                            info.push('Paid attraction');
                         } else if (key === 'is_free' && value === 1) {
-                            info.push('免费景点');
+                            info.push('Free attraction');
                         } else if (key === 'area_id') {
-                            info.push(`区域ID: ${value}`);
+                            info.push(`Area ID: ${value}`);
                         } else {
                             info.push(`${key}: ${value}`);
                         }
@@ -1003,10 +1003,10 @@ const baiduMap = (function () {
             });
 
             if (aoiResult.boundary) {
-                output += `=== 边界信息 ===\n`;
-                output += `边界点数: ${aoiResult.boundary.point_count || 0}\n`;
+                output += `=== Boundary Info ===\n`;
+                output += `Boundary points: ${aoiResult.boundary.point_count || 0}\n`;
                 if (aoiResult.boundary.center) {
-                    output += `中心坐标: 经度 ${aoiResult.boundary.center.lng}, 纬度 ${aoiResult.boundary.center.lat}\n`;
+                    output += `Center coordinates: longitude ${aoiResult.boundary.center.lng}, latitude ${aoiResult.boundary.center.lat}\n`;
                 }
                 output += `\n`;
             }
@@ -1020,54 +1020,54 @@ const baiduMap = (function () {
      */
     function formatRouteResultAsText(routeResult: RouteResult): string {
         if (!routeResult.success) {
-            return `路线规划失败: ${routeResult.message || '未知错误'}`;
+            return `Route planning failed: ${routeResult.message || 'Unknown error'}`;
         }
 
-        let output = `=== 路线规划结果 ===\n`;
+        let output = `=== Route Planning Results ===\n`;
 
         if (routeResult.current_location) {
-            output += `当前位置: 经度 ${routeResult.current_location.lng}, 纬度 ${routeResult.current_location.lat}\n`;
+            output += `Current location: longitude ${routeResult.current_location.lng}, latitude ${routeResult.current_location.lat}\n`;
             if (routeResult.current_location.address) {
-                output += `当前地址: ${routeResult.current_location.address}\n`;
+                output += `Current address: ${routeResult.current_location.address}\n`;
             }
         }
 
         if (routeResult.destination) {
-            output += `目的地: ${routeResult.destination.name}\n`;
-            output += `目的地址: ${routeResult.destination.address}\n`;
-            output += `目的坐标: 经度 ${routeResult.destination.location.lng}, 纬度 ${routeResult.destination.location.lat}\n`;
+            output += `Destination: ${routeResult.destination.name}\n`;
+            output += `Destination address: ${routeResult.destination.address}\n`;
+            output += `Destination coordinates: longitude ${routeResult.destination.location.lng}, latitude ${routeResult.destination.location.lat}\n`;
         }
 
         output += `\n`;
 
         if (routeResult.all_routes) {
-            output += `=== 所有交通方式 ===\n`;
+            output += `=== All Transport Modes ===\n`;
 
             // 驾车路线
             if (routeResult.all_routes.driving) {
                 const driving = routeResult.all_routes.driving;
-                output += `🚗 驾车路线:\n`;
-                output += `  距离: ${driving.estimated_distance}\n`;
-                output += `  时间: ${driving.estimated_duration}\n`;
-                output += `  建议: ${driving.suggestion}\n\n`;
+                output += `Driving route:\n`;
+                output += `  Distance: ${driving.estimated_distance}\n`;
+                output += `  Time: ${driving.estimated_duration}\n`;
+                output += `  Suggestion: ${driving.suggestion}\n\n`;
             }
 
             // 步行路线
             if (routeResult.all_routes.walking) {
                 const walking = routeResult.all_routes.walking;
-                output += `🚶 步行路线:\n`;
-                output += `  距离: ${walking.estimated_distance}\n`;
-                output += `  时间: ${walking.estimated_duration}\n`;
-                output += `  建议: ${walking.suggestion}\n\n`;
+                output += `Walking route:\n`;
+                output += `  Distance: ${walking.estimated_distance}\n`;
+                output += `  Time: ${walking.estimated_duration}\n`;
+                output += `  Suggestion: ${walking.suggestion}\n\n`;
             }
 
             // 公交路线
             if (routeResult.all_routes.transit) {
                 const transit = routeResult.all_routes.transit;
-                output += `🚌 公共交通:\n`;
-                output += `  距离: ${transit.estimated_distance}\n`;
-                output += `  时间: ${transit.estimated_duration}\n`;
-                output += `  建议: ${transit.suggestion}\n\n`;
+                output += `Public transit:\n`;
+                output += `  Distance: ${transit.estimated_distance}\n`;
+                output += `  Time: ${transit.estimated_duration}\n`;
+                output += `  Suggestion: ${transit.suggestion}\n\n`;
             }
         }
 
@@ -1080,11 +1080,11 @@ const baiduMap = (function () {
      */
     async function main(): Promise<string> {
         let output = "";
-        output += "========== 百度地图格式化函数测试 ==========\n\n";
+        output += "========== Baidu Map formatting function test ==========\n\n";
 
         try {
             // 测试AOI搜索格式化
-            output += "[1] 测试AOI搜索格式化...\n";
+            output += "[1] Testing AOI search formatting...\n";
             const aoiResult = await search_aoi({
                 keyword: "长安大学",
                 city_name: "西安"
@@ -1094,19 +1094,19 @@ const baiduMap = (function () {
             await Tools.System.sleep(1000);
 
             // 测试路径规划格式化
-            output += "[3] 测试路径规划格式化...\n";
+            output += "[3] Testing route planning formatting...\n";
             const routeResult = await planRoute({
                 destination: "长安大学",
                 city_name: "西安"
             });
             output += formatRouteResultAsText(routeResult) + "\n";
 
-            output += "========== 格式化测试完成 ==========\n";
+            output += "========== Formatting test complete ==========\n";
 
             logger(LOG_LEVELS.INFO, output);
             return output;
         } catch (error) {
-            return `测试过程中发生错误: ${error.message}`;
+            return `Error during test: ${error.message}`;
         }
     }
 
@@ -1116,11 +1116,11 @@ const baiduMap = (function () {
      */
     async function getCurrentLocation(): Promise<{ lng: number, lat: number } | undefined> {
         try {
-            logger(LOG_LEVELS.INFO, "正在获取用户当前位置...");
+            logger(LOG_LEVELS.INFO, "Getting user current location...");
             const locationResult = await Tools.System.getLocation();
 
             if (!locationResult) {
-                logger(LOG_LEVELS.ERROR, "获取位置失败:", "未知错误");
+                logger(LOG_LEVELS.ERROR, "Failed to get location:", "Unknown error");
                 return undefined;
             }
 
@@ -1130,7 +1130,7 @@ const baiduMap = (function () {
                 lat: locationResult.latitude
             };
         } catch (error) {
-            logger(LOG_LEVELS.ERROR, "获取位置出错:", error.message);
+            logger(LOG_LEVELS.ERROR, "Error getting location:", error.message);
             return undefined;
         }
     }
@@ -1161,7 +1161,7 @@ const baiduMap = (function () {
             // 步骤 1: 获取当前位置和搜索目的地（所有模式通用）
             const currentLocation = await getCurrentLocation();
             if (!currentLocation) {
-                return { success: false, message: "无法获取当前位置信息" };
+                return { success: false, message: "Cannot get current location information" };
             }
 
             const searchResults = await search_aoi({
@@ -1172,7 +1172,7 @@ const baiduMap = (function () {
             if (!searchResults.success || !searchResults.aois || searchResults.aois.length === 0) {
                 return {
                     success: false,
-                    message: `未能找到目的地: ${params.destination}`,
+                    message: `Destination not found: ${params.destination}`,
                     current_location: currentLocation
                 };
             }
@@ -1183,14 +1183,14 @@ const baiduMap = (function () {
             if (!destLocation || !destLocation.lng || !destLocation.lat) {
                 return {
                     success: false,
-                    message: `目的地坐标信息无效: ${params.destination}`,
+                    message: `Invalid destination coordinate information: ${params.destination}`,
                     current_location: currentLocation
                 };
             }
 
             const destLatLng = convertMercatorToLatLng(destLocation.lng, destLocation.lat);
-            logger(LOG_LEVELS.DEBUG, `目的地 "${destination.name}" 墨卡托坐标:`, destLocation);
-            logger(LOG_LEVELS.DEBUG, `转换后的经纬度:`, destLatLng);
+            logger(LOG_LEVELS.DEBUG, `Destination "${destination.name}" Mercator coordinates:`, destLocation);
+            logger(LOG_LEVELS.DEBUG, `Converted longitude/latitude:`, destLatLng);
 
             const distance = calculateDistance(
                 currentLocation.lat,
@@ -1208,7 +1208,7 @@ const baiduMap = (function () {
                 const navUrl = `https://api.map.baidu.com/direction?origin=${currentLocation.lat},${currentLocation.lng}&destination=${destLatLng.lat},${destLatLng.lng}&mode=${mode}&region=${cityCode}&output=html`;
 
                 return {
-                    estimated_distance: `${(distance / 1000).toFixed(2)}公里`,
+                    estimated_distance: `${(distance / 1000).toFixed(2)} km`,
                     estimated_duration: estimateDuration(distance, mode),
                     transport_mode: mode,
                     navigation_url: navUrl,
@@ -1217,7 +1217,7 @@ const baiduMap = (function () {
             };
 
             // 并发获取所有交通方式的路线
-            logger(LOG_LEVELS.INFO, "获取所有模式的路线规划...");
+            logger(LOG_LEVELS.INFO, "Getting route plans for all modes...");
             const modes: ("driving" | "walking" | "transit")[] = ["driving", "walking", "transit"];
             const allRoutesPromises = modes.map(mode => getRouteDetailsForMode(mode));
             const routesResults = await Promise.all(allRoutesPromises);
@@ -1239,10 +1239,10 @@ const baiduMap = (function () {
                 all_routes: all_routes
             };
         } catch (error) {
-            logger(LOG_LEVELS.ERROR, `[planRoute] 错误:`, error);
+            logger(LOG_LEVELS.ERROR, `[planRoute] Error:`, error);
             return {
                 success: false,
-                message: `路线规划失败: ${error.message}`
+                message: `Route planning failed: ${error.message}`
             };
         }
     }
@@ -1263,14 +1263,14 @@ const baiduMap = (function () {
     // 工具函数：格式化时间为可读字符串
     function formatDuration(minutes: number): string {
         if (minutes < 60) {
-            return `约${Math.ceil(minutes)}分钟`;
+            return `About ${Math.ceil(minutes)} minutes`;
         }
         const hours = Math.floor(minutes / 60);
         const remainingMinutes = Math.ceil(minutes % 60);
         if (remainingMinutes === 0) {
-            return `约${hours}小时`;
+            return `About ${hours} hours`;
         }
-        return `约${hours}小时${remainingMinutes}分钟`;
+        return `About ${hours} hours ${remainingMinutes} minutes`;
     }
 
     // 工具函数：估算行程时间
@@ -1311,13 +1311,13 @@ const baiduMap = (function () {
     // 工具函数：根据距离和交通方式给出建议
     function getSuggestion(distance: number, mode: string): string {
         if (distance < 500) {
-            return "目的地非常近，步行即可到达";
+            return "Destination is very close; walking works";
         } else if (distance < 2000) {
-            return "距离适中，可步行或乘坐短途交通工具";
+            return "Moderate distance; walk or take short-distance transport";
         } else if (distance < 5000) {
-            return "距离较远，建议使用公共交通工具";
+            return "Farther away; public transit is recommended";
         } else {
-            return "目的地较远，建议驾车或使用公共交通工具";
+            return "Destination is far; driving or public transit is recommended";
         }
     }
 
@@ -1341,11 +1341,11 @@ const baiduMap = (function () {
      */
     async function getCityCode(cityName: string): Promise<string> {
         try {
-            logger(LOG_LEVELS.INFO, `开始查询城市编码: ${cityName}`);
+            logger(LOG_LEVELS.INFO, `Starting city code lookup: ${cityName}`);
 
             // 如果已在本地映射表中，直接返回
             if (CITY_CODES[cityName]) {
-                logger(LOG_LEVELS.DEBUG, `本地映射表中找到城市"${cityName}"的编码:`, CITY_CODES[cityName]);
+                logger(LOG_LEVELS.DEBUG, `Found city "${cityName}" code in the local mapping table:`, CITY_CODES[cityName]);
                 return CITY_CODES[cityName];
             }
 
@@ -1353,7 +1353,7 @@ const baiduMap = (function () {
             const encodedCityName = encodeURIComponentSafe(cityName);
             const url = `https://map.baidu.com/?newmap=1&qt=s&wd=${encodedCityName}&c=1`;
 
-            logger(LOG_LEVELS.INFO, `发送请求获取城市编码:`, url);
+            logger(LOG_LEVELS.INFO, `Sending request for city code:`, url);
             const result = await httpGet(url) as BaiduMap.ApiResponse;
 
             // 尝试从不同路径提取城市编码
@@ -1362,18 +1362,18 @@ const baiduMap = (function () {
             // 路径1: current_city.code
             if (result && result.current_city && result.current_city.code) {
                 cityCode = result.current_city.code.toString();
-                logger(LOG_LEVELS.DEBUG, `从current_city中找到城市编码:`, cityCode);
+                logger(LOG_LEVELS.DEBUG, `Found city code from current_city:`, cityCode);
             }
             // 路径2: content[].area_code 或 city_id
             else if (result && result.content && Array.isArray(result.content) && result.content.length > 0) {
                 for (const item of result.content) {
                     if (item.area_code) {
                         cityCode = item.area_code.toString();
-                        logger(LOG_LEVELS.DEBUG, `从content[].area_code中找到城市编码:`, cityCode);
+                        logger(LOG_LEVELS.DEBUG, `Found city code from content[].area_code:`, cityCode);
                         break;
                     } else if (item.city_id) {
                         cityCode = item.city_id.toString();
-                        logger(LOG_LEVELS.DEBUG, `从content[].city_id中找到城市编码:`, cityCode);
+                        logger(LOG_LEVELS.DEBUG, `Found city code from content[].city_id:`, cityCode);
                         break;
                     }
                 }
@@ -1381,19 +1381,19 @@ const baiduMap = (function () {
             // 路径3: result_code
             else if (result && result.result && result.result.code) {
                 cityCode = result.result.code.toString();
-                logger(LOG_LEVELS.DEBUG, `从result.code中找到城市编码:`, cityCode);
+                logger(LOG_LEVELS.DEBUG, `Found city code from result.code:`, cityCode);
             }
             // 路径4: result.city_id
             else if (result && result.result && result.result.city_id) {
                 cityCode = result.result.city_id.toString();
-                logger(LOG_LEVELS.DEBUG, `从result.city_id中找到城市编码:`, cityCode);
+                logger(LOG_LEVELS.DEBUG, `Found city code from result.city_id:`, cityCode);
             }
 
             // 如果没找到，尝试第二个API端点
             if (cityCode === "1") {
                 // 使用城市搜索API
                 const secondUrl = `https://map.baidu.com/?qt=cur&wd=${encodedCityName}`;
-                logger(LOG_LEVELS.DEBUG, `未找到编码，尝试第二个API端点:`, secondUrl);
+                logger(LOG_LEVELS.DEBUG, `No code found; trying the second API endpoint:`, secondUrl);
 
                 try {
                     // 增加延迟避免请求过快
@@ -1402,25 +1402,25 @@ const baiduMap = (function () {
                     const secondResult = await httpGet(secondUrl);
                     if (secondResult && secondResult.current_city && secondResult.current_city.code) {
                         cityCode = secondResult.current_city.code.toString();
-                        logger(LOG_LEVELS.DEBUG, `从第二个API获取到城市编码:`, cityCode);
+                        logger(LOG_LEVELS.DEBUG, `Got city code from the second API:`, cityCode);
                     }
                 } catch (e) {
-                    logger(LOG_LEVELS.ERROR, `第二个API请求失败:`, e);
+                    logger(LOG_LEVELS.ERROR, `Second API request failed:`, e);
                 }
             }
 
             // 如果仍未找到，使用默认值
             if (cityCode === "1") {
-                logger(LOG_LEVELS.INFO, `未能找到城市"${cityName}"的编码，使用默认编码"1"(全国)`);
+                logger(LOG_LEVELS.INFO, `No code found for city "${cityName}"; using default code "1" (nationwide)`);
             } else {
                 // 找到编码后，可以临时添加到CITY_CODES中供本次会话使用
                 CITY_CODES[cityName] = cityCode;
-                logger(LOG_LEVELS.DEBUG, `已将城市"${cityName}"的编码${cityCode}添加到临时映射表`);
+                logger(LOG_LEVELS.DEBUG, `Added city "${cityName}" code ${cityCode} to the temporary mapping table`);
             }
 
             return cityCode;
         } catch (error) {
-            logger(LOG_LEVELS.ERROR, `获取城市编码失败:`, error);
+            logger(LOG_LEVELS.ERROR, `Failed to get city code:`, error);
             return "1"; // 出错时返回默认编码(全国)
         }
     }

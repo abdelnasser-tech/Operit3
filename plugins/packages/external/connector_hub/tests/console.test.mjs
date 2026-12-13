@@ -11,7 +11,7 @@ function fixture({files=[{path:'/selected/image.png',name:'image.png',mimeType:'
   globalThis.ToolPkg={ipc:{async call(channel,request,options){
     assert.equal(channel,'connector-hub.console');assert.equal(options.targetRuntime,'main');calls.push(request);
     if(request.action==='dashboard')return {connectors:[
-      wechat ? {channel:'wechat',available:true,status:{configured:false,service:'stopped'}} : {channel:'wechat',available:false,issue:'微信 Bot 未启用'},
+      wechat ? {channel:'wechat',available:true,status:{configured:false,service:'stopped'}} : {channel:'wechat',available:false,issue:'WeChat Bot 未启用'},
       {channel:'qq',available:!!qq,status:qq}, ...(feishu?[{channel:'feishu',available:true,status:feishu}]:[])],conversations};
     if(request.action==='manage'){
       if(request.command==='group_auto_reply'){feishu.groupAutoReplyEnabled=request.enabled;return feishu;}
@@ -111,11 +111,11 @@ test('QQ sends without an incoming message and adds a quote only when selected',
   const f = fixture({ qq, conversations: [room] });
   await f.load();
   await f.click('open-qq-room');
-  f.state.set('draft', '取消引用');
+  f.state.set('draft', 'Cancel quote');
   await f.click('reply-a');
   await f.click('clear-quote');
   await f.click('send');
-  assert.equal(f.calls.find(request => request.action === 'send').text, '取消引用');
+  assert.equal(f.calls.find(request => request.action === 'send').text, 'Cancel quote');
   assert.equal(f.calls.some(request => request.action === 'console_reply'), false);
   f.state.set('draft', '引用第一条');
   await f.click('reply-a');

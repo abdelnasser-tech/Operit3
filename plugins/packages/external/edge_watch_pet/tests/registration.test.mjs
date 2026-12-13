@@ -47,7 +47,7 @@ test('watch studio registration retains a callable exported screen after module 
   });
   assert.equal(node.props.fillMaxSize, true);
   assert.equal(typeof node.props.onLoad, 'function');
-  assert.equal(node.child.text, '正在打开手表桌宠…');
+  assert.equal(node.child.text, 'Opening watch desktop pet...');
 });
 
 test('offline studio resolves each original animation and blocks unrelated URLs', async () => {

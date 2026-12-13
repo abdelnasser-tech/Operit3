@@ -42,7 +42,7 @@ void main() {
       await tester.pumpWidget(_app());
       await tester.pumpAndSettle();
       expect(tester.getTopLeft(find.byKey(_contentKey)).dy, 35);
-      expect(find.byType(ThemeGlassSurface), findsNothing);
+      expect(find.byType(ThemeGlassSurface), findsOneWidget);
       final clip = tester.widget<ClipRRect>(
         find.descendant(
           of: find.byType(DesktopContentPanel),
@@ -91,7 +91,7 @@ void main() {
           tester.getTopLeft(find.byKey(_contentKey)).dy,
           platform == TargetPlatform.windows ? 39 : 7,
         );
-        expect(find.byType(ThemeGlassSurface), findsNothing);
+        expect(find.byType(ThemeGlassSurface), findsOneWidget);
         expect(
           tester.getBottomRight(find.byKey(_contentKey)),
           const Offset(791, 591),

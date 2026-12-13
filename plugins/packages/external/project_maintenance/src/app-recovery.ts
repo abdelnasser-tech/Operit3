@@ -52,6 +52,7 @@ export function isStatusQuestion(text: string): boolean {
   // feedback following the word 工单 cannot disappear as a supposed ID.
   const value = text.trim().replace(/\b[a-z0-9]{6,16}-[a-f0-9]{32}\b/gi, "").trim();
   if (!value || value.length > 100) return false;
+  if (/\b(?:progress|status|update|fixed|done)\b/i.test(value) && /^(?:what(?:'s| is)?|how(?:'s| is)?|any|please|check|show|tell me|the|my|this|that|last|previous|project|maintenance|ticket|issue|feedback|task|progress|status|update|fixed|done|complete|completed|yet|now|current|latest|id|[\s,.!?:#0-9-])+$/i.test(value)) return true;
   if (!/(?:进度|状态|进展|修好|完成|处理|修复|到哪)/.test(value)) return false;
   if (!/(?:[?？]|查询|查看|看看|怎么样|如何|到哪|了吗|进度|状态|进展)/.test(value)) return false;
   return /^(?:请问|麻烦|帮我|想问|查询|查看|看看|当前|现在|最新|我的|这个|那个|上次|之前|刚才|项目|维护|修复|工单|问题|反馈|任务|后台|一下|下|进度|状态|进展|怎么样|如何|到哪一步|到哪里|到哪儿|到哪|处理|进展|完了|完成|修好|是什么|告诉我|已经|了吗|了|吗|呢|的|得|请|是|有|怎么样了|如何了|编号|id|ID|[\s，。！？,.!?:：#])+$/u.test(value);

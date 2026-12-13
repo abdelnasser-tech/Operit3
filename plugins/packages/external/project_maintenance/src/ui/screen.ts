@@ -33,5 +33,5 @@ export default function screen(ctx: ComposeDslContext): ComposeNode {
     domStorageEnabled: false, supportZoom: false, useWideViewPort: true,
     onShouldOverrideUrlLoading: r => r.url === ORIGIN ? {action: "allow"} : {action: "cancel"},
     onInterceptRequest: r => r.url === ORIGIN ? {action: "respond", response: {mimeType: "text/html", encoding: "utf-8", statusCode: 200, reasonPhrase: "OK", filePath: file}} : {action: "block"},
-  }) : ctx.UI.Text({text: error || "正在加载维护中控…", padding: 24}));
+  }) : ctx.UI.Text({text: error || "Loading Maintenance Control...", padding: 24}));
 }

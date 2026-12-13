@@ -427,7 +427,7 @@ function normalizeInjectionTimeoutSeconds(value: number | undefined): number {
 function normalizeLocale(locale?: string): string {
   const value = String(locale || "").trim().toLowerCase();
   if (!value) {
-    return "zh-CN";
+    return "en-US";
   }
   if (value.startsWith("en")) {
     return "en-US";
@@ -435,7 +435,7 @@ function normalizeLocale(locale?: string): string {
   if (value.startsWith("zh")) {
     return "zh-CN";
   }
-  return "zh-CN";
+  return "en-US";
 }
 
 export function resolveExtraInfoI18n(locale?: string): ExtraInfoI18n {

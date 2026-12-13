@@ -455,7 +455,7 @@ const HistoryChat = (function () {
         const chats = listResult.chats;
         return {
             success: true,
-            message: '对话列表获取完成',
+            message: 'Conversation list fetched',
             data: {
                 totalCount: listResult?.totalCount ?? chats.length,
                 currentChatId: listResult?.currentChatId ?? null,
@@ -485,7 +485,7 @@ const HistoryChat = (function () {
 
         return {
             success: true,
-            message: '对话查找完成',
+            message: 'Conversation lookup complete',
             data: {
                 chat: picked,
                 matchedCount: findResult?.matchedCount ?? 1,
@@ -546,7 +546,7 @@ const HistoryChat = (function () {
 
         return {
             success: true,
-            message: '读取对话消息完成',
+            message: 'Conversation messages read',
             data: {
                 result,
                 text,
@@ -565,7 +565,7 @@ const HistoryChat = (function () {
 
         return {
             success: true,
-            message: '对话重命名完成',
+            message: 'Conversation renamed',
             data: {
                 chat_id: chatId,
                 title: newTitle,
@@ -580,7 +580,7 @@ const HistoryChat = (function () {
 
         return {
             success: true,
-            message: '对话删除完成',
+            message: 'Conversation deleted',
             data: {
                 chat_id: chatId,
                 result,
@@ -596,7 +596,7 @@ const HistoryChat = (function () {
         const result = await Tools.Chat.agentStatus(chatId);
         return {
             success: true,
-            message: '对话状态查询完成',
+            message: 'Conversation status queried',
             data: {
                 result,
             },
@@ -640,7 +640,7 @@ const HistoryChat = (function () {
             const result = await Promise.race([sendPromise, timeoutPromise]);
             return {
                 success: true,
-                message: result === null ? `等待响应超时（${timeoutSec}s），任务仍在运行` : '消息发送完成',
+                message: result === null ? `Waiting for response timed out (${timeoutSec}s); the task is still running` : 'Message sent',
                 data: result === null
                     ? { chat_id: chatId, timeout: true, hint: 'Use agent_status to check execution.' }
                     : { chat_id: chatId, result },
@@ -659,7 +659,7 @@ const HistoryChat = (function () {
             console.error(`Tool ${func.name} failed unexpectedly`, error);
             complete({
                 success: false,
-                message: `读取对话消息失败: ${message}`,
+                message: `Failed to read conversation messages: ${message}`,
             });
         }
     }
@@ -695,7 +695,7 @@ const HistoryChat = (function () {
     async function main(): Promise<void> {
         complete({
             success: true,
-            message: 'extended_chat 工具包已加载',
+            message: 'extended_chat tool package loaded',
             data: {
                 hint: 'Use extended_chat:read_messages / rename_chat / delete_chat.',
             },

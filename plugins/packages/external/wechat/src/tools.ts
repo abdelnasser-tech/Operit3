@@ -470,7 +470,7 @@ import type {
 export function usage_advice(): { advice: string } {
   return {
     advice:
-      "先在微信 Bot 设置页扫码登录，选择角色和 Waifu 配置后启动。也可调用 wechat_login 获取二维码内容，再用 wechat_status 查看扫码状态。收到 need_verifycode 时调用 wechat_login_verify。wechat_receive_events 返回 userId、messageId、contextToken；使用 wechat_send_message 或 wechat_send_media 回复。每位用户有独立聊天，凭据只保存在本设备。应用需保持运行。失败或部分交付不会自动重发，请核对微信后使用 wechat_delivery_resolve 显式重试或跳过。",
+      "Scan to log in on the WeChat Bot settings page first, pick a character and Waifu configuration, then start. Or call wechat_login for the QR code content and wechat_status for scan status. On need_verifycode, call wechat_login_verify. wechat_receive_events returns userId, messageId, contextToken; reply with wechat_send_message or wechat_send_media. Each user has an independent chat and credentials stay on this device only. The app must keep running. Failed or partial delivery is not resent automatically; check WeChat, then explicitly retry or skip with wechat_delivery_resolve.",
   };
 }
 

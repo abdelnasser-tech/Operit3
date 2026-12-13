@@ -10,7 +10,7 @@ test('conversation receives only its structured status without modifying the ori
  const input=event('parent'); const result=await maintenanceConversation(input);
  assert.equal(calls[0].chatId,'parent'); assert.equal(input.eventPayload.preparedHistory[0].content,'base');
  assert.match(result.preparedHistory[0].content,/ticket-1/); assert.match(result.preparedHistory[0].content,/review/);
- assert.match(result.preparedHistory[0].content,/不要猜测/); assert.equal(result.preparedHistory[1].content,'进度怎么样？');
+ assert.match(result.preparedHistory[0].content,/do not guess/i); assert.equal(result.preparedHistory[1].content,'进度怎么样？');
 });
 test('unrelated conversations do not receive maintenance context',async()=>{
  state={bound:false,total:0,tickets:[]}; assert.equal(await maintenanceConversation(event('unrelated')),null);

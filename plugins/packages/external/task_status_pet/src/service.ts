@@ -128,7 +128,7 @@ export class PetService {
   runtime(event: ToolPkg.ChatRuntimeEventPayload): Promise<void> {
     return this.enqueue(async () => {
       await this.initialize();
-      for (const id of event.activeChatIds) if (!this.tasks.has(id)) this.tasks.set(id, { chatId: id, active: true, state: "processing", message: "正在处理" });
+      for (const id of event.activeChatIds) if (!this.tasks.has(id)) this.tasks.set(id, { chatId: id, active: true, state: "processing", message: "Processing" });
       for (const [id, task] of this.tasks) if ((task.active && !event.activeChatIds.includes(id) && id !== event.chatId)
         || (event.isActive && task.state === "completed")) this.tasks.delete(id);
       if (event.isActive || event.state === "error" || event.state === "completed") this.tasks.set(event.chatId, {
@@ -195,12 +195,12 @@ export class PetService {
         case "closeDetails": this.details = false; break;
         case "switchChat": await this.port.switchChat(request.chatId); break;
         case "respond":
-          if (!["allow", "deny", "allow_session"].includes(request.decision)) throw new Error("无效的审批决策");
+          if (!["allow", "deny", "allow_session"].includes(request.decision)) throw new Error("Invalid approval decision");
           await this.port.respond(request.chatId, request.requestId, request.decision);
           this.approvals = await this.port.approvals();
           break;
         case "status": break;
-        default: throw new Error("未知的任务猫操作");
+        default: throw new Error("Unknown Task Cat operation");
       }
       await this.render();
       const caps = await this.port.capabilities();

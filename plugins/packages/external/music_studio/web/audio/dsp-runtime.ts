@@ -77,7 +77,7 @@ export class DspRuntime {
       this.writeTrack(project,i);this.api.set_track(i);
       for(const e of t.effects.filter(e=>e.enabled)) {
         this.scratch.fill(0);this.scratch.set(effectParams(e,this.rate,project.bpm));
-        if(this.api.add_fx(i,effects.indexOf(e.type),e.mix)<0) throw Error('DSP 效果器固定内存不足，请减少长延迟效果器');
+        if(this.api.add_fx(i,effects.indexOf(e.type),e.mix)<0) throw Error('DSP effect fixed memory is insufficient, reduce long delay effects');
       }
     });
     const unit=60/project.bpm*this.rate;

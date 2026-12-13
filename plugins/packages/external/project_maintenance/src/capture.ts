@@ -103,19 +103,19 @@ export class CaptureCoordinator {
 }
 
 function formatMessage(message: CapturedMessage): string {
-  return `[${message.authorId} @ ${message.timestamp}] ${message.text || "[非文本消息，原始附件信息已保存]"}`;
+  return `[${message.authorId} @ ${message.timestamp}] ${message.text || "[Non-text message, original attachment info saved]"}`;
 }
 
 /** Only an explicit full ticket identifier is used to associate a clarification. */
 function ticketReferences(text: string): string[] {
-  return Array.from(text.matchAll(/工单\s*[:：#]?\s*([A-Za-z0-9][A-Za-z0-9_-]{2,127})/g), match => match[1]);
+  return Array.from(text.matchAll(/(?:工单|ticket)\s*[:：#]?\s*([A-Za-z0-9][A-Za-z0-9_-]{2,127})/gi), match => match[1]);
 }
 
 /** Only suppress an exact acknowledgement when the channel payload proves it contains no media. */
 function isPlainAcknowledgement(message: CapturedMessage): boolean {
   const value = message.text.trim();
   if (!value || value.length > 80 || ticketReferences(value).length > 0) return false;
-  if (!/^(?:补充[：:,，\s]*)?(?:(?:谢谢(?:你|了|啦)?|多谢|感谢|收到|好的|好|嗯|了解|明白|辛苦了|ok(?:ay)?|thanks|thank you)[\s，。！？,.!~～]*)+$/iu.test(value)) return false;
+  if (!/^(?:补充[：:,，\s]*)?(?:(?:谢谢(?:你|了|啦)?|多谢|感谢|收到|好的|好|嗯|了解|明白|辛苦了|ok(?:ay)?|thanks|thank you|got it|sounds good|understood)[\s，。！？,.!~～]*)+$/iu.test(value)) return false;
   return hasOnlyPlainText(message);
 }
 
@@ -141,11 +141,11 @@ function hasOnlyPlainText(message: CapturedMessage): boolean {
 /** Strong wording only: a general new report must not be attached by proximity alone. */
 function isConversationalFollowup(messages: string[]): boolean {
   const value = messages[0]?.trim() ?? "";
-  if (messages.some(text => /(?:另一个|另外一个|另有|新问题|新反馈|顺便)/u.test(text))) return false;
-  return /^(?:补充(?:一下|说明)?|再补充|刚才(?:的|说的|那个)?|关于刚才|之前(?:说的|那个)|我说的(?:是|那个))/u.test(value);
+  if (messages.some(text => /(?:另一个|另外一个|另有|新问题|新反馈|顺便|another (?:issue|problem|bug)|new (?:issue|feedback)|by the way)/iu.test(text))) return false;
+  return /^(?:补充(?:一下|说明)?|再补充|刚才(?:的|说的|那个)?|关于刚才|之前(?:说的|那个)|我说的(?:是|那个)|also\b|additionally\b|to add\b|about the (?:previous|last|above)\b|following up\b)/iu.test(value);
 }
 
 /** Split only an explicit change of issue, preserving ordinary details in the same batch. */
 function startsNewTopic(text: string): boolean {
-  return /^(?:(?:另外|另有|还有|另)(?:还有)?(?:一个|一条|一件)?(?:新的?)?|新(?:的)?)(?:问题|反馈|故障|bug)(?=$|[\s，。！？:：,.!?]|是|就是)/iu.test(text.trim());
+  return /^(?:(?:另外|另有|还有|另)(?:还有)?(?:一个|一条|一件)?(?:新的?)?|新(?:的)?)(?:问题|反馈|故障|bug)(?=$|[\s，。！？:：,.!?]|是|就是)/iu.test(text.trim()) || /^(?:another|a new|new) (?:issue|problem|bug|feedback)\b/iu.test(text.trim());
 }

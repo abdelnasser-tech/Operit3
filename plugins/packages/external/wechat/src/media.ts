@@ -88,11 +88,11 @@ async function readSource(
       follow_redirects: false,
     });
     if (result.statusCode < 200 || result.statusCode >= 300)
-      throw new Error(`媒体来源 HTTP ${result.statusCode}`);
+      throw new Error(`Media source HTTP ${result.statusCode}`);
     base64 = nonblank(result.contentBase64, "source binary data");
   } else {
     if (/^[a-z][a-z0-9+.-]*:\/\//i.test(source))
-      throw new Error("媒体地址只接受 HTTPS 或宿主文件路径。");
+      throw new Error("Media address only accepts HTTPS or a host file path.");
     const info = await Tools.Files.info(source);
     integer(info.size, "source file size", 1, MAX_MEDIA_BYTES);
     const result = await Tools.Files.readBinary(source);
@@ -100,7 +100,7 @@ async function readSource(
   }
   const size = byteLength(base64);
   if (size === 0 || size > MAX_MEDIA_BYTES)
-    throw new Error("微信媒体文件大小必须在 1 到 25 MiB 之间。");
+    throw new Error("WeChat media file size must be between 1 and 25 MiB.");
   return { base64, size };
 }
 
@@ -149,7 +149,7 @@ export async function uploadMedia(
       : wechatUrl(upload.upload_full_url, "upload_full_url");
   const response = await api.http.upload(uploadUrl, encrypted);
   if (response.statusCode !== 200)
-    throw new Error(`微信 CDN 上传 HTTP ${response.statusCode}`);
+    throw new Error(`WeChat CDN upload HTTP ${response.statusCode}`);
   const encryptedParam = Object.entries(response.headers).find(
     ([name]) => name.toLowerCase() === "x-encrypted-param",
   )?.[1];
@@ -199,7 +199,7 @@ export async function downloadMedia(
   content: string;
 }> {
   const selected = mediaReference(item);
-  if (selected === null) throw new Error("消息项目不包含可下载的媒体。");
+  if (selected === null) throw new Error("Message item contains no downloadable media.");
   const original = await downloadMediaContent(api, selected, MAX_MEDIA_BYTES);
   const converted = original.mimeType === "audio/silk" ? await silkToWav(original.contentBase64) : null;
   const { contentBase64, mimeType, fileName } = converted === null ? original : {
@@ -239,15 +239,15 @@ export async function downloadMediaContent(api: WeChatApi, selected: MediaRefere
     follow_redirects: false,
   });
   if (response.statusCode < 200 || response.statusCode >= 300)
-    throw new Error(`微信 CDN 下载 HTTP ${response.statusCode}`);
+    throw new Error(`WeChat CDN download HTTP ${response.statusCode}`);
   const encrypted = nonblank(response.contentBase64, "download binary data");
   if (byteLength(encrypted) > limit + 16)
-    throw new Error(`微信媒体超过 ${limit / (1024 * 1024)} MiB 限制。`);
+    throw new Error(`WeChat media exceeds the ${limit / (1024 * 1024)} MiB limit.`);
   const encodedKey = selected.media.aes_key;
   const key = selected.key || (encodedKey ? decodeUtf8Base64(nonblank(encodedKey, "media.aes_key")) : "");
-  if (!key && selected.kind !== "image") throw new Error("微信媒体未提供解密密钥。");
+  if (!key && selected.kind !== "image") throw new Error("WeChat media provided no decryption key.");
   const plain = key ? CryptoJS.binary.decryptAesEcb(encrypted, key) : encrypted;
-  if (byteLength(plain) > limit) throw new Error(`微信媒体超过 ${limit / (1024 * 1024)} MiB 限制。`);
+  if (byteLength(plain) > limit) throw new Error(`WeChat media exceeds the ${limit / (1024 * 1024)} MiB limit.`);
   const mimeType = mediaMime(selected.kind, plain, selected.voiceFormat, selected.name);
   const extensions: Record<string, string> = {
     "image/jpeg": "jpg",
@@ -307,7 +307,7 @@ function mediaMime(
       String.fromCharCode(...prefix.slice(8, 12)) === "WEBP"
     )
       return "image/webp";
-    throw new Error("微信图片不是受支持的 JPEG、PNG、GIF 或 WebP 文件。");
+    throw new Error("WeChat image is not a supported JPEG, PNG, GIF or WebP file.");
   }
   if (kind === "video") return "video/mp4";
   if (kind === "voice") {

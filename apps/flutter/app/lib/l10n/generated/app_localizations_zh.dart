@@ -1262,6 +1262,54 @@ class AppLocalizationsZh extends AppLocalizations {
   String get browserNotSecure => '不安全';
 
   @override
+  String get browserStopAgent => '停止代理';
+
+  @override
+  String get browserDismissAgentStatus => '关闭代理状态';
+
+  @override
+  String get browserSelectElementToFix => '选择要修复的元素';
+
+  @override
+  String get browserDevTools => 'DevTools';
+
+  @override
+  String get browserFullscreen => '全屏';
+
+  @override
+  String get browserExitFullscreen => '退出全屏';
+
+  @override
+  String get browserCloseBrowser => '关闭浏览器';
+
+  @override
+  String get browserTapElementToSelect => '点按页面上的元素进行选择';
+
+  @override
+  String get browserElementCopied => '元素已复制';
+
+  @override
+  String get browserElementSentToChat => '元素已添加到聊天草稿';
+
+  @override
+  String get browserSendElementToChat => '发送到聊天';
+
+  @override
+  String get browserCopyElement => '复制元素';
+
+  @override
+  String get browserDevToolsRun => '运行';
+
+  @override
+  String get browserDevToolsConsoleHint => 'JavaScript，例如 document.title';
+
+  @override
+  String get browserDevToolsCaptureNote => '控制台捕获从打开 DevTools 时开始，覆盖当前页面会话。';
+
+  @override
+  String get browserOpenInBrowser => '在浏览器中打开';
+
+  @override
   String get open => '打开';
 
   @override

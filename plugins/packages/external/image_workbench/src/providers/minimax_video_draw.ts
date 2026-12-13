@@ -16,27 +16,27 @@ interface RetrieveResponse { file?: { download_url?: string } }
  * the image base via MINIMAX_VIDEO_API_BASE_URL.
  */
 export async function generateVideo(input: VideoRequest & { model: string }): Promise<ProviderResult> {
-  if (input.reference_video) throw new Error('MiniMax 视频不支持以视频作为输入；视频编辑请使用 xAI 或 Veo/Omni。');
-  if (input.model === 'Video-01' && input.duration !== undefined && input.duration !== 6) throw new Error('Video-01 视频时长固定为 6 秒。');
-  if (input.duration !== undefined && ![6, 10].includes(input.duration)) throw new Error('MiniMax 视频时长仅支持 6 秒或 10 秒。');
+  if (input.reference_video) throw new Error('MiniMax video does not support video as input; for video editing use xAI or Veo/Omni.');
+  if (input.model === 'Video-01' && input.duration !== undefined && input.duration !== 6) throw new Error('Video-01 video duration is fixed at 6 seconds.');
+  if (input.duration !== undefined && ![6, 10].includes(input.duration)) throw new Error('MiniMax video duration only supports 6 or 10 seconds.');
   const resolution = input.resolution ? input.resolution.toUpperCase() : undefined;
-  if (resolution && !['768P', '1080P'].includes(resolution)) throw new Error('MiniMax 视频分辨率仅支持 768P 或 1080P。');
+  if (resolution && !['768P', '1080P'].includes(resolution)) throw new Error('MiniMax video resolution only supports 768P or 1080P.');
   const key = apiKey('MINIMAX_API_KEY');
   const base = (getEnv('MINIMAX_VIDEO_API_BASE_URL')?.trim() || 'https://api.minimax.chat').replace(/\/+$/, '');
   const firstFrame = input.reference_image ? await imageDataUri(input.reference_image) : undefined;
   const created = await request<CreateResponse>(`${base}/v1/video_generation`, key, { model: input.model, prompt: input.prompt, duration: input.duration ?? 6, resolution: resolution ?? '768P', ...(input.optimize_prompt !== undefined ? { prompt_optimizer: input.optimize_prompt } : {}), ...(firstFrame ? { first_frame_image: firstFrame } : {}) });
-  if (created.base_resp && created.base_resp.status_code !== 0) throw new Error(`MiniMax 视频：${created.base_resp.status_msg}`);
+  if (created.base_resp && created.base_resp.status_code !== 0) throw new Error(`MiniMax video: ${created.base_resp.status_msg}`);
   const taskId = requiredString(created.task_id, 'task_id');
   const completed = await poll(() => request<QueryResponse>(`${base}/v1/query/video_generation?task_id=${encodeURIComponent(taskId)}`, key), value => {
-    if (value.base_resp && value.base_resp.status_code !== 0) throw new Error(`MiniMax 视频：${value.base_resp.status_msg}`);
+    if (value.base_resp && value.base_resp.status_code !== 0) throw new Error(`MiniMax video: ${value.base_resp.status_msg}`);
     switch (value.status) {
       case 'Success': return 'done';
       case 'Queueing': case 'Preparing': case 'Processing': return 'pending';
-      default: throw new Error(`MiniMax 视频任务失败：${JSON.stringify(value)}`);
+      default: throw new Error(`MiniMax video task failed: ${JSON.stringify(value)}`);
     }
   }, 10000);
   const fileId = requiredString(completed.file_id, 'file_id');
   const retrieved = await request<RetrieveResponse>(`${base}/v1/files/retrieve?file_id=${encodeURIComponent(fileId)}`, key);
-  const file = await saveRemote('minimax_video', requiredString(retrieved.file?.download_url, '视频下载地址'), 'mp4', input.file_name);
+  const file = await saveRemote('minimax_video', requiredString(retrieved.file?.download_url, 'video download address'), 'mp4', input.file_name);
   return { prompt: input.prompt, model: input.model, files: [file] };
 }

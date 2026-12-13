@@ -72,7 +72,7 @@ function host(seed) {
         const timestamp = ++now, assistantTimestamp = ++now;
         messages.get(request.chatId).push({ sender: 'user', content: request.input.text, timestamp, attachments: clone(request.input.attachments) });
         const prompt = await api.composePrompt({ event: 'after_compose_system_prompt', eventPayload: { chatId: request.chatId, systemPrompt: 'ROLE + MODEL + MEMORY' } });
-        const sessionId = /session_id 固定为 ([^；]+)/.exec(prompt.systemPrompt)[1];
+        const sessionId = /session_id is fixed to ([^;]+)/.exec(prompt.systemPrompt)[1];
         calls.push(['prompt', prompt.systemPrompt]);
         yield { type: 'part', chatId: request.chatId, messageTimestamp: assistantTimestamp, parts: [{ kind: 'thinking', content: 'PRIVATE REASONING' }] };
         await generate({ request, sessionId, assistantTimestamp, show: (segments, messageId = 'batch-1') => api.show_messages({ session_id: sessionId, message_id: messageId, segments_json: JSON.stringify(segments) }) });
@@ -176,7 +176,7 @@ test('explicit reconnect preserves the old internal transcript and establishes a
 test('missing display records fail explicitly without inventing a replacement parent', async () => {
   const h = host(); await h.enable();
   h.chats.splice(h.chats.findIndex(chat => chat.id === 'chat-1'),1);
-  await assert.rejects(h.api.reconnectChat('chat-1'), /展示对话不存在：chat-1/);
+  await assert.rejects(h.api.reconnectChat('chat-1'), /Presentation conversation does not exist: chat-1/);
   assert.equal(h.calls.filter(call => call[0] === 'create').length,1);
 });
 
@@ -184,7 +184,7 @@ test('publication is bound to the actual internal tool conversation', async () =
   const h = host(); await h.enable();
   h.generate(async ({show}) => {
     h.caller('chat-2');
-    await assert.rejects(show([{text:'wrong origin'}]), /内部执行对话/);
+    await assert.rejects(show([{text:'wrong origin'}]), /Internal execution conversation/);
   });
   await h.submit(); await h.idle();
   assert.deepEqual(h.messages.get('chat-1').map(message => message.content), ['你好']);
@@ -235,7 +235,7 @@ test('initial child copies existing history and is excluded from the display con
   assert.equal(h.messages.get(raw).length, 2); assert.equal(h.calls.filter(call => call[0] === 'create').length, 1);
   assert.ok(!(await h.api.snapshot()).chats.some(chat => chat.id === raw));
   await h.api.openOriginal('chat-1'); assert.deepEqual(h.calls.at(-1), ['switch', raw]);
-  await assert.rejects(h.api.saveRule({ ...model.defaultRule(raw, 'raw'), enabled: true }), /原始子对话/);
+  await assert.rejects(h.api.saveRule({ ...model.defaultRule(raw, 'raw'), enabled: true }), /original child conversation/);
 });
 
 test('per-chat queue preserves multiple inputs and can handle a later turn after a model error', async () => {
@@ -248,7 +248,7 @@ test('per-chat queue preserves multiple inputs and can handle a later turn after
 
 test('stopping rejects late publications and removing a rule preserves both chat transcripts', async () => {
   const h = host(), raw = await h.enable();
-  h.generate(async ({ show }) => { await show([{ text: '已经展示' }]); await h.api.cancelChat('chat-1'); await assert.rejects(show([{ text: '不应出现' }], 'late'), /已结束|已关闭/); });
+  h.generate(async ({ show }) => { await show([{ text: '已经展示' }]); await h.api.cancelChat('chat-1'); await assert.rejects(show([{ text: '不应出现' }], 'late'), /already ended|configuration is off/); });
   await h.submit(); await h.idle();
   assert.equal(h.state().tasks[0].status, 'interrupted');
   assert.deepEqual(h.messages.get('chat-1').map(item => item.content), ['你好', '已经展示']);
@@ -260,12 +260,12 @@ test('expired sessions, invalid segments and native recursion cannot publish', a
   const h = host(); await h.enable(); let expired;
   h.generate(async ({ show, sessionId }) => {
     expired = sessionId;
-    await assert.rejects(show([{ text: '' }]), /正文/);
-    await assert.rejects(show([{ text: 'a', delayMs: 3001 }]), /延迟/);
-    await assert.rejects(show(Array.from({ length: 11 }, () => ({ text: 'a', delayMs: 3000 }))), /30 秒/);
+    await assert.rejects(show([{ text: '' }]), /Message text/);
+    await assert.rejects(show([{ text: 'a', delayMs: 3001 }]), /delay/);
+    await assert.rejects(show(Array.from({ length: 11 }, () => ({ text: 'a', delayMs: 3000 }))), /30 seconds/);
   });
   await h.submit(); await h.idle();
-  await assert.rejects(h.api.publish({ sessionId: expired, messageId: 'late', segments: [{ text: 'late' }] }), /已经结束/);
+  await assert.rejects(h.api.publish({ sessionId: expired, messageId: 'late', segments: [{ text: 'late' }] }), /does not exist or has ended/);
   assert.equal(await h.submit({ source: 'Sequence' }), undefined);
   assert.equal(await h.submit({ source: 'Tool' }), undefined);
   assert.equal(await h.submit({ chatId: 'chat-2' }), undefined);
@@ -346,9 +346,9 @@ test('active or uncheckable Waifu blocks instead of silently exposing ordinary o
 
 test('storage errors retain input and corrupt state is rejected', async () => {
   const h = host(); await h.enable(); h.storageFail(true);
-  await assert.rejects(h.submit(), /保存失败/); assert.equal(h.calls.filter(call => call[0] === 'generate').length, 0);
+  await assert.rejects(h.submit(), /save failed/); assert.equal(h.calls.filter(call => call[0] === 'generate').length, 0);
   const corrupt = host({ version: 2, rules: [model.defaultRule('chat-1', 'bad'), model.defaultRule('chat-1', 'duplicate')], tasks: [] });
-  await assert.rejects(corrupt.api.snapshot(), /损坏/);
+  await assert.rejects(corrupt.api.snapshot(), /corrupted/);
 });
 
 /** Uses the actual Compose and context runtimes to exercise settings actions. */
@@ -387,9 +387,9 @@ test('settings configure selected chats and expose their original transcript', a
   const h = host(), ui = await screenDriver(h);
   await ui.invoke(ui.find(node => node.props?.key === 'chat-1').props.onClick);
   await ui.invoke(ui.find(node => node.type === 'Switch').props.onCheckedChange, true);
-  await ui.invoke(ui.find(node => node.props?.text === '保存配置').props.onClick);
+  await ui.invoke(ui.find(node => node.props?.text === 'Save configuration').props.onClick);
   assert.equal(h.state().rules[0].enabled, true);
-  assert.ok(ui.find(node => node.props?.text === '查看原始子对话'));
+  assert.ok(ui.find(node => node.props?.text === 'View original child conversation'));
 });
 
 

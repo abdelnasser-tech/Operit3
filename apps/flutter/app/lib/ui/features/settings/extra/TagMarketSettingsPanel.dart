@@ -26,7 +26,7 @@ import 'TagMarketPresets.dart';
 /// (the library) on top, and the "Tag Market" preset catalogue below,
 /// so the screen is never empty on first open.
 ///
-/// A tag is a prompt snippet: Operit 1's `PromptTag` has a name, a
+/// A tag is a prompt snippet: Operit 1's prompt tag model has a name, a
 /// description, prompt content, a tag type, and created/updated times,
 /// and a character card carries `attachedTagIds`; when the card is used
 /// the attached tags' prompt content is appended to the system prompt.
@@ -627,7 +627,7 @@ class _PresetAddDialogState extends State<_PresetAddDialog> {
 }
 
 /// The add/edit dialog for one library tag: a name and a kind (as before),
-/// plus everything Operit 1's `PromptTag` carries, description, prompt
+/// plus everything Operit 1's prompt tag model carries, description, prompt
 /// content, and category, and what the tag groups: prompt names and
 /// character card names to attach, as chips.
 class _TagEditDialog extends StatefulWidget {

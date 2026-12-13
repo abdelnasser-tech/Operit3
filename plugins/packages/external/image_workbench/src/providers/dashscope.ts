@@ -50,8 +50,8 @@ export async function generateMultimodalImage(input: MultimodalImageInput): Prom
   const images = parts.filter(part => part.image || part.url).map(part => part.image ?? part.url!);
   const fallback = response.output?.results ?? [];
   for (const item of fallback) if (item.url) images.push(item.url);
-  if (images.length === 0) throw new Error(`DashScope 多模态生成未返回图片：${response.message ?? response.code ?? '未知错误'}`);
+  if (images.length === 0) throw new Error(`DashScope multimodal generation returned no image: ${response.message ?? response.code ?? 'Unknown error'}`);
   const files = [];
-  for (const image of images) files.push(await saveRemote(input.provider, requiredString(image, '图片 URL'), 'png', input.file_name));
+  for (const image of images) files.push(await saveRemote(input.provider, requiredString(image, 'image URL'), 'png', input.file_name));
   return { prompt: input.prompt, model: input.model, files };
 }

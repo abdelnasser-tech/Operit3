@@ -114,7 +114,7 @@ export type Response =
 /** Creates the authored initial persisted configuration. */
 export function defaultConfig(): Config {
   return { channelCapture: false, channelOnlyWhenNoAuto: false, channelConversationIds: null, waifuProfile: "default", appId: "", appSecret: "", useSandbox: false, listenerEnabled: false,
-    autoReply: { enabled: false, c2cEnabled: true, groupEnabled: true, groupContext: "shared", groupReplyMode: "mentioned", listenGroupMessages: true, aiTimeoutMs: 120000, chatGroup: "QQ Bot", characterSelection: "", assistantInstruction: "请直接回复 QQ 用户，不要输出内部思考或工具执行过程。" },
+    autoReply: { enabled: false, c2cEnabled: true, groupEnabled: true, groupContext: "shared", groupReplyMode: "mentioned", listenGroupMessages: true, aiTimeoutMs: 120000, chatGroup: "QQ Bot", characterSelection: "", assistantInstruction: "Reply directly to the QQ user; do not output internal reasoning or tool execution process." },
     bindings: {}, processed: [] };
 }
 

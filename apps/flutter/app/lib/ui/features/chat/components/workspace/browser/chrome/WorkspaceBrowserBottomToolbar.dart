@@ -24,6 +24,7 @@ class WorkspaceBrowserBottomToolbar extends StatelessWidget {
     this.onBackLongPress,
     this.onForwardLongPress,
     this.menuButtonKey,
+    this.onSelectElement,
   });
 
   final bool canGoBack;
@@ -39,6 +40,9 @@ class WorkspaceBrowserBottomToolbar extends StatelessWidget {
   final VoidCallback? onBackLongPress;
   final VoidCallback? onForwardLongPress;
   final Key? menuButtonKey;
+
+  /// Bug icon, Select element to fix, as in Operit 1 and Harness.
+  final VoidCallback? onSelectElement;
 
   @override
   Widget build(BuildContext context) {
@@ -111,6 +115,12 @@ class WorkspaceBrowserBottomToolbar extends StatelessWidget {
                       ),
                     ),
                   ),
+                  if (onSelectElement != null)
+                    _ToolbarButton(
+                      tooltip: l10n.browserSelectElementToFix,
+                      icon: Icons.bug_report_outlined,
+                      onPressed: onSelectElement,
+                    ),
                   _ToolbarButton(
                     key: menuButtonKey,
                     tooltip: l10n.menu,

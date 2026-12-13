@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'">
-  <title>手表桌宠</title>
+  <title>Watch Desktop Pet</title>
   <style>
     :root {
       color-scheme: dark;
@@ -145,47 +145,47 @@
 <body>
   <main class="shell">
     <header class="header">
-      <h1>手表桌宠</h1>
-      <span id="status" class="status" aria-live="polite">未连接</span>
+      <h1>Watch Desktop Pet</h1>
+      <span id="status" class="status" aria-live="polite">Not connected</span>
     </header>
     <div class="studio">
       <figure class="preview">
         <div class="watch">
-          <button id="face" class="face" type="button" aria-label="轻点小猫打招呼">
-            <img id="pet" src="idle.webp" width="720" height="704" alt="空闲待命的任务状态猫">
+          <button id="face" class="face" type="button" aria-label="Tap the cat to say hello">
+            <img id="pet" src="idle.webp" width="720" height="704" alt="Idle standby task status cat">
           </button>
         </div>
-        <figcaption id="caption">空闲待命 · 轻点小猫互动</figcaption>
-        <div class="moods" role="group" aria-label="预览动作">
-          <button type="button" data-mood="working">工作</button><button type="button" data-mood="thinking">思考</button>
-          <button type="button" data-mood="approval">待批准</button><button type="button" data-mood="completed">完成</button>
-          <button type="button" data-mood="idle" aria-pressed="true">待机</button><button type="button" data-mood="error">异常</button>
+        <figcaption id="caption">Idle standby - tap the cat to interact</figcaption>
+        <div class="moods" role="group" aria-label="Preview action">
+          <button type="button" data-mood="working">Working</button><button type="button" data-mood="thinking">Thinking</button>
+          <button type="button" data-mood="approval">Approval</button><button type="button" data-mood="completed">Completed</button>
+          <button type="button" data-mood="idle" aria-pressed="true">Idle</button><button type="button" data-mood="error">Error</button>
         </div>
-        <p class="help">任务变化会自动同步到所选手表。这里可预览六种动作。</p>
+        <p class="help">Task changes sync automatically to the selected watch. Preview the six actions here.</p>
       </figure>
-      <section class="panel" aria-label="桌宠设置">
+      <section class="panel" aria-label="Desktop pet settings">
         <div class="device" id="device" hidden>
-          <div><small>当前手表</small><strong id="watch-name"></strong></div>
-          <button class="action quiet" id="switch" type="button">切换</button>
+          <div><small>Current watch</small><strong id="watch-name"></strong></div>
+          <button class="action quiet" id="switch" type="button">Switch</button>
         </div>
         <div class="discovery" id="discovery">
-          <div class="discovery-heading"><strong>可用手表</strong><button class="action quiet" id="refresh" type="button" disabled>刷新设备</button></div>
-          <p class="help" id="discovery-help" role="status">正在识别已连接的手表…</p>
-          <div class="watch-list" id="watch-list" role="group" aria-label="选择手表"></div>
+          <div class="discovery-heading"><strong>Available watches</strong><button class="action quiet" id="refresh" type="button" disabled>Refresh devices</button></div>
+          <p class="help" id="discovery-help" role="status">Recognizing connected watches...</p>
+          <div class="watch-list" id="watch-list" role="group" aria-label="Select watch"></div>
         </div>
         <p id="scan-issues" class="scan-issues" hidden></p>
         <fieldset class="settings" id="settings" hidden disabled>
           <fieldset class="theme">
-            <legend>氛围配色</legend>
+            <legend>Accent color</legend>
             <div class="swatches">
-              <label class="choice mint"><input type="radio" name="accent" value="mint"><span>薄荷</span></label>
-              <label class="choice peach"><input type="radio" name="accent" value="peach"><span>蜜桃</span></label>
-              <label class="choice lilac"><input type="radio" name="accent" value="lilac"><span>暮紫</span></label>
+              <label class="choice mint"><input type="radio" name="accent" value="mint"><span>Mint</span></label>
+              <label class="choice peach"><input type="radio" name="accent" value="peach"><span>Peach</span></label>
+              <label class="choice lilac"><input type="radio" name="accent" value="lilac"><span>Lilac</span></label>
             </div>
           </fieldset>
-          <label class="toggle"><span><strong>点按触感</strong><small>碰一碰桌宠时振动</small></span><input id="haptics" type="checkbox" role="switch"></label>
-          <label class="toggle"><span><strong>保持亮屏</strong><small>停留在桌宠首页时保持屏幕点亮</small></span><input id="awake" type="checkbox" role="switch"></label>
-          <div class="footer"><button class="action primary" id="save" type="button">保存到手表</button></div>
+          <label class="toggle"><span><strong>Tap haptics</strong><small>Vibrate when touching the pet</small></span><input id="haptics" type="checkbox" role="switch"></label>
+          <label class="toggle"><span><strong>Keep screen on</strong><small>Keep the screen lit while on the pet home page</small></span><input id="awake" type="checkbox" role="switch"></label>
+          <div class="footer"><button class="action primary" id="save" type="button">Save to watch</button></div>
         </fieldset>
         <p id="message" class="message" role="status"></p>
       </section>
@@ -200,7 +200,7 @@
     const swatches = [...document.querySelectorAll('input[name="accent"]')];
     const colors = { mint: '#a5e9cb', peach: '#ffbb9e', lilac: '#c6bcff' };
     const state = { target: null, saved: null, draft: null, watches: [], issues: [], editing: true, ready: false, busy: false, scanning: false, scanned: false };
-    const labels = { working: '正在执行', thinking: '正在思考', approval: '等待批准', completed: '任务完成', idle: '空闲待命', error: '需要处理' };
+    const labels = { working: 'Executing', thinking: 'Thinking', approval: 'Waiting for approval', completed: 'Task complete', idle: 'Idle standby', error: 'Needs handling' };
     const moodButtons = [...document.querySelectorAll('[data-mood]')];
     let selectedMood = 'idle', displayedMood = '', reactionTimer = null, completionTimer = null;
 
@@ -209,9 +209,9 @@
       if (displayedMood !== mood) {
         displayedMood = mood;
         elements.pet.src = `${mood}.webp`;
-        elements.pet.alt = `${labels[mood]}的任务状态猫`;
+        elements.pet.alt = `${labels[mood]} task status cat`;
       }
-      elements.caption.textContent = `${labels[mood]} · 轻点小猫互动`;
+      elements.caption.textContent = `${labels[mood]} - tap the cat to interact`;
       for (const button of moodButtons) button.setAttribute('aria-pressed', String(button.dataset.mood === selectedMood));
       clearTimeout(completionTimer);
       if (mood === 'completed') completionTimer = setTimeout(() => {
@@ -227,18 +227,18 @@
 
     /** Synchronizes controls with the selected watch and its unsaved settings. */
     function render() {
-      elements.status.textContent = state.scanning ? '正在识别' : state.busy ? '处理中' : state.saved ? '已连接' : '未连接';
+      elements.status.textContent = state.scanning ? 'Recognizing' : state.busy ? 'Processing' : state.saved ? 'Connected' : 'Not connected';
       elements.status.dataset.connected = String(Boolean(state.saved) && !state.busy);
       elements.device.hidden = !state.target;
       elements['watch-name'].textContent = state.target?.label ?? '';
-      elements.switch.textContent = state.editing ? '取消' : '切换';
+      elements.switch.textContent = state.editing ? 'Cancel' : 'Switch';
       elements.switch.disabled = state.busy;
       elements.discovery.hidden = !state.editing;
       elements.refresh.disabled = !state.ready || state.busy;
-      elements['discovery-help'].textContent = state.scanning ? '正在识别已连接的手表…'
-        : !state.scanned ? '打开后会自动识别设备空间里已连接的手表。'
-        : state.watches.length === 0 ? '没有发现可用手表。请在设备空间确认手表已加入且在线，然后刷新设备。'
-        : state.watches.length === 1 ? '已识别到 1 块手表，将自动连接。' : `发现 ${state.watches.length} 块手表，请选择要使用的一块。`;
+      elements['discovery-help'].textContent = state.scanning ? 'Recognizing connected watches...'
+        : !state.scanned ? 'Connected watches in the device space are recognized automatically after opening.'
+        : state.watches.length === 0 ? 'No usable watch found. Confirm the watch joined the device space and is online, then refresh devices.'
+        : state.watches.length === 1 ? 'Recognized 1 watch; it connects automatically.' : `Found ${state.watches.length} watches; select the one to use.`;
       elements['scan-issues'].hidden = !state.issues.length;
       elements['scan-issues'].textContent = state.issues.map(issue => `${issue.label}：${issue.message}`).join('\n');
       elements['watch-list'].replaceChildren();
@@ -300,7 +300,7 @@
       state.target = connected.target;
       applyConfig(connected.config);
       state.editing = false;
-      elements.message.textContent = `已连接 ${connected.target.label}`;
+      elements.message.textContent = `Connected ${connected.target.label}`;
     }
 
     /** Refreshes eligible devices and applies the backend's verified automatic selection. */
@@ -316,7 +316,7 @@
           state.target = result.connected.target;
           applyConfig(result.connected.config);
           state.editing = choosing && result.watches.length > 1;
-          elements.message.textContent = `已连接 ${result.connected.target.label}`;
+          elements.message.textContent = `Connected ${result.connected.target.label}`;
         } else {
           state.target = null; state.saved = null; state.draft = null; state.editing = true;
         }
@@ -348,7 +348,7 @@
     });
     elements.save.addEventListener('click', () => void perform(async () => {
       applyConfig(await request({ action: 'save', nodeId: state.target.nodeId, config: state.draft }));
-      elements.message.textContent = '已保存到手表';
+      elements.message.textContent = 'Saved to watch';
     }));
     for (const button of moodButtons) button.addEventListener('click', () => {
       clearTimeout(reactionTimer);

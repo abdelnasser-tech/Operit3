@@ -4,7 +4,7 @@ import type { Storage } from "../../../../types/v200/storage.js";
 
 export const IPC = "connector-hub.console";
 const providers: Record<Channel, string> = { qq: "com.operit.qqbot_bundle", wechat: "com.operit.wechat_bot", feishu: "com.operit.feishu_bot" };
-const labels = { qq: "QQ Bot", wechat: "微信 Bot", feishu: "飞书 Bot" };
+const labels = { qq: "QQ Bot", wechat: "WeChat Bot", feishu: "Feishu Bot" };
 const maintenance = "com.operit.project_maintenance";
 const routeActions = new Set(["status", "conversations", "open_chat", "history", "active_context", "subscribe", "peek", "ack", "configure", "reply", "send"]);
 export type Manage = { action: "manage"; channel: Channel } & (
@@ -33,14 +33,14 @@ export type ConsoleRequest = Request | Manage | ({ action: "console_reply"; chan
   | { action: "attachment"; channel: Channel; conversationKey: string; messageId: string; index: number };
 
 async function bot<T>(channel: Channel, payload: object): Promise<T> {
-  if (!CHANNELS.includes(channel)) throw Error("未知的外部渠道");
+  if (!CHANNELS.includes(channel)) throw Error("Unknown external channel");
   try { return await ToolPkg.callDependency<object, T>(providers[channel], "channel.v1", payload); }
   catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (/ToolPkg container not found|(?:package|extension owner|public API owner) is disabled|Dependency version mismatch|Public API not found/i.test(message)) {
-      throw Error(`${labels[channel]} 未安装、未启用或版本过旧`);
+      throw Error(`${labels[channel]} is not installed, not enabled, or too old`);
     }
-    throw Error(message.replace(/(?:https?|wss):\/\/[^\s"<>]+/g, "[连接地址]").slice(0, 400));
+    throw Error(message.replace(/(?:https?|wss):\/\/[^\s"<>]+/g, "[connection address]").slice(0, 400));
   }
 }
 
@@ -86,15 +86,15 @@ function sanitizedMessage(message: Message): Message {
 
 function validateSend(channel: Channel, fields: SendFields): void {
   const parts = [fields.text, fields.media, fields.markdown, fields.post, fields.card].filter(part => part !== undefined);
-  if (parts.length !== 1) throw Error("每次发送一种内容");
-  if (fields.markdown && channel !== "qq" || fields.post && channel !== "feishu" || fields.card && channel === "wechat") throw Error("该渠道不支持这种消息类型");
+  if (parts.length !== 1) throw Error("Send one content type at a time");
+  if (fields.markdown && channel !== "qq" || fields.post && channel !== "feishu" || fields.card && channel === "wechat") throw Error("This channel does not support this message type");
 }
 
 async function deliver(channel: Channel,
   route: { action: "reply"; key: string; quote?: true } | { action: "send"; conversationKey: string },
   fields: SendFields): Promise<{ response: null }> {
   validateSend(channel, fields);
-  if (route.action === "send" && channel === "wechat") throw Error("此渠道需要回复一条已收到的消息");
+  if (route.action === "send" && channel === "wechat") throw Error("This channel needs a reply to a received message");
   const { text, media, markdown, post, card } = fields;
   await bot(channel, { ...route, text, media, markdown, post, card });
   return { response: null };
@@ -118,7 +118,7 @@ async function legacyOutgoing(conversationKey: string): Promise<HistoryMessage[]
 
 async function history(channel: Channel, payload: Extract<RouteRequest, { action: "history" }>): Promise<History> {
   const value = await bot<History & { latestInboundId?: string }>(channel, payload);
-  if (value.conversation.channel !== channel || value.conversation.key !== payload.conversationKey) throw Error("会话来源不一致");
+  if (value.conversation.channel !== channel || value.conversation.key !== payload.conversationKey) throw Error("Conversation source mismatch");
   const out = await legacyOutgoing(payload.conversationKey);
   const rows = [...value.messages.map(({ messageId, authorName, text, timestamp, receivedAt, media, direction, delivery }) => (
     { messageId, authorName, text, timestamp, receivedAt, media, ...(direction === "outgoing" ? { direction, delivery } : { replyKey: replyKey(value, messageId) }) }
@@ -129,18 +129,18 @@ async function history(channel: Channel, payload: Extract<RouteRequest, { action
 }
 
 export async function dispatch(payload: Request, caller: string): Promise<unknown> {
-  if (!payload || typeof payload !== "object" || !caller) throw Error("无效的连接器请求");
+  if (!payload || typeof payload !== "object" || !caller) throw Error("Invalid connector request");
   if (payload.action === "dashboard") return dashboard();
-  if (!routeActions.has(payload.action)) throw Error("未知的连接器操作");
+  if (!routeActions.has(payload.action)) throw Error("Unknown connector operation");
   const { channel, ...body } = payload;
   switch (payload.action) {
     case "configure":
-      if (caller !== maintenance) throw Error("没有迁移旧版采集设置的权限");
+      if (caller !== maintenance) throw Error("No permission to migrate old collection settings");
       return bot(channel, { action: "configure", capture: payload.capture, conversationIds: payload.conversationIds, channelOnlyWhenNoAuto: payload.channelOnlyWhenNoAuto });
     case "history": return history(channel, payload);
     case "subscribe": return bot(channel, { action: "subscribe", routes: payload.routes, consumerId: caller });
     case "peek": {
-      if (typeof payload.conversationKey !== "string" || !payload.conversationKey) throw Error("缺少会话键");
+      if (typeof payload.conversationKey !== "string" || !payload.conversationKey) throw Error("Missing conversation key");
       const result = await bot<Responses["peek"]>(channel, { action: "peek", conversationKey: payload.conversationKey, limit: payload.limit, consumerId: caller });
       return { messages: result.messages.map(sanitizedMessage) };
     }
@@ -154,21 +154,21 @@ export async function dispatch(payload: Request, caller: string): Promise<unknow
 export async function consoleRequest(payload: ConsoleRequest): Promise<unknown> {
   if (payload.action === "attachment") {
     const { channel, ...request } = payload;
-    const result = await bot<ConsoleAttachment>(channel, request).catch(() => { throw Error("无法读取附件，可能已过期、权限不足或超过 8 MiB"); });
+    const result = await bot<ConsoleAttachment>(channel, request).catch(() => { throw Error("Cannot read attachment; it may have expired, lack permission, or exceed 8 MiB"); });
     const { fileName, mimeType, contentBase64 } = result;
-    if (typeof contentBase64 !== "string" || !contentBase64 || contentBase64.length > Math.ceil((8 * 1024 * 1024) / 3) * 4) throw Error("附件内容无效或超过 8 MiB");
-    return {fileName: typeof fileName === "string" ? fileName.split(/[\\/]/).pop()!.replace(/[\u0000-\u001f\u007f:]/g, "_").slice(0,150) : "附件",
+    if (typeof contentBase64 !== "string" || !contentBase64 || contentBase64.length > Math.ceil((8 * 1024 * 1024) / 3) * 4) throw Error("Attachment content is invalid or exceeds 8 MiB");
+    return {fileName: typeof fileName === "string" ? fileName.split(/[\\/]/).pop()!.replace(/[\u0000-\u001f\u007f:]/g, "_").slice(0,150) : "Attachment",
       mimeType: typeof mimeType === "string" && /^[\w.+-]+\/[\w.+-]+$/.test(mimeType) ? mimeType : "application/octet-stream", contentBase64};
   }
   if (payload.action === "manage") {
     const { channel, ...command } = payload;
-    if (command.command === "group_auto_reply" && channel !== "feishu") throw Error("此设置仅适用于飞书");
+    if (command.command === "group_auto_reply" && channel !== "feishu") throw Error("This setting only applies to Feishu");
     return bot<ManagementStatus>(channel, command);
   }
   if (payload.action === "console_reply") {
     const { conversationKey, key, channel } = payload;
     const existing = await history(channel, { action: "history", channel, conversationKey, limit: 50 });
-    if (!key || existing.latestReplyKey !== key && !existing.messages.some(item => item.replyKey === key)) throw Error("该消息不在近期会话记录内，请刷新后再试");
+    if (!key || existing.latestReplyKey !== key && !existing.messages.some(item => item.replyKey === key)) throw Error("This message is not in recent conversation records; refresh and retry");
     return deliver(channel, { action: "reply", key, ...(channel === "qq" ? { quote: true } : {}) }, payload);
   }
   return dispatch(payload, PACKAGE);

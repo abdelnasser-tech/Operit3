@@ -83,7 +83,7 @@ test('no eligible watch explains the empty state and refresh discovers a newly c
     ? { watches: [], issues: [{ label: '旧手表', message: '暂未响应' }], connected: null }
     : { watches: [only], issues: [], connected: only } }; } });
   await settle();
-  assert.match(f.elements.get('discovery-help').textContent, /没有发现可用手表/);
+  assert.match(f.elements.get('discovery-help').textContent, /No usable watch found/);
   assert.equal(f.elements.get('scan-issues').hidden, false);
   f.elements.get('refresh').events.click(); await settle();
   assert.equal(f.elements.get('watch-name').textContent, '圆屏手表'); assert.equal(count, 2);

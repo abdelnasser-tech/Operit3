@@ -104,11 +104,11 @@ const duckduckgo = (function () {
         }
 
         if (!query) {
-            throw new Error("查询不能为空");
+            throw new Error("Query must not be empty");
         }
 
         await searchRateLimiter.acquire();
-        console.log(`正在从DuckDuckGo搜索: ${query}`);
+        console.log(`Searching DuckDuckGo: ${query}`);
 
         const request = client.newRequest()
             .url(BASE_URL)
@@ -120,7 +120,7 @@ const duckduckgo = (function () {
 
         const response = await request.build().execute();
         if (!response.isSuccessful()) {
-            throw new Error(`HTTP 错误! 状态码: ${response.statusCode}`);
+            throw new Error(`HTTP error! Status code: ${response.statusCode}`);
         }
 
         const html = response.content;
@@ -142,7 +142,7 @@ const duckduckgo = (function () {
                 try {
                     link = decodeURIComponent(link.split('uddg=')[1].split('&')[0]);
                 } catch (e) {
-                    console.error(`URL 解码失败: ${link}`);
+                    console.error(`URL decoding failed: ${link}`);
                 }
             }
 
@@ -152,7 +152,7 @@ const duckduckgo = (function () {
             results.push({ title, link, snippet, position: results.length + 1 });
         }
 
-        console.log(`成功找到 ${results.length} 个结果`);
+        console.log(`Found ${results.length} results successfully`);
         return format_results_for_llm(results);
     }
 
@@ -164,11 +164,11 @@ const duckduckgo = (function () {
     async function fetch_content(params: { url: string }): Promise<string> {
         const { url } = params;
         if (!url) {
-            throw new Error("URL不能为空");
+            throw new Error("URL must not be empty");
         }
 
         await fetchRateLimiter.acquire();
-        console.log(`正在抓取内容: ${url}`);
+        console.log(`Fetching content: ${url}`);
 
         try {
             const request = client.newRequest()
@@ -178,7 +178,7 @@ const duckduckgo = (function () {
 
             const response = await request.build().execute();
             if (!response.isSuccessful()) {
-                throw new Error(`无法访问网页 (${response.statusCode})`);
+                throw new Error(`Cannot access page (${response.statusCode})`);
             }
 
             let text = response.content;
@@ -191,14 +191,14 @@ const duckduckgo = (function () {
             text = text.replace(/\s+/g, ' ').trim();
 
             if (text.length > 8000) {
-                text = text.substring(0, 8000) + "... [内容被截断]";
+                text = text.substring(0, 8000) + "... [content truncated]";
             }
 
-            console.log(`成功抓取并解析内容 (${text.length} 字符)`);
+            console.log(`Fetched and parsed content successfully (${text.length} characters)`);
             return text;
         } catch (error) {
-            console.error(`从 ${url} 抓取内容时出错: ${error.message}`);
-            return `错误: 从网页抓取内容时发生意外错误 (${error.message})`;
+            console.error(`Error fetching content from ${url}: ${error.message}`);
+            return `Error: unexpected error fetching page content (${error.message})`;
         }
     }
 
@@ -209,14 +209,14 @@ const duckduckgo = (function () {
      */
     function format_results_for_llm(results: { title: string; link: string; snippet: string; position: number }[]): string {
         if (!results || results.length === 0) {
-            return "没有为您的搜索查询找到结果。这可能是由于DuckDuckGo的机器人检测或查询没有匹配项。请尝试重新措辞您的搜索或在几分钟后重试。";
+            return "No results found for your search query. This may be due to DuckDuckGo bot detection or no matches for the query. Try rewording your search or retry in a few minutes.";
         }
 
         const output = results.map(r =>
-            `${r.position}. ${r.title}\n   URL: ${r.link}\n   摘要: ${r.snippet}`
+            `${r.position}. ${r.title}\n   URL: ${r.link}\n   Summary: ${r.snippet}`
         );
 
-        return `找到 ${results.length} 个搜索结果:\n\n${output.join('\n\n')}`;
+        return `Found ${results.length} search results:\n\n${output.join('\n\n')}`;
     }
 
     /**
@@ -229,18 +229,18 @@ const duckduckgo = (function () {
         failMessage: string
     ): Promise<void> {
         try {
-            console.log(`开始执行函数: ${func.name || '匿名函数'}`);
+            console.log(`Starting function: ${func.name || 'anonymous function'}`);
             const result = await func(params);
             complete({ success: true, message: successMessage, data: result });
         } catch (error) {
-            console.error(`函数 ${func.name || '匿名函数'} 执行失败! 错误: ${error.message}`);
+            console.error(`Function ${func.name || 'anonymous function'} failed! Error: ${error.message}`);
             complete({ success: false, message: `${failMessage}: ${error.message}`, error_stack: error.stack });
         }
     }
 
     return {
-        search: (params: any) => duckduckgo_wrap(search, params, '搜索完成', '搜索失败'),
-        fetch_content: (params: any) => duckduckgo_wrap(fetch_content, params, '内容抓取完成', '内容抓取失败'),
+        search: (params: any) => duckduckgo_wrap(search, params, 'Search complete', 'Search failed'),
+        fetch_content: (params: any) => duckduckgo_wrap(fetch_content, params, 'Content fetch complete', 'Content fetch failed'),
     };
 })();
 

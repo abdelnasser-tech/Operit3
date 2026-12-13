@@ -38,16 +38,16 @@ export function listMethods() {
 
 /** Requires only the selected provider's credential before starting network or file operations. */
 function requireCredentials(provider: Provider | VideoProvider, references: string[] = []): void {
-  if (!getEnv(provider.apiKey)?.trim()) throw new Error(`请在生图工作台中配置 ${provider.title} 的 API Key。`);
-  if (provider.id === 'kling' && !getEnv('KLING_SECRET_KEY')?.trim()) throw new Error('Kling 需要同时配置 KLING_ACCESS_KEY 与 KLING_SECRET_KEY，两者一起签发 JWT。');
-  if (references.some(uri => !/^https?:\/\//.test(uri)) && !getEnv('BEEIMG_API_KEY')?.trim()) throw new Error('使用本地参考图需要先配置 Beeimg API Key，参考图将上传到 Beeimg。');
+  if (!getEnv(provider.apiKey)?.trim()) throw new Error(`Configure the ${provider.title} API key in Image Workbench.`);
+  if (provider.id === 'kling' && !getEnv('KLING_SECRET_KEY')?.trim()) throw new Error('Kling needs both KLING_ACCESS_KEY and KLING_SECRET_KEY configured; together they sign the JWT.');
+  if (references.some(uri => !/^https?:\/\//.test(uri)) && !getEnv('BEEIMG_API_KEY')?.trim()) throw new Error('Using a local reference image needs a Beeimg API key configured first; the reference image is uploaded to Beeimg.');
 }
 
 /** Builds one stable asset contract for workbench previews and assistant responses. */
 function result(provider: Provider | VideoProvider, kind: 'image' | 'video', raw: ProviderResult): GenerationResult {
   const paths = raw.files.map(file => file.file_path);
-  if (paths.length === 0 || paths.some(path => typeof path !== 'string' || !path)) throw new Error('生成服务未返回有效的文件路径。');
-  const assets: GeneratedAsset[] = paths.map(uri => ({ uri, markdown: kind === 'image' ? `![生成的图片](${uri})` : `<video controls src="${uri}"></video>` }));
+  if (paths.length === 0 || paths.some(path => typeof path !== 'string' || !path)) throw new Error('The generation service returned no valid file path.');
+  const assets: GeneratedAsset[] = paths.map(uri => ({ uri, markdown: kind === 'image' ? `![Generated image](${uri})` : `<video controls src="${uri}"></video>` }));
   return { provider: provider.id, kind, prompt: raw.prompt, model: raw.model, assets, markdown: assets.map(asset => asset.markdown).join('\n\n'), created_at: Date.now() };
 }
 
@@ -134,9 +134,9 @@ export async function testKey(providerId: string): Promise<{ provider: string; a
   const imageProvider = PROVIDERS.find(item => item.id === providerId);
   const videoProvider = imageProvider ? undefined : VIDEO_PROVIDERS.find(item => item.id === providerId);
   const provider = imageProvider ?? videoProvider;
-  if (!provider) throw new Error(`未知方式：${providerId}`);
+  if (!provider) throw new Error(`Unknown provider: ${providerId}`);
   const key = getEnv(provider.apiKey)?.trim();
-  if (!key) throw new Error(`请在生图工作台中配置 ${provider.title} 的 API Key。`);
+  if (!key) throw new Error(`Configure the ${provider.title} API key in Image Workbench.`);
   const base = (provider.endpointKey && getEnv(provider.endpointKey)?.trim()) || provider.endpoint || '';
   let url: string;
   let headers: Record<string, string>;
@@ -159,6 +159,6 @@ export async function testKey(providerId: string): Promise<{ provider: string; a
     default: url = `${(base || 'https://grsai.dakka.com.cn').replace(/\/+$/, '')}/v1/draw/nano-banana`; headers = { Authorization: `Bearer ${key}` }; break;
   }
   const { status } = await probe(url, headers);
-  if (status === 401 || status === 403) throw new Error(`${provider.title} 的 API Key 被拒绝（HTTP ${status}），请检查密钥是否正确、是否属于该服务、余额是否充足。`);
-  return { provider: provider.id, authenticated: true, probe_status: status, note: '密钥已通过认证探测（未产生生成费用）；探测不保证生成一定成功，余额与模型权限以服务端返回为准。' };
+  if (status === 401 || status === 403) throw new Error(`The ${provider.title} API key was rejected (HTTP ${status}); check that the key is correct, belongs to this service, and has enough balance.`);
+  return { provider: provider.id, authenticated: true, probe_status: status, note: 'The key passed the auth probe (no generation cost); the probe does not guarantee generation will succeed, and balance and model permissions follow the service response.' };
 }

@@ -102,7 +102,7 @@ export function chatText(event: InboundEvent): string {
     if (card === undefined) return;
     const fields = typeof card.fields === "object" && card.fields !== null && !Array.isArray(card.fields) ? card.fields as JsonObject : {};
     const values = [card.ark_name, card.prompt, fields.title, fields.desc].filter((value): value is string => typeof value === "string" && value !== "");
-    if (values.length > 0) parts.push(`[卡片] ${values.map(externalText).join(" · ")}`);
+    if (values.length > 0) parts.push(`[Card] ${values.map(externalText).join(" - ")}`);
   };
   if (event.content.trim() !== "") parts.push(externalText(event.content));
   cardText(event.card);
@@ -115,7 +115,7 @@ export function chatText(event: InboundEvent): string {
     }
   };
   visit(event.elements ?? [], 1);
-  for (const attachment of messageAttachments(event)) if (attachment.transcript) parts.push(`[语音转写] ${externalText(attachment.transcript)}`);
+  for (const attachment of messageAttachments(event)) if (attachment.transcript) parts.push(`[Voice transcript] ${externalText(attachment.transcript)}`);
   return parts.join("\n\n");
 }
 

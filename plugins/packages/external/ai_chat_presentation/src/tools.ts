@@ -56,7 +56,7 @@ import { validateSegments, type PublishRequest } from "./model";
 
 export async function show_messages(params: { session_id: string; message_id: string; segments_json: string }): Promise<{ displayed: number }> {
   const callerChatId = getChatId();
-  if (!callerChatId) throw new Error("展示工具缺少内部执行对话身份");
+  if (!callerChatId) throw new Error("Presentation tool is missing the internal execution conversation identity");
   return ToolPkg.ipc.call<PublishRequest & { callerChatId: string }, { displayed: number }>("ai_chat_presentation.publish", {
     callerChatId,
     sessionId: params.session_id, messageId: params.message_id, segments: validateSegments(JSON.parse(params.segments_json)),

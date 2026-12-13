@@ -355,11 +355,11 @@ const ticket12306 = (function () {
     let CITY_CODES: Record<string, { station_code: string; station_name: string }> | undefined = undefined;
     let NAME_STATIONS: Record<string, { station_code: string; station_name: string }> | undefined = undefined;
 
-    const SEAT_SHORT_TYPES = { swz: '商务座', tz: '特等座', zy: '一等座', ze: '二等座', gr: '高软卧', srrb: '动卧', rw: '软卧', yw: '硬卧', rz: '软座', yz: '硬座', wz: '无座', qt: '其他', gg: '', yb: '' };
+    const SEAT_SHORT_TYPES = { swz: 'Business class', tz: 'Premier class', zy: 'First class', ze: 'Second class', gr: 'Deluxe soft sleeper', srrb: 'EMU sleeper', rw: 'Soft sleeper', yw: 'Hard sleeper', rz: 'Soft seat', yz: 'Hard seat', wz: 'No seat', qt: 'Other', gg: '', yb: '' };
     const SEAT_TYPES = {
-        '9': { name: '商务座', short: 'swz' }, P: { name: '特等座', short: 'tz' }, M: { name: '一等座', short: 'zy' }, D: { name: '优选一等座', short: 'zy' }, O: { name: '二等座', short: 'ze' }, S: { name: '二等包座', short: 'ze' }, '6': { name: '高级软卧', short: 'gr' }, A: { name: '高级动卧', short: 'gr' }, '4': { name: '软卧', short: 'rw' }, I: { name: '一等卧', short: 'rw' }, F: { name: '动卧', short: 'rw' }, '3': { name: '硬卧', short: 'yw' }, J: { name: '二等卧', short: 'yw' }, '2': { name: '软座', short: 'rz' }, '1': { name: '硬座', short: 'yz' }, W: { name: '无座', short: 'wz' }, WZ: { name: '无座', short: 'wz' }, H: { name: '其他', short: 'qt' },
+        '9': { name: 'Business class', short: 'swz' }, P: { name: 'Premier class', short: 'tz' }, M: { name: 'First class', short: 'zy' }, D: { name: 'Preferred first class', short: 'zy' }, O: { name: 'Second class', short: 'ze' }, S: { name: 'Second class compartment', short: 'ze' }, '6': { name: 'Deluxe soft sleeper', short: 'gr' }, A: { name: 'Deluxe EMU sleeper', short: 'gr' }, '4': { name: 'Soft sleeper', short: 'rw' }, I: { name: 'First class sleeper', short: 'rw' }, F: { name: 'EMU sleeper', short: 'rw' }, '3': { name: 'Hard sleeper', short: 'yw' }, J: { name: 'Second class sleeper', short: 'yw' }, '2': { name: 'Soft seat', short: 'rz' }, '1': { name: 'Hard seat', short: 'yz' }, W: { name: 'No seat', short: 'wz' }, WZ: { name: 'No seat', short: 'wz' }, H: { name: 'Other', short: 'qt' },
     };
-    const DW_FLAGS = ['智能动车组', '复兴号', '静音车厢', '温馨动卧', '动感号', '支持选铺', '老年优惠'];
+    const DW_FLAGS = ['Smart EMU', 'Fuxing', 'Quiet carriage', 'Cozy EMU sleeper', 'Donggan', 'Berth selection supported', 'Senior discount'];
 
     const client = OkHttp.newClient();
     let initPromise: Promise<void> | undefined = undefined;
@@ -563,23 +563,23 @@ const ticket12306 = (function () {
     function formatTicketStatus(num: string): string {
         if (num.match(/^\d+$/)) {
             const count = parseInt(num);
-            return count === 0 ? '无票' : `剩余${count}张票`;
+            return count === 0 ? 'Sold out' : `${count} tickets left`;
         }
         switch (num) {
-            case '有': case '充足': return '有票';
-            case '无': case '--': case '': return '无票';
-            case '候补': return '无票需候补';
-            default: return `${num}票`;
+            case '有': case '充足': return 'Available';
+            case '无': case '--': case '': return 'Sold out';
+            case '候补': return 'Sold out, waitlist only';
+            default: return `${num} tickets`;
         }
     }
 
     function formatTicketsInfo(ticketsInfo: TicketInfo[]): string {
-        if (ticketsInfo.length === 0) return '没有查询到相关车次信息';
-        let result = '车次 | 出发站 -> 到达站 | 出发时间 -> 到达时间 | 历时\n';
+        if (ticketsInfo.length === 0) return 'No matching train information found';
+        let result = 'Train | From -> To | Departure -> Arrival | Duration\n';
         ticketsInfo.forEach((ticketInfo) => {
-            let infoStr = `${ticketInfo.start_train_code}(实际车次train_no: ${ticketInfo.train_no}) ${ticketInfo.from_station}(telecode: ${ticketInfo.from_station_telecode}) -> ${ticketInfo.to_station}(telecode: ${ticketInfo.to_station_telecode}) ${ticketInfo.start_time} -> ${ticketInfo.arrive_time} 历时：${ticketInfo.lishi}`;
+            let infoStr = `${ticketInfo.start_train_code} (actual train_no: ${ticketInfo.train_no}) ${ticketInfo.from_station} (telecode: ${ticketInfo.from_station_telecode}) -> ${ticketInfo.to_station} (telecode: ${ticketInfo.to_station_telecode}) ${ticketInfo.start_time} -> ${ticketInfo.arrive_time} Duration: ${ticketInfo.lishi}`;
             ticketInfo.prices.forEach((price) => {
-                infoStr += `\n- ${price.seat_name}: ${formatTicketStatus(price.num)} ${price.price}元`;
+                infoStr += `\n- ${price.seat_name}: ${formatTicketStatus(price.num)} ${price.price} CNY`;
             });
             result += `${infoStr}\n`;
         });
@@ -593,8 +593,8 @@ const ticket12306 = (function () {
         T: (t: TicketInfo | InterlineInfo) => t.start_train_code.startsWith('T'),
         K: (t: TicketInfo | InterlineInfo) => t.start_train_code.startsWith('K'),
         O: (t: TicketInfo | InterlineInfo) => !/^[GDZTK]/.test(t.start_train_code),
-        F: (t: TicketInfo | InterlineInfo) => 'dw_flag' in t ? t.dw_flag.includes('复兴号') : t.ticketList[0].dw_flag.includes('复兴号'),
-        S: (t: TicketInfo | InterlineInfo) => 'dw_flag' in t ? t.dw_flag.includes('智能动车组') : t.ticketList[0].dw_flag.includes('智能动车组'),
+        F: (t: TicketInfo | InterlineInfo) => 'dw_flag' in t ? t.dw_flag.includes('Fuxing') : t.ticketList[0].dw_flag.includes('Fuxing'),
+        S: (t: TicketInfo | InterlineInfo) => 'dw_flag' in t ? t.dw_flag.includes('Smart EMU') : t.ticketList[0].dw_flag.includes('Smart EMU'),
     };
 
     const TIME_COMPARETOR = {
@@ -687,12 +687,12 @@ const ticket12306 = (function () {
     }
 
     function formatInterlinesInfo(interlinesInfo: InterlineInfo[]): string {
-        if (interlinesInfo.length === 0) return '没有查询到相关的中转车次信息';
-        let result = '出发时间 -> 到达时间 | 出发车站 -> 中转车站 -> 到达车站 | 换乘标志 | 换乘等待时间 | 总历时\n\n';
+        if (interlinesInfo.length === 0) return 'No matching transfer train information found';
+        let result = 'Departure -> Arrival | From -> Transfer -> To | Transfer type | Wait time | Total duration\n\n';
         interlinesInfo.forEach((info) => {
             result += `${info.start_date} ${info.start_time} -> ${info.arrive_date} ${info.arrive_time} | `;
             result += `${info.from_station_name} -> ${info.middle_station_name} -> ${info.end_station_name} | `;
-            result += `${info.same_train ? '同车换乘' : info.same_station ? '同站换乘' : '换站换乘'} | ${info.wait_time} | ${info.lishi}\n\n`;
+            result += `${info.same_train ? 'Same-train transfer' : info.same_station ? 'Same-station transfer' : 'Different-station transfer'} | ${info.wait_time} | ${info.lishi}\n\n`;
             result += '\t' + formatTicketsInfo(info.ticketList).replace(/\n/g, '\n\t') + '\n';
         });
         return result;
@@ -799,7 +799,7 @@ const ticket12306 = (function () {
         let result: Record<string, object> = {};
         for (const city of params.citys.split('|')) {
             if (!(city in CITY_CODES!)) {
-                result[city] = { error: '未检索到城市。' };
+                result[city] = { error: 'City not found.' };
             } else {
                 result[city] = CITY_CODES![city];
             }
@@ -813,7 +813,7 @@ const ticket12306 = (function () {
         for (let stationName of params.station_names.split('|')) {
             stationName = stationName.endsWith('站') ? stationName.slice(0, -1) : stationName;
             if (!(stationName in NAME_STATIONS!)) {
-                result[stationName] = { error: '未检索到车站。' };
+                result[stationName] = { error: 'Station not found.' };
             } else {
                 result[stationName] = NAME_STATIONS![stationName];
             }
@@ -879,7 +879,7 @@ const ticket12306 = (function () {
         while (interlineData.length < limited_num) {
             const response = await make12306Request<any>(`${API_BASE}${LCQUERY_PATH}`, queryParams, { Cookie: formatCookies(cookies) });
             if (!response) throw new Error('Request interline tickets data failed.');
-            if (typeof response.data === 'string') return `很抱歉，未查到相关的列车余票。(${response.errorMsg})`;
+            if (typeof response.data === 'string') return `Sorry, no remaining tickets found for matching trains. (${response.errorMsg})`;
 
             interlineData.push(...response.data.middleList);
             if (response.data.can_query === 'N' || !response.data.middleList || response.data.middleList.length === 0) break;
@@ -908,7 +908,7 @@ const ticket12306 = (function () {
         if (!response || !response.data || !response.data.data) throw new Error('Get train route stations failed.');
 
         const routeStationsInfo = parseRouteStationsInfo(response.data.data);
-        if (routeStationsInfo.length === 0) return '未查询到相关车次信息。';
+        if (routeStationsInfo.length === 0) return 'No matching train information found.';
 
         return routeStationsInfo;
     }
@@ -925,90 +925,90 @@ const ticket12306 = (function () {
     }
 
     async function main() {
-        console.log("--- 开始测试 12306 工具包 ---");
+        console.log("--- Starting 12306 tool package test ---");
 
         try {
             await init();
 
-            console.log("\n[1/8] 测试 get_current_date...");
+            console.log("\n[1/8] Testing get_current_date...");
             const dateResult = await get_current_date({});
-            console.log("测试结果:", JSON.stringify(dateResult, undefined, 2));
+            console.log("Test result:", JSON.stringify(dateResult, undefined, 2));
             const testDate = dateResult as string;
 
-            console.log("\n[2/8] 测试 get_stations_code_in_city (北京)...");
+            console.log("\n[2/8] Testing get_stations_code_in_city (Beijing)...");
             const cityStations = await get_stations_code_in_city({ city: '北京' });
-            console.log("测试结果:", JSON.stringify(cityStations, undefined, 2));
+            console.log("Test result:", JSON.stringify(cityStations, undefined, 2));
 
-            console.log("\n[3/8] 测试 get_station_code_of_citys (北京|上海)...");
+            console.log("\n[3/8] Testing get_station_code_of_citys (Beijing|Shanghai)...");
             const cityCodesResult = await get_station_code_of_citys({ citys: '北京|上海' });
-            console.log("测试结果:", JSON.stringify(cityCodesResult, undefined, 2));
+            console.log("Test result:", JSON.stringify(cityCodesResult, undefined, 2));
             const beijingCode = (cityCodesResult as any)['北京'].station_code;
             const shanghaiCode = (cityCodesResult as any)['上海'].station_code;
 
-            console.log("\n[4/8] 测试 get_station_code_by_names (北京南|上海虹桥)...");
+            console.log("\n[4/8] Testing get_station_code_by_names (Beijing South|Shanghai Hongqiao)...");
             const stationCodesResult = await get_station_code_by_names({ station_names: '北京南|上海虹桥' });
-            console.log("测试结果:", JSON.stringify(stationCodesResult, undefined, 2));
+            console.log("Test result:", JSON.stringify(stationCodesResult, undefined, 2));
             const beijingnanCode = (stationCodesResult as any)['北京南'].station_code;
             const shanghaihongqiaoCode = (stationCodesResult as any)['上海虹桥'].station_code;
 
-            console.log("\n[5/8] 测试 get_station_by_telecode (VNP)...");
+            console.log("\n[5/8] Testing get_station_by_telecode (VNP)...");
             const stationInfo = await get_station_by_telecode({ station_telecode: 'VNP' }); // VNP is 北京
-            console.log("测试结果:", JSON.stringify(stationInfo, undefined, 2));
+            console.log("Test result:", JSON.stringify(stationInfo, undefined, 2));
 
-            console.log(`\n[6/8] 测试 get_tickets (${testDate}, from: 北京南, to: 上海虹桥)...`);
+            console.log(`\n[6/8] Testing get_tickets (${testDate}, from: Beijing South, to: Shanghai Hongqiao)...`);
             const tickets = await get_tickets({
                 date: testDate,
                 from_station: beijingnanCode,
                 to_station: shanghaihongqiaoCode,
                 train_filter_flags: 'G'
             });
-            console.log("测试结果 (部分):", (tickets as string).substring(0, 400) + "...");
+            console.log("Test result (partial):", (tickets as string).substring(0, 400) + "...");
 
-            console.log(`\n[7/8] 测试 get_interline_tickets (${testDate}, from: 北京, to: 上海)...`);
+            console.log(`\n[7/8] Testing get_interline_tickets (${testDate}, from: Beijing, to: Shanghai)...`);
             const interlineTickets = await get_interline_tickets({
                 date: testDate,
                 from_station: beijingCode,
                 to_station: shanghaiCode,
                 limited_num: 2
             });
-            console.log("测试结果 (部分):", (interlineTickets as string).substring(0, 400) + "...");
+            console.log("Test result (partial):", (interlineTickets as string).substring(0, 400) + "...");
 
-            console.log(`\n[8/8] 测试 get_train_route_stations...`);
+            console.log(`\n[8/8] Testing get_train_route_stations...`);
             const ticketsResultForRoute = await get_tickets({ date: testDate, from_station: beijingnanCode, to_station: shanghaihongqiaoCode });
             const trainNoMatch = (ticketsResultForRoute as string).match(/train_no: (\w+)/);
             if (trainNoMatch && trainNoMatch[1]) {
                 const trainNo = trainNoMatch[1];
-                console.log(`使用车次 ${trainNo} 进行测试...`);
+                console.log(`Testing with train ${trainNo}...`);
                 const routeStations = await get_train_route_stations({
                     train_no: trainNo,
                     from_station_telecode: beijingnanCode,
                     to_station_telecode: shanghaihongqiaoCode,
                     depart_date: testDate
                 });
-                console.log("测试结果:", JSON.stringify(routeStations, undefined, 2));
+                console.log("Test result:", JSON.stringify(routeStations, undefined, 2));
             } else {
-                console.log("未从 get_tickets 结果中找到可用车次来测试 get_train_route_stations。");
+                console.log("No usable train found in get_tickets results to test get_train_route_stations.");
             }
 
         } catch (e: any) {
-            console.error("测试主函数出现错误:", e.message, e.stack);
-            complete({ success: false, message: `测试失败: ${e.message}` });
+            console.error("Test main function error:", e.message, e.stack);
+            complete({ success: false, message: `Test failed: ${e.message}` });
             return;
         }
 
-        console.log("\n--- 12306 工具包测试完成 ---");
-        complete({ success: true, message: "所有测试已成功或已记录错误。" });
+        console.log("\n--- 12306 tool package test complete ---");
+        complete({ success: true, message: "All tests succeeded or errors were recorded." });
     }
 
     return {
-        get_current_date: (p: any) => wrap(get_current_date, p, '获取当前日期成功', '获取当前日期失败'),
-        get_stations_code_in_city: (p: any) => wrap(get_stations_code_in_city, p, '查询成功', '查询失败'),
-        get_station_code_of_citys: (p: any) => wrap(get_station_code_of_citys, p, '查询成功', '查询失败'),
-        get_station_code_by_names: (p: any) => wrap(get_station_code_by_names, p, '查询成功', '查询失败'),
-        get_station_by_telecode: (p: any) => wrap(get_station_by_telecode, p, '查询成功', '查询失败'),
-        get_tickets: (p: any) => wrap(get_tickets, p, '查询余票成功', '查询余票失败'),
-        get_interline_tickets: (p: any) => wrap(get_interline_tickets, p, '查询中转票成功', '查询中转票失败'),
-        get_train_route_stations: (p: any) => wrap(get_train_route_stations, p, '查询经停站成功', '查询经停站失败'),
+        get_current_date: (p: any) => wrap(get_current_date, p, 'Get current date succeeded', 'Get current date failed'),
+        get_stations_code_in_city: (p: any) => wrap(get_stations_code_in_city, p, 'Query succeeded', 'Query failed'),
+        get_station_code_of_citys: (p: any) => wrap(get_station_code_of_citys, p, 'Query succeeded', 'Query failed'),
+        get_station_code_by_names: (p: any) => wrap(get_station_code_by_names, p, 'Query succeeded', 'Query failed'),
+        get_station_by_telecode: (p: any) => wrap(get_station_by_telecode, p, 'Query succeeded', 'Query failed'),
+        get_tickets: (p: any) => wrap(get_tickets, p, 'Remaining ticket query succeeded', 'Remaining ticket query failed'),
+        get_interline_tickets: (p: any) => wrap(get_interline_tickets, p, 'Transfer ticket query succeeded', 'Transfer ticket query failed'),
+        get_train_route_stations: (p: any) => wrap(get_train_route_stations, p, 'Stop station query succeeded', 'Stop station query failed'),
         main: main,
     };
 })();

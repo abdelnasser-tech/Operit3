@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 /** Exports the authored active composer for geometry checks in the real Flutter DSL renderer. */
 async function composerFixture() {
   const h = harness();
-  const child = await h.spawn({ name: "检查子代理区域在窄屏和大字体下的对齐与长名称显示" });
+  const child = await h.spawn({ name: "检查Subagents区域在窄屏和大字体下的对齐与长名称显示" });
   const parent = await h.manager.request({ action: "list", parentChatId: "parent" });
   const state = new Map([
     ["chatId", "parent"],

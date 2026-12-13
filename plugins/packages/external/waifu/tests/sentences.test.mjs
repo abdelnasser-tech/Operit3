@@ -16,7 +16,7 @@ test("stable sentences arrive incrementally and finalization flushes only the un
 });
 
 test("every source prefix preserves irreversible segments across Markdown and emotion token boundaries", () => {
-  const source = '你好！<emotion>happy</emotion>访问 https://example.com/a?q=1.2。然后看 [帮助](https://example.com/a_(b))。\n```ts\nconst a = "不要拆。";\n```\n![自拍](https://example.com/image.png)再见！';
+  const source = '你好！<emotion>happy</emotion>访问 https://example.com/a?q=1.2。然后看 [帮助](https://example.com/a_(b))。\n```ts\nconst a = "不要拆。";\n```\n![Selfie](https://example.com/image.png)再见！';
   const settings = { ...defaults, enableEmoticons: true }, stream = new SentenceSession(settings), all = [];
   for (let end = 0; end <= source.length; end++) all.push(...stream.feed(source.slice(0, end), false));
   all.push(...stream.feed(source, true));
@@ -36,7 +36,7 @@ test("fences, tables, formulas, inline code and Markdown images remain atomic", 
   assert.deepEqual(texts('$$a.b+c。$$结束。'), ['$$a.b+c。$$', '结束。']);
   assert.deepEqual(texts('| A | B |\n|---|---|\n|。|。|\n\n好了。'), ['| A | B |\n|---|---|\n|。|。|', '好了。']);
   assert.deepEqual(texts('`a.b。` 还在一句里。'), ['a.b。 还在一句里。']);
-  assert.deepEqual(texts('![开心](https://example.com/a_(b).png)'), [{ kind: 'image', source: 'https://example.com/a_(b).png', emotion: null }]);
+  assert.deepEqual(texts('![Happy](https://example.com/a_(b).png)'), [{ kind: 'image', source: 'https://example.com/a_(b).png', emotion: null }]);
 });
 
 test("structured list lines and everyday multiplication remain readable", () => {

@@ -8,7 +8,7 @@ import type { ProviderResult, ResolvedImageRequest } from './shared';
  * a request without reference_images before any paid call.
  */
 export async function generateImage(input: ResolvedImageRequest): Promise<ProviderResult> {
-  if (!input.reference_images || input.reference_images.length === 0) throw new Error('Qwen 图片编辑需要至少一张参考图片，请填写 reference_images。');
+  if (!input.reference_images || input.reference_images.length === 0) throw new Error('Qwen Image Edit needs at least one reference image; fill reference_images.');
   return generateMultimodalImage({ provider: 'qwen_edit', model: input.model, prompt: input.prompt, size: input.size, count: input.count, negative_prompt: input.negative_prompt, optimize_prompt: input.optimize_prompt, watermark: input.watermark, reference_images: input.reference_images, file_name: input.file_name });
 }
 

@@ -54,7 +54,7 @@ const workers: Workers = {
 const repository = new Repository();
 const engine = new MaintenanceEngine(repository, workers, {
   async validateWorkspace(chatId, path) {
-    if (await chatWorkspace(chatId) !== path) throw Error("聊天的工作区已更换，历史工单不会转移到新仓库。请在原工作区继续处理，或提交新反馈。");
+    if (await chatWorkspace(chatId) !== path) throw Error("The chat workspace changed, so historical tickets will not move to the new repository. Continue in the original workspace, or submit new feedback.");
   },
   now: () => Date.now(), id: () => `${Date.now().toString(36)}-${CryptoJS.binary.randomHex(16)}`,
   report: error => console.error("[project_maintenance]", error),
@@ -128,7 +128,7 @@ export async function receive(request: Request): Promise<Responses[Request["acti
     case "create": return engine.create(request.parentChatId, await chatWorkspace(required(request.parentChatId, "parentChatId")), request.source, request.feedback);
     case "create_from_binding": {
       const chatId = required(request.chatId, "chatId");
-      if (await repository.chatProject(chatId) === null) throw new Error("反馈入口已停用，请先启用该工作区聊天的反馈收集。");
+      if (await repository.chatProject(chatId) === null) throw new Error("The feedback entry is disabled; enable feedback collection for this workspace chat first.");
       return engine.create(chatId, await chatWorkspace(chatId), "panel", request.feedback);
     }
     case "list": return engine.list();

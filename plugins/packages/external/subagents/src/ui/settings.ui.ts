@@ -49,31 +49,31 @@ export default function Settings(ctx: ComposeDslContext): ComposeNode {
   }
   ctx.useEffect("load", () => { void refresh(); return () => {}; }, []);
   return ctx.UI.ScrollArea({ fillMaxSize: true }, ctx.UI.Column({ fillMaxWidth: true, padding: 20, spacing: 16 }, [
-    ctx.UI.Text({ text: "子代理", style: "headlineSmall" }),
-    description("设置应用于当前空间中的所有聊天。"),
-    card("AccountTree", "并发执行", [
-      ctx.UI.Text({ text: "同时运行的子代理", style: "titleSmall" }),
-      description("所有聊天及嵌套任务共享名额。调低上限不会中断正在运行的任务。"),
+    ctx.UI.Text({ text: "Subagents", style: "headlineSmall" }),
+    description("Settings apply to all chats in the current space."),
+    card("AccountTree", "Concurrent execution", [
+      ctx.UI.Text({ text: "Subagents running at the same time", style: "titleSmall" }),
+      description("All chats and nested tasks share slots. Lowering the limit does not interrupt running tasks."),
       ctx.UI.Row({ fillMaxWidth: true, spacing: 12, verticalAlignment: "center" }, [
         ctx.UI.Button({ text: "−", enabled: !busy && capacity !== null && capacity.limit > 1, onClick: () => { if (capacity !== null) void setLimit(capacity.limit - 1); } }),
         ctx.UI.Text({ text: capacity === null ? "…" : `${capacity.limit} / ${MAX_ACTIVE_AGENTS}`, style: "titleMedium" }),
         ctx.UI.Button({ text: "+", enabled: !busy && capacity !== null && capacity.limit < MAX_ACTIVE_AGENTS, onClick: () => { if (capacity !== null) void setLimit(capacity.limit + 1); } }),
       ]),
-      description(capacity === null ? "正在读取运行状态…" : `运行或启动中 ${capacity.active} · 可用 ${capacity.available}`),
-      ctx.UI.TextButton({ text: "刷新运行状态", enabled: !busy, onClick: refresh }),
+      description(capacity === null ? "Reading running status..." : `${capacity.active} running or starting - ${capacity.available} available`),
+      ctx.UI.TextButton({ text: "Refresh running status", enabled: !busy, onClick: refresh }),
     ]),
-    card("Settings", "任务行为", [
-      toggle("允许子代理继续分派", "关闭后，已有子代理不能再创建下一级任务。", settings?.allowNested ?? true, value => { void update({ allowNested: value }); }),
-      ctx.UI.Text({ text: "默认等待时间", style: "titleSmall" }),
-      description("主代理未指定等待时间时使用；超时不会停止子代理。"),
+    card("Settings", "Task behavior", [
+      toggle("Allow subagents to delegate further", "When off, existing subagents cannot create next-level tasks.", settings?.allowNested ?? true, value => { void update({ allowNested: value }); }),
+      ctx.UI.Text({ text: "Default wait time", style: "titleSmall" }),
+      description("Used when the main agent specifies no wait time; a timeout does not stop the subagent."),
       ctx.UI.Row({ spacing: 12, verticalAlignment: "center" }, [
         ctx.UI.Button({ text: "−", enabled: !busy && settings !== null && settings.defaultWaitMs > 5000, onClick: () => { if (settings !== null) void update({ defaultWaitMs: Math.max(5000, settings.defaultWaitMs - 5000) }); } }),
-        ctx.UI.Text({ text: settings === null ? "…" : `${settings.defaultWaitMs / 1000} 秒`, style: "titleMedium" }),
+        ctx.UI.Text({ text: settings === null ? "…" : `${settings.defaultWaitMs / 1000} seconds`, style: "titleMedium" }),
         ctx.UI.Button({ text: "+", enabled: !busy && settings !== null && settings.defaultWaitMs < 30000, onClick: () => { if (settings !== null) void update({ defaultWaitMs: Math.min(30000, settings.defaultWaitMs + 5000) }); } }),
       ]),
     ]),
-    card("ViewList", "聊天显示", [
-      toggle("默认展开任务列表", "有运行中任务时，在聊天输入框上方显示任务详情。", settings?.expandPanel ?? false, value => { void update({ expandPanel: value }); }),
+    card("ViewList", "Chat display", [
+      toggle("Expand task list by default", "When tasks are running, show task details above the chat input box.", settings?.expandPanel ?? false, value => { void update({ expandPanel: value }); }),
     ]),
     ...(error ? [ctx.UI.Text({ text: error, color: colors.error })] : []),
   ]));

@@ -36,7 +36,7 @@ function videoMime(path: string): string {
   const match = /\.([a-z0-9]+)(?:[?#].*)?$/i.exec(path);
   const types: Record<string, string> = { mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mpeg: 'video/mpeg', mpg: 'video/mpeg' };
   const type = match && types[match[1].toLowerCase()];
-  if (!type) throw new Error('参考视频需要带有受支持的视频扩展名（mp4、webm、mov、mpeg）。');
+  if (!type) throw new Error('Reference video needs a supported video extension (mp4, webm, mov, mpeg).');
   return type;
 }
 
@@ -44,7 +44,7 @@ function videoMime(path: string): string {
 async function videoDataUri(uri: string): Promise<string> {
   if (/^https?:\/\//.test(uri)) return uri;
   const content = await Tools.Files.readBinary(uri);
-  return `data:${videoMime(uri)};base64,${requiredString(content.contentBase64, '参考视频内容')}`;
+  return `data:${videoMime(uri)};base64,${requiredString(content.contentBase64, 'reference video content')}`;
 }
 
 /**
@@ -57,11 +57,11 @@ async function videoDataUri(uri: string): Promise<string> {
  * app with no public API; Omni is its API successor.
  */
 export async function generateVideo(input: VideoRequest & { model: string }): Promise<ProviderResult> {
-  if (/^veo-/i.test(input.model)) throw new Error('Veo 3.1 预览模型已于 2026-10-22 退役，Gemini API 不再提供该模型；请使用默认模型 gemini-omni-1.2-flash。');
-  if (input.duration !== undefined && (!Number.isInteger(input.duration) || input.duration < 3 || input.duration > 15)) throw new Error('Gemini Omni 视频时长应为 3–15 秒的整数。');
-  if (input.aspect_ratio && !['16:9', '9:16'].includes(input.aspect_ratio)) throw new Error('Gemini Omni 视频比例仅支持 16:9 或 9:16。');
-  if (input.resolution && !['360p', '720p', '1080p', '4k'].includes(input.resolution)) throw new Error('Gemini Omni 视频分辨率应为 360p、720p、1080p 或 4k。');
-  if (input.reference_image && input.reference_video) throw new Error('参考图片和参考视频只能选择一种。');
+  if (/^veo-/i.test(input.model)) throw new Error('The Veo 3.1 preview model was retired on 2026-10-22 and the Gemini API no longer offers it; use the default model gemini-omni-1.2-flash.');
+  if (input.duration !== undefined && (!Number.isInteger(input.duration) || input.duration < 3 || input.duration > 15)) throw new Error('Gemini Omni video duration should be an integer from 3 to 15 seconds.');
+  if (input.aspect_ratio && !['16:9', '9:16'].includes(input.aspect_ratio)) throw new Error('Gemini Omni video ratio only supports 16:9 or 9:16.');
+  if (input.resolution && !['360p', '720p', '1080p', '4k'].includes(input.resolution)) throw new Error('Gemini Omni video resolution should be 360p, 720p, 1080p or 4k.');
+  if (input.reference_image && input.reference_video) throw new Error('Choose only one of reference image and reference video.');
   const key = apiKey('GEMINI_API_KEY');
   const headers = { 'x-goog-api-key': key };
   const url = 'https://generativelanguage.googleapis.com/v1beta/interactions';
@@ -74,11 +74,11 @@ export async function generateVideo(input: VideoRequest & { model: string }): Pr
   let video = findVideo(created);
   if (!video) {
     const id = created.id;
-    if (!id) throw new Error('Gemini Omni 未返回视频，且无可轮询的 interaction ID。');
+    if (!id) throw new Error('Gemini Omni returned no video and no pollable interaction ID.');
     const completed = await poll(() => requestCustom<Interaction>(`${url}/${encodeURIComponent(id)}`, undefined, headers), value => (findVideo(value) ? 'done' : 'pending'), 5000);
     video = findVideo(completed);
   }
-  if (!video) throw new Error('Gemini Omni 未返回视频数据。');
+  if (!video) throw new Error('Gemini Omni returned no video data.');
   const file = await saveBase64('veo', video, 'mp4', input.file_name);
   return { prompt: input.prompt, model: input.model, files: [file] };
 }

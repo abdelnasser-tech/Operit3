@@ -21,34 +21,34 @@ function headers(key: string): Record<string, string> {
  * done, 5 generating). A reference_video is not a PixVerse input.
  */
 export async function generateVideo(input: VideoRequest & { model: string }): Promise<ProviderResult> {
-  if (input.reference_video) throw new Error('PixVerse 不支持以视频作为输入；视频编辑请使用 xAI 或 Veo/Omni。');
-  if (input.duration !== undefined && ![5, 8].includes(input.duration)) throw new Error('PixVerse 视频时长仅支持 5 秒或 8 秒。');
-  if (input.resolution && !['360p', '540p', '720p', '1080p'].includes(input.resolution)) throw new Error('PixVerse 视频分辨率仅支持 360p、540p、720p 或 1080p。');
-  if (input.aspect_ratio && !['16:9', '9:16', '1:1', '4:3', '3:4'].includes(input.aspect_ratio)) throw new Error('PixVerse 视频比例仅支持 16:9、9:16、1:1、4:3、3:4。');
+  if (input.reference_video) throw new Error('PixVerse does not support video as input; for video editing use xAI or Veo/Omni.');
+  if (input.duration !== undefined && ![5, 8].includes(input.duration)) throw new Error('PixVerse video duration only supports 5 or 8 seconds.');
+  if (input.resolution && !['360p', '540p', '720p', '1080p'].includes(input.resolution)) throw new Error('PixVerse video resolution only supports 360p, 540p, 720p or 1080p.');
+  if (input.aspect_ratio && !['16:9', '9:16', '1:1', '4:3', '3:4'].includes(input.aspect_ratio)) throw new Error('PixVerse video ratio only supports 16:9, 9:16, 1:1, 4:3, 3:4.');
   const key = apiKey('PIXVERSE_API_KEY');
   let imgId: string | undefined;
   if (input.reference_image) {
     let path = input.reference_image;
     if (/^https?:\/\//.test(path)) path = (await saveRemote('pixverse', path, 'png')).file_path;
     const upload = await Tools.Net.uploadFile({ url: `${BASE}/openapi/v2/image/upload`, method: 'POST', headers: headers(key), files: [{ field_name: 'image', file_path: path, content_type: imageMime(path) }] });
-    if (upload.statusCode < 200 || upload.statusCode >= 300) throw new Error(`PixVerse 图片上传失败：HTTP ${upload.statusCode}`);
+    if (upload.statusCode < 200 || upload.statusCode >= 300) throw new Error(`PixVerse image upload failed: HTTP ${upload.statusCode}`);
     const parsed = JSON.parse(upload.content) as PixVerseResponse<{ img_id?: string }>;
-    if (parsed.ErrCode !== 0) throw new Error(`PixVerse 图片上传失败：${parsed.ErrMsg ?? parsed.ErrCode}`);
+    if (parsed.ErrCode !== 0) throw new Error(`PixVerse image upload failed: ${parsed.ErrMsg ?? parsed.ErrCode}`);
     imgId = requiredString(parsed.Resp?.img_id, 'img_id');
   }
   const body: Record<string, unknown> = { model: input.model, prompt: input.prompt, duration: input.duration ?? 5, quality: input.resolution ?? '720p', ...(imgId ? { img_id: imgId } : { aspect_ratio: input.aspect_ratio ?? '16:9' }), ...(input.negative_prompt ? { negative_prompt: input.negative_prompt } : {}), ...(input.seed !== undefined ? { seed: input.seed } : {}) };
   const created = await requestCustom<PixVerseResponse<{ video_id?: number | string }>>(`${BASE}/openapi/v2/video/${imgId ? 'img' : 'text'}/generate`, body, headers(key));
   if (created.ErrCode !== 0) throw new Error(`PixVerse：${created.ErrMsg ?? created.ErrCode}`);
   const videoId = String(created.Resp?.video_id ?? '');
-  if (!videoId) throw new Error('PixVerse 未返回 video_id。');
+  if (!videoId) throw new Error('PixVerse returned no video_id.');
   const completed = await poll(() => requestCustom<PixVerseResponse<{ status?: number; url?: string }>>(`${BASE}/openapi/v2/video/result/${encodeURIComponent(videoId)}`, undefined, headers(key)), value => {
     if (value.ErrCode !== 0) throw new Error(`PixVerse：${value.ErrMsg ?? value.ErrCode}`);
     switch (value.Resp?.status) {
       case 1: return 'done';
       case 5: return 'pending';
-      default: throw new Error(`PixVerse 视频任务失败：${JSON.stringify(value)}`);
+      default: throw new Error(`PixVerse video task failed: ${JSON.stringify(value)}`);
     }
   }, 5000);
-  const file = await saveRemote('pixverse', requiredString(completed.Resp?.url, '视频 URL'), 'mp4', input.file_name);
+  const file = await saveRemote('pixverse', requiredString(completed.Resp?.url, 'video URL'), 'mp4', input.file_name);
   return { prompt: input.prompt, model: input.model, files: [file] };
 }

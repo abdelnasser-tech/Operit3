@@ -14,9 +14,9 @@ interface LumaGeneration { id?: string; state?: string; failure_reason?: string 
  * completed, then assets.video holds the MP4 URL.
  */
 export async function generateVideo(input: VideoRequest & { model: string }): Promise<ProviderResult> {
-  if (input.reference_video) throw new Error('Luma 不支持以视频作为输入；视频编辑请使用 xAI、Veo/Omni 或 Seedance。');
-  if (input.duration !== undefined && ![5, 10].includes(input.duration)) throw new Error('Luma 视频时长仅支持 5 秒或 10 秒。');
-  if (input.resolution && !['540p', '720p', '1080p', '1080', '4k'].includes(input.resolution)) throw new Error('Luma 视频分辨率仅支持 540p、720p、1080p 或 4k。');
+  if (input.reference_video) throw new Error('Luma does not support video as input; for video editing use xAI, Veo/Omni or Seedance.');
+  if (input.duration !== undefined && ![5, 10].includes(input.duration)) throw new Error('Luma video duration only supports 5 or 10 seconds.');
+  if (input.resolution && !['540p', '720p', '1080p', '1080', '4k'].includes(input.resolution)) throw new Error('Luma video resolution only supports 540p, 720p, 1080p or 4k.');
   const key = apiKey('LUMA_API_KEY');
   const base = (getEnv('LUMA_API_BASE_URL')?.trim() || 'https://api.lumalabs.ai').replace(/\/+$/, '');
   const frame = input.reference_image ? (await referenceUrls([input.reference_image]))[0] : undefined;
@@ -26,9 +26,9 @@ export async function generateVideo(input: VideoRequest & { model: string }): Pr
     switch (value.state) {
       case 'completed': return 'done';
       case 'queued': case 'dreaming': return 'pending';
-      default: throw new Error(`Luma 视频任务失败：${value.failure_reason ?? JSON.stringify(value)}`);
+      default: throw new Error(`Luma video task failed: ${value.failure_reason ?? JSON.stringify(value)}`);
     }
   }, 5000);
-  const file = await saveRemote('luma', requiredString(completed.assets?.video, '视频 URL'), 'mp4', input.file_name);
+  const file = await saveRemote('luma', requiredString(completed.assets?.video, 'video URL'), 'mp4', input.file_name);
   return { prompt: input.prompt, model: input.model, files: [file] };
 }

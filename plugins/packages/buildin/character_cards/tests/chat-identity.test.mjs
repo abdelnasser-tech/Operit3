@@ -42,8 +42,8 @@ test("dependency identity shares group display rules and preserves an explicitly
   assert.equal(await identity(plugin, { chatId: "model-call" }), null);
 });
 
-/** Invalid payloads and stale persisted references must stay visible to the dependency caller. */
-test("dependency identity rejects malformed inputs and propagates deleted-role errors", async t => {
+/** Invalid payloads reject, while a deleted role resolves as model-only like ordinary chat presentation. */
+test("dependency identity rejects malformed inputs and treats deleted roles as model-only", async t => {
   const disk = await createDiskHarness(t, { legacyIdentity: "default" }), plugin = openPlugin(disk);
   for (const payload of [null, {}, { chatId: "" }, { chatId: 7 }, { chatId: null, purpose: "execution" }]) {
     await assert.rejects(() => identity(plugin, payload));
@@ -54,7 +54,7 @@ test("dependency identity rejects malformed inputs and propagates deleted-role e
   const state = disk.readState();
   state.cards = state.cards.filter(record => record.id !== card.id);
   disk.replaceState(state);
-  await assert.rejects(() => identity(openPlugin(disk), { chatId: "stale-call" }));
+  assert.equal(await identity(openPlugin(disk), { chatId: "stale-call" }), null);
 });
 
 /** The dependency display boundary includes every saved member, including those with no reply. */
@@ -87,5 +87,5 @@ test("dependency presentation returns the persisted ordered roster independently
   const state = disk.readState();
   state.cards = state.cards.filter(record => record.id !== bob.id);
   disk.replaceState(state);
-  await assert.rejects(() => plugin.apis.get("chat.presentation").function({ callerPackage: "com.operit.voice_call", payload: { chatId: "roster-call" } }));
+  assert.deepEqual(plain(await presentation({ chatId: "roster-call" })), { kind: "model", identity: null, participants: [] });
 });

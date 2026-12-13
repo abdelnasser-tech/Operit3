@@ -43,14 +43,14 @@ async function open(): Promise<State> {
 }
 async function persist(): Promise<void> {
   if (storageFailure) throw storageFailure;
-  if (!store || !state) throw new Error("主动消息存储未打开");
+  if (!store || !state) throw new Error("Proactive Messages storage is not open");
   try { await store.edit(preferences => { preferences.set("state", state); }); }
   catch (error) {
-    storageFailure = new Error(`主动消息存储失败，已停止本次运行中的发送：${errorText(error)}`);
+    storageFailure = new Error(`Proactive Messages storage failed; sending in this run was stopped: ${errorText(error)}`);
     throw storageFailure;
   }
 }
-function liveState(): State { if (!state) throw new Error("主动消息未初始化"); return state; }
+function liveState(): State { if (!state) throw new Error("Proactive Messages is not initialized"); return state; }
 function ruleFor(job: Job): Rule | undefined { return liveState().rules.find(rule => rule.chatId === job.chatId); }
 function planned(job: Job): boolean { return pending(job) || job.status === "skipped" || job.status === "failed"; }
 
@@ -67,7 +67,7 @@ function applyReceipt(job: Job, receipt: ChatScheduledMessage): void {
 async function cancelJob(job: Job): Promise<void> {
   if (["preparing", "scheduled", "scheduling"].includes(job.status)) {
     try { await Tools.Chat.cancelScheduledMessage(job.id); }
-    catch (error) { job.error = `预约撤销失败，稍后重试：${errorText(error)}`; await persist(); throw error; }
+    catch (error) { job.error = `Reservation cancellation failed; retry later: ${errorText(error)}`; await persist(); throw error; }
   }
   job.status = "cancelled";
   job.error = "";
@@ -81,15 +81,15 @@ async function schedule(job: Job): Promise<void> {
   if (!foreground) return;
   if (job.dueAt <= Date.now() + 1000) {
     job.status = "skipped";
-    job.error = "准备或恢复时已错过预约时间";
+    job.error = "Reservation time was already missed while preparing or recovering";
     await persist();
     return;
   }
   if (job.instruction === undefined) {
     const rule = ruleFor(job);
-    if (!rule) throw new Error("主动消息规则已不存在");
+    if (!rule) throw new Error("Proactive Messages rule no longer exists");
     const previous = liveState().jobs.filter(item => item.chatId === job.chatId && item.dueAt < job.dueAt && item.text && pending(item)).slice(-8);
-    job.instruction = `${rule.prompt}\n避免重复以下已准备内容：\n${previous.map(item => item.text).join("\n")}`;
+    job.instruction = `${rule.prompt}\nAvoid repeating this already prepared content:\n${previous.map(item => item.text).join("\n")}`;
   }
   job.status = "scheduling";
   await persist();
@@ -190,11 +190,11 @@ export function saveRule(input: Rule): Promise<Snapshot> {
   const rule = validateRule(input);
   return serial(async () => {
     const current = await open();
-    if (!(await Tools.Chat.listAll()).chats.some(chat => chat.id === rule.chatId)) throw new Error("该对话已不存在");
+    if (!(await Tools.Chat.listAll()).chats.some(chat => chat.id === rule.chatId)) throw new Error("This conversation no longer exists");
     // Persist a disabled rule before cancelling host-owned requests. If cancellation fails,
     // every later clock/resume retries it and cannot deliver an old queued message.
     const position = current.rules.findIndex(item => item.chatId === rule.chatId);
-    if (position < 0 && current.rules.length >= 8) throw new Error("最多可配置 8 个对话");
+    if (position < 0 && current.rules.length >= 8) throw new Error("At most 8 conversations can be configured");
     if (position >= 0) current.rules[position] = { ...rule, enabled: false };
     else current.rules.push({ ...rule, enabled: false });
     await persist();

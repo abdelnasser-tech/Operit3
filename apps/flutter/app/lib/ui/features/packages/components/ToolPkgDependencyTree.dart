@@ -244,7 +244,9 @@ class _DependencyTreeRow extends StatelessWidget {
                         : Icons.account_tree_outlined,
                   ),
                   title: Text(
-                    '${sourceNames[source.parentId]}${source.optional ? '(Optional)' : 'Required'}',
+                    source.optional
+                        ? 'Optional for ${sourceNames[source.parentId]}'
+                        : 'Required by ${sourceNames[source.parentId]}',
                   ),
                   subtitle: Text(
                     [

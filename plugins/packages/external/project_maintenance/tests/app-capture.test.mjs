@@ -29,7 +29,7 @@ test('bound in-app conversation collects and deduplicates only user messages int
  const engine=new MaintenanceEngine(repository,{async spawn(parent,name,task){tasks.push({parent,name,task});return {id:'a',status:'running',error:null,result:null};},async wait(){return {id:'a',status:'completed',error:null,result:{response:'{"decision":"needs_info"}'}};}},{now:()=>now,id:()=>`app-ticket-${now}`,report:e=>{throw e;},git:{async cleanHead(){return "a".repeat(40);}}});
  const capture=new CaptureCoordinator(repository,engine,()=>now,e=>{throw e;});
  await hook(event('unbound',1,'private'));
- await assert.rejects(handler({action:'bind_chat',chatId:'unbound',enabled:true}),/尚未绑定工作区/);
+ await assert.rejects(handler({action:'bind_chat',chatId:'unbound',enabled:true}),/no workspace bound/);
  await handler({action:'bind_chat',chatId:'feedback',enabled:true});
  await hook(event('feedback',1,'刚玩游戏有点奇怪'));
  await hook(event('feedback',1,'刚玩游戏有点奇怪'));
@@ -55,7 +55,7 @@ test('panel feedback uses the current binding, starts automatically, and refuses
  await capture.tick(); await new Promise(resolve=>setImmediate(resolve));
  assert.ok(tasks.some(task=>task.parent==='panel-chat' && task.task.includes('暂停后音乐还在放')));
  await handler({action:'bind_chat',chatId:'panel-chat',enabled:false});
- await assert.rejects(handler({action:'create_from_binding',chatId:'panel-chat',feedback:'过期提交'}),/已停用/);
+ await assert.rejects(handler({action:'create_from_binding',chatId:'panel-chat',feedback:'过期提交'}),/is disabled/);
 });
 
 test('a panel clarification waits for the prior project claim and then automatically re-diagnoses',async()=>{
@@ -74,7 +74,7 @@ test('a panel clarification waits for the prior project claim and then automatic
  await capture.tick(); assert.equal((await repo.get(created.id)).stage,'needs_info'); assert.equal(tasks.length,0);
  await repo.releaseProject('/game-resume','prior-owner');
  await capture.tick(); await new Promise(resolve=>setImmediate(resolve));
- assert.equal(tasks.length,1); assert.equal(tasks[0].name,'反馈诊断');
+ assert.equal(tasks.length,1); assert.equal(tasks[0].name,'Feedback diagnosis');
  assert.match(tasks[0].task,/浏览器扩展/);
  for(let i=0;i<20 && (await repo.get(created.id)).stage!=='not_actionable';i++) await new Promise(resolve=>setImmediate(resolve));
  const done=await repo.get(created.id); assert.equal(done.stage,'not_actionable'); assert.equal(done.autoResumeAfterInfo,false);

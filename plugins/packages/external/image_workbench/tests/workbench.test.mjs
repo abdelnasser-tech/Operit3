@@ -16,12 +16,12 @@ async function edit(page, label, value) {
 
 test('production Compose renders the six-provider page and keeps provider form state separate', async () => {
   const io = host([], { OPENAI_API_KEY: 'configured' }), page = await screen(io);
-  assert.ok(page.nodes().some(node => node.props.text === '生图工作台'));
-  for (const title of ['OpenAI', '通义千问', '智谱', 'xAI / Grok', 'MiniMax', 'Nano Banana', 'Flux', 'Qwen 图片编辑', 'Z-Image', 'Recraft']) assert.ok(button(page, title), title);
-  await edit(page, '模型', 'custom-openai-model');
+  assert.ok(page.nodes().some(node => node.props.text === 'Image Workbench'));
+  for (const title of ['OpenAI', 'Qwen', 'Zhipu', 'xAI / Grok', 'MiniMax', 'Nano Banana', 'Flux', 'Qwen Image Edit', 'Z-Image', 'Recraft']) assert.ok(button(page, title), title);
+  await edit(page, 'Model', 'custom-openai-model');
   await page.dispatch(button(page, 'MiniMax'));
   assert.ok(page.nodes().some(node => node.type === 'TextField' && node.props.value === 'image-01'));
-  assert.ok(page.nodes().some(node => node.props.text?.includes('本地参考图会上传到 Beeimg')));
+  assert.ok(page.nodes().some(node => node.props.text?.includes('Local reference images upload to Beeimg')));
   await page.dispatch(button(page, 'OpenAI'));
   assert.ok(page.nodes().some(node => node.type === 'TextField' && node.props.value === 'custom-openai-model'));
   assert.equal(page.fixture.errors.length, 0);
@@ -35,26 +35,26 @@ test('workbench uses the real unified tool service and renders its saved VFS ima
     assert.equal(name, 'image_workbench:generate_image');
     return tools.generate_image(input);
   });
-  await edit(page, '提示词', 'a garden');
-  await page.dispatch(button(page, '开始生图'));
+  await edit(page, 'Prompt', 'a garden');
+  await page.dispatch(button(page, 'Start generating image'));
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0].input, { provider: 'openai', prompt: 'a garden', model: 'gpt-image-1' });
   assert.ok(page.nodes().some(node => node.type === 'Image' && node.props.uri === io.writes[0].path));
-  await page.dispatch(button(page, '复制结果引用'));
-  assert.equal(io.clipboard[0], `![生成的图片](${io.writes[0].path})`);
+  await page.dispatch(button(page, 'Copy result reference'));
+  assert.equal(io.clipboard[0], `![Generated image](${io.writes[0].path})`);
   assert.equal(page.fixture.errors.length, 0);
 });
 
 test('settings write the unified namespace and generation failures remain visible without an image', async () => {
   const io = host([]), page = await screen(io, {}, async () => { throw new Error('service rejected this request'); });
-  await page.dispatch(button(page, '配置 API Key 与接口'));
+  await page.dispatch(button(page, 'Configure API key and endpoint'));
   const secret = page.nodes().find(node => node.type === 'TextField' && node.props.label === 'OpenAI API Key');
   assert.equal(secret.props.isPassword, true);
   await edit(page, 'OpenAI API Key', 'saved-key');
-  await page.dispatch(button(page, '保存配置'));
+  await page.dispatch(button(page, 'Save configuration'));
   assert.equal(io.environment.OPENAI_API_KEY, 'saved-key');
-  await edit(page, '提示词', 'a garden');
-  await page.dispatch(button(page, '开始生图'));
+  await edit(page, 'Prompt', 'a garden');
+  await page.dispatch(button(page, 'Start generating image'));
   assert.ok(page.nodes().some(node => node.props.text?.endsWith('service rejected this request')));
   assert.equal(page.nodes().some(node => node.type === 'Image'), false);
 });
@@ -62,14 +62,14 @@ test('settings write the unified namespace and generation failures remain visibl
 test('video mode lists all ten video providers and keeps their form state separate', async () => {
   const io = host([], { XAI_API_KEY: 'configured', GEMINI_API_KEY: 'configured' });
   const page = await screen(io, {}, async () => { throw new Error('Unexpected tool call'); });
-  await page.dispatch(button(page, '生成视频'));
-  for (const title of ['xAI / Grok', 'Google Veo / Omni', 'Wan 万相', 'PixVerse', 'MiniMax 视频', 'Kling 可灵', 'Luma Dream Machine', 'Runway', 'fal', 'Seedance (BytePlus)']) assert.ok(button(page, title), title);
-  await page.dispatch(button(page, 'Wan 万相'));
+  await page.dispatch(button(page, 'Generate video'));
+  for (const title of ['xAI / Grok', 'Google Veo / Omni', 'Wan', 'PixVerse', 'MiniMax Video', 'Kling', 'Luma Dream Machine', 'Runway', 'fal', 'Seedance (BytePlus)']) assert.ok(button(page, title), title);
+  await page.dispatch(button(page, 'Wan'));
   assert.ok(page.nodes().some(node => node.type === 'TextField' && node.props.value === 'wan2.7-t2v'));
   await page.dispatch(button(page, 'PixVerse'));
   assert.ok(page.nodes().some(node => node.type === 'TextField' && node.props.value === 'v6'));
-  await page.dispatch(button(page, '生成图片'));
-  assert.ok(button(page, '开始生图'));
+  await page.dispatch(button(page, 'Generate image'));
+  assert.ok(button(page, 'Start generating image'));
   assert.equal(page.fixture.errors.length, 0);
 });
 
@@ -77,13 +77,13 @@ test('xAI video controls invoke the video tool and switching providers restores 
   const io = host([], { XAI_API_KEY: 'configured' }), calls = [];
   const page = await screen(io, {}, async (name, input) => { calls.push({ name, input: plain(input) }); throw new Error('video fixture'); });
   await page.dispatch(button(page, 'xAI / Grok'));
-  await page.dispatch(button(page, '生成视频'));
-  await edit(page, '提示词', 'a garden');
-  await edit(page, '视频时长（秒）', '6');
-  await page.dispatch(button(page, '开始生成视频'));
+  await page.dispatch(button(page, 'Generate video'));
+  await edit(page, 'Prompt', 'a garden');
+  await edit(page, 'Video duration (seconds)', '6');
+  await page.dispatch(button(page, 'Start generating video'));
   assert.equal(calls[0].name, 'image_workbench:generate_video');
   assert.equal(calls[0].input.duration, 6);
-  await page.dispatch(button(page, '生成图片'));
-  assert.ok(button(page, '开始生图'));
-  assert.equal(page.nodes().some(node => node.type === 'TextField' && node.props.label === '视频时长（秒）'), false);
+  await page.dispatch(button(page, 'Generate image'));
+  assert.ok(button(page, 'Start generating image'));
+  assert.equal(page.nodes().some(node => node.type === 'TextField' && node.props.label === 'Video duration (seconds)'), false);
 });

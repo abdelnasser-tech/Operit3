@@ -4,7 +4,7 @@
   "name": "music_project",
   "display_name": {
     "zh": "工程管理",
-    "en": "music_project"
+    "en": "Project Management"
   },
   "description": {
     "zh": "Operit音乐工作台：工程管理。先 music_project.get/catalog 获取当前模型与限制。修改必须带 projectId 和 revision，默认仅作用于当前工程；播放命令不在后台创建音频设备。",
@@ -13,172 +13,172 @@
   "tools": [
     {
       "name": "get",
-      "description": "获取当前完整工程、轨道/音符/效果器 ID、revision、工程列表、播放状态和执行回执。所有修改前先调用。",
+      "description": "Get the current full project, track/note/effect IDs, revision, project list, playback state and execution receipts. Call before any edit.",
       "parameters": []
     },
     {
       "name": "catalog",
-      "description": "列出全部乐器预置、效果器参数范围、工程模板与资源限制。",
+      "description": "List all instrument presets, effect parameter ranges, project templates and resource limits.",
       "parameters": []
     },
     {
       "name": "create",
-      "description": "创建并打开空白工程或内置模板：the-world-revolving / field-of-hopes-and-dreams（用户 MIDI 示范）。",
+      "description": "Create and open a blank project or a built-in template: the-world-revolving / field-of-hopes-and-dreams (user MIDI demos).",
       "parameters": [
         {
           "name": "projectId",
           "type": "string",
           "required": true,
-          "description": "get 返回的当前工程 ID"
+          "description": "Current project ID returned by get"
         },
         {
           "name": "revision",
           "type": "number",
           "required": true,
-          "description": "get 返回的最新 revision，冲突时重新 get 并重新应用意图"
+          "description": "Latest revision returned by get; on conflict, call get again and reapply the intent"
         },
         {
           "name": "name",
           "type": "string",
           "required": false,
-          "description": "工程名"
+          "description": "Project name"
         },
         {
           "name": "template",
           "type": "string",
           "required": false,
-          "description": "模板 ID，可不传"
+          "description": "Template ID, optional"
         }
       ]
     },
     {
       "name": "open",
-      "description": "切换工程；停止当前演奏，未保存改动不会静默覆盖。",
+      "description": "Switch project; stops current playback, unsaved changes are never silently overwritten.",
       "parameters": [
         {
           "name": "projectId",
           "type": "string",
           "required": true,
-          "description": "get 返回的当前工程 ID"
+          "description": "Current project ID returned by get"
         },
         {
           "name": "revision",
           "type": "number",
           "required": true,
-          "description": "get 返回的最新 revision，冲突时重新 get 并重新应用意图"
+          "description": "Latest revision returned by get; on conflict, call get again and reapply the intent"
         },
         {
           "name": "id",
           "type": "string",
           "required": true,
-          "description": "目标工程 ID"
+          "description": "Target project ID"
         }
       ]
     },
     {
       "name": "duplicate",
-      "description": "复制当前工程并切换至副本。",
+      "description": "Duplicate the current project and switch to the copy.",
       "parameters": [
         {
           "name": "projectId",
           "type": "string",
           "required": true,
-          "description": "get 返回的当前工程 ID"
+          "description": "Current project ID returned by get"
         },
         {
           "name": "revision",
           "type": "number",
           "required": true,
-          "description": "get 返回的最新 revision，冲突时重新 get 并重新应用意图"
+          "description": "Latest revision returned by get; on conflict, call get again and reapply the intent"
         }
       ]
     },
     {
       "name": "import_project",
-      "description": "导入 operit-music v1 JSON，生成新工程 ID，完整校验，拒绝未知格式。",
+      "description": "Import operit-music v1 JSON, generating a new project ID with full validation; unknown formats are rejected.",
       "parameters": [
         {
           "name": "projectId",
           "type": "string",
           "required": true,
-          "description": "get 返回的当前工程 ID"
+          "description": "Current project ID returned by get"
         },
         {
           "name": "revision",
           "type": "number",
           "required": true,
-          "description": "get 返回的最新 revision，冲突时重新 get 并重新应用意图"
+          "description": "Latest revision returned by get; on conflict, call get again and reapply the intent"
         },
         {
           "name": "json",
           "type": "string",
           "required": true,
-          "description": "工程 JSON 字符串"
+          "description": "Project JSON string"
         }
       ]
     },
     {
       "name": "export_project",
-      "description": "返回可保存的完整 .operitmusic.json，含文件名与 JSON。不需要打开 UI。",
+      "description": "Return a saveable complete .operitmusic.json with file name and JSON. No need to open the UI.",
       "parameters": []
     },
     {
       "name": "undo",
-      "description": "撤销最近修改（当前运行时最多20步），保存为新 revision。",
+      "description": "Undo the latest edit (up to 20 steps in the current runtime), saved as a new revision.",
       "parameters": [
         {
           "name": "projectId",
           "type": "string",
           "required": true,
-          "description": "get 返回的当前工程 ID"
+          "description": "Current project ID returned by get"
         },
         {
           "name": "revision",
           "type": "number",
           "required": true,
-          "description": "get 返回的最新 revision，冲突时重新 get 并重新应用意图"
+          "description": "Latest revision returned by get; on conflict, call get again and reapply the intent"
         }
       ]
     },
     {
       "name": "redo",
-      "description": "重做上次撤销。",
+      "description": "Redo the last undo.",
       "parameters": [
         {
           "name": "projectId",
           "type": "string",
           "required": true,
-          "description": "get 返回的当前工程 ID"
+          "description": "Current project ID returned by get"
         },
         {
           "name": "revision",
           "type": "number",
           "required": true,
-          "description": "get 返回的最新 revision，冲突时重新 get 并重新应用意图"
+          "description": "Latest revision returned by get; on conflict, call get again and reapply the intent"
         }
       ]
     },
     {
       "name": "delete_project",
-      "description": "删除当前工程，必须 confirm=当前工程 ID；至少保留一个。",
+      "description": "Delete the current project; confirm must equal the current project ID; at least one project is kept.",
       "parameters": [
         {
           "name": "projectId",
           "type": "string",
           "required": true,
-          "description": "get 返回的当前工程 ID"
+          "description": "Current project ID returned by get"
         },
         {
           "name": "revision",
           "type": "number",
           "required": true,
-          "description": "get 返回的最新 revision，冲突时重新 get 并重新应用意图"
+          "description": "Latest revision returned by get; on conflict, call get again and reapply the intent"
         },
         {
           "name": "confirm",
           "type": "string",
           "required": true,
-          "description": "明确确认的工程 ID"
+          "description": "Explicitly confirmed project ID"
         }
       ]
     }

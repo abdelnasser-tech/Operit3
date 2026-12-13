@@ -510,7 +510,7 @@ test("real Compose workspace preserves the child transcript after parent switchi
   const completed = copy(h.repository.records.get(child.id)); completed.status = "completed";
   await repository.save(completed); await flush();
   assert.ok([...fixture.nodes.values()].some(node => node.nodeType === "AiChat" && node.props.chatId === child.chatId));
-  assert.ok([...fixture.nodes.values()].some(node => node.nodeType === "Text" && node.props.text === "已完成 · 第 1 轮"));
+  assert.ok([...fixture.nodes.values()].some(node => node.nodeType === "Text" && node.props.text === "Completed - Round 1"));
   runtime.sandbox.OperitComposeReactive.dispose(runtime.sandbox.__operit_compose_bundle.ctx);
   await flush();
   assert.equal([...storage.observers.values()].reduce((count, values) => count + values.size, 0), 0);

@@ -7,9 +7,9 @@ const connectorMark = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 6
 export const platforms = {
   qq: { short: "QQ", name: "QQ Bot", icon: "Forum", tint: "#1558B5", tile: "#E4EFFF",
     settings: "toolpkg:com.operit.qqbot_bundle:ui:qqbot_settings" },
-  wechat: { short: "微信", name: "微信 Bot", icon: "ChatBubbleOutline", tint: "#146443", tile: "#E2F4EB",
+  wechat: { short: "WeChat", name: "WeChat Bot", icon: "ChatBubbleOutline", tint: "#146443", tile: "#E2F4EB",
     settings: "toolpkg:com.operit.wechat_bot:ui:wechat_settings" },
-  feishu: { short: "飞书", name: "飞书 Bot", icon: "Send", tint: "#6242A6", tile: "#EEE6FA", settings: null },
+  feishu: { short: "Feishu", name: "Feishu Bot", icon: "Send", tint: "#6242A6", tile: "#EEE6FA", settings: null },
 } satisfies Record<Channel, { short: string; name: string; icon: string; tint: string; tile: string; settings: string | null }>;
 
 export function consoleLayout(ctx: ComposeDslContext, busy: boolean) {
@@ -32,13 +32,13 @@ export function consoleLayout(ctx: ComposeDslContext, busy: boolean) {
       icon(platform.icon, size === 32 ? 16 : 20, platform.tint));
   };
   const status = (connector: Connector | undefined, loaded: boolean) => {
-    if (!loaded) return badge("读取中");
-    if (!connector?.available) return badge("不可用");
+    if (!loaded) return badge("Loading");
+    if (!connector?.available) return badge("Unavailable");
     const current = connector.status;
-    if (current?.service === "error") return badge("连接异常", colors.onErrorContainer, colors.errorContainer);
-    if (!current || current.configured === false) return badge("未连接");
-    if (current.service === "ready") return badge("在线", "#155A42", "#D6F4E7");
-    return badge(current.service === "connecting" ? "连接中" : "已停止");
+    if (current?.service === "error") return badge("Connection error", colors.onErrorContainer, colors.errorContainer);
+    if (!current || current.configured === false) return badge("Not connected");
+    if (current.service === "ready") return badge("Online", "#155A42", "#D6F4E7");
+    return badge(current.service === "connecting" ? "Connecting" : "Stopped");
   };
   const button = (key: string, label: string, onClick: () => void | Promise<void>, variant: "primary" | "tonal" | "text" = "text",
     enabled = true, glyph?: string) => ui[variant === "primary" ? "Button" : variant === "tonal" ? "FilledTonalButton" : "TextButton"]({

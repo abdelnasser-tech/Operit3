@@ -182,7 +182,7 @@ export class QQOpenApi {
     const account = this.config.appId, token = await this.accessToken();
     if (account !== this.config.appId) throw Error("QQ account changed before sending");
     const summary = { text: typeof body.content === "string" && body.content ? body.content :
-      body.markdown ? "[Markdown]" : body.card ? "[卡片]" : body.media && !media ? "[媒体]" : "",
+      body.markdown ? "[Markdown]" : body.card ? "[Card]" : body.media && !media ? "[Media]" : "",
       ...(media ? { media: [{ kind: media.kind, name: media.fileName }] } : {}) };
     if (canSend && !canSend()) throw Error("QQ reply interrupted before sending");
     let response: JsonObject;

@@ -42,14 +42,14 @@ export class ChannelCoordinator {
   private async observe(channel:Channel):Promise<ChannelReport>{
     try{
       const [state,result,chats]=await Promise.all([this.bot(channel,{action:"status"}),this.bot(channel,{action:"conversations"}),this.port.chats()]);
-      if(!state||!states.has(state.service)||!Array.isArray(result.conversations))throw Error("Bot 会话接口不可用，请更新对应 Bot 插件");
+      if(!state||!states.has(state.service)||!Array.isArray(result.conversations))throw Error("Bot session interface unavailable, update the corresponding Bot plugin");
       const sessions:ChannelSession[]=[];
       for(const session of result.conversations){
-        if(session.channel!==channel || !session.key || !session.accountId || !session.conversationId || (session.scene!=="c2c"&&session.scene!=="group"))throw Error("Bot 返回了无效的会话绑定");
+        if(session.channel!==channel || !session.key || !session.accountId || !session.conversationId || (session.scene!=="c2c"&&session.scene!=="group"))throw Error("The Bot returned an invalid session binding");
         const chat=chats.find(chat=>chat.id===session.chatId), binding=session.chatId?await this.port.binding(session.chatId):null;
         for(const id of [session.chatId,...(session.contextChatIds??[])])if(id)this.knownBotChats.add(id);
         sessions.push({...session,title:chat?.title||session.title,workspacePath:chat?.workspacePath??null,enabled:binding?.projectPath!==null&&binding!==null,
-          error:session.chatId&&!chat?"软件聊天已不存在，请在 Bot 中检查会话":session.chatId&&!chat?.workspaceId?"请先在软件中为这个聊天绑定工作区":""});
+          error:session.chatId&&!chat?"The app chat no longer exists, check the session in the Bot":session.chatId&&!chat?.workspaceId?"Bind a workspace to this chat in the app first":""});
       }
       const report:ChannelReport={channel,availability:"available",service:state.service,enabled:sessions.some(s=>s.enabled),sessions,lastError:this.reports.get(channel)?.lastError??"",observedAt:Date.now()};
       this.reports.set(channel,report);return report;
@@ -63,7 +63,7 @@ export class ChannelCoordinator {
   async prepare(channel:Channel,key:string):Promise<{chatId:string}>{
     if(!CHANNELS.includes(channel))throw Error("Invalid channel");
     const session=await this.bot(channel,{action:"open_chat",conversationKey:key});
-    if(!session.chatId||session.channel!==channel)throw Error("Bot 没有返回有效的聊天绑定");
+    if(!session.chatId||session.channel!==channel)throw Error("The Bot returned no valid chat binding");
     return {chatId:session.chatId};
   }
   async isBotChat(chatId:string):Promise<boolean>{
@@ -117,7 +117,7 @@ export class ChannelCoordinator {
           const current=await this.port.binding(config.parentChatId);
           if(current?.projectPath!==config.projectPath||current.since!==since)break;
           if(await this.port.workspace(config.parentChatId)!==config.projectPath)break;
-          if(message.channel!==channel||message.accountId!==session.accountId||message.conversationId!==session.conversationId||message.context.scene!==session.scene)throw Error("消息与 Bot 会话来源不一致");
+          if(message.channel!==channel||message.accountId!==session.accountId||message.conversationId!==session.conversationId||message.context.scene!==session.scene)throw Error("Message does not match the Bot session source");
           await this.port.capture(config.parentChatId,config.projectPath,message);
           await this.bot(channel,{action:"ack",key:message.key});
         }

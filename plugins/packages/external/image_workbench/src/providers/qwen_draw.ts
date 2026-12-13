@@ -15,12 +15,12 @@ export async function generateImage(input: ResolvedImageRequest): Promise<Provid
     switch (value.output?.task_status) {
       case 'SUCCEEDED': return 'done';
       case 'PENDING': case 'RUNNING': return 'pending';
-      default: throw new Error(`通义千问生成任务失败：${JSON.stringify(value)}`);
+      default: throw new Error(`Qwen generation task failed: ${JSON.stringify(value)}`);
     }
   }, 2000);
   const results = completed.output?.results;
-  if (!Array.isArray(results) || results.length === 0) throw new Error('通义千问未返回生成图片。');
+  if (!Array.isArray(results) || results.length === 0) throw new Error('Qwen returned no generated image.');
   const files: SavedFile[] = [];
-  for (const image of results) files.push(await saveRemote('qwen', requiredString(image.url, '图片 URL'), 'png', input.file_name));
+  for (const image of results) files.push(await saveRemote('qwen', requiredString(image.url, 'image URL'), 'png', input.file_name));
   return { prompt: input.prompt, model: input.model, files };
 }

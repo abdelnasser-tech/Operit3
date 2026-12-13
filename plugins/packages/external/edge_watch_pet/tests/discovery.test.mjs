@@ -53,21 +53,21 @@ test('keeps every verified watch for selection and exposes failed capability pro
   const result = await f.driver.discoverWatches();
   assert.equal(result.watches.length, 2); assert.equal(result.issues.length, 2);
   assert.equal(result.issues[0].message, 'Error: METHOD_NOT_FOUND');
-  assert.match(result.issues[1].message, /字段不受支持/);
+  assert.match(result.issues[1].message, /fields are not supported/);
 });
 
 test('selects by the exact live node identity and rejects names or disconnected selections', async () => {
   const f = fixture([node('one'), node('two', { reachable: false })]);
   assert.equal((await f.driver.connectWatch('one')).target.nodeId, 'one');
-  await assert.rejects(f.driver.connectWatch('我的 手表'), /已断开/);
-  await assert.rejects(f.driver.connectWatch('two'), /已断开/);
-  await assert.rejects(f.driver.connectWatch(undefined), /请选择/);
+  await assert.rejects(f.driver.connectWatch('我的 手表'), /disconnected/);
+  await assert.rejects(f.driver.connectWatch('two'), /disconnected/);
+  await assert.rejects(f.driver.connectWatch(undefined), /Select a recognized/);
   assert.deepEqual(f.calls, ['one']);
 });
 
 test('an empty Space produces an empty list and malformed membership is an explicit error', async () => {
   assert.equal((await fixture([]).driver.discoverWatches()).watches.length, 0);
-  await assert.rejects(fixture([{ nodeId: 'bad' }]).driver.discoverWatches(), /设备信息无效/);
+  await assert.rejects(fixture([{ nodeId: 'bad' }]).driver.discoverWatches(), /Device information .* is invalid/);
 });
 
 /** Loads the actual main-runtime selection controller with observable persistence and discovery. */

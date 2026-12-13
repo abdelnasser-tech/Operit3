@@ -37,7 +37,7 @@ function fixture(){
 }
 test('absent or disabled optional connectors never enter IPC and enablement is observed on the next tick',async()=>{
  const f=fixture();
- for(const issue of ['请先安装并启用「外部连接器」。','请先启用「外部连接器」。']){
+ for(const issue of ['Install and enable External Connectors first.','Enable External Connectors first.']){
   f.connectorIssue(issue);await f.coordinator.sync();
   assert.equal(await f.coordinator.isBotChat('unrelated'),false);
   assert.equal(await f.coordinator.conversationStatus('unrelated'),null);
@@ -47,7 +47,7 @@ test('absent or disabled optional connectors never enter IPC and enablement is o
  }
  assert.equal(f.calls.length,0);f.connectorIssue(null);
  await f.coordinator.tick('qq');assert.deepEqual(f.events,['capture','ack','reply']);
- f.calls.length=0;f.connectorIssue('请先启用「外部连接器」。');await f.coordinator.sync();assert.equal(f.calls.length,0);
+ f.calls.length=0;f.connectorIssue('Enable External Connectors first.');await f.coordinator.sync();assert.equal(f.calls.length,0);
 });
 test('maintenance derives routing from Bot and subscribes without rewriting global capture',async()=>{
  const f=fixture();await f.coordinator.tick('qq');assert.deepEqual(f.events,['capture','ack','reply']);
@@ -87,7 +87,7 @@ test('progress resolves the canonical Bot chat even from an isolated member chat
 });
 test('workspace changes reset the capture boundary and invalid sources never get acknowledged',async()=>{
  const f=fixture();f.workspace('/other-game');f.message({...message,accountId:'other'});await f.coordinator.tick('qq');
- assert.deepEqual(f.events,['reset']);assert.match((await f.coordinator.status())[0].lastError,/来源不一致/);
+ assert.deepEqual(f.events,['reset']);assert.match((await f.coordinator.status())[0].lastError,/does not match/);
  f.workspace(null);await f.coordinator.tick('qq');assert.equal(f.calls.filter(c=>c.payload.action==='ack').length,0);
 });
 test('preparing a conversation reuses the Bot mapping and rejects invalid channels',async()=>{

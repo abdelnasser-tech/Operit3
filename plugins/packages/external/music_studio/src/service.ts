@@ -69,8 +69,8 @@ export class StudioService {
     if (action === "command") {
       this.expect(p, r); const type = choice(r.type, ["play", "pause", "stop", "seek", "render"], "command");
       const status = this.snapshot().status;
-      if (!status.connected) throw new Error("音乐工作台未打开。请用户从侧边栏打开音乐工作台；无界面仍可编曲与保存，但不能播放或渲染。");
-      if (type === "play" && !status.unlocked) throw new Error("需要用户先在工作台点击一次播放以启用音频。");
+      if (!status.connected) throw new Error("Music Studio is not open. Ask the user to open Music Studio from the sidebar; arranging and saving still work without the UI, but playback and rendering do not.");
+      if (type === "play" && !status.unlocked) throw new Error("The user must tap play once in Music Studio to enable audio.");
       if (this.commands.length >= 8) throw new Error("Playback command queue is full");
       if (type === "render" && this.commands.some(c => c.type === "render")) throw new Error("Render already queued/running");
       if (type === "render" && p.bars * p.beatsPerBar * 60 / p.bpm > LIMITS.renderSeconds) throw new Error(`WAV render limited to ${LIMITS.renderSeconds}s; shorten project or export JSON`);

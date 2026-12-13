@@ -532,7 +532,7 @@
           "required": false,
           "description": {
             "zh": "shared 默认群共享线性上下文；member 按成员隔离，同群仍串行",
-            "en": "shared 默认群共享线性上下文；member 按成员隔离，同群仍串行"
+            "en": "shared is the default shared linear group context; member isolates by member, still serial within the group"
           }
         },
         {
@@ -550,7 +550,7 @@
           "required": false,
           "description": {
             "zh": "是否记录实际收到的普通群消息，默认 true；不改变平台事件权限",
-            "en": "是否记录实际收到的普通群消息，默认 true；不改变平台事件权限"
+            "en": "Whether to record ordinary group messages actually received, default true; does not change platform event permissions"
           }
         }
       ]
@@ -853,7 +853,7 @@ type ToolMediaParams = { scene: "c2c" | "group"; target: string; kind: import(".
 
 /** Describes the v2 setup and event-based reply workflow. */
 export function usage_advice(): { advice: string } {
-  return { advice: "使用 qqbot_configure 保存 app_id、app_secret，再使用 qqbot_service_start。收到事件后从 replyHint 取得 openid/group_openid 和 msg_id，调用对应发送工具。开启自动回复前配置 AI 模型和执行角色。QQ 号不能代替 openid。应用需保持运行，连接错误可在状态页查看。" };
+  return { advice: "Save app_id and app_secret with qqbot_configure, then use qqbot_service_start. After an event arrives, get openid/group_openid and msg_id from replyHint and call the matching send tool. Configure the AI model and execution character before enabling auto-reply. A QQ number cannot replace an openid. The app must keep running; connection errors are on the status page." };
 }
 /** Saves application credentials and native listener controls. */
 export function qqbot_configure(params: ConfigureParams = {}): Promise<Response> { return call({ action: "configure", params }); }
@@ -924,6 +924,6 @@ export function qqbot_send_media(params: ToolMediaParams & ToolSendParams): Prom
 /** Reads history only for the caller's actual Bot chat; no arbitrary group selector. */
 export function qqbot_chat_context(params: { limit?: number; before?: number } = {}): Promise<Response> {
   const chatId = getChatId();
-  if (!chatId) throw new Error("请在 QQ Bot 绑定的聊天中读取群聊上下文。");
+  if (!chatId) throw new Error("Read group chat context in the chat bound to QQ Bot.");
   return call({ action: "chat_context", chatId, ...params });
 }

@@ -7,9 +7,9 @@ export function auditionKeyboard(octave: number, velocity: number): string {
     const black=!whites.includes(i%12), pitch=base+i;
     const key=Object.entries(COMPUTER_KEYS).find(([,n])=>n===i)?.[0].replace('Key','').replace('Semicolon',';')??'';
     const position=black ? (white-.32)/14*100 : white++/14*100;
-    return `<button class="preview-key ${black?'black':'white'}" style="left:${position}%;width:${(black?.64:1)/14*100}%" data-preview-pitch="${pitch}" aria-label="试听 ${noteName(pitch)}" aria-pressed="false"><span>${i%12===0?noteName(pitch):''}</span><kbd>${key}</kbd></button>`;
+    return `<button class="preview-key ${black?'black':'white'}" style="left:${position}%;width:${(black?.64:1)/14*100}%" data-preview-pitch="${pitch}" aria-label="Audition ${noteName(pitch)}" aria-pressed="false"><span>${i%12===0?noteName(pitch):''}</span><kbd>${key}</kbd></button>`;
   }).join('');
-  return `<section class="audition-panel" aria-label="乐器试听键盘"><div class="audition-toolbar"><span class="audition-title">◉ 试听</span><button data-action="preview-octave-down" aria-label="试听键盘降低八度" ${octave<=0?'disabled':''}>−</button><span class="octave-label mono">C${octave}–B${octave+1}</span><button data-action="preview-octave-up" aria-label="试听键盘升高八度" ${octave>=7?'disabled':''}>＋</button><label class="preview-velocity-label">力度<input id="preview-velocity" type="range" aria-label="试听力度" min=".1" max="1" step=".05" value="${velocity}"></label><span id="preview-status" role="status">按住发声 · A–; 可弹奏</span></div><div class="preview-keyboard" aria-label="两组八度试听钢琴键盘">${keys}</div></section>`;
+  return `<section class="audition-panel" aria-label="Instrument audition keyboard"><div class="audition-toolbar"><span class="audition-title">Audition</span><button data-action="preview-octave-down" aria-label="Audition keyboard octave down" ${octave<=0?'disabled':''}>-</button><span class="octave-label mono">C${octave}-B${octave+1}</span><button data-action="preview-octave-up" aria-label="Audition keyboard octave up" ${octave>=7?'disabled':''}>+</button><label class="preview-velocity-label">Velocity<input id="preview-velocity" type="range" aria-label="Audition velocity" min=".1" max="1" step=".05" value="${velocity}"></label><span id="preview-status" role="status">Hold to play - A-; keys play</span></div><div class="preview-keyboard" aria-label="Two-octave audition piano keyboard">${keys}</div></section>`;
 }
 interface AuditionCallbacks {
   enabled(): boolean; base(): number; velocity(): number;
@@ -44,19 +44,19 @@ export class KeyboardAudition {
     this.end(source); const already=this.pitches.includes(pitch); this.sources.set(source,pitch); this.paint();
     if(already)return;
     const generation=this.generation;
-    this.callbacks.status('启动试听…');
+    this.callbacks.status('Starting audition...');
     void this.callbacks.on(pitch,this.callbacks.velocity()).then(()=>{
-      if(generation===this.generation)this.callbacks.status(this.sources.size?'试听中 · 松开释音':'按住发声 · A–; 可弹奏');
+      if(generation===this.generation)this.callbacks.status(this.sources.size?'Auditioning - release to stop':'Hold to play - A-; keys play');
     }).catch(error=>{
       if(generation!==this.generation)return;
       for(const [key,value] of this.sources)if(value===pitch)this.sources.delete(key);
-      this.paint(); this.callbacks.status(`音频未就绪：${String(error)}`,true);
+      this.paint(); this.callbacks.status(`Audio not ready: ${String(error)}`,true);
     });
   }
   private end(source: string): void {
     const pitch=this.sources.get(source); if(pitch===undefined)return;
     this.sources.delete(source); if(!this.pitches.includes(pitch))this.callbacks.off(pitch);
-    this.paint(); if(!this.sources.size)this.callbacks.status('按住发声 · A–; 可弹奏');
+    this.paint(); if(!this.sources.size)this.callbacks.status('Hold to play - A-; keys play');
   }
   private down=(event: PointerEvent): void=>{
     if(!this.callbacks.enabled() || (event.pointerType==='mouse' && event.button!==0))return;

@@ -32,15 +32,15 @@ function make(responses){ const store=new Store(), workers=worker(responses); le
 test('feedback is diagnosed, failed acceptance returns to implementation, and delivery is recorded', async()=>{
  const x=make([{decision:'fix',reason:'reproduced'}, {summary:'patch 1'}, {decision:'fail',reason:'test still fails'}, {summary:'patch 2'}, {decision:'pass',reason:'test passes'}, {summary:'local commit'}]);
  const t=await x.engine.create('chat','/sandbox','chat','刚玩了一下，重开分数还在……'); await x.engine.start(t.id); const done=await finished(x.store,t.id);
- assert.equal(done.stage,'completed'); assert.equal(done.attempt,2); assert.deepEqual(x.workers.tasks.map(t=>t.name),['反馈诊断','实施修复','独立验收','实施修复','独立验收','交付变更']);
+ assert.equal(done.stage,'completed'); assert.equal(done.attempt,2); assert.deepEqual(x.workers.tasks.map(t=>t.name),['Feedback diagnosis','Implement fix','Independent acceptance','Implement fix','Independent acceptance','Deliver changes']);
  assert.match(x.workers.tasks[3].task,/test still fails/);
 });
 test('host capacity failure in a failed review stops repeated implementation and retains the project', async()=>{
  const x=make([{decision:'fix'}, {summary:'patch'}, {decision:'fail',reason:'could not run tests'}]);
  const wait=x.workers.wait.bind(x.workers); x.workers.wait=async(parent,id)=>{const result=await wait(parent,id); return id==='2' ? {...result,diagnostics:['terminal_capacity_exhausted']} : result;};
  const t=await x.engine.create('chat','/sandbox','chat','score is wrong'); await x.engine.start(t.id); const done=await finished(x.store,t.id);
- assert.equal(done.stage,'interrupted'); assert.equal(done.attempt,1); assert.match(done.error,/终端容量耗尽/);
- assert.deepEqual(x.workers.tasks.map(t=>t.name),['反馈诊断','实施修复','独立验收']); assert.ok(x.store.claims.has('/sandbox'));
+ assert.equal(done.stage,'interrupted'); assert.equal(done.attempt,1); assert.match(done.error,/terminal capacity ran out/);
+ assert.deepEqual(x.workers.tasks.map(t=>t.name),['Feedback diagnosis','Implement fix','Independent acceptance']); assert.ok(x.store.claims.has('/sandbox'));
  assert.equal(done.notes.filter(n=>n.kind==='review').length,1);
 });
 
@@ -55,7 +55,7 @@ test('cleanup runs after each completed agent and retained sessions do not repla
  x.workers.cleanup=async(parent,id)=>{cleaned.push([parent,id]); if(id==='1') throw Error('host unavailable'); return {closed:['session'],retained:id==='2'?['busy']:[]};};
  const t=await x.engine.create('chat','/sandbox','chat','bug'); await x.engine.start(t.id); const done=await finished(x.store,t.id);
  assert.equal(done.stage,'completed'); assert.deepEqual(cleaned.map(x=>x[1]),['0','1','2','3']); assert.equal(done.notes.filter(n=>n.kind==='terminal_cleanup').length,2);
- assert.deepEqual(x.workers.tasks.map(t=>t.name),['反馈诊断','实施修复','独立验收','交付变更']);
+ assert.deepEqual(x.workers.tasks.map(t=>t.name),['Feedback diagnosis','Implement fix','Independent acceptance','Deliver changes']);
 });
 
 test('insufficient information never triggers implementation', async()=>{
@@ -80,7 +80,7 @@ test('retry reviews an existing uncommitted fix before deciding it needs no work
  const t=await x.engine.create('chat','/sandbox','chat','restart bug');
  t.stage='not_actionable'; t.attempt=2; t.notes.push({at:0,kind:'git_baseline',text:'a'.repeat(40)},{at:1,kind:'implement',text:'existing patch'}); await x.store.save(t);
  await x.engine.start(t.id); const done=await finished(x.store,t.id);
- assert.equal(done.stage,'completed'); assert.deepEqual(x.workers.tasks.map(t=>t.name),['独立验收','交付变更']);
+ assert.equal(done.stage,'completed'); assert.deepEqual(x.workers.tasks.map(t=>t.name),['Independent acceptance','Deliver changes']);
 });
 test('an optimistic conflict reloads a ticket before applying an update', async()=>{
  const x=make([]); const ticket=await x.engine.create('chat','/sandbox','chat','bug');
@@ -114,7 +114,7 @@ test('one project is reserved across engine instances while another project can 
  const config={now:()=>++seq,id:()=>`unique-${++seq}`,report:e=>{throw e;},git};
  const a=new MaintenanceEngine(store,workers,config), b=new MaintenanceEngine(store,workers,config);
  const first=await a.create('chat','/same','chat','first'), next=await b.create('chat','/same','chat','second'), other=await b.create('chat','/different','chat','third');
- await a.start(first.id); await assert.rejects(b.start(next.id),/项目已有维护工单/);
+ await a.start(first.id); await assert.rejects(b.start(next.id),/already has a maintenance ticket/);
  await b.start(other.id); await finished(store,other.id); assert.equal(tasks.length,2);
  release(); await finished(store,first.id);
  // The terminal ticket's reservation is released after the durable result.
@@ -126,7 +126,7 @@ test('unknown execution keeps the project reserved after the ticket stops',async
  const x=make([new Error('lost connection')]); const first=await x.engine.create('chat','/same','chat','first');
  await x.engine.start(first.id); await finished(x.store,first.id);
  const other=await x.engine.create('chat','/same','chat','second');
- await assert.rejects(x.engine.start(other.id),/项目已有维护工单/); assert.equal(x.workers.tasks.length,1);
+ await assert.rejects(x.engine.start(other.id),/already has a maintenance ticket/); assert.equal(x.workers.tasks.length,1);
 });
 
 
@@ -143,14 +143,14 @@ test('failed work can reclaim after restart only when the exact agent is verifie
  const x=make([{decision:'pass'}, {summary:'commit'}]);
  const t=await x.engine.create('chat','/reclaim','chat','bug'); t.stage='failed'; t.agentId='old-agent'; t.notes.push({at:0,kind:'git_baseline',text:'a'.repeat(40)},{at:1,kind:'implement',text:'patch'}); await x.store.save(t);
  await x.store.claimProject(t.projectPath,t.id,'old-owner');
- await assert.rejects(x.engine.start(t.id),/项目已有维护工单/); assert.equal((await x.store.get(t.id)).stage,'failed');
+ await assert.rejects(x.engine.start(t.id),/already has a maintenance ticket/); assert.equal((await x.store.get(t.id)).stage,'failed');
  x.workers.safeToRetry=async(parent,id)=>parent==='chat'&&id==='old-agent';
  await x.engine.start(t.id); const done=await finished(x.store,t.id);
- assert.equal(done.stage,'completed'); assert.deepEqual(x.workers.tasks.map(x=>x.name),['独立验收','交付变更']);
+ assert.equal(done.stage,'completed'); assert.deepEqual(x.workers.tasks.map(x=>x.name),['Independent acceptance','Deliver changes']);
 });
 test('failed work with a missing agent cannot reacquire an absent claim',async()=>{
  const x=make([]); const t=await x.engine.create('chat','/no-claim','chat','bug'); t.stage='failed';t.agentId=null;await x.store.save(t);
- await assert.rejects(x.engine.start(t.id),/项目已有维护工单/); assert.equal(x.workers.tasks.length,0);
+ await assert.rejects(x.engine.start(t.id),/already has a maintenance ticket/); assert.equal(x.workers.tasks.length,0);
 });
 
 
@@ -160,8 +160,8 @@ test('review mutations stop the workflow before delivery and retain the claim',a
  x.engine.config.git={...git,async snapshot(){ snapshots++; return {head:'a'.repeat(40),tree:(snapshots===1?'c':'d').repeat(40)}; }};
  const t=await x.engine.create('chat','/changed-review','chat','bug');
  await x.engine.start(t.id); const done=await finished(x.store,t.id);
- assert.equal(done.stage,'failed'); assert.match(done.error,/验收期间仓库内容发生变化/);
- assert.equal(x.workers.tasks.some(t=>t.name==='交付变更'),false); assert.ok(x.store.claims.has('/changed-review'));
+ assert.equal(done.stage,'failed'); assert.match(done.error,/changed during acceptance/);
+ assert.equal(x.workers.tasks.some(t=>t.name==='Deliver changes'),false); assert.ok(x.store.claims.has('/changed-review'));
 });
 
 
@@ -178,19 +178,19 @@ test('triage mutations interrupt the workflow before implementation',async()=>{
  const x=make([{decision:'fix'}]);let checks=0;
  x.engine.config.git={...git,async cleanHead(){if(++checks===2)throw new Error('dirty');return 'a'.repeat(40);}};
  const t=await x.engine.create('chat','/triage-changed','chat','bug');await x.engine.start(t.id);const done=await finished(x.store,t.id);
- assert.equal(done.stage,'interrupted');assert.match(done.error,/诊断期间仓库发生变化/);assert.equal(x.workers.tasks.length,1);assert.ok(x.store.claims.has('/triage-changed'));
+ assert.equal(done.stage,'interrupted');assert.match(done.error,/changed during diagnosis/);assert.equal(x.workers.tasks.length,1);assert.ok(x.store.claims.has('/triage-changed'));
 });
 
 test('a commit during implementation cannot become the delivery baseline',async()=>{
  const x=make([{decision:'fix'}, {summary:'patch'}]);
  x.engine.config.git={...git,async snapshot(){return {head:'b'.repeat(40),tree:'c'.repeat(40)};}};
  const t=await x.engine.create('chat','/committed','chat','bug');await x.engine.start(t.id);const done=await finished(x.store,t.id);
- assert.equal(done.stage,'failed');assert.match(done.error,/Git HEAD 已改变/);assert.equal(x.workers.tasks.length,2);assert.ok(x.store.claims.has('/committed'));
+ assert.equal(done.stage,'failed');assert.match(done.error,/Git HEAD changed/);assert.equal(x.workers.tasks.length,2);assert.ok(x.store.claims.has('/committed'));
 });
 
 test('old retry without recorded baseline is interrupted rather than trusting a dirty tree',async()=>{
  const x=make([]);const t=await x.engine.create('chat','/legacy','chat','bug');t.stage='not_actionable';t.notes.push({at:1,kind:'implement',text:'old patch'});await x.store.save(t);
- await x.engine.start(t.id);const done=await finished(x.store,t.id);assert.equal(done.stage,'interrupted');assert.match(done.error,/缺少可信的仓库基线/);assert.equal(x.workers.tasks.length,0);
+ await x.engine.start(t.id);const done=await finished(x.store,t.id);assert.equal(done.stage,'interrupted');assert.match(done.error,/missing a trusted repository baseline/);assert.equal(x.workers.tasks.length,0);
 });
 
 test('a reported PR is independently checked at the verified commit before completion',async()=>{
@@ -236,13 +236,13 @@ test('feedback during review triggers a fresh independent review before delivery
  const t=await x.engine.create('chat','/sandbox','chat','initial feedback');const wait=x.workers.wait.bind(x.workers);
  x.workers.wait=async(parent,id)=>{if(id==='2')await x.engine.addNote(t.id,'补充：重复点击也要清零');return wait(parent,id);};
  await x.engine.start(t.id);const done=await finished(x.store,t.id);
- assert.equal(done.stage,'completed');assert.deepEqual(x.workers.tasks.map(v=>v.name),['反馈诊断','实施修复','独立验收','独立验收','交付变更']);
+ assert.equal(done.stage,'completed');assert.deepEqual(x.workers.tasks.map(v=>v.name),['Feedback diagnosis','Implement fix','Independent acceptance','Independent acceptance','Deliver changes']);
  assert.match(x.workers.tasks[3].task,/重复点击也要清零/);
 });
 
 test('notes arriving once delivery starts are rejected instead of silently marked reviewed',async()=>{
  const x=make([{decision:'fix'}, {summary:'patch'}, {decision:'pass'}, {summary:'commit'}]);
  const t=await x.engine.create('chat','/sandbox','chat','initial feedback');const wait=x.workers.wait.bind(x.workers);let rejected=false;
- x.workers.wait=async(parent,id)=>{if(id==='3'){await assert.rejects(x.engine.addNote(t.id,'late feedback'),/新工单/);rejected=true;}return wait(parent,id);};
+ x.workers.wait=async(parent,id)=>{if(id==='3'){await assert.rejects(x.engine.addNote(t.id,'late feedback'),/new ticket/);rejected=true;}return wait(parent,id);};
  await x.engine.start(t.id);const done=await finished(x.store,t.id);assert.equal(done.stage,'completed');assert.ok(rejected);
 });

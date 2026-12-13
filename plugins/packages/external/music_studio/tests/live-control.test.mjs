@@ -37,16 +37,16 @@ test('scoped explicit replacement preserves other bars and tracks; grouped undo/
   const report=await f.api.replaceNotes({...ref(state),trackId:id,fromBar:17,toBar:18,label:'按指导重写两个小节',notes:[{pitch:36,offset:0,duration:.25,velocity:.8},{pitch:38,offset:1,duration:.25,velocity:.7}]});
   const after=await f.api.project(),outside=p=>p.tracks.find(t=>t.id===id).notes.filter(n=>n.start<32||n.start>=36);
   assert.deepEqual(outside(after),outside(before));assert.deepEqual(after.tracks.filter(t=>t.id!==id),before.tracks.filter(t=>t.id!==id));
-  assert.equal(after.revision,before.revision+1);assert.equal(report.tracks[0].notesAdded,2);assert.equal(f.calls.at(-1).label,'协作 · 按指导重写两个小节');
+  assert.equal(after.revision,before.revision+1);assert.equal(report.tracks[0].notesAdded,2);assert.equal(f.calls.at(-1).label,'Collaboration - 按指导重写两个小节');
   await f.api.undo(ref(await f.api.get()));assert.deepEqual((await f.api.project()).tracks,before.tracks);
   await f.api.redo(ref(await f.api.get()));assert.deepEqual((await f.api.project()).tracks,after.tracks);
 });
 test('stale refs, out-of-range notes, invalid batches and generators cannot publish partial edits',async()=>{
   const f=await fixture(),state=await f.api.get(),id=state.tracks[0].id,before=f.saved();
   await assert.rejects(f.api.batch({...ref(state),revision:state.revision+1,label:'旧版本',operations:[{type:'project.set',patch:{bpm:100}}]}),/REVISION_CONFLICT/);
-  await assert.rejects(f.api.replaceNotes({...ref(state),trackId:id,fromBar:1,toBar:2,label:'越界',notes:[{pitch:36,offset:7,duration:2,velocity:.8}]}),/完整落在/);
+  await assert.rejects(f.api.replaceNotes({...ref(state),trackId:id,fromBar:1,toBar:2,label:'越界',notes:[{pitch:36,offset:7,duration:2,velocity:.8}]}),/fall fully inside/);
   await assert.rejects(f.api.batch({...ref(state),label:'无效原子事务',operations:[{type:'project.set',patch:{bpm:100}},{type:'synth.set',trackId:id,patch:{unison:100}}]}));
-  await assert.rejects(f.api.batch({...ref(state),label:'随机音型',operations:[{type:'pattern.generate',trackId:id}]}),/不自动生成/);
+  await assert.rejects(f.api.batch({...ref(state),label:'随机音型',operations:[{type:'pattern.generate',trackId:id}]}),/does not auto-generate/);
   assert.deepEqual(f.saved(),before);
 });
 test('audio-locked play rejects honestly without seeking; seek/pause are actual page commands, not queue receipts',async()=>{

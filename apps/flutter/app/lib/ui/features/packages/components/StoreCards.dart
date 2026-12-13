@@ -69,11 +69,25 @@ class _MarketStats extends StatelessWidget {
       children: <Widget>[
         Icon(Icons.download_rounded, size: 14, color: foreground),
         const SizedBox(width: 3),
-        Text(storeCompactCount(marketEntryDownloads(entry)), style: style),
+        Flexible(
+          child: Text(
+            storeCompactCount(marketEntryDownloads(entry)),
+            style: style,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
         const SizedBox(width: 10),
         Icon(Icons.favorite_rounded, size: 13, color: foreground),
         const SizedBox(width: 3),
-        Text(storeCompactCount(marketEntryLikes(entry)), style: style),
+        Flexible(
+          child: Text(
+            storeCompactCount(marketEntryLikes(entry)),
+            style: style,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
       ],
     );
   }
@@ -481,6 +495,8 @@ class StoreFeaturedBanner extends StatelessWidget {
                     children: <Widget>[
                       Text(
                         '${entry.featured ? 'Featured' : 'Recommended'} · ${kind.label}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.labelMedium?.copyWith(
                           color: ink.withValues(alpha: 0.72),
                           fontWeight: FontWeight.w600,

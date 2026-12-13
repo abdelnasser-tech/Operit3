@@ -22,7 +22,7 @@ function fixture(){
       case 'history':return {...source,messages:messages.filter(message=>payload.before===undefined||message.receivedAt<payload.before).slice(-(payload.limit??20))};
       case 'peek':return {messages:[incoming]};
       case 'subscribe':return {subscribed:1};
-      case 'reply':messages.push({messageId:'out',authorName:'机器人',text:payload.text,receivedAt:10,timestamp:'10',direction:'outgoing',delivery:'accepted'});return {response:{token:'private-opaque'}};
+      case 'reply':messages.push({messageId:'out',authorName:'Bot',text:payload.text,receivedAt:10,timestamp:'10',direction:'outgoing',delivery:'accepted'});return {response:{token:'private-opaque'}};
       case 'ack':return {acknowledged:true};
       default:throw Error('Unexpected action');
     }
@@ -43,15 +43,15 @@ test('authenticates consumer from the host and strips raw message secrets',async
   assert.deepEqual(calls.map(call=>call.payload.consumerId),[maintenance,'other.plugin',maintenance]);
   assert.deepEqual(data.messages[0].context,{scene:'c2c',media:[{kind:'image'}],plainText:false});
   assert.doesNotMatch(JSON.stringify(data),/private-token|private-key/);
-  await assert.rejects(dispatch({action:'manage',channel:'wechat',command:'start'},'other.plugin'),/未知/);
-  await assert.rejects(dispatch({action:'configure',channel:'wechat'},'other.plugin'),/权限/);
+  await assert.rejects(dispatch({action:'manage',channel:'wechat',command:'start'},'other.plugin'),/Unknown/);
+  await assert.rejects(dispatch({action:'configure',channel:'wechat'},'other.plugin'),/permission/);
 });
 test('manual reply verifies the selected message and merges outgoing records',async()=>{
   const calls=fixture();
   await storage.db.commit([{op:'put',collection:'history',key:row.key,value:[{direction:'outgoing',authorName:'控制台',messageId:'legacy',receivedAt:9,timestamp:'9',text:'old reply'}]}]);
   const value=await dispatch({channel:'wechat',action:'history',conversationKey:row.key},maintenance);
   assert.equal(value.messages[0].replyKey,incoming.key);
-  await assert.rejects(consoleRequest({action:'console_reply',channel:'wechat',conversationKey:row.key,key:'wrong',text:'reply'}),/不在近期/);
+  await assert.rejects(consoleRequest({action:'console_reply',channel:'wechat',conversationKey:row.key,key:'wrong',text:'reply'}),/not in recent/);
   const result=await consoleRequest({action:'console_reply',channel:'wechat',conversationKey:row.key,key:incoming.key,text:'reply'});
   assert.deepEqual(result,{response:null});
   const history=await dispatch({channel:'wechat',action:'history',conversationKey:row.key},maintenance);
@@ -78,10 +78,10 @@ test('QQ direct send and explicit console quote reach separate provider actions'
   } };
   const route = { channel: 'qq', conversationKey: conversation.key };
   const quoteKey = 'qq:wx-account:group:peer:m';
-  assert.deepEqual(await dispatch({ action: 'send', ...route, text: '主动发送' }, maintenance), { response: null });
+  assert.deepEqual(await dispatch({ action: 'send', ...route, text: '主动Send' }, maintenance), { response: null });
   await consoleRequest({ action: 'console_reply', ...route, key: quoteKey, text: '明确引用' });
   await dispatch({ action: 'reply', channel: 'qq', key: quoteKey, text: '普通回复' }, maintenance);
-  await assert.rejects(dispatch({ action: 'send', channel: 'wechat', conversationKey: row.key, text: 'hello' }, maintenance), /需要回复/);
+  await assert.rejects(dispatch({ action: 'send', channel: 'wechat', conversationKey: row.key, text: 'hello' }, maintenance), /needs a reply/);
   assert.deepEqual(calls.map(({ action, key, conversationKey, quote }) => [action, key, conversationKey, quote]), [
     ['send', undefined, conversation.key, undefined], ['history', undefined, conversation.key, undefined],
     ['reply', quoteKey, undefined, true], ['reply', quoteKey, undefined, undefined],

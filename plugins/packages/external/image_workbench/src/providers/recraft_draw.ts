@@ -9,7 +9,7 @@ type ProcessResponse = { image?: RecraftImage };
 
 /** Saves one Recraft image payload, preferring base64 when the service returns it. */
 async function saveImage(payload: RecraftImage | undefined, extension: 'png' | 'svg', fileName?: string): Promise<SavedFile> {
-  if (!payload || (!payload.b64_json && !payload.url)) throw new Error('Recraft 未返回图片。');
+  if (!payload || (!payload.b64_json && !payload.url)) throw new Error('Recraft returned no image.');
   return payload.b64_json ? saveBase64('recraft', payload.b64_json, extension, fileName) : saveRemote('recraft', payload.url!, extension, fileName);
 }
 
@@ -26,7 +26,7 @@ async function imageUrl(image: string): Promise<string> {
  * models return PNG (image_format png, n 1-6).
  */
 export async function generateImage(input: ResolvedImageRequest): Promise<ProviderResult> {
-  if ((input.style || input.substyle) && /^recraftv4/.test(input.model)) throw new Error('style/substyle 仅适用于 Recraft V2/V3 模型；V4 模型请使用 style_id 或参考图，或改用 recraftv3。');
+  if ((input.style || input.substyle) && /^recraftv4/.test(input.model)) throw new Error('style/substyle only apply to Recraft V2/V3 models; for V4 models use style_id or a reference image, or switch to recraftv3.');
   const isVector = /vector/i.test(input.model);
   const body: Record<string, unknown> = { prompt: input.prompt, model: input.model, size: input.size ?? '1024x1024', n: input.count ?? 1, response_format: 'b64_json' };
   if (!isVector) body.image_format = 'png';
@@ -35,7 +35,7 @@ export async function generateImage(input: ResolvedImageRequest): Promise<Provid
   if (input.negative_prompt) body.negative_prompt = input.negative_prompt;
   if (input.reference_images?.length) body.style_reference_urls = await referenceUrls(input.reference_images);
   const response = await request<GenerationResponse>(`${BASE}/images/generations`, apiKey('RECRAFT_API_KEY'), body);
-  if (!Array.isArray(response.data) || response.data.length === 0) throw new Error('Recraft 未返回生成图片。');
+  if (!Array.isArray(response.data) || response.data.length === 0) throw new Error('Recraft returned no generated image.');
   const files: SavedFile[] = [];
   for (const item of response.data) files.push(await saveImage(item, isVector ? 'svg' : 'png', input.file_name));
   return { prompt: input.prompt, model: input.model, files };

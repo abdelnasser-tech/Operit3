@@ -80,8 +80,8 @@ ToolPkg.ipc.on<Request, Status>(CHANNEL, receive);
 /** Registers settings as the standalone entry, plus floating routes and typed hooks. */
 export function registerToolPkg(): boolean {
   for (const [id, route, screen, title] of [
-    ["settings", SETTINGS_ROUTE, settingsScreen, "任务状态猫设置"],
-    ["pet", PET_ROUTE, petScreen, "任务猫悬浮窗"], ["details", DETAILS_ROUTE, detailsScreen, "任务猫详情"],
+    ["settings", SETTINGS_ROUTE, settingsScreen, "Task Status Cat settings"],
+    ["pet", PET_ROUTE, petScreen, "Task Cat overlay"], ["details", DETAILS_ROUTE, detailsScreen, "Task Cat details"],
   ] as const) ToolPkg.registerUiRoute({ id, route, screen, runtime: "compose_dsl", title: { zh: title, en: "Task Status Cat" } });
   ToolPkg.registerNavigationEntry({ id: "settings", route: SETTINGS_ROUTE, surface: "toolbox", icon: "Pets", title: { zh: "任务状态猫", en: "Task Status Cat" } });
   ToolPkg.registerChatRuntimeHook({ id: "tasks", function: onRuntime });

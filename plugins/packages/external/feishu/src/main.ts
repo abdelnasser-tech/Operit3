@@ -3,8 +3,8 @@ import type { ChannelRequest } from "./channel-api.js";
 
 export async function channelRequest(event: ToolPkg.PublicApiEvent<ChannelRequest>): Promise<unknown> {
   const { payload, callerPackage } = event;
-  if (payload.action === "attachment" && callerPackage !== "com.operit.connector_hub") throw Error("请在外部连接器中保存附件");
-  if (payload.action === "manage" && callerPackage !== "com.operit.connector_hub") throw Error("请在外部连接器中管理飞书账户");
+  if (payload.action === "attachment" && callerPackage !== "com.operit.connector_hub") throw Error("Save attachments in External Connectors");
+  if (payload.action === "manage" && callerPackage !== "com.operit.connector_hub") throw Error("Manage the Feishu account in External Connectors");
   if (payload.action === "subscribe" || payload.action === "peek" || payload.action === "ack") {
     return request({ ...payload, consumerId: callerPackage === "com.operit.connector_hub" ? (payload.consumerId ?? callerPackage) : callerPackage });
   }

@@ -1,10 +1,19 @@
 // ignore_for_file: file_names
 
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:operit2/core/browser/BrowserAgentActivity.dart';
+import 'package:operit2/core/browser/BrowserAutomationBridge.dart';
+import 'package:operit2/core/browser/BrowserAutomationModels.dart';
 import 'package:operit2/l10n/generated/app_localizations.dart';
 import 'package:operit2/ui/features/chat/components/workspace/browser/bookmarks/WorkspaceBrowserBookmarkStore.dart';
+import 'package:operit2/ui/features/chat/components/workspace/browser/chrome/WorkspaceBrowserAgentBar.dart';
 import 'package:operit2/ui/features/chat/components/workspace/browser/chrome/WorkspaceBrowserBottomToolbar.dart';
+import 'package:operit2/ui/features/chat/components/workspace/browser/chrome/WorkspaceBrowserDevToolsSheet.dart';
+import 'package:operit2/ui/features/chat/components/workspace/browser/chrome/WorkspaceBrowserElementPicker.dart';
 import 'package:operit2/ui/features/chat/components/workspace/browser/chrome/WorkspaceBrowserMenuSheet.dart';
 import 'package:operit2/ui/features/chat/components/workspace/browser/chrome/WorkspaceBrowserStartPage.dart';
 import 'package:operit2/ui/features/chat/components/workspace/browser/chrome/WorkspaceBrowserUrlBar.dart';
@@ -391,6 +400,10 @@ void main() {
             onMinimize: () {},
             contentBlockingEnabled: false,
             onContentBlockingChanged: (_) {},
+            onSelectElement: () {},
+            onDevTools: () {},
+            onFullscreen: () {},
+            onCloseBrowser: () {},
           ),
         ),
       ),
@@ -418,6 +431,10 @@ void main() {
       'Minimize browser',
       'Close tab',
       'Close all tabs',
+      'Select element to fix',
+      'DevTools',
+      'Fullscreen',
+      'Close browser',
     ]) {
       expect(find.text(label), findsOneWidget, reason: label);
     }
@@ -446,5 +463,195 @@ void main() {
     expect(tab.contextMenuRequest?.hasImage, isFalse);
     tab.clearContextMenuRequest(tab.contextMenuRequest!.sequence);
     expect(tab.contextMenuRequest, isNull);
+  });
+
+  testWidgets('agent bar shows running action with Stop agent, then '
+      'completed status with dismiss', (tester) async {
+    final activity = BrowserAgentActivity.instance;
+    addTearDown(activity.resetForTesting);
+    activity.resetForTesting();
+    await tester.pumpWidget(
+      _host(const Column(children: <Widget>[WorkspaceBrowserAgentBar()])),
+    );
+    await tester.pump();
+    expect(find.text('Stop agent'), findsNothing);
+
+    unawaited(
+      activity.begin(
+        requestId: 'req-1',
+        toolName: 'browser_wait_for',
+        detail: 'Gemini',
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Running, Wait for page'), findsOneWidget);
+    expect(find.text('Gemini'), findsOneWidget);
+    expect(find.text('Stop agent'), findsOneWidget);
+    final material = tester.widget<Material>(
+      find
+          .ancestor(
+            of: find.text('Running, Wait for page'),
+            matching: find.byType(Material),
+          )
+          .first,
+    );
+    expect(material.color, const Color(0xFF000000));
+
+    activity.complete('req-1');
+    await tester.pump();
+    expect(find.text('Completed, Wait for page'), findsOneWidget);
+    expect(find.text('Stop agent'), findsNothing);
+    await tester.tap(find.byTooltip('Dismiss agent status'));
+    await tester.pump();
+    expect(find.text('Completed, Wait for page'), findsNothing);
+  });
+
+  testWidgets('bottom toolbar bug icon selects an element', (tester) async {
+    var picks = 0;
+    await tester.pumpWidget(
+      _host(
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: WorkspaceBrowserBottomToolbar(
+            canGoBack: true,
+            canGoForward: true,
+            tabCount: 1,
+            onBack: () {},
+            onForward: () {},
+            onNewTab: () {},
+            onOpenTabs: () {},
+            onOpenMenu: () {},
+            onSelectElement: () => picks += 1,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.byTooltip('Select element to fix'));
+    expect(picks, 1);
+    expect(find.byIcon(Icons.bug_report_outlined), findsOneWidget);
+  });
+
+  test('agent action labels cover chat and runtime tool names', () {
+    expect(browserAgentActionLabel('browser:wait_for'), 'Wait for page');
+    expect(browserAgentActionLabel('browser_wait_for'), 'Wait for page');
+    expect(browserAgentActionLabel('browser:evaluate'), 'Evaluate page script');
+    expect(browserAgentActionLabel('browser_snapshot'), 'Read page snapshot');
+    expect(browserAgentActionLabel('browser_click'), 'Click element');
+    expect(browserAgentActionLabel('browser_navigate'), 'Open page');
+  });
+
+  test('bridge stop unblocks the agent with a stopped error', () async {
+    final activity = BrowserAgentActivity.instance;
+    addTearDown(activity.resetForTesting);
+    activity.resetForTesting();
+    final gate = Completer<BrowserAutomationResponse>();
+    final dispose = const BrowserAutomationBridge().registerHandler(
+      (request) => gate.future,
+    );
+    addTearDown(dispose);
+    final pending = BrowserAutomationBridge.handle(
+      const BrowserAutomationRequest(
+        requestId: 'req-stop',
+        toolName: 'browser_wait_for',
+        parameters: <String, String>{'text': 'Gemini'},
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(activity.isRunning, isTrue);
+    expect(activity.statusText, 'Running, Wait for page');
+    activity.requestStop();
+    final response = await pending;
+    expect(response.success, isFalse);
+    expect(response.error, contains('Stopped by the user'));
+    expect(activity.state, BrowserAgentActionState.stopped);
+    // Late handler completion is discarded, not an unhandled error.
+    gate.complete(
+      const BrowserAutomationResponse(
+        requestId: 'req-stop',
+        success: true,
+        result: 'OK',
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(activity.state, BrowserAgentActionState.stopped);
+  });
+
+  test('bridge completion publishes completed status', () async {
+    final activity = BrowserAgentActivity.instance;
+    addTearDown(activity.resetForTesting);
+    activity.resetForTesting();
+    final dispose = const BrowserAutomationBridge().registerHandler(
+      (request) async => BrowserAutomationResponse(
+        requestId: request.requestId,
+        success: true,
+        result: 'OK',
+      ),
+    );
+    addTearDown(dispose);
+    final response = await BrowserAutomationBridge.handle(
+      const BrowserAutomationRequest(
+        requestId: 'req-ok',
+        toolName: 'browser_snapshot',
+        parameters: <String, String>{},
+      ),
+    );
+    expect(response.success, isTrue);
+    expect(activity.statusText, 'Completed, Read page snapshot');
+  });
+
+  test('element picker decode and chat description', () {
+    expect(WorkspaceBrowserElementPicker.decodePicked(null), isNull);
+    expect(WorkspaceBrowserElementPicker.decodePicked('null'), isNull);
+    final picked = WorkspaceBrowserElementPicker.decodePicked(
+      jsonEncode(<String, Object?>{
+        'selector': '#send',
+        'tag': 'button',
+        'text': 'Send',
+        'url': 'https://gemini.google.com/app',
+        'title': 'Gemini',
+        'bounds': <String, Object?>{'x': 1, 'y': 2, 'width': 3, 'height': 4},
+        'attributes': <String, Object?>{'id': 'send'},
+        'outerHTML': '<button id="send">Send</button>',
+      }),
+    );
+    expect(picked?['selector'], '#send');
+    final text = WorkspaceBrowserElementPicker.describeForChat(picked!);
+    expect(text, contains('Selector: #send'));
+    expect(text, contains('<button id="send">Send</button>'));
+    expect(
+      WorkspaceBrowserElementPicker.installScript,
+      contains('__operitPickedElement'),
+    );
+  });
+
+  testWidgets('devtools sheet reads page info and runs console code', (
+    tester,
+  ) async {
+    final scripts = <String>[];
+    await tester.pumpWidget(
+      _host(
+        SingleChildScrollView(
+          child: WorkspaceBrowserDevToolsSheet(
+            pageUrl: 'https://gemini.google.com/app',
+            pageTitle: 'Gemini',
+            evaluateValue: (script) async {
+              scripts.add(script);
+              return jsonEncode(<String, Object?>{'title': 'Gemini'});
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('DevTools'), findsOneWidget);
+    expect(find.textContaining('"title": "Gemini"'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'document.title');
+    await tester.tap(find.text('Run'));
+    await tester.pumpAndSettle();
+    expect(scripts.last, contains('document.title'));
+    expect(find.text('Console'), findsOneWidget);
+    expect(find.text('Network'), findsOneWidget);
+    expect(find.text('DOM'), findsOneWidget);
   });
 }

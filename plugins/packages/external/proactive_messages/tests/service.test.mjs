@@ -221,7 +221,7 @@ test('failed cancellation leaves the rule disabled and retains identities for re
 });
 test('persistence failure prevents new uncommitted model and scheduling actions', async () => {
   const h = host(), service = h.runtime(); await service.setForeground(true); h.storageFail(true);
-  await assert.rejects(service.saveRule(rule()), /存储失败/); assert.equal(h.scheduled.size, 0); assert.equal(count(h, 'model'), 0);
+  await assert.rejects(service.saveRule(rule()), /storage failed/); assert.equal(h.scheduled.size, 0); assert.equal(count(h, 'model'), 0);
 });
 test('leaving foreground during host generation retains its accepted schedule and stops the batch', async () => {
   const h = host(), service = h.runtime(); await service.setForeground(true);
@@ -299,7 +299,7 @@ test('restart recovers delivering records and continues from the accepted host r
 test('corrupt stored state is rejected without replacing rules or creating appointments', async () => {
   const h = host(), saved = { version: 1, generationVersion: 2, rules: [rule({ probability: 101 })], jobs: [] };
   h.seed(saved);
-  await assert.rejects(h.runtime().setForeground(true), /触发概率/);
+  await assert.rejects(h.runtime().setForeground(true), /Trigger probability/);
   assert.deepEqual(h.state(), saved); assert.equal(count(h, 'schedule'), 0);
 });
 
@@ -307,17 +307,17 @@ test('settings reopen persisted rules, save edits and cancel appointments when d
   const h = host(), initial = h.runtime();
   await initial.setForeground(true); await initial.saveRule(rule()); initial.stop();
   const ui = await screenDriver(h);
-  assert.ok(ui.find(node => node.props.text === '下次发送'));
+  assert.ok(ui.find(node => node.props.text === 'Next send'));
   await ui.invoke(ui.find(node => node.props.key === 'rules').props.onClick);
   await ui.invoke(ui.find(node => node.props.key === 'chat-1').props.onClick);
-  await ui.invoke(ui.find(node => node.props.label === '固定间隔（1～10080 分钟）').props.onValueChange, '2');
-  await ui.invoke(ui.find(node => node.props.text === '保存规则').props.onClick);
+  await ui.invoke(ui.find(node => node.props.label === 'Fixed interval (1-10080 minutes)').props.onValueChange, '2');
+  await ui.invoke(ui.find(node => node.props.text === 'Save rule').props.onClick);
   assert.equal(h.state().rules[0].intervalMinutes, 2);
   assert.equal(h.state().jobs.filter(job => job.status === 'scheduled').length, 2);
   assert.equal(count(h, 'cancel'), 2);
   await ui.invoke(ui.find(node => node.props.key === 'chat-1').props.onClick);
-  await ui.invoke(ui.find(node => node.props.text === '删除规则').props.onClick);
+  await ui.invoke(ui.find(node => node.props.text === 'Delete rule').props.onClick);
   await ui.invoke(ui.find(node => node.type === 'AlertDialog').props.onConfirm);
   assert.equal(h.state().rules.length, 0); assert.ok(h.state().jobs.every(job => job.status === 'cancelled'));
-  assert.ok(ui.find(node => node.props.text === '还没有规则。返回首页添加第一个对话。'));
+  assert.ok(ui.find(node => node.props.text === 'No rules yet. Go back home and add the first conversation.'));
 });

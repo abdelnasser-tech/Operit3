@@ -23,12 +23,12 @@ let resources: Promise<Sprites> | undefined;
 
 export function validateSettings(value: Settings): Settings {
   for (const key of ["width", "x", "y"] as const) {
-    if (!Number.isFinite(value[key])) throw new Error(`${key} 必须是有限数值`);
+    if (!Number.isFinite(value[key])) throw new Error(`${key} must be a finite number`);
   }
-  if (value.width < 128 || value.width > 320) throw new Error("桌宠宽度必须在 128–320 之间");
-  if (Math.abs(value.x) > 100000 || Math.abs(value.y) > 100000) throw new Error("位置超出范围");
+  if (value.width < 128 || value.width > 320) throw new Error("Desktop pet width must be between 128 and 320");
+  if (Math.abs(value.x) > 100000 || Math.abs(value.y) > 100000) throw new Error("Position out of range");
   for (const key of ["animated", "walk", "clickThrough"] as const) {
-    if (typeof value[key] !== "boolean") throw new Error(`${key} 必须是布尔值`);
+    if (typeof value[key] !== "boolean") throw new Error(`${key} must be a boolean`);
   }
   return { width: Math.round(value.width), x: Math.round(value.x), y: Math.round(value.y),
     animated: value.animated, walk: value.walk, clickThrough: value.clickThrough };
@@ -55,8 +55,8 @@ function dimensions(settings: Settings): ToolPkg.FloatingWindowOptions {
 export async function openPet(settings: Settings): Promise<ToolPkg.FloatingWindowInfo> {
   settings = validateSettings(settings);
   const caps = await ToolPkg.ui.floatingWindows.capabilities();
-  if (!caps.supported) throw new Error("当前窗口宿主尚未就绪");
-  if (!caps.permissionGranted) throw new Error("请先点击「申请系统悬浮权限」，授权后返回并重试");
+  if (!caps.supported) throw new Error("Current window host is not ready yet");
+  if (!caps.permissionGranted) throw new Error("Tap Request system overlay permission first, grant it, then come back and retry");
   const images = await sprites();
   const current = await ToolPkg.ui.floatingWindows.list();
   if (current.some(window => window.id === WINDOW)) {
@@ -81,7 +81,7 @@ export function pet(ctx: ComposeDslContext): ComposeNode {
   const [images] = ctx.useState<Sprites>("sprites", {});
   const [action, setAction] = ctx.useState<{ name: Action; sequence: number }>("action", { name: "idle", sequence: 0 });
   const sequence = ctx.useRef("actionSequence", 0);
-  const [bubble, setBubble] = ctx.useState("bubble", "单击挥手，双击喂饭，长按碎碎念");
+  const [bubble, setBubble] = ctx.useState("bubble", "Tap to wave, double-tap to feed, long-press to chatter");
   ctx.useEffect("actionReset", () => {
     const timer = setTimeout(() => { setAction({ name: "idle", sequence: action.sequence }); setBubble(""); },
       action.name === "idle" ? 3200 : ACTION_DURATION_MS);
@@ -94,9 +94,9 @@ export function pet(ctx: ComposeDslContext): ComposeNode {
   }
 
   const gesture = ctx.Modifier
-    .tapGestures({ onTap: () => interact("happy", "你好呀！今天也要元气满满！"),
-      onDoubleTap: () => interact("eat", "米饭！再来一碗！"),
-      onLongPress: () => interact("talk", "才不是大肥鱼，是大蓝鲸！设置在工具箱里哦。") });
+    .tapGestures({ onTap: () => interact("happy", "Hello! Let us have a great day!"),
+      onDoubleTap: () => interact("eat", "Rice! Another bowl!"),
+      onLongPress: () => interact("talk", "Not a big fat fish, a big blue whale! Settings are in the toolbox.") });
   const animation = !settings.animated ? "still" : action.name !== "idle" ? action.name : settings.walk ? "walk" : "idle";
   return ctx.UI.Column({ fillMaxSize: true, spacing: 0 }, [
     ctx.UI.Box({ height: 44, fillMaxWidth: true, contentAlignment: "center" }, bubble ? [
@@ -106,7 +106,7 @@ export function pet(ctx: ComposeDslContext): ComposeNode {
     ] : []),
     ctx.UI.Image({ key: "dafeiyu-sprite", uri: images[animation] ?? "", fillMaxWidth: true, weight: 1,
       animationKey: `${animation}:${action.sequence}`,
-      contentScale: "fit", contentDescription: "大肥鱼：拖动移动，单击挥手，双击喂饭，长按碎碎念", modifier: gesture }),
+      contentScale: "fit", contentDescription: "Big Fat Fish: drag to move, tap to wave, double-tap to feed, long-press to chatter", modifier: gesture }),
   ]);
 }
 
@@ -120,7 +120,7 @@ export function settingsPage(ctx: ComposeDslContext): ComposeNode {
   const [previewAction, setPreviewAction] = ctx.useState<Action>("previewAction", "idle");
   const previewSequence = ctx.useRef("previewSequence", 0);
   const [previewVersion, setPreviewVersion] = ctx.useState("previewVersion", 0);
-  const [status, setStatus] = ctx.useState("status", "正在读取设置…");
+  const [status, setStatus] = ctx.useState("status", "Reading settings...");
   const [busy, setBusy] = ctx.useState("busy", false);
   const [ready, setReady] = ctx.useState("ready", false);
   const [scope, setScope] = ctx.useState("scope", "");
@@ -142,7 +142,7 @@ export function settingsPage(ctx: ComposeDslContext): ComposeNode {
         await PluginConfig.flush(store);
         const opened = (await ToolPkg.ui.floatingWindows.list()).some(window => window.id === WINDOW);
         if (opened) await applyPetSettings(checked);
-        if (!pending.dirty && !pending.disposed) setStatus(opened ? "设置已保存并实时应用" : "设置已保存，打开后生效");
+        if (!pending.dirty && !pending.disposed) setStatus(opened ? "Settings saved and applied live" : "Settings saved; applies after opening");
       }
     } catch (error) { if (!pending.disposed) setStatus(String(error)); }
     finally { pending.running = false; }
@@ -163,9 +163,9 @@ export function settingsPage(ctx: ComposeDslContext): ComposeNode {
   const { UI } = ctx;
   async function describe(): Promise<void> {
     const caps = await ToolPkg.ui.floatingWindows.capabilities();
-    setScope(caps.scope === "system" ? "系统悬浮 · 可显示在其他应用上方" :
-      caps.scope === "application" ? "应用内悬浮 · 离开 Operit 后不显示" : "当前宿主不可用");
-    setStatus(caps.permissionGranted ? "已就绪。打开大肥鱼，拖动它试试看。" : "需要系统悬浮窗权限，请授权后返回。");
+    setScope(caps.scope === "system" ? "System overlay - can show above other apps" :
+      caps.scope === "application" ? "In-app overlay - hidden after leaving Operit" : "Current host unavailable");
+    setStatus(caps.permissionGranted ? "Ready. Open Big Fat Fish and try dragging it." : "System overlay permission is needed; grant it and come back.");
   }
   async function action(work: () => Promise<unknown>, success: string): Promise<void> {
     if (busy) return;
@@ -193,14 +193,14 @@ export function settingsPage(ctx: ComposeDslContext): ComposeNode {
     } catch (error) { setStatus(String(error)); }
   }
   const sections: ComposeNode[] = [
-    UI.Text({ text: "大肥鱼桌宠", style: "headlineMedium" }),
-    UI.Text({ text: "让这只吃白饭的小蓝鲸，住在你的桌面上。", style: "bodyLarge" }),
+    UI.Text({ text: "Big Fat Fish Desktop Pet", style: "headlineMedium" }),
+    UI.Text({ text: "Let this little blue whale that eats plain rice live on your desktop.", style: "bodyLarge" }),
     UI.Card({ fillMaxWidth: true }, [UI.Column({ padding: 16, spacing: 8, horizontalAlignment: "center" }, [
       ...(previewImages.idle ? [UI.Image({ uri: previewImages[settings.animated ? previewAction : "still"],
         animationKey: `preview:${previewAction}:${previewVersion}`, height: 190, contentScale: "fit",
-        contentDescription: "大肥鱼原生动作动画预览" })] : []),
-      UI.FlowRow({ spacing: 8 }, ([ ["idle", "待机"], ["happy", "挥手"], ["eat", "吃饭"],
-        ["walk", "踏步"], ["talk", "碎碎念"] ] as [Action, string][]).map(([name, label]) =>
+        contentDescription: "Big Fat Fish native action animation preview" })] : []),
+      UI.FlowRow({ spacing: 8 }, ([ ["idle", "Idle"], ["happy", "Wave"], ["eat", "Eat"],
+        ["walk", "Step"], ["talk", "Chatter"] ] as [Action, string][]).map(([name, label]) =>
         UI.TextButton({ text: label, enabled: ready && settings.animated, onClick: () => {
           setPreviewAction(name); setPreviewVersion(++previewSequence.current);
         } }))),
@@ -208,33 +208,33 @@ export function settingsPage(ctx: ComposeDslContext): ComposeNode {
       UI.Text({ text: status, style: "bodyMedium" }),
     ])]),
     UI.FlowRow({ spacing: 8 }, [
-      UI.Button({ text: "保存并打开 / 应用设置", enabled: ready && !busy, onClick: () => action(async () => {
+      UI.Button({ text: "Save and open / apply settings", enabled: ready && !busy, onClick: () => action(async () => {
         const checked = validateSettings(settings), store = await config();
         store.settings = checked; await PluginConfig.flush(store);
         await openPet(checked);
-      }, "设置已保存，大肥鱼已打开") }),
-      UI.Button({ text: "申请系统悬浮权限", enabled: !busy,
+      }, "Settings saved; Big Fat Fish is open") }),
+      UI.Button({ text: "Request system overlay permission", enabled: !busy,
         onClick: () => action(async () => { await ToolPkg.ui.floatingWindows.requestPermission(); await describe(); }, "") }),
-      UI.TextButton({ text: "刷新状态", enabled: !busy, onClick: () => action(describe, "") }),
+      UI.TextButton({ text: "Refresh status", enabled: !busy, onClick: () => action(describe, "") }),
     ]),
     UI.Card({ fillMaxWidth: true }, [UI.Column({ padding: 16, spacing: 16 }, [
-      UI.Text({ text: "外观与交互", style: "titleLarge" }),
-      UI.Text({ text: `大小 · ${settings.width} 逻辑像素` }),
+      UI.Text({ text: "Appearance and interaction", style: "titleLarge" }),
+      UI.Text({ text: `Size - ${settings.width} logical pixels` }),
       UI.Slider({ value: settings.width, min: 128, max: 320, divisions: 12, enabled: ready && !busy,
         onValueChange: value => changeSettings({ ...changes.current.latest, width: Math.round(value) }, true) }),
-      toggle("播放动画", "眨眼转头、挥手、端碗吃饭和碎碎念口型；关闭后显示静态形象。", "animated"),
-      toggle("行走展示", "待机时播放原地踏步动作，仍可自由拖动位置。", "walk"),
-      toggle("鼠标 / 触摸穿透", "整窗输入透过大肥鱼。可从这个设置页直接关闭穿透。", "clickThrough"),
-      UI.Text({ text: "单击挥手 · 双击喂饭 · 按住拖动 · 长按碎碎念", style: "bodySmall" }),
-      UI.Text({ text: "碎碎念包含口型与表情动画，气泡为预设台词。", style: "bodySmall" }),
+      toggle("Play animations", "Blinking and head turns, waving, eating from a bowl and chatter mouth shapes; off shows a static image.", "animated"),
+      toggle("Walking display", "Play in-place stepping while idle; position can still be dragged freely.", "walk"),
+      toggle("Mouse / touch pass-through", "Whole-window input passes through Big Fat Fish. Pass-through can be turned off directly on this settings page.", "clickThrough"),
+      UI.Text({ text: "Tap to wave - double-tap to feed - hold to drag - long-press to chatter", style: "bodySmall" }),
+      UI.Text({ text: "Chatter includes mouth and expression animation with preset lines in the bubble.", style: "bodySmall" }),
     ])]),
     UI.FlowRow({ spacing: 8 }, [
-      UI.Button({ text: "隐藏", enabled: !busy, onClick: () => action(() => ToolPkg.ui.floatingWindows.hide(WINDOW), "已隐藏") }),
-      UI.Button({ text: "显示", enabled: !busy, onClick: () => action(() => ToolPkg.ui.floatingWindows.show(WINDOW), "已显示") }),
-      UI.Button({ text: "关闭", enabled: !busy, onClick: () => action(() => ToolPkg.ui.floatingWindows.close(WINDOW), "已关闭") }),
-      UI.TextButton({ text: "恢复默认设置", enabled: !busy, onClick: () => changeSettings({ ...DEFAULTS }) }),
+      UI.Button({ text: "Hide", enabled: !busy, onClick: () => action(() => ToolPkg.ui.floatingWindows.hide(WINDOW), "Hidden") }),
+      UI.Button({ text: "Show", enabled: !busy, onClick: () => action(() => ToolPkg.ui.floatingWindows.show(WINDOW), "Shown") }),
+      UI.Button({ text: "Close", enabled: !busy, onClick: () => action(() => ToolPkg.ui.floatingWindows.close(WINDOW), "Closed") }),
+      UI.TextButton({ text: "Restore default settings", enabled: !busy, onClick: () => changeSettings({ ...DEFAULTS }) }),
     ]),
-    UI.Text({ text: "DeepSeek 社区二创，非官方插件。动作素材：github.com/PC2005-cloud/dsh-pet，允许开源使用、禁止商用；形象遵循 CC BY-NC-SA 4.0。完整来源与授权见 THIRD_PARTY_NOTICES.md。", style: "bodySmall" }),
+    UI.Text({ text: "DeepSeek community fan work, not an official plugin. Action assets: github.com/PC2005-cloud/dsh-pet, open-source use allowed, commercial use prohibited; the character follows CC BY-NC-SA 4.0. Full source and licensing in THIRD_PARTY_NOTICES.md.", style: "bodySmall" }),
   ];
   const [title, subtitle, preview, openActions, appearance, windowActions, attribution] = sections;
   return UI.LazyColumn({ padding: 20, spacing: 16, fillMaxSize: true, modifier: measure, onLoad: load }, [

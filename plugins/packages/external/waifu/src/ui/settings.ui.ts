@@ -3,7 +3,7 @@ import { callAdmin } from "../admin.js";
 import type { Mode, ModeContext } from "../mode.js";
 import type { Settings } from "../api.js";
 
-const emotions: Record<string, string> = { crying: "哭泣", like_you: "喜欢你", happy: "开心", surprised: "惊讶", miss_you: "想你", speechless: "无语", angry: "生气", confused: "困惑", sad: "难过" };
+const emotions: Record<string, string> = { crying: "Crying", like_you: "Love you", happy: "Happy", surprised: "Surprised", miss_you: "Miss you", speechless: "Speechless", angry: "Angry", confused: "Confused", sad: "Sad" };
 
 /** Recreates the role-bound Operit1 settings with native cards and direct manipulation. */
 export default function screen(ctx: ComposeDslContext): ComposeNode {
@@ -31,11 +31,11 @@ export default function screen(ctx: ComposeDslContext): ComposeNode {
     if (previous === null) throw new Error("Waifu settings are not loaded");
     const mode = { ...previous.mode, ...changes, settings: { ...previous.mode.settings, ...settings } };
     const next = { ...previous, mode };
-    current.current = next; setContext(next); setError(""); setStatus("正在保存…");
+    current.current = next; setContext(next); setError(""); setStatus("Saving...");
     const version = ++revision.current;
     saves.current = saves.current.then(async () => {
       await callAdmin({ action: "mode.set", selection: next.target.selection, mode });
-      if (version === revision.current) setStatus("已自动保存");
+      if (version === revision.current) setStatus("Auto-saved");
     }).catch(failure => { setStatus(""); setError(failure instanceof Error ? failure.message : String(failure)); });
   }
 
@@ -61,7 +61,7 @@ export default function screen(ctx: ComposeDslContext): ComposeNode {
       const picked = await ctx.openFilePicker({ picker: "image", allowMultiple: true, mimeTypes: ["image/*"] });
       if (picked.cancelled) return;
       const files = picked.files.map(file => {
-        if (file.name === undefined) throw new Error("文件选择器没有返回图片文件名");
+        if (file.name === undefined) throw new Error("The file picker returned no image file name");
         return { path: file.path, name: file.name };
       });
       const paths = await callAdmin({ action: "emoji.import", files });
@@ -89,7 +89,7 @@ export default function screen(ctx: ComposeDslContext): ComposeNode {
     ]);
   }
 
-  if (context === null) return ctx.UI.Column({ fillMaxSize: true, padding: 24, spacing: 16, onLoad: load }, [description("正在读取当前角色的 Waifu 设置…"), ctx.UI.Text({ text: error, color: colors.error })]);
+  if (context === null) return ctx.UI.Column({ fillMaxSize: true, padding: 24, spacing: 16, onLoad: load }, [description("Reading Waifu settings for the current character..."), ctx.UI.Text({ text: error, color: colors.error })]);
   const { mode, target } = context, settings = mode.settings;
   const feedback = [ctx.UI.Text({ text: error, color: colors.error }), description(status)];
 
@@ -98,46 +98,46 @@ export default function screen(ctx: ComposeDslContext): ComposeNode {
     const sources = images === undefined ? [] : images;
     const previewImages = previews[category];
     return ctx.UI.LazyColumn({ fillMaxSize: true, padding: 16, spacing: 12 }, [
-      ctx.UI.Row({ spacing: 8, verticalAlignment: "center" }, [ctx.UI.IconButton({ icon: "ArrowBack", onClick: () => setPage("settings") }), ctx.UI.Text({ text: "管理自定义表情包", style: "headlineSmall" })]),
-      description(`为「${target.name}」管理表情图片。AI 会根据情绪从对应分类中选取图片。`),
+      ctx.UI.Row({ spacing: 8, verticalAlignment: "center" }, [ctx.UI.IconButton({ icon: "ArrowBack", onClick: () => setPage("settings") }), ctx.UI.Text({ text: "Manage custom emoji packs", style: "headlineSmall" })]),
+      description(`Manage emoji images for "${target.name}". The AI picks images from the matching category by emotion.`),
       ctx.UI.FlowRow({ spacing: 8, fillMaxWidth: true }, Object.entries(emotions).map(([key, title]) => (key === category ? ctx.UI.Button : ctx.UI.OutlinedButton)({ text: title, onClick: () => setCategory(key) }))),
-      card("EmojiEmotions", `${emotions[category]} · ${sources.length} 张`, [
-        ctx.UI.Button({ text: "从设备导入图片", onClick: importImages }),
-        ctx.UI.TextField({ label: "图片网址", value: imageUrl, onValueChange: setImageUrl, singleLine: true, fillMaxWidth: true }),
-        ctx.UI.Button({ text: "添加图片网址", enabled: imageUrl.trim() !== "", onClick: async () => {
+      card("EmojiEmotions", `${emotions[category]} - ${sources.length} images`, [
+        ctx.UI.Button({ text: "Import images from device", onClick: importImages }),
+        ctx.UI.TextField({ label: "Image URL", value: imageUrl, onValueChange: setImageUrl, singleLine: true, fillMaxWidth: true }),
+        ctx.UI.Button({ text: "Add image URL", enabled: imageUrl.trim() !== "", onClick: async () => {
           try {
             const url = imageUrl.trim();
-            if (!/^https?:\/\/[^\s<>]+$/u.test(url)) throw new Error("请输入 HTTP 或 HTTPS 图片网址");
+            if (!/^https?:\/\/[^\s<>]+$/u.test(url)) throw new Error("Enter an HTTP or HTTPS image URL");
             await imagesChanged([...sources, url]); setImageUrl("");
           } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); }
         } }),
       ]),
       ctx.UI.FlowRow({ spacing: 12, fillMaxWidth: true }, sources.map((_source, index) => ctx.UI.Card({ width: 140 }, ctx.UI.Column({ padding: 8, spacing: 4 }, [
-        ctx.UI.Image({ uri: previewImages![index], width: 124, height: 124, contentScale: "fit", contentDescription: `${emotions[category]}表情 ${index + 1}` }),
-        ctx.UI.TextButton({ text: "移除", onClick: () => imagesChanged(sources.filter((_image, position) => position !== index)) }),
+        ctx.UI.Image({ uri: previewImages![index], width: 124, height: 124, contentScale: "fit", contentDescription: `${emotions[category]} emoji ${index + 1}` }),
+        ctx.UI.TextButton({ text: "Remove", onClick: () => imagesChanged(sources.filter((_image, position) => position !== index)) }),
       ])))), ...feedback,
     ]);
   }
 
   return ctx.UI.LazyColumn({ fillMaxSize: true, padding: 16, spacing: 12 }, [
-    card("Face", "Waifu 模式", [description("将 AI 回复按句子分成独立气泡，配合打字节奏和表情包，让对话更自然。")], true),
-    card("Link", "绑定到角色卡", [ctx.UI.Text({ text: target.name, style: "titleMedium", color: colors.primary }), description("设置跟随当前角色卡或角色组，在普通聊天中生效。")], true),
-    card("ChatBubbleOutline", "聊天模式", [toggle("启用 Waifu 模式", "AI 回复按句子发送，每句显示为独立气泡。", mode.enabled, enabled => update({ enabled }))]),
-    card("Forum", "合并发送", [toggle("合并连续消息", "连续发送短消息时，停顿后合成一条消息交给 AI；持续发送时最长等待 15 秒。", mode.mergeSend, mergeSend => update({ mergeSend })),
-      ...(mode.mergeSend ? [description(`等待 ${(mode.mergeDelayMs / 1000).toFixed(1)} 秒后发送`), ctx.UI.Slider({ min: 500, max: 10000, divisions: 95, value: mode.mergeDelayMs, label: `${mode.mergeDelayMs} ms`, onValueChange: value => update({ mergeDelayMs: Math.round(value) }) })] : []),
+    card("Face", "Waifu Mode", [description("Split AI replies into sentence bubbles with typing rhythm and emoji packs for a more natural conversation.")], true),
+    card("Link", "Bound to character card", [ctx.UI.Text({ text: target.name, style: "titleMedium", color: colors.primary }), description("Settings follow the current character card or group and apply in ordinary chat.")], true),
+    card("ChatBubbleOutline", "Chat mode", [toggle("Enable Waifu Mode", "AI replies are sent by sentence, each sentence as its own bubble.", mode.enabled, enabled => update({ enabled }))]),
+    card("Forum", "Merged sending", [toggle("Merge consecutive messages", "When short messages are sent consecutively, they merge into one message for the AI after a pause; continuous sending waits at most 15 seconds.", mode.mergeSend, mergeSend => update({ mergeSend })),
+      ...(mode.mergeSend ? [description(`Send after waiting ${(mode.mergeDelayMs / 1000).toFixed(1)} seconds`), ctx.UI.Slider({ min: 500, max: 10000, divisions: 95, value: mode.mergeDelayMs, label: `${mode.mergeDelayMs} ms`, onValueChange: value => update({ mergeDelayMs: Math.round(value) }) })] : []),
     ]),
-    card("Speed", "打字速度", [description(`每秒约 ${(1000 / settings.charDelayMs).toFixed(1)} 个字符`),
-      ctx.UI.Row({ verticalAlignment: "center", spacing: 8 }, [description("快"), ctx.UI.Slider({ weight: 1, min: 200, max: 1000, divisions: 40, value: settings.charDelayMs, label: `${settings.charDelayMs} ms`, onValueChange: value => update({}, { charDelayMs: Math.round(value) }) }), description("慢")]),
-      description(`每字符延迟 ${settings.charDelayMs} 毫秒。首句立即显示，后续句子按长度等待，单句最多 3 秒。`),
+    card("Speed", "Typing speed", [description(`About ${(1000 / settings.charDelayMs).toFixed(1)} characters per second`),
+      ctx.UI.Row({ verticalAlignment: "center", spacing: 8 }, [description("Fast"), ctx.UI.Slider({ weight: 1, min: 200, max: 1000, divisions: 40, value: settings.charDelayMs, label: `${settings.charDelayMs} ms`, onValueChange: value => update({}, { charDelayMs: Math.round(value) }) }), description("Slow")]),
+      description(`Per-character delay ${settings.charDelayMs} milliseconds. The first sentence shows immediately; later sentences wait by length, at most 3 seconds each.`),
     ]),
-    card("TextFields", "移除句末标点", [toggle("移除标点", "去掉每句末尾的句号、问号和感叹号，保留链接与代码。", settings.removePunctuation, removePunctuation => update({}, { removePunctuation }))]),
-    card("EditNote", "自定义 Waifu 提示词", [description("自定义 Waifu 模式附加提示词。"), ctx.UI.TextField({ label: "附加提示词", value: settings.customPrompt, onValueChange: customPrompt => update({}, { customPrompt }), singleLine: false, minLines: 4, maxLines: 8, fillMaxWidth: true }), description("这段内容会作为 Waifu 模式的额外规则拼接到系统提示词中。")]),
-    card("EmojiEmotions", "表情包", [toggle("启用表情包", "在对话中根据情绪插入表情图片，增强表达效果。", settings.enableEmoticons, enableEmoticons => update({}, { enableEmoticons })), description(`可用情绪：${Object.entries(emotions).filter(([key]) => settings.emojis[key] !== undefined).map(([, title]) => title).join("、")}`)]),
-    ctx.UI.Card({ fillMaxWidth: true, modifier: ctx.Modifier.clickable(showEmojis) }, ctx.UI.Row({ padding: 16, spacing: 12, verticalAlignment: "center" }, [ctx.UI.Icon({ name: "PhotoLibrary", tint: colors.primary }), ctx.UI.Column({ weight: 1, spacing: 4 }, [ctx.UI.Text({ text: "管理自定义表情包", style: "titleMedium" }), description("预览、导入或移除各情绪分类的图片")]), ctx.UI.Icon({ name: "ChevronRight" })])),
-    card("PhotoCamera", "自拍", [toggle("启用自拍", "允许 AI 在你请求自拍时使用已配置的绘图工具。", settings.enableSelfie, enableSelfie => update({}, { enableSelfie })),
-      ...(settings.enableSelfie ? [ctx.UI.TextField({ label: "角色外貌关键词", value: settings.selfiePrompt, onValueChange: selfiePrompt => update({}, { selfiePrompt }), singleLine: false, minLines: 4, maxLines: 8, fillMaxWidth: true }), description("这些关键词用于保持自拍中的角色外貌一致。绘图服务需在工具中配置。")] : []),
+    card("TextFields", "Remove sentence-final punctuation", [toggle("Remove punctuation", "Remove periods, question marks and exclamation marks at the end of each sentence, keeping links and code.", settings.removePunctuation, removePunctuation => update({}, { removePunctuation }))]),
+    card("EditNote", "Custom Waifu prompt", [description("Custom extra prompt for Waifu Mode."), ctx.UI.TextField({ label: "Extra prompt", value: settings.customPrompt, onValueChange: customPrompt => update({}, { customPrompt }), singleLine: false, minLines: 4, maxLines: 8, fillMaxWidth: true }), description("This content is appended to the system prompt as extra Waifu Mode rules.")]),
+    card("EmojiEmotions", "Emoji packs", [toggle("Enable emoji packs", "Insert emoji images by emotion during conversation to strengthen expression.", settings.enableEmoticons, enableEmoticons => update({}, { enableEmoticons })), description(`Available emotions: ${Object.entries(emotions).filter(([key]) => settings.emojis[key] !== undefined).map(([, title]) => title).join(", ")}`)]),
+    ctx.UI.Card({ fillMaxWidth: true, modifier: ctx.Modifier.clickable(showEmojis) }, ctx.UI.Row({ padding: 16, spacing: 12, verticalAlignment: "center" }, [ctx.UI.Icon({ name: "PhotoLibrary", tint: colors.primary }), ctx.UI.Column({ weight: 1, spacing: 4 }, [ctx.UI.Text({ text: "Manage custom emoji packs", style: "titleMedium" }), description("Preview, import or remove images for each emotion category")]), ctx.UI.Icon({ name: "ChevronRight" })])),
+    card("PhotoCamera", "Selfie", [toggle("Enable selfie", "Allow the AI to use the configured drawing tool when you ask for a selfie.", settings.enableSelfie, enableSelfie => update({}, { enableSelfie })),
+      ...(settings.enableSelfie ? [ctx.UI.TextField({ label: "Character appearance keywords", value: settings.selfiePrompt, onValueChange: selfiePrompt => update({}, { selfiePrompt }), singleLine: false, minLines: 4, maxLines: 8, fillMaxWidth: true }), description("These keywords keep the character appearance consistent in selfies. The drawing service is configured in tools.")] : []),
     ]),
-    card("Info", "模式说明", [description("普通模式一次显示完整回复；Waifu 模式按句子显示独立气泡。\n智能延迟根据句子长度计算，连续输入可在停顿后合并发送。\n情绪标签自动转为表情图片，思考和工具结果保留各自的展示。\n设置自动保存，下一次回复生效。")]),
+    card("Info", "Mode notes", [description("Ordinary mode shows the full reply at once; Waifu Mode shows sentence bubbles.\nSmart delay is computed from sentence length, and consecutive input can merge after a pause.\nEmotion tags become emoji images automatically; thinking and tool results keep their own display.\nSettings save automatically and apply to the next reply.")]),
     ...feedback,
   ]);
 }

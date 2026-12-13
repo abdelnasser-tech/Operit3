@@ -2,24 +2,24 @@
 {
     "api_version": "2.0.0",
   "name": "edge_pixel_pet",
-  "display_name": "像素桌宠设备配置器",
-  "description": "读取设备能力、上传资源并保存显示配置；显示和点击由设备本地处理。",
+  "display_name": "Pixel desktop pet device configurator",
+  "description": "Read device capabilities, upload resources and save display configuration; display and taps are handled locally on the device.",
   "enabledByDefault": true,
   "env": [
     {
       "name": "EDGE_SCENE_NODE_ID",
-      "description": "设备空间中的目标节点 ID",
+      "description": "Target node ID in the device space",
       "required": false
     }
   ],
   "tools": [
     {
       "name": "inspect",
-      "description": "读取设备协议、显示及资源能力",
+      "description": "Read device protocol, display and resource capabilities",
       "parameters": [
         {
           "name": "node_id",
-          "description": "目标设备 ID，缺省使用环境变量",
+          "description": "Target device ID; defaults to the environment variable",
           "type": "string",
           "required": false
         }
@@ -27,11 +27,11 @@
     },
     {
       "name": "apply_configuration",
-      "description": "上传桌宠资源并将显示配置保存到设备",
+      "description": "Upload desktop pet resources and save the display configuration to the device",
       "parameters": [
         {
           "name": "node_id",
-          "description": "目标设备 ID，缺省使用环境变量",
+          "description": "Target device ID; defaults to the environment variable",
           "type": "string",
           "required": false
         }
@@ -39,11 +39,11 @@
     },
     {
       "name": "clear_configuration",
-      "description": "清除设备显示配置，恢复系统界面",
+      "description": "Clear device display configuration and restore the system interface",
       "parameters": [
         {
           "name": "node_id",
-          "description": "目标设备 ID，缺省使用环境变量",
+          "description": "Target device ID; defaults to the environment variable",
           "type": "string",
           "required": false
         }

@@ -86,7 +86,7 @@ class WeChatService {
     const interrupted = [...config.activeDeliveries, ...(config.delivery ? [config.delivery] : [])];
     if (interrupted.length > 0) {
       const recovered = interrupted.map((item) => item.state === "processing"
-        ? { ...item, state: "failed" as const, error: "上次运行在回复完成前结束，请确认已发送内容后选择重试或跳过。" }
+        ? { ...item, state: "failed" as const, error: "The last run ended before the reply finished; confirm what was sent, then choose retry or skip." }
         : item);
       config.failedDeliveries = [...config.failedDeliveries, ...recovered];
       config.activeDeliveries = [];
@@ -173,7 +173,7 @@ class WeChatService {
         Date.now() < this.login.expiresAt
       ) {
         const session = this.loginSession;
-        if (session === null) throw new Error("微信二维码会话已取消。");
+        if (session === null) throw new Error("WeChat QR login session cancelled.");
         const result = await this.loginApi.loginPoll(
           session.baseUrl,
           session.qrcode,
@@ -197,7 +197,7 @@ class WeChatService {
         }
         if (state === "need_verifycode") {
           this.login.error =
-            "微信已要求验证码，请在设置页填写手机上显示的验证码。";
+            "WeChat asked for a verification code; enter the code shown on the phone on the settings page.";
           return;
         }
         if (state === "scaned_but_redirect") {
@@ -209,14 +209,14 @@ class WeChatService {
           continue;
         }
         if (state === "expired") {
-          this.login.error = "二维码已过期，请重新获取。";
+          this.login.error = "QR code expired; get a new one.";
           return;
         }
         if (state === "verify_code_blocked" || state === "binded_redirect") {
           this.login.error =
             state === "verify_code_blocked"
-              ? "验证码尝试次数过多，请重新获取二维码。"
-              : "此 Bot 已绑定当前实例，未返回新的凭据。";
+              ? "Too many verification code attempts; get a new QR code."
+              : "This Bot is already bound to the current instance; no new credentials were returned.";
           if (state === "binded_redirect" && this.config.account !== null) {
             this.login.state = "confirmed";
             this.login.qrContent = "";
@@ -244,7 +244,7 @@ class WeChatService {
           this.config.account = account;
           this.api = new WeChatApi(this.http, account, this.sessions.recordSend("wechat"));
           this.login.qrContent = "";
-          this.login.error = "扫码登录成功。";
+          this.login.error = "QR login succeeded.";
           this.loginSession = null;
           await PluginConfig.flush(this.config);
           if (session.startOnConfirm && generation === this.loginGeneration) {
@@ -252,14 +252,14 @@ class WeChatService {
           }
           return;
         }
-        throw new Error(`未知微信二维码状态：${state}`);
+        throw new Error(`Unknown WeChat QR status: ${state}`);
       }
       if (
         generation === this.loginGeneration &&
         this.login.state !== "confirmed"
       ) {
         this.login.state = "expired";
-        this.login.error = "二维码轮询已超时，请重新获取。";
+        this.login.error = "QR polling timed out; get a new code.";
       }
     } catch (error) {
       if (generation === this.loginGeneration) {
@@ -289,9 +289,9 @@ class WeChatService {
   /** Submits the exact verification code required by the currently scanned QR. */
   async loginVerify(code: string): Promise<void> {
     if (this.login.state !== "need_verifycode" || this.loginTask !== null)
-      throw new Error("当前没有等待验证码的微信登录。");
+      throw new Error("No WeChat login is waiting for a verification code.");
     if (this.loginSession === null)
-      throw new Error("微信二维码会话已结束，请重新获取。");
+      throw new Error("WeChat QR session ended; get a new code.");
     this.loginSession.verifyCode = nonblank(code, "verify code");
     this.login.error = "";
     this.login.state = "scaned";
@@ -301,7 +301,7 @@ class WeChatService {
   /** Starts one serialized long-poll loop and optional automatic reply worker. */
   async start(restart = false): Promise<void> {
     if (this.config.account === null)
-      throw new Error("请先扫码登录微信机器人。");
+      throw new Error("Scan to log in to the WeChat bot first.");
     if (restart) await this.stopRuntime();
     if (this.pollTask !== null) return;
     this.state = "connecting";
@@ -342,7 +342,7 @@ class WeChatService {
           const retryable = error instanceof WeChatTransportError || (error instanceof WeChatApiError && error.code !== -14);
           if (!retryable || generation !== this.pollGeneration) throw error;
           this.state = "connecting";
-          this.lastError = `网络中断，正在重连：${this.diagnostic(error)}`;
+          this.lastError = `Network interrupted, reconnecting: ${this.diagnostic(error)}`;
           await this.waitPoll(Math.min(30000, 1000 * 2 ** Math.min(failures++, 5)));
           continue;
         }
@@ -350,7 +350,7 @@ class WeChatService {
         if (generation !== this.pollGeneration) return;
         const messages = response.msgs === undefined ? [] : response.msgs;
         if (!Array.isArray(messages))
-          throw new Error("微信 getUpdates 的 msgs 必须是数组。");
+          throw new Error("WeChat getUpdates msgs must be an array.");
         const cursor = response.get_updates_buf === undefined ? "" : text(response.get_updates_buf, "get_updates_buf");
         const seen = new Set(this.config.seen);
         const incoming: InboundEvent[] = [];
@@ -382,14 +382,14 @@ class WeChatService {
         const backlog = [...this.config.queue, ...queued];
         const nextQueue = autoReply ? this.latestByUser(backlog) : backlog.slice(-MAX_EVENTS);
         if (nextQueue.length > MAX_EVENTS) {
-          throw new Error("微信事件队列已满，请先消费或清空事件，再启动机器人。");
+          throw new Error("WeChat event queue is full; consume or clear events first, then start the bot.");
         }
         const accountId=nonblank(this.config.account?.botId,"botId");
         for(const event of incoming){
           const message:ChannelMessage={key:messageKey(["wechat",accountId,event.userId,event.messageId]),channel:"wechat",accountId,
             messageId:event.messageId,conversationId:event.userId,authorId:event.userId,text:event.text,timestamp:String(event.timestamp),
             autoReplyEnabled:this.config.autoReply.enabled,context:JSON.parse(JSON.stringify({contextToken:event.contextToken,items:event.items,raw:event.raw}))};
-          await this.sessions.observe(message,"c2c",`微信私聊 ${event.userId}`,this.config.bindings[`${accountId}:${event.userId}`]);
+          await this.sessions.observe(message,"c2c",`WeChat direct chat ${event.userId}`,this.config.bindings[`${accountId}:${event.userId}`]);
           if(selected(event))await this.channelInbox.record(message);
         }
         if (this.config.autoReply.enabled) {
@@ -424,7 +424,7 @@ class WeChatService {
         this.lastError = this.diagnostic(error);
         if (error instanceof WeChatApiError && error.code === -14) {
           this.config.listenerEnabled = false;
-          this.lastError = "微信登录已失效，请重新扫码登录。";
+          this.lastError = "WeChat login expired; scan to log in again.";
           await PluginConfig.flush(this.config);
         }
         await this.stopAuto();
@@ -554,7 +554,7 @@ class WeChatService {
       const session=await this.openChat(conversationKey("wechat",this.api.requireAccount().botId,"c2c",event.userId));
       const chatId=session.chatId!;
       if (generation !== this.autoGeneration)
-        throw new Error("微信自动回复已停止。");
+        throw new Error("WeChat auto-reply stopped.");
       if (superseded()) return;
       this.activeContexts.set(event.userId, {chatId, accountId: this.api.requireAccount().botId, conversationId: event.userId, authorId: event.userId});
       const attachments = [];
@@ -572,7 +572,7 @@ class WeChatService {
         }
       }
       if (generation !== this.autoGeneration)
-        throw new Error("微信自动回复已停止。");
+        throw new Error("WeChat auto-reply stopped.");
       if (superseded()) return;
       const timer = setTimeout(() => {
         timedOut = true;
@@ -584,7 +584,7 @@ class WeChatService {
           chatId,
           runtime: "main" as const,
           input: {
-            text: `${this.messageText(event)}${failedMedia ? `\n\n[${failedMedia} 个附件暂时无法读取，请勿编造内容]` : ""}\n\n${config.assistantInstruction}`,
+            text: `${this.messageText(event)}${failedMedia ? `\n\n[${failedMedia} attachments cannot be read right now; do not invent their content]` : ""}\n\n${config.assistantInstruction}`,
             attachments,
             replyToMessageTimestamp: null,
           },
@@ -604,15 +604,15 @@ class WeChatService {
         })) {
           if (superseded()) return;
           if (generation !== this.autoGeneration)
-            throw new Error("微信自动回复已停止。");
-          if (timedOut) throw new Error("微信自动回复已超时。");
+            throw new Error("WeChat auto-reply stopped.");
+          if (timedOut) throw new Error("WeChat auto-reply timed out.");
           if (output.type !== "segment") continue;
           if (output.segment.kind === "text") {
             const characters = Array.from(output.segment.text);
             for (let start = 0; start < characters.length; start += 4000) {
               if (superseded()) return;
               if (generation !== this.autoGeneration || timedOut)
-                throw new Error("微信自动回复已停止或超时。");
+                throw new Error("WeChat auto-reply stopped or timed out.");
               await this.api.sendText(
                 event.userId,
                 event.contextToken,
@@ -630,22 +630,22 @@ class WeChatService {
             );
             if (superseded()) return;
             if (generation !== this.autoGeneration || timedOut)
-              throw new Error("微信自动回复已停止或超时。");
+              throw new Error("WeChat auto-reply stopped or timed out.");
             await this.api.send(event.userId, event.contextToken, item);
             update((current()?.delivered ?? 0) + 1);
             await PluginConfig.flush(this.config);
           }
         }
-        if (timedOut) throw new Error("微信自动回复已超时。");
+        if (timedOut) throw new Error("WeChat auto-reply timed out.");
       } finally {
         clearTimeout(timer);
         task.stopDelivery?.();
       }
       if (superseded()) return;
-      if (timedOut) throw new Error("微信自动回复已超时。");
-      if (generation !== this.autoGeneration) throw new Error("微信自动回复已停止。");
+      if (timedOut) throw new Error("WeChat auto-reply timed out.");
+      if (generation !== this.autoGeneration) throw new Error("WeChat auto-reply stopped.");
       if ((current()?.delivered ?? 0) === 0)
-        throw new Error("模型没有产生可发送的回复。");
+        throw new Error("The model produced no sendable reply.");
       finishedDelivery = current();
       this.config.activeDeliveries = this.config.activeDeliveries.filter((item) => item.event !== event);
       await PluginConfig.flush(this.config);
@@ -653,9 +653,9 @@ class WeChatService {
     } catch (error) {
       if (superseded()) return;
       const message = timedOut
-        ? "微信自动回复已超时。"
+        ? "WeChat auto-reply timed out."
         : generation !== this.autoGeneration
-          ? "微信自动回复已停止，请核对已发送内容后处理。"
+          ? "WeChat auto-reply stopped; check what was sent before handling it."
           : this.diagnostic(error);
       this.autoError = message;
       const failed = current() ?? finishedDelivery;
@@ -777,7 +777,7 @@ class WeChatService {
         await this.stopRuntime();
         break;
       case "test":
-        if (this.config.account === null) throw new Error("请先扫码登录");
+        if (this.config.account === null) throw new Error("Scan to log in first");
         await this.api.post("getconfig", {
           ilink_user_id: this.config.account.userId,
         });
@@ -818,9 +818,9 @@ class WeChatService {
         await this.configureAuto(request.params);
         break;
       case "auto_once": {
-        if (this.state !== "ready") throw new Error("请先启动微信监听。");
+        if (this.state !== "ready") throw new Error("Start WeChat listening first.");
         if (this.autoTasks.size > 0 || this.autoTimer !== null)
-          throw new Error("自动回复已在运行，请先关闭自动回复。");
+          throw new Error("Auto-reply is already running; turn auto-reply off first.");
         const event = this.claimAutoEvent();
         if (event !== null) {
           this.autoError = "";
@@ -836,14 +836,14 @@ class WeChatService {
         if ((request.message_id === undefined) !== (request.user_id === undefined))
           throw new Error("message_id and user_id must be provided together");
         if (request.message_id === undefined && failed.length > 1)
-          throw new Error("存在多条失败回复，请指定用户和消息。");
+          throw new Error("Multiple failed replies exist; specify the user and message.");
         const index = request.message_id === undefined ? 0 : failed.findIndex(
           (item) => item.event.messageId === request.message_id && item.event.userId === request.user_id,
         );
-        if (index < 0 || index >= failed.length) throw new Error("没有找到待处理的失败回复");
+        if (index < 0 || index >= failed.length) throw new Error("No pending failed reply found");
         if (request.resolution === "retry") {
           if (this.config.queue.length >= MAX_EVENTS)
-            throw new Error("消息队列已满，请先消费消息再重试。");
+            throw new Error("Message queue is full; consume messages first, then retry.");
           this.config.queue = [failed[index].event, ...this.config.queue];
         }
         this.config.failedDeliveries = failed.filter((_, position) => position !== index);
@@ -856,7 +856,7 @@ class WeChatService {
       case "reset_conversation": {
         await this.conversations();
         if (this.autoTasks.size > 0)
-          throw new Error("请先停止正在进行的自动回复。");
+          throw new Error("Stop the auto-reply in progress first.");
         const key = `${this.api.requireAccount().botId}:${nonblank(request.user_id, "user_id")}`;
         const bindings = { ...this.config.bindings };
         delete bindings[key];
@@ -869,13 +869,13 @@ class WeChatService {
         const event = [...this.config.queue, ...this.config.history].find(
           (value) => value.messageId === request.message_id,
         );
-        if (event === undefined) throw new Error("找不到指定消息");
+        if (event === undefined) throw new Error("Specified message not found");
         const files = [];
         for (const item of event.items) {
           if (mediaReference(item) !== null)
             files.push(await downloadMedia(this.api, item, event.messageId));
         }
-        if (files.length === 0) throw new Error("消息不包含媒体");
+        if (files.length === 0) throw new Error("Message contains no media");
         return { success: true, response: { files } };
       }
       case "reply_roles": {
@@ -898,13 +898,13 @@ class WeChatService {
             })),
             ...groups.map((group) => ({
               selection: `group:${group.id}`,
-              name: `${group.name}（角色组）`,
+              name: `${group.name} (role group)`,
             })),
           ],
         };
       }
       default:
-        throw new Error("未知微信 Bot 操作");
+        throw new Error("Unknown WeChat Bot operation");
     }
     return { success: true, status: this.status() };
   }
@@ -940,7 +940,7 @@ class WeChatService {
     if (submitted !== undefined) return nonblank(submitted, "context_token");
     return nonblank(
       this.config.contexts[userId],
-      "当前用户尚无 context_token，请先让对方发送消息",
+      "The current user has no context_token yet; have them send a message first",
     );
   }
 
@@ -952,7 +952,7 @@ class WeChatService {
       params.text !== undefined &&
       Array.from(nonblank(params.text, "text")).length > 4000
     )
-      throw new Error("媒体说明不能超过 4000 个字符。");
+      throw new Error("Media caption must not exceed 4000 characters.");
     const item = await uploadMedia(
       this.api,
       params.user_id,
@@ -966,7 +966,7 @@ class WeChatService {
         await this.api.sendText(params.user_id, context, params.text);
       } catch (error) {
         throw new Error(
-          `媒体已发送，但说明文字发送失败：${this.diagnostic(error)}`,
+          `Media sent, but the caption text failed to send: ${this.diagnostic(error)}`,
         );
       }
     }
@@ -1004,7 +1004,7 @@ class WeChatService {
       if (ref.title !== undefined)
         quotes.push(text(ref.title, "ref_msg.title"));
     }
-    return [...quotes.map((value) => `[引用]\n${value}`), event.text].join(
+    return [...quotes.map((value) => `[Quote]\n${value}`), event.text].join(
       "\n\n",
     );
   }
@@ -1015,7 +1015,7 @@ class WeChatService {
       if(!binding.startsWith(accountId+":"))continue;
       const id=binding.slice(accountId.length+1);
       await this.sessions.remember({key:conversationKey("wechat",accountId,"c2c",id),channel:"wechat",accountId,scene:"c2c",conversationId:id,
-        title:`微信私聊 ${id}`,chatId,lastMessageAt:0});
+        title:`WeChat direct chat ${id}`,chatId,lastMessageAt:0});
     }
     return this.sessions.conversations("wechat",accountId);
   }
@@ -1023,7 +1023,7 @@ class WeChatService {
     const existing=this.opening.get(key);if(existing)return existing;
     const task=(async()=>{
       const session=await this.sessions.get(key);
-      if(session.accountId!==this.config.account?.botId)throw Error("会话不属于当前微信账号");
+      if(session.accountId!==this.config.account?.botId)throw Error("Conversation does not belong to the current WeChat account");
       if(session.chatId)return session;
       const retained=this.config.bindings[`${session.accountId}:${session.conversationId}`];
       if(retained)return this.sessions.bind(key,retained);
@@ -1044,16 +1044,16 @@ class WeChatService {
       case "open_chat": return this.openChat(request.conversationKey);
       case "history": {
         const session=await this.sessions.get(request.conversationKey);
-        if(session.accountId!==this.config.account?.botId)throw Error("会话不属于当前微信账号");
+        if(session.accountId!==this.config.account?.botId)throw Error("Conversation does not belong to the current WeChat account");
         return this.sessions.history(session.key,request.limit,request.before,undefined,true);
       }
       case "attachment": {
         const requestApi = this.api;
         const session = await this.sessions.get(request.conversationKey);
-        if (session.accountId !== requestApi.requireAccount().botId || requestApi !== this.api) throw Error("微信会话不属于当前账户");
+        if (session.accountId !== requestApi.requireAccount().botId || requestApi !== this.api) throw Error("WeChat conversation does not belong to the current account");
         const item = await this.sessions.attachment(session.key,request.messageId,request.index);
         const bytes = await downloadMediaContent(requestApi,item,8 * 1024 * 1024);
-        if (requestApi !== this.api) throw Error("微信账户已切换");
+        if (requestApi !== this.api) throw Error("WeChat account switched");
         return bytes;
       }
       case "subscribe": return this.sessions.subscribe(request.consumerId,request.routes,"wechat",this.config.account?.botId??"");

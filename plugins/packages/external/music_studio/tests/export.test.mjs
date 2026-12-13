@@ -34,11 +34,11 @@ test('host bridge preserves cancellation, rejects invalid payloads and never acc
   let calls=0;
   const bridge=await nativeBridge(async options=>{calls++;assert.deepEqual(options.extensions,['json']);return {cancelled:true,path:null};});
   assert.deepEqual(await bridge.saveFile(['project.operitmusic.json','e30=']),{cancelled:true,path:null});
-  for (const [name,value] of [['../escape.wav','e30='],['ok.wav','%%%?'],['ok.wav','a']]) await assert.rejects(bridge.saveFile([name,value]),/无效/);
+  for (const [name,value] of [['../escape.wav','e30='],['ok.wav','%%%?'],['ok.wav','a']]) await assert.rejects(bridge.saveFile([name,value]),/Invalid/);
   assert.equal(calls,1);
   for(const result of [null,undefined,{}, {cancelled:false,path:null},{cancelled:false,path:' '}]) {
     const broken=await nativeBridge(async()=>result);
-    await assert.rejects(broken.saveFile(['ok.wav','e30=']),/未返回/);
+    await assert.rejects(broken.saveFile(['ok.wav','e30=']),/returned no/);
   }
   const failure=await nativeBridge(async()=>{throw Error('Disk full');});
   await assert.rejects(failure.saveFile(['ok.wav','e30=']),/Disk full/);
@@ -54,10 +54,10 @@ test('web export validates the host response and never reports null or cancelled
     assert.equal(await web.saveFile('project.operitmusic.json',bytes),'/chosen/混音.operitmusic.json');
     for(const result of [null,undefined,'null','/legacy/path',{}, {cancelled:false,path:null}]) {
       window.MusicHost.saveFile=async()=>result;
-      await assert.rejects(web.saveFile('project.operitmusic.json',bytes),/未返回/);
+      await assert.rejects(web.saveFile('project.operitmusic.json',bytes),/returned no/);
     }
     window.MusicHost.saveFile=async()=>({cancelled:true,path:null});
-    await assert.rejects(web.saveFile('project.operitmusic.json',bytes),/已取消/);
+    await assert.rejects(web.saveFile('project.operitmusic.json',bytes),/cancelled/);
     window.MusicHost.saveFile=async()=>{throw Error('Write failed');};
     await assert.rejects(web.saveFile('project.operitmusic.json',bytes),/Write failed/);
   } finally {delete globalThis.window;}

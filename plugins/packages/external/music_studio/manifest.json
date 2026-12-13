@@ -21,11 +21,11 @@
       "enabled_by_default": true,
       "display_name": {
         "zh": "工程管理",
-        "en": "music_project"
+        "en": "Project Management"
       },
       "description": {
         "zh": "工程管理",
-        "en": "music_project"
+        "en": "Project Management"
       }
     },
     {
@@ -34,11 +34,11 @@
       "enabled_by_default": true,
       "display_name": {
         "zh": "轨道与混音",
-        "en": "music_tracks"
+        "en": "Tracks and Mixing"
       },
       "description": {
         "zh": "轨道与混音",
-        "en": "music_tracks"
+        "en": "Tracks and Mixing"
       }
     },
     {
@@ -47,11 +47,11 @@
       "enabled_by_default": true,
       "display_name": {
         "zh": "音符与钢琴卷帘",
-        "en": "music_notes"
+        "en": "Notes and Piano Roll"
       },
       "description": {
         "zh": "音符与钢琴卷帘",
-        "en": "music_notes"
+        "en": "Notes and Piano Roll"
       }
     },
     {
@@ -60,11 +60,11 @@
       "enabled_by_default": true,
       "display_name": {
         "zh": "合成器与音色",
-        "en": "music_instruments"
+        "en": "Synth and Sounds"
       },
       "description": {
         "zh": "合成器与音色",
-        "en": "music_instruments"
+        "en": "Synth and Sounds"
       }
     },
     {
@@ -73,11 +73,11 @@
       "enabled_by_default": true,
       "display_name": {
         "zh": "效果器机架",
-        "en": "music_effects"
+        "en": "Effects Rack"
       },
       "description": {
         "zh": "效果器机架",
-        "en": "music_effects"
+        "en": "Effects Rack"
       }
     },
     {
@@ -86,11 +86,11 @@
       "enabled_by_default": true,
       "display_name": {
         "zh": "编曲与生成",
-        "en": "music_arrangement"
+        "en": "Arrangement and Generation"
       },
       "description": {
         "zh": "编曲与生成",
-        "en": "music_arrangement"
+        "en": "Arrangement and Generation"
       }
     },
     {
@@ -99,11 +99,11 @@
       "enabled_by_default": true,
       "display_name": {
         "zh": "播放与渲染",
-        "en": "music_transport"
+        "en": "Playback and Rendering"
       },
       "description": {
         "zh": "播放与渲染",
-        "en": "music_transport"
+        "en": "Playback and Rendering"
       }
     }
   ],

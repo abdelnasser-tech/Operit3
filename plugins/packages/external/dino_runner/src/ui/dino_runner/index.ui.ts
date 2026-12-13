@@ -39,15 +39,15 @@ function asRecord(value: unknown): JsonRecord {
 
 function buildEasterEggLine(score: number): string {
   if (score >= 1200) {
-    return "你已经跑到网络边界了，再往前就是运营商的心跳。";
+    return "You ran to the network boundary; beyond that is the carrier heartbeat.";
   }
   if (score >= 800) {
-    return "小恐龙跑得越久，你的网速越差（bushi）。";
+    return "The longer the dino runs, the worse your network speed (not really).";
   }
   if (score >= 400) {
-    return "据说分数破四百以后，Wi-Fi 会开始偷偷紧张。";
+    return "They say after the score passes four hundred, Wi-Fi starts getting quietly nervous.";
   }
-  return "断网不可怕，可怕的是小恐龙比你先适应了离线生活。";
+  return "Losing network is not scary; the dino adapting to offline life before you is.";
 }
 
 function buildFileResponse(
@@ -220,7 +220,7 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
       !resolvedConsoleJs ||
       !resolvedSpritePng
     ) {
-      setResourceError("小游戏网页资源没有完整装载成功。");
+      setResourceError("Mini-game web resources did not load completely.");
       return;
     }
 
@@ -236,8 +236,8 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
     return buildTextResponse(
       "text/html",
       buildArcadeNoticeHtml(
-        "这个关卡不存在",
-        `当前地址没有命中资源表，所以由宿主直接合成了一张 404 页面: ${url}`
+        "This level does not exist",
+        `The current address did not hit the resource table, so the host composed a 404 page directly: ${url}`
       ),
       undefined,
       404,
@@ -334,8 +334,8 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
       return buildTextResponse(
         "text/html",
         buildArcadeNoticeHtml(
-          "离线画廊正在换展",
-          "这个入口故意保留为宿主合成页，用来展示普通关卡与 respond(text) 可以同时共存。"
+          "Offline gallery is changing exhibits",
+          "This entry is deliberately kept as a host-composed page to show ordinary levels and respond(text) can coexist."
         )
       );
     }
@@ -375,7 +375,7 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
               padding: 24,
             },
             UI.Text({
-              text: resourceError || "正在装载本地小游戏资源...",
+              text: resourceError || "Loading local mini-game resources...",
               style: "titleMedium",
               color: "#202124",
             })
@@ -418,7 +418,7 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
                     padding: { horizontal: 22, vertical: 14 },
                   },
                   UI.Text({
-                    text: "开始/暂停",
+                    text: "Start/Pause",
                     color: "#F7F7F7",
                     style: "labelLarge",
                   })
@@ -433,7 +433,7 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
                     padding: { horizontal: 22, vertical: 14 },
                   },
                   UI.Text({
-                    text: "重置",
+                    text: "Reset",
                     color: "#F7F7F7",
                     style: "labelLarge",
                   })
@@ -447,7 +447,7 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
                     padding: { horizontal: 18, vertical: 14 },
                   },
                   UI.Text({
-                    text: `分数 ${overlayScore}`,
+                    text: `Score ${overlayScore}`,
                     color: "#202124",
                     style: "labelLarge",
                   })

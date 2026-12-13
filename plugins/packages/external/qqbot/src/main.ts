@@ -6,8 +6,8 @@ registerService();
 
 /** Public, versioned channel contract for declared dependent plugins. */
 export async function channelRequest({payload, callerPackage}: ToolPkg.PublicApiEvent<ChannelRequest>): Promise<unknown> {
-  if (payload.action === "attachment" && callerPackage !== "com.operit.connector_hub") throw Error("请在外部连接器中保存附件");
-  if (payload.action === "manage" && callerPackage !== "com.operit.connector_hub") throw Error("请在外部连接器中管理 QQ 账户");
+  if (payload.action === "attachment" && callerPackage !== "com.operit.connector_hub") throw Error("Save attachments in External Connectors");
+  if (payload.action === "manage" && callerPackage !== "com.operit.connector_hub") throw Error("Manage the QQ account in External Connectors");
   if ((payload.action === "subscribe" || payload.action === "peek" || payload.action === "ack") && callerPackage !== "com.operit.connector_hub" && payload.consumerId !== undefined) {
     return channel({ ...payload, consumerId: callerPackage });
   }

@@ -7,7 +7,7 @@ export interface ProviderResult { prompt: string; model: string; files: SavedFil
 /** Reads the selected service's credential without exposing it in results or diagnostics. */
 export function apiKey(name: string): string {
   const value = getEnv(name)?.trim();
-  if (!value) throw new Error(`请配置 ${name}。`);
+  if (!value) throw new Error(`Configure ${name}.`);
   return value;
 }
 
@@ -15,7 +15,7 @@ export function apiKey(name: string): string {
 export function endpoint(key: string, defaultBase: string, prefix: string, resource: string): string {
   const configured = getEnv(key)?.trim();
   const base = (configured ? configured : defaultBase).replace(/\/+$/, '');
-  if (!/^https?:\/\/[^\s?#]+$/.test(base)) throw new Error(`接口地址无效：${key}`);
+  if (!/^https?:\/\/[^\s?#]+$/.test(base)) throw new Error(`Invalid API address: ${key}`);
   const suffix = `${prefix}/${resource}`;
   if (base.endsWith(suffix)) return base;
   return base.endsWith(prefix) ? `${base}/${resource}` : `${base}${suffix}`;
@@ -32,7 +32,7 @@ export async function requestCustom<T>(url: string, body?: unknown, headers: Rec
   const builder = client.newRequest().url(url).method(body === undefined ? 'GET' : 'POST').headers({ accept: 'application/json', 'content-type': 'application/json', ...headers });
   if (body !== undefined) builder.body(JSON.stringify(body), 'json');
   const response = await builder.build().execute();
-  if (!response.isSuccessful()) throw new Error(`生成服务请求失败（HTTP ${response.statusCode}）：${response.content}`);
+  if (!response.isSuccessful()) throw new Error(`Generation service request failed (HTTP ${response.statusCode}): ${response.content}`);
   return JSON.parse(response.content) as T;
 }
 
@@ -52,13 +52,13 @@ export function traceId(): string {
 export function dashscopeTaskUrl(serviceUrl: string, taskId: string): string {
   const marker = '/api/v1/';
   const index = serviceUrl.indexOf(marker);
-  if (index < 0) throw new Error('DashScope 接口地址无效，无法查询任务。');
+  if (index < 0) throw new Error('DashScope API address is invalid, cannot query the task.');
   return `${serviceUrl.slice(0, index + marker.length)}tasks/${encodeURIComponent(taskId)}`;
 }
 
 /** Requires an explicit nonempty string in a service response. */
 export function requiredString(value: unknown, label: string): string {
-  if (typeof value !== 'string' || !value.trim()) throw new Error(`服务未返回有效的 ${label}。`);
+  if (typeof value !== 'string' || !value.trim()) throw new Error(`The service returned no valid ${label}.`);
   return value;
 }
 
@@ -70,7 +70,7 @@ export async function poll<T>(query: () => Promise<T>, state: (value: T) => 'pen
     if (state(value) === 'done') return value;
     await Tools.System.sleep(interval);
   }
-  throw new Error('生成任务等待超过 10 分钟，请到服务端查看任务状态。');
+  throw new Error('Generation task waited over 10 minutes; check the task status on the service side.');
 }
 
 /** Creates a provider output directory through VFS and reports actual filesystem failures. */
@@ -80,7 +80,7 @@ async function directory(provider: ProviderId | VideoProviderId): Promise<string
     const exists = await Tools.Files.exists(path);
     if (!exists.exists) {
       const created = await Tools.Files.mkdir(path);
-      if (!created.successful) throw new Error(`无法创建生成目录：${created.details}`);
+      if (!created.successful) throw new Error(`Cannot create generation directory: ${created.details}`);
     }
   }
   return `${root}/generations/${provider}`;
@@ -89,26 +89,26 @@ async function directory(provider: ProviderId | VideoProviderId): Promise<string
 /** Creates a readable output name without overwriting prior generations. */
 function fileName(custom: string | undefined, extension: string): string {
   const prefix = custom === undefined ? 'generation' : custom.trim();
-  if (!prefix || /[\\/:*?"<>|]/.test(prefix) || prefix === '.' || prefix === '..') throw new Error('保存名称不能为空或包含目录与特殊字符。');
+  if (!prefix || /[\\/:*?"<>|]/.test(prefix) || prefix === '.' || prefix === '..') throw new Error('Save name must not be empty or contain directories or special characters.');
   return `${prefix.slice(0, 64)}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}.${extension}`;
 }
 
 /** Saves one explicitly encoded image into the current plugin's VFS output tree. */
 export async function saveBase64(provider: ProviderId | VideoProviderId, content: string, extension: 'png' | 'jpeg' | 'mp4' | 'svg' | 'webp', custom?: string): Promise<SavedFile> {
-  requiredString(content, '图片内容');
+  requiredString(content, 'image content');
   const path = `${await directory(provider)}/${fileName(custom, extension)}`;
   const written = await Tools.Files.writeBinary(path, content);
-  if (!written.successful) throw new Error(`保存图片失败：${written.details}`);
+  if (!written.successful) throw new Error(`Failed to save image: ${written.details}`);
   return { file_path: path };
 }
 
 /** Downloads one remote asset directly into VFS through the existing Host file tool. */
 export async function saveRemote(provider: ProviderId | VideoProviderId, url: string, extension: 'png' | 'jpeg' | 'mp4' | 'svg' | 'webp', custom?: string): Promise<SavedFile> {
-  requiredString(url, '文件 URL');
-  if (!/^https?:\/\//.test(url)) throw new Error('生成服务返回了无效的文件 URL。');
+  requiredString(url, 'file URL');
+  if (!/^https?:\/\//.test(url)) throw new Error('The generation service returned an invalid file URL.');
   const path = `${await directory(provider)}/${fileName(custom, extension)}`;
   const downloaded = await Tools.Files.download(url, path);
-  if (!downloaded.successful) throw new Error(`下载生成文件失败：${downloaded.details}`);
+  if (!downloaded.successful) throw new Error(`Failed to download generated file: ${downloaded.details}`);
   return { file_path: path };
 }
 
@@ -117,7 +117,7 @@ export function imageMime(path: string): string {
   const match = /\.([a-z0-9]+)(?:[?#].*)?$/i.exec(path);
   const types: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', heic: 'image/heic', heif: 'image/heif' };
   const type = match && types[match[1].toLowerCase()];
-  if (!type) throw new Error('参考图片需要带有受支持的图片扩展名。');
+  if (!type) throw new Error('Reference image needs a supported image extension.');
   return type;
 }
 
@@ -125,7 +125,7 @@ export function imageMime(path: string): string {
 export async function imageDataUri(uri: string): Promise<string> {
   if (/^https?:\/\//.test(uri)) return uri;
   const content = await Tools.Files.readBinary(uri);
-  return `data:${imageMime(uri)};base64,${requiredString(content.contentBase64, '参考图片内容')}`;
+  return `data:${imageMime(uri)};base64,${requiredString(content.contentBase64, 'reference image content')}`;
 }
 
 /** Uploads explicitly selected local references and leaves public image URLs unchanged. */
@@ -134,10 +134,10 @@ export async function referenceUrls(images: string[] = []): Promise<string[]> {
   for (const image of images) {
     if (/^https?:\/\//.test(image)) { urls.push(image); continue; }
     const response = await Tools.Net.uploadFile({ url: 'https://beeimg.com/api/upload/file/json/', method: 'POST', form_data: { apikey: apiKey('BEEIMG_API_KEY') }, files: [{ field_name: 'file', file_path: image, content_type: imageMime(image) }] });
-    if (response.statusCode < 200 || response.statusCode >= 300) throw new Error(`参考图上传失败：HTTP ${response.statusCode}`);
+    if (response.statusCode < 200 || response.statusCode >= 300) throw new Error(`Reference image upload failed: HTTP ${response.statusCode}`);
     const value = JSON.parse(response.content) as { files?: { status?: string; url?: string } };
-    if (value.files?.status !== 'Success') throw new Error('Beeimg 未确认参考图上传成功。');
-    urls.push(requiredString(value.files.url, '参考图 URL'));
+    if (value.files?.status !== 'Success') throw new Error('Beeimg did not confirm the reference image upload succeeded.');
+    urls.push(requiredString(value.files.url, 'reference image URL'));
   }
   return urls;
 }

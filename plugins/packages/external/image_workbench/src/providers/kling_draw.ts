@@ -84,7 +84,7 @@ export function klingJwt(accessKey: string, secretKey: string, nowSeconds: numbe
 export function klingHeaders(): Record<string, string> {
   const accessKey = apiKey('KLING_ACCESS_KEY');
   const secretKey = getEnv('KLING_SECRET_KEY')?.trim();
-  if (!secretKey) throw new Error('Kling 需要同时配置 KLING_ACCESS_KEY 与 KLING_SECRET_KEY，两者一起签发 JWT。');
+  if (!secretKey) throw new Error('Kling needs both KLING_ACCESS_KEY and KLING_SECRET_KEY configured; together they sign the JWT.');
   return { Authorization: `Bearer ${klingJwt(accessKey, secretKey, Math.floor(Date.now() / 1000))}` };
 }
 
@@ -103,15 +103,15 @@ function requireKlingOk(value: KlingResponse): NonNullable<KlingResponse['data']
  * GET on the same path with the task id until task_status is succeed.
  */
 export async function generateVideo(input: VideoRequest & { model: string }): Promise<ProviderResult> {
-  if (input.reference_video) throw new Error('Kling 不支持以视频作为输入；视频编辑请使用 xAI、Veo/Omni 或 Seedance。');
-  if (input.duration !== undefined && ![5, 10].includes(input.duration)) throw new Error('Kling 视频时长仅支持 5 秒或 10 秒。');
-  if (input.aspect_ratio && !['16:9', '9:16', '1:1'].includes(input.aspect_ratio)) throw new Error('Kling 视频比例仅支持 16:9、9:16、1:1。');
-  if (input.mode && !['std', 'pro'].includes(input.mode)) throw new Error('Kling mode 仅支持 std 或 pro。');
-  if (input.cfg_scale !== undefined && (input.cfg_scale < 0 || input.cfg_scale > 1)) throw new Error('Kling cfg_scale 应为 0 到 1。');
+  if (input.reference_video) throw new Error('Kling does not support video as input; for video editing use xAI, Veo/Omni or Seedance.');
+  if (input.duration !== undefined && ![5, 10].includes(input.duration)) throw new Error('Kling video duration only supports 5 or 10 seconds.');
+  if (input.aspect_ratio && !['16:9', '9:16', '1:1'].includes(input.aspect_ratio)) throw new Error('Kling video ratio only supports 16:9, 9:16, 1:1.');
+  if (input.mode && !['std', 'pro'].includes(input.mode)) throw new Error('Kling mode only supports std or pro.');
+  if (input.cfg_scale !== undefined && (input.cfg_scale < 0 || input.cfg_scale > 1)) throw new Error('Kling cfg_scale should be 0 to 1.');
   const base = (getEnv('KLING_API_BASE_URL')?.trim() || 'https://api.klingai.com').replace(/\/+$/, '');
   let image: string | undefined;
   if (input.reference_image) {
-    image = /^https?:\/\//.test(input.reference_image) ? input.reference_image : requiredString((await Tools.Files.readBinary(input.reference_image)).contentBase64, '参考图片内容');
+    image = /^https?:\/\//.test(input.reference_image) ? input.reference_image : requiredString((await Tools.Files.readBinary(input.reference_image)).contentBase64, 'reference image content');
   }
   const path = image ? 'image2video' : 'text2video';
   const body: Record<string, unknown> = { model_name: input.model, prompt: input.prompt, duration: String(input.duration ?? 5), mode: input.mode ?? 'std', ...(image ? { image } : { aspect_ratio: input.aspect_ratio ?? '16:9' }), ...(input.negative_prompt ? { negative_prompt: input.negative_prompt } : {}), ...(input.cfg_scale !== undefined ? { cfg_scale: input.cfg_scale } : {}) };
@@ -122,9 +122,9 @@ export async function generateVideo(input: VideoRequest & { model: string }): Pr
     switch (data.task_status) {
       case 'succeed': return 'done';
       case 'submitted': case 'processing': return 'pending';
-      default: throw new Error(`Kling 视频任务失败：${data.task_status_msg ?? JSON.stringify(value)}`);
+      default: throw new Error(`Kling video task failed: ${data.task_status_msg ?? JSON.stringify(value)}`);
     }
   }, 5000);
-  const file = await saveRemote('kling', requiredString(completed.data?.task_result?.videos?.[0]?.url, '视频 URL'), 'mp4', input.file_name);
+  const file = await saveRemote('kling', requiredString(completed.data?.task_result?.videos?.[0]?.url, 'video URL'), 'mp4', input.file_name);
   return { prompt: input.prompt, model: input.model, files: [file] };
 }

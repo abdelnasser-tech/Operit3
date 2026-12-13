@@ -32,7 +32,7 @@ async function currentRule(chatId: string): Promise<Rule | null> {
   if (rule) return rule;
   const { extension } = await Tools.Chat.readExtension({ kind: "chat", chatId });
   if (extension?.kind === "execution") return null;
-  return { ...defaultRule(chatId, "分段对话"), enabled: extension?.enabled === true,
+  return { ...defaultRule(chatId, "Segmented Chat"), enabled: extension?.enabled === true,
     originalChatId: null };
 }
 
@@ -71,8 +71,8 @@ export async function inputHook(event: ToolPkg.ChatInputHookEvent): Promise<Tool
   if (event.event !== "submit_requested" || !payload.chatId || payload.source === "Sequence" || payload.source === "Tool") return;
   const rule = await currentRule(payload.chatId);
   if (!rule?.enabled) return;
-  if (await waifuIsActive(payload.chatId)) return { action: "Block", message: "AI 展示模式不会让出发布权给自动分句。请关闭本聊天的 Waifu；若已关闭，请检查 Waifu 插件状态。" };
-  if (payload.isProcessing) return { action: "Block", message: "请等待原有回复完成后再发送" };
+  if (await waifuIsActive(payload.chatId)) return { action: "Block", message: "AI presentation mode will not yield publishing control to automatic sentence splitting. Turn off Waifu for this chat; if it is already off, check the Waifu plugin status." };
+  if (payload.isProcessing) return { action: "Block", message: "Wait for the existing reply to finish before sending" };
   if (!rule.originalChatId || !rule.historyCopied) await prepareRule(rule);
   return routeInput(event);
 }

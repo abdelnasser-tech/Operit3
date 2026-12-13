@@ -7,9 +7,9 @@ export function incoming(value:unknown, appId:string): Incoming | null {
   if (header.event_type !== "im.message.receive_v1" || (header.app_id !== undefined && header.app_id !== appId)) return null;
   const event = object(data.event), sender = object(event.sender);
   if (sender.sender_type !== "user") return null;
-  const msg = object(event.message), type = required(msg.message_type,"消息类型");
+  const msg = object(event.message), type = required(msg.message_type,"Message type");
   if (msg.chat_type !== "p2p" && msg.chat_type !== "group") return null;
-  const content = object(JSON.parse(required(msg.content,"消息内容"))), resources:Resource[] = [];
+  const content = object(JSON.parse(required(msg.content,"Message content"))), resources:Resource[] = [];
   const put = (key:unknown, kind:Resource["kind"], name:unknown, fallback:string) => {
     if (typeof key === "string" && key !== "" && resources.length < 10 && !resources.some(item=>item.key===key)) resources.push({key,kind,name:typeof name === "string" && name ? name : fallback});
   };
@@ -46,8 +46,8 @@ export function incoming(value:unknown, appId:string): Incoming | null {
   const keys = new Set(mentions.map(mention=>mention.key));
   text=text.replace(/@_user_\d+/g, key=>keys.has(key) ? "" : key);
   const timestamp=Number(msg.create_time);
-  return { id:required(msg.message_id,"消息 ID"), chatId:required(msg.chat_id,"会话 ID"), authorId:required(object(sender.sender_id).open_id,"发送者 ID"),
+  return { id:required(msg.message_id,"Message ID"), chatId:required(msg.chat_id,"Conversation ID"), authorId:required(object(sender.sender_id).open_id,"Sender ID"),
     scene:msg.chat_type === "p2p" ? "c2c" : "group", timestamp:Number.isFinite(timestamp) ? String(timestamp) : String(Date.now()),
-    text:text.trim().slice(0,12000) || (resources.length ? `[${resources.map(x=>x.name).join("、")}]` : `[飞书 ${type} 消息]`),
+    text:text.trim().slice(0,12000) || (resources.length ? `[${resources.map(x=>x.name).join("、")}]` : `[Feishu ${type} message]`),
     ...(typeof msg.parent_id === "string" && msg.parent_id ? {parentId:msg.parent_id}:{}), resources, messageType:type, mentionIds:[...mentionIds] };
 }

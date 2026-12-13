@@ -31,14 +31,14 @@ export class WeChatApiError extends Error {
     readonly code: number,
     message: string,
   ) {
-    super(`微信接口 ${code}: ${message}`);
+    super(`WeChat API ${code}: ${message}`);
     this.name = "WeChatApiError";
   }
 }
 
 export class WeChatTransportError extends Error {}
 class WeChatHttpError extends Error {
-  constructor(readonly status: number) { super(`微信 HTTP ${status}`); }
+  constructor(readonly status: number) { super(`WeChat HTTP ${status}`); }
 }
 
 /** Implements the official QR, long-poll, message and typing HTTP endpoints. */
@@ -72,7 +72,7 @@ export class WeChatApi {
 
   /** Requires a fully authenticated account before issuing a Bot request. */
   requireAccount(): Account {
-    if (this.account === null) throw new Error("请先扫码登录微信机器人。");
+    if (this.account === null) throw new Error("Scan to log in to the WeChat bot first.");
     return this.account;
   }
 
@@ -86,14 +86,14 @@ export class WeChatApi {
       ...options,
     }).catch(error => { throw new WeChatTransportError(String(error)); });
     if (response.statusCode === 429 || response.statusCode >= 500)
-      throw new WeChatTransportError(`微信 HTTP ${response.statusCode}`);
+      throw new WeChatTransportError(`WeChat HTTP ${response.statusCode}`);
     if (response.statusCode < 200 || response.statusCode >= 300)
       throw new WeChatHttpError(response.statusCode);
     const data = parseJson(response.content);
     const codes = ["ret", "errcode"].filter(field => data[field] !== undefined)
       .map(field => integer(data[field], field, -2147483648, 2147483647));
     const code = codes.includes(-14) ? -14 : codes.find(value => value !== 0);
-    if (code !== undefined) throw new WeChatApiError(code, data.errmsg === undefined ? "请求失败" : text(data.errmsg, "errmsg"));
+    if (code !== undefined) throw new WeChatApiError(code, data.errmsg === undefined ? "Request failed" : text(data.errmsg, "errmsg"));
     return data;
   }
 
@@ -189,7 +189,7 @@ export class WeChatApi {
     content = content.replace(/\[\[(?:reply_?to|reply_?to_?current)(?::[^\]\r\n]*)?\]\]|\[CQ:reply,[^\]\r\n]*\]|<\/?reply(?:_?to)?\b[^>]*>|\[微信用户=[^\]\r\n]*\]/gi, "").trim();
     nonblank(content, "text");
     if (Array.from(content).length > 4000)
-      throw new Error("微信单条文本不能超过 4000 个字符。");
+      throw new Error("A single WeChat text must not exceed 4000 characters.");
     return this.send(userId, contextToken, {
       type: 1,
       text_item: { text: content },

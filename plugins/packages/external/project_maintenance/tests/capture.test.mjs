@@ -30,7 +30,7 @@ test('durable chat fragments become one automatically started ticket and deliver
  assert.match(tickets[0].feedback,/游戏好像坏了/); assert.match(tickets[0].feedback,/重开之后分数还在/);
  assert.equal((await resumed.capture('parent','/sandbox',message('1','游戏好像坏了'))).saved,false);
  assert.equal((await repository.pendingCaptures()).length,0);
- await new Promise(resolve=>setImmediate(resolve)); assert.equal(tasks.length,1); assert.equal(tasks[0].name,'反馈诊断');
+ await new Promise(resolve=>setImmediate(resolve)); assert.equal(tasks.length,1); assert.equal(tasks[0].name,'Feedback diagnosis');
 });
 
 test('duplicate source message cannot be rebound to a different repository', async () => {

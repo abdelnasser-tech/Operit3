@@ -9,7 +9,7 @@ interface FalResult { video?: { url?: string }; video_url?: string; output?: { v
 /** fal queue URLs returned by submit are used exactly as returned. */
 function queueUrl(value: unknown, label: string): string {
   const url = requiredString(value, label);
-  if (!/^https:\/\/(queue\.fal\.run|queue\.falrun\.com)\//.test(url)) throw new Error(`fal 返回了无效的 ${label}。`);
+  if (!/^https:\/\/(queue\.fal\.run|queue\.falrun\.com)\//.test(url)) throw new Error(`fal returned an invalid ${label}.`);
   return url;
 }
 
@@ -26,12 +26,12 @@ function queueUrl(value: unknown, label: string): string {
  * and the server validates it.
  */
 export async function generateVideo(input: VideoRequest & { model: string }): Promise<ProviderResult> {
-  if (input.reference_video) throw new Error('fal 本工具不支持以视频作为输入；请把 model 换成支持参考视频的端点并在聊天中说明，或使用 Seedance。');
-  if (!/^[a-z0-9][a-z0-9._-]*(\/[a-z0-9][a-z0-9._-]*)+$/i.test(input.model)) throw new Error('fal model 应为端点 ID，如 bytedance/seedance-2.5/flash/text-to-video。');
+  if (input.reference_video) throw new Error('This fal tool does not support video as input; switch model to an endpoint that supports reference video and explain in chat, or use Seedance.');
+  if (!/^[a-z0-9][a-z0-9._-]*(\/[a-z0-9][a-z0-9._-]*)+$/i.test(input.model)) throw new Error('fal model should be an endpoint ID, such as bytedance/seedance-2.5/flash/text-to-video.');
   let model = input.model;
   if (input.reference_image) {
     if (model.endsWith('/text-to-video')) model = `${model.slice(0, -'/text-to-video'.length)}/image-to-video`;
-    else if (!/(image-to-video|reference-to-video)/.test(model)) throw new Error('带参考图时 fal model 需要是 image-to-video 或 reference-to-video 端点。');
+    else if (!/(image-to-video|reference-to-video)/.test(model)) throw new Error('With a reference image, fal model needs to be an image-to-video or reference-to-video endpoint.');
   }
   const key = apiKey('FAL_KEY');
   const headers = { Authorization: `Key ${key}` };
@@ -44,11 +44,11 @@ export async function generateVideo(input: VideoRequest & { model: string }): Pr
     switch (value.status) {
       case 'COMPLETED': return 'done';
       case 'IN_QUEUE': case 'IN_PROGRESS': return 'pending';
-      default: throw new Error(`fal 视频任务状态异常：${JSON.stringify(value)}`);
+      default: throw new Error(`fal video task status is abnormal: ${JSON.stringify(value)}`);
     }
   }, 5000);
   const result = await requestCustom<FalResult>(responseUrl, undefined, headers);
   const url = result.video?.url ?? result.video_url ?? result.output?.video?.url;
-  const file = await saveRemote('fal', requiredString(url, '视频 URL'), 'mp4', input.file_name);
+  const file = await saveRemote('fal', requiredString(url, 'video URL'), 'mp4', input.file_name);
   return { prompt: input.prompt, model, files: [file] };
 }

@@ -53,7 +53,7 @@ export async function beforeHistoryTruncate(event: ToolPkg.ChatLifecycleHookEven
 
 /** Reports the actual native error for one accepted delivery without retrying model execution. */
 function submit(request: Request): void {
-  void deliver(request).catch(error => Tools.System.toast(`Waifu 合并发送失败：${error instanceof Error ? error.message : String(error)}`));
+  void deliver(request).catch(error => Tools.System.toast(`Waifu merged send failed: ${error instanceof Error ? error.message : String(error)}`));
 }
 
 /** Removes one timer and transfers the exact accepted text batch to native delivery. */

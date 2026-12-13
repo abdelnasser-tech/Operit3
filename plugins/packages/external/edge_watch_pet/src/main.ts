@@ -44,9 +44,9 @@ function owner(): WatchService {
 /** Validates a device identity crossing a studio or persisted-selection boundary. */
 function targetIdentity(value: unknown): WatchTarget | null {
   if (value === null) return null;
-  if (!value || typeof value !== "object") throw Error("保存的手表身份无效");
+  if (!value || typeof value !== "object") throw Error("Saved watch identity is invalid");
   const { nodeId, label } = value as Partial<WatchTarget>;
-  if (typeof nodeId !== "string" || !nodeId || typeof label !== "string" || !label) throw Error("保存的手表身份无效");
+  if (typeof nodeId !== "string" || !nodeId || typeof label !== "string" || !label) throw Error("Saved watch identity is invalid");
   return { nodeId, label };
 }
 
@@ -66,7 +66,7 @@ export async function selection(request: { action: string; previous?: WatchTarge
     await owner().select(connected.target);
     return connected;
   }
-  throw Error("无效的设备选择操作");
+  throw Error("Invalid device selection operation");
 }
 
 ToolPkg.ipc.on(CHANNEL, selection);
@@ -90,7 +90,7 @@ function selectedWatch(ctx: ComposeDslContext): WatchTarget | null {
 /** Allows only the settings operations exposed by this local studio. */
 async function request(ctx: ComposeDslContext, args: unknown[]): Promise<unknown> {
   const [payload] = args;
-  if (args.length !== 1 || !payload || typeof payload !== "object") throw Error("无效的设置请求");
+  if (args.length !== 1 || !payload || typeof payload !== "object") throw Error("Invalid settings request");
   const operation = payload as Record<string, unknown>;
   switch (operation.action) {
     case "discover":
@@ -104,11 +104,11 @@ async function request(ctx: ComposeDslContext, args: unknown[]): Promise<unknown
     case "save": {
       const target = await ToolPkg.ipc.call<unknown, WatchTarget | null>(CHANNEL,
         { action: "selected", previous: selectedWatch(ctx) }, { targetRuntime: "main" });
-      if (!target || operation.nodeId !== target.nodeId) throw Error("所选手表已变更，请重新连接");
+      if (!target || operation.nodeId !== target.nodeId) throw Error("Selected watch changed; reconnect");
       return operation.action === "read" ? readConfig(target) : writeConfig(target, operation.config);
     }
     default:
-      throw Error("手表桌宠不支持此操作");
+      throw Error("Watch desktop pet does not support this operation");
   }
 }
 
@@ -157,7 +157,7 @@ export function studio(ctx: ComposeDslContext): ComposeNode {
     } : images[incoming.url] ? {
       action: "respond", response: { mimeType: "image/webp", statusCode: 200, reasonPhrase: "OK", filePath: images[incoming.url] },
     } : { action: "block" },
-  }) : ctx.UI.Text({ text: error || "正在打开手表桌宠…", padding: 24 }));
+  }) : ctx.UI.Text({ text: error || "Opening watch desktop pet...", padding: 24 }));
 }
 
 /** Registers a normal ToolPkg route using the existing plugin sidebar. */

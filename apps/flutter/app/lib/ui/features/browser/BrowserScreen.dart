@@ -333,6 +333,10 @@ class _BrowserScreenState extends State<BrowserScreen> {
               onCloseRequested: _onBrowserClosed,
               onFindInPage: _showFindBar,
               onSendPageToChat: _sendCurrentPageToChat,
+              onSendTextToChat: (text) {
+                PendingChatDraftHandler.setPendingDraft(text);
+                _goToChat();
+              },
               onMinimize: _minimize,
             ),
           ),

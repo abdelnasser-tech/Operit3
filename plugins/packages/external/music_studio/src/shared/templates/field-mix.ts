@@ -5,7 +5,7 @@ import type { Track } from '../model';
 export const FIELD_MIX: Omit<Track, 'notes'>[] = [
   {
     "id": "midi_t0",
-    "name": "01 / 次中音萨克斯",
+    "name": "01 / Tenor Sax",
     "color": "#b8f36b",
     "preset": "brass-ensemble",
     "synth": {
@@ -74,7 +74,7 @@ export const FIELD_MIX: Omit<Track, 'notes'>[] = [
   },
   {
     "id": "midi_t1",
-    "name": "02 / 鼓组",
+    "name": "02 / Drum Kit",
     "color": "#b6a0ff",
     "preset": "analog-kit",
     "synth": {
@@ -122,7 +122,7 @@ export const FIELD_MIX: Omit<Track, 'notes'>[] = [
   },
   {
     "id": "midi_t2",
-    "name": "03 / 鼓组",
+    "name": "03 / Drum Kit",
     "color": "#ffb56b",
     "preset": "analog-kit",
     "synth": {
@@ -170,7 +170,7 @@ export const FIELD_MIX: Omit<Track, 'notes'>[] = [
   },
   {
     "id": "midi_t3",
-    "name": "04 / 反向镲片",
+    "name": "04 / Reverse Cymbal",
     "color": "#65dbe5",
     "preset": "aether-air",
     "synth": {
@@ -229,7 +229,7 @@ export const FIELD_MIX: Omit<Track, 'notes'>[] = [
   },
   {
     "id": "midi_t4",
-    "name": "05 / 鼓组",
+    "name": "05 / Drum Kit",
     "color": "#ed8ac5",
     "preset": "analog-kit",
     "synth": {
@@ -277,7 +277,7 @@ export const FIELD_MIX: Omit<Track, 'notes'>[] = [
   },
   {
     "id": "midi_t5",
-    "name": "06 / 钢琴",
+    "name": "06 / Piano",
     "color": "#879eff",
     "preset": "fm-keys",
     "synth": {
@@ -336,7 +336,7 @@ export const FIELD_MIX: Omit<Track, 'notes'>[] = [
   },
   {
     "id": "midi_t7",
-    "name": "07 / 钢琴",
+    "name": "07 / Piano",
     "color": "#dfd27d",
     "preset": "fm-keys",
     "synth": {
@@ -395,7 +395,7 @@ export const FIELD_MIX: Omit<Track, 'notes'>[] = [
   },
   {
     "id": "midi_t8",
-    "name": "08 / 钢琴",
+    "name": "08 / Piano",
     "color": "#88d5ae",
     "preset": "fm-keys",
     "synth": {
@@ -454,7 +454,7 @@ export const FIELD_MIX: Omit<Track, 'notes'>[] = [
   },
   {
     "id": "midi_t9",
-    "name": "09 / 钢片琴",
+    "name": "09 / Celesta",
     "color": "#b8f36b",
     "preset": "starlight-bell",
     "synth": {
@@ -513,7 +513,7 @@ export const FIELD_MIX: Omit<Track, 'notes'>[] = [
   },
   {
     "id": "midi_t10",
-    "name": "10 / 汽笛主奏",
+    "name": "10 / Siren Lead",
     "color": "#b6a0ff",
     "preset": "neon-lead",
     "synth": {
@@ -572,7 +572,7 @@ export const FIELD_MIX: Omit<Track, 'notes'>[] = [
   },
   {
     "id": "midi_t11",
-    "name": "11 / 方波主奏",
+    "name": "11 / Square Lead",
     "color": "#ffb56b",
     "preset": "neon-lead",
     "synth": {
@@ -631,7 +631,7 @@ export const FIELD_MIX: Omit<Track, 'notes'>[] = [
   },
   {
     "id": "midi_t12",
-    "name": "12 / 方波主奏",
+    "name": "12 / Square Lead",
     "color": "#65dbe5",
     "preset": "neon-lead",
     "synth": {
@@ -690,7 +690,7 @@ export const FIELD_MIX: Omit<Track, 'notes'>[] = [
   },
   {
     "id": "midi_t13",
-    "name": "13 / 小提琴",
+    "name": "13 / Violin",
     "color": "#ed8ac5",
     "preset": "string-ensemble",
     "synth": {
@@ -749,7 +749,7 @@ export const FIELD_MIX: Omit<Track, 'notes'>[] = [
   },
   {
     "id": "midi_t14",
-    "name": "14 / 小提琴",
+    "name": "14 / Violin",
     "color": "#879eff",
     "preset": "string-ensemble",
     "synth": {
@@ -808,7 +808,7 @@ export const FIELD_MIX: Omit<Track, 'notes'>[] = [
   },
   {
     "id": "midi_t15",
-    "name": "15 / 弦乐颤音",
+    "name": "15 / Tremolo Strings",
     "color": "#dfd27d",
     "preset": "string-ensemble",
     "synth": {
@@ -867,7 +867,7 @@ export const FIELD_MIX: Omit<Track, 'notes'>[] = [
   },
   {
     "id": "midi_t16",
-    "name": "16 / 弦乐颤音",
+    "name": "16 / Tremolo Strings",
     "color": "#88d5ae",
     "preset": "string-ensemble",
     "synth": {
@@ -926,7 +926,7 @@ export const FIELD_MIX: Omit<Track, 'notes'>[] = [
   },
   {
     "id": "track_mwktqo1d_ud5o1iu",
-    "name": "Haas / 宽中频低音",
+    "name": "Haas / Wide Mid Bass",
     "color": "#b8f36b",
     "preset": "haas-bass",
     "synth": {

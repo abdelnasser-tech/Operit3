@@ -60,13 +60,13 @@ test('preflight requires a clean repository root and preserves existing work',as
  git(dir,'init','-q');git(dir,'config','user.name','Test');git(dir,'config','user.email','test@example.invalid');
  await writeFile(join(dir,'game.txt'),'initial');git(dir,'add','game.txt');git(dir,'commit','-qm','initial');
  const verifier=new GitVerifier(run);assert.equal(await verifier.cleanHead(dir),git(dir,'rev-parse','HEAD'));
- await writeFile(join(dir,'new.txt'),'user work');await assert.rejects(verifier.cleanHead(dir),/未提交改动/);
+ await writeFile(join(dir,'new.txt'),'user work');await assert.rejects(verifier.cleanHead(dir),/uncommitted changes/);
  assert.equal(await readFile(join(dir,'new.txt'),'utf8'), 'user work');
- git(dir,'add','new.txt');await assert.rejects(verifier.cleanHead(dir),/未提交改动/);
+ git(dir,'add','new.txt');await assert.rejects(verifier.cleanHead(dir),/uncommitted changes/);
  git(dir,'reset','-q');await rm(join(dir,'new.txt'));await writeFile(join(dir,'game.txt'),'modified');
- await assert.rejects(verifier.cleanHead(dir),/未提交改动/);
+ await assert.rejects(verifier.cleanHead(dir),/uncommitted changes/);
  git(dir,'checkout','--','game.txt');await mkdir(join(dir,'child'));
- await assert.rejects(verifier.cleanHead(join(dir,'child')),/Git 仓库根目录/);
+ await assert.rejects(verifier.cleanHead(join(dir,'child')),/Git repository root/);
 });
 
 test('reported GitHub PR must match origin, be open and point at the verified commit',async t=>{

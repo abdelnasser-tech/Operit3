@@ -364,6 +364,7 @@ class StoreDetailSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final count = this.count;
+    final trailing = this.trailing;
     return Padding(
       padding: const EdgeInsets.only(top: 24),
       child: Column(
@@ -371,9 +372,13 @@ class StoreDetailSection extends StatelessWidget {
         children: <Widget>[
           Row(
             children: <Widget>[
-              Text(
-                title,
-                style: SettingsControlStyles.sectionTitleTextStyle(context),
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: SettingsControlStyles.sectionTitleTextStyle(context),
+                ),
               ),
               if (count != null) ...<Widget>[
                 const SizedBox(width: 8),
@@ -384,8 +389,10 @@ class StoreDetailSection extends StatelessWidget {
                   ),
                 ),
               ],
-              const Spacer(),
-              ?trailing,
+              if (trailing != null) ...<Widget>[
+                const SizedBox(width: 8),
+                trailing,
+              ],
             ],
           ),
           const SizedBox(height: 10),

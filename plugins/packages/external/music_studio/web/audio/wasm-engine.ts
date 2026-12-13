@@ -52,18 +52,18 @@ export class WasmAudioEngine {
   set metronome(value:boolean){this.click=value;this.node?.port.postMessage({type:'metronome',value});}
   diagnostics():object{return {...this.latest,backend:'wasm-audio-worklet',wasmSha256:WASM_SHA256,audioNodes:this.node?5:0,error:this.failure?.message??null};}
   private message(type:string,extra:Record<string,unknown>={}):Promise<void>{
-    if(!this.node)return Promise.reject(Error('WASM 音频未初始化'));
+    if(!this.node)return Promise.reject(Error('WASM audio is not initialized'));
     const id=++this.id;
-    return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{this.pending.delete(id);reject(Error('音频线程响应超时'));},10000);this.pending.set(id,{resolve,reject,timer});this.node!.port.postMessage({type,id,...extra});});
+    return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{this.pending.delete(id);reject(Error('Audio thread response timed out'));},10000);this.pending.set(id,{resolve,reject,timer});this.node!.port.postMessage({type,id,...extra});});
   }
   async unlock():Promise<void>{
     if(!this.context){
-      if(!window.isSecureContext||!window.AudioWorkletNode)throw Error('需要支持 AudioWorklet 的安全 WebView（HTTPS 或 localhost），不会退回不稳定的旧引擎');
+      if(!window.isSecureContext||!window.AudioWorkletNode)throw Error('Needs a secure WebView with AudioWorklet support (HTTPS or localhost); it will not fall back to the unstable old engine');
       this.context=new AudioContext({latencyHint:'interactive'});
       this.context.onstatechange=()=>{this.unlocked=this.context?.state==='running';};
     }
     await this.context.resume();this.unlocked=this.context.state==='running';
-    if(!this.unlocked)throw Error('请点击播放以启用音频');
+    if(!this.unlocked)throw Error('Tap play to enable audio');
     if(!this.initialized)this.initialized=this.initialize().catch(e=>{this.initialized=null;throw e;});
     await this.initialized;
     if(this.failure)throw this.failure;
@@ -74,7 +74,7 @@ export class WasmAudioEngine {
     const url=URL.createObjectURL(new Blob([__WORKLET_SOURCE__],{type:'text/javascript'}));
     try{await ctx.audioWorklet.addModule(url);}finally{URL.revokeObjectURL(url);}
     this.node=new AudioWorkletNode(ctx,'operit-wasm-studio',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[2],processorOptions:{module}});
-    this.node.onprocessorerror=()=>{this.failure=Error('WASM 音频线程异常，已停止播放');this.playing=false;this.onEnded?.();};
+    this.node.onprocessorerror=()=>{this.failure=Error('WASM audio thread error, playback stopped');this.playing=false;this.onEnded?.();};
     this.node.port.onmessage=({data})=>{
       if(data.id){const pending=this.pending.get(data.id);if(pending){clearTimeout(pending.timer);this.pending.delete(data.id);if(data.error)pending.reject(Error(data.error));else pending.resolve();}}
       if(data.error){this.failure=Error(data.error);this.playing=false;this.onEnded?.();}
@@ -124,5 +124,5 @@ export class WasmAudioEngine {
   }
   waveform():Float32Array{if(this.playing || this.auditioning)this.analyser?.getFloatTimeDomainData(this.wave);else this.wave.fill(0);return this.wave;}
   spectrum():Uint8Array{if(this.playing || this.auditioning)this.analyser?.getByteFrequencyData(this.spectrumData);else this.spectrumData.fill(0);return this.spectrumData;}
-  async dispose():Promise<void>{this.previewClear();this.pause();for(const p of this.pending.values()){clearTimeout(p.timer);p.reject(Error('音频已关闭'));}this.pending.clear();this.node?.port.close();this.node?.disconnect();this.analyser?.disconnect();this.split?.disconnect();for(const a of this.channels)a.disconnect();await this.context?.close();this.context=null;this.node=null;}
+  async dispose():Promise<void>{this.previewClear();this.pause();for(const p of this.pending.values()){clearTimeout(p.timer);p.reject(Error('Audio closed'));}this.pending.clear();this.node?.port.close();this.node?.disconnect();this.analyser?.disconnect();this.split?.disconnect();for(const a of this.channels)a.disconnect();await this.context?.close();this.context=null;this.node=null;}
 }

@@ -11,42 +11,42 @@
   "tools": [
     {
       "name": "spawn_agent",
-      "description": "创建并启动独立子代理，立即返回 agent ID，不等待完成。独立任务可同时运行；先用 get_capacity 查看当前空间的并发上限和可用名额。达到上限时等待已有代理完成再创建。task 应自包含。",
+      "description": "Create and start an independent subagent, returning the agent ID immediately without waiting for completion. Independent tasks can run at the same time; check the current space concurrency limit and available slots with get_capacity first. At the limit, wait for existing agents to finish before creating more. The task should be self-contained.",
       "parameters": [
-        { "name": "name", "type": "string", "required": true, "description": "显示在输入框上方的简短任务名称" },
-        { "name": "task", "type": "string", "required": true, "description": "自包含的任务指令和必要背景" }
+        { "name": "name", "type": "string", "required": true, "description": "Short task name shown above the input box" },
+        { "name": "task", "type": "string", "required": true, "description": "Self-contained task instructions and necessary background" }
       ]
     },
     {
       "name": "get_capacity",
-      "description": "查询整个空间共享的子代理并发上限、正在运行或启动的数量及可用名额。可用名额只是查询时的快照，其他会话可能同时启动任务。",
+      "description": "Query the shared subagent concurrency limit for the whole space, the number running or starting, and available slots. Available slots are only a snapshot at query time; other conversations may start tasks at the same time.",
       "parameters": []
     },
     {
       "name": "wait_agent",
-      "description": "等待指定子代理的当前轮次，任一结束即返回。未指定超时时使用用户设置的默认等待时间；超时只结束本次等待，任务继续执行。",
+      "description": "Wait for the current round of the specified subagents, returning as soon as any finishes. Without a timeout, the user default wait time is used; a timeout only ends this wait while tasks keep running.",
       "parameters": [
-        { "name": "agent_ids", "type": "array", "required": true, "description": "1..16 个不重复的本聊天子代理 ID" },
-        { "name": "timeout_ms", "type": "integer", "required": false, "description": "等待毫秒数，1..30000；省略时使用设置页的默认值" }
+        { "name": "agent_ids", "type": "array", "required": true, "description": "1..16 unique subagent IDs from this chat" },
+        { "name": "timeout_ms", "type": "integer", "required": false, "description": "Wait milliseconds, 1..30000; omit to use the settings page default" }
       ]
     },
     {
       "name": "send_input",
-      "description": "给子代理发送新指令。interrupt=true 会请求取消当前轮次，等待真实结束后发送；false 在仍运行时明确报错。已关闭的子代理不能再次发送。",
+      "description": "Send a new instruction to a subagent. interrupt=true requests cancellation of the current round and sends after it really ends; false errors clearly while still running. Closed subagents cannot receive more.",
       "parameters": [
-        { "name": "agent_id", "type": "string", "required": true, "description": "本聊天创建的子代理 ID" },
-        { "name": "message", "type": "string", "required": true, "description": "新指令" },
-        { "name": "interrupt", "type": "boolean", "required": false, "description": "是否打断当前轮次，默认 false" }
+        { "name": "agent_id", "type": "string", "required": true, "description": "Subagent ID created in this chat" },
+        { "name": "message", "type": "string", "required": true, "description": "New instruction" },
+        { "name": "interrupt", "type": "boolean", "required": false, "description": "Whether to interrupt the current round, default false" }
       ]
     },
     {
       "name": "close_agent",
-      "description": "取消并关闭子代理及其后代，等待实际执行停止。保留会话与执行记录；结束的子代理也应显式关闭。",
-      "parameters": [ { "name": "agent_id", "type": "string", "required": true, "description": "本聊天创建的子代理 ID" } ]
+      "description": "Cancel and close a subagent and its descendants, waiting for execution to actually stop. Conversation and execution records are kept; finished subagents should also be closed explicitly.",
+      "parameters": [ { "name": "agent_id", "type": "string", "required": true, "description": "Subagent ID created in this chat" } ]
     },
     {
       "name": "list_agents",
-      "description": "列出当前聊天的子代理、轮次、运行状态及最终结果。",
+      "description": "List this chat subagents, rounds, running status and final results.",
       "parameters": []
     }
   ]

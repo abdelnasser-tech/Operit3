@@ -163,7 +163,7 @@ test("saving settings does not start a stopped listener and invalid inputs never
   f.change("deadline", "0");
   await f.click("saveReplies");
   assert.equal(f.config.autoReply.aiTimeoutMs, 120000);
-  assert.match(f.text(), /1～600/);
+  assert.match(f.text(), /1 to 600/);
   f.change("deadline", "45");
   await f.click("saveReplies");
   assert.equal(f.config.autoReply.aiTimeoutMs, 45000);

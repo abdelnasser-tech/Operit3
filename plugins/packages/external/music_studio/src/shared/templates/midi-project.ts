@@ -3,8 +3,8 @@ import { makeTrack, makeEffect } from '../presets';
 import { MIDI_DEMOS } from './midi-data';
 import { FIELD_MIX } from './field-mix';
 
-export const MIDI_DEMO_DESCRIPTION = '两首用户提供的完整 MIDI；保留旋律、伴奏和鼓轨，使用工作台合成音色试听。';
-const GM_NAMES: Record<number, string> = { 0: '钢琴', 1: '明亮钢琴', 8: '钢片琴', 9: '钟琴', 10: '八音盒', 12: '马林巴', 21: '手风琴', 33: '指弹贝斯', 40: '小提琴', 41: '中提琴', 42: '大提琴', 44: '拨弦弦乐', 45: '弦乐颤音', 48: '弦乐群', 66: '次中音萨克斯', 72: '短笛', 75: '排箫', 80: '方波主奏', 82: '汽笛主奏', 119: '反向镲片' };
+export const MIDI_DEMO_DESCRIPTION = 'Two complete user-provided MIDI files; melody, accompaniment and drum tracks are kept, auditioned with Music Studio synth tones.';
+const GM_NAMES: Record<number, string> = { 0: 'Piano', 1: 'Bright Piano', 8: 'Celesta', 9: 'Glockenspiel', 10: 'Music Box', 12: 'Marimba', 21: 'Accordion', 33: 'Fingered Bass', 40: 'Violin', 41: 'Viola', 42: 'Cello', 44: 'Pizzicato Strings', 45: 'Tremolo Strings', 48: 'String Ensemble', 66: 'Tenor Sax', 72: 'Piccolo', 75: 'Pan Flute', 80: 'Square Lead', 82: 'Siren Lead', 119: 'Reverse Cymbal' };
 function presetFor(program: number, drums: boolean): string {
   if (drums) return 'analog-kit';
   if (program <= 7) return 'fm-keys';
@@ -28,7 +28,7 @@ export function midiProject(template: string): Project {
   p.tracks = source.tracks.map((input, i) => {
     const drums = input.channel === 9, t = makeTrack(presetFor(input.program, drums), i);
     t.id = `midi_t${input.index}`;
-    t.name = `${String(i + 1).padStart(2, '0')} / ${input.name || (drums ? '鼓组' : GM_NAMES[input.program] ?? `GM ${input.program + 1}`)}`;
+    t.name = `${String(i + 1).padStart(2, '0')} / ${input.name || (drums ? 'Drum Kit' : GM_NAMES[input.program] ?? `GM ${input.program + 1}`)}`;
     // Static CC7/CC10 controls map to the studio mixer. GM patches remain an approximation.
     t.gain = (drums ? .52 : input.program >= 32 && input.program <= 39 ? .48 : .32) * input.volume / 100;
     t.pan = Math.max(-1, Math.min(1, (input.pan - 64) / 63));

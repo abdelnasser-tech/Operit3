@@ -87,7 +87,7 @@ test('clarification triages again even when the ticket has an earlier implementa
  await submit(msg('9',`工单：${ticket.id} 新的补充`));
  const settled=await finish(ticket.id);
  assert.equal(tasks.length,previous+1);
- assert.match(tasks[previous].task,/诊断并判断/);
+ assert.match(tasks[previous].task,/Diagnose and decide/);
  assert.equal(settled.forceTriage,false);
 });
 

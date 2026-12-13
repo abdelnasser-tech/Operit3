@@ -17,7 +17,10 @@ import '../../../../../common/layout/OverlayGeometry.dart';
 import '../../../../../../core/host/browser/RuntimeBrowserOwner.dart';
 import 'WorkspaceBrowserViewStore.dart';
 import 'bookmarks/WorkspaceBrowserBookmarkSheet.dart';
+import 'chrome/WorkspaceBrowserAgentBar.dart';
 import 'chrome/WorkspaceBrowserBottomToolbar.dart';
+import 'chrome/WorkspaceBrowserDevToolsSheet.dart';
+import 'chrome/WorkspaceBrowserElementPicker.dart';
 import 'chrome/WorkspaceBrowserMenuSheet.dart';
 import 'chrome/WorkspaceBrowserStartPage.dart';
 import 'chrome/WorkspaceBrowserSiteDataSheet.dart';
@@ -31,6 +34,7 @@ import 'tabs/WorkspaceBrowserTabSheet.dart';
 import 'userscripts/WorkspaceBrowserContentBlocker.dart';
 import 'userscripts/WorkspaceUserscriptSheet.dart';
 import '../WorkspaceArtifactOwner.dart';
+import '../../../PendingChatDraftHandler.dart';
 
 class WorkspaceBrowserContent extends StatefulWidget {
   const WorkspaceBrowserContent({
@@ -46,6 +50,7 @@ class WorkspaceBrowserContent extends StatefulWidget {
     this.skipInitialTab = false,
     this.onFindInPage,
     this.onSendPageToChat,
+    this.onSendTextToChat,
     this.onMinimize,
     required this.onReadWorkspaceTextFile,
     required this.onReadWorkspaceFileBytes,
@@ -66,6 +71,11 @@ class WorkspaceBrowserContent extends StatefulWidget {
   final bool skipInitialTab;
   final VoidCallback? onFindInPage;
   final VoidCallback? onSendPageToChat;
+
+  /// Sends arbitrary text, for example a picked element, to chat. The
+  /// standalone browser prefills the composer and jumps to chat. The
+  /// workspace host leaves this null and the text lands in the draft.
+  final ValueChanged<String>? onSendTextToChat;
   final VoidCallback? onMinimize;
   final Future<String> Function(String path) onReadWorkspaceTextFile;
   final Future<Uint8List> Function(String path) onReadWorkspaceFileBytes;
@@ -97,6 +107,9 @@ class _WorkspaceBrowserContentState extends State<WorkspaceBrowserContent> {
   OverlayEntry? _panelPopupEntry;
   bool _initialized = false;
   int _handledContextMenuSequence = 0;
+  bool _isFullscreen = false;
+  bool _isPickingElement = false;
+  Timer? _elementPickerTimer;
 
   WorkspaceBrowserTabState? get _activeTab {
     final explicitId = widget.sessionId;
@@ -145,6 +158,10 @@ class _WorkspaceBrowserContentState extends State<WorkspaceBrowserContent> {
 
   @override
   void dispose() {
+    _elementPickerTimer?.cancel();
+    if (_isFullscreen) {
+      unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+    }
     _dismissMenuPopup();
     _dismissZoomPopup();
     _dismissPanelPopup();
@@ -209,54 +226,83 @@ class _WorkspaceBrowserContentState extends State<WorkspaceBrowserContent> {
                   },
                   child: Column(
                     children: <Widget>[
-                      WorkspaceBrowserUrlBar(
-                        tab: tab,
-                        isBookmarked: isBookmarked,
-                        onSubmitted: (url) {
-                          _syncActiveSession();
-                          _sessionStore.navigateCurrent(url);
-                        },
-                        onToggleBookmark: () {
-                          _syncActiveSession();
-                          _sessionStore.toggleBookmark();
-                        },
-                        onRefreshOrStop: () {
-                          _syncActiveSession();
-                          _sessionStore.refreshOrStop();
-                        },
-                        onHome: () {
-                          _syncActiveSession();
-                          _sessionStore.goHome();
-                        },
-                        onCopyUrl: () => _copyLink(tab.url),
-                        suggestions: _addressSuggestions(),
-                        onSuggestionSelected: (url) {
-                          _syncActiveSession();
-                          _sessionStore.navigateCurrent(url);
-                        },
-                      ),
+                      if (!_isFullscreen)
+                        WorkspaceBrowserUrlBar(
+                          tab: tab,
+                          isBookmarked: isBookmarked,
+                          onSubmitted: (url) {
+                            _syncActiveSession();
+                            _sessionStore.navigateCurrent(url);
+                          },
+                          onToggleBookmark: () {
+                            _syncActiveSession();
+                            _sessionStore.toggleBookmark();
+                          },
+                          onRefreshOrStop: () {
+                            _syncActiveSession();
+                            _sessionStore.refreshOrStop();
+                          },
+                          onHome: () {
+                            _syncActiveSession();
+                            _sessionStore.goHome();
+                          },
+                          onCopyUrl: () => _copyLink(tab.url),
+                          suggestions: _addressSuggestions(),
+                          onSuggestionSelected: (url) {
+                            _syncActiveSession();
+                            _sessionStore.navigateCurrent(url);
+                          },
+                        ),
+                      if (!_isFullscreen) const WorkspaceBrowserAgentBar(),
+                      if (_isPickingElement) _buildElementPickerBanner(),
                       if (_sessionStore.stores.downloads.items.isNotEmpty)
                         _buildDownloadStatus(),
-                      Expanded(child: _buildPageArea(tab)),
-                      WorkspaceBrowserBottomToolbar(
-                        canGoBack: tab.canGoBack,
-                        canGoForward: tab.canGoForward,
-                        tabCount: _sessionStore.tabs.length,
-                        onBack: () {
-                          _syncActiveSession();
-                          _sessionStore.goBack();
-                        },
-                        onForward: () {
-                          _syncActiveSession();
-                          _sessionStore.goForward();
-                        },
-                        onBackLongPress: _openHistorySheet,
-                        onForwardLongPress: _openHistorySheet,
-                        onNewTab: () => widget.onOpenBrowserTab(),
-                        onOpenTabs: _openTabSheet,
-                        onOpenMenu: _toggleMenuPopup,
-                        menuButtonKey: _menuButtonKey,
+                      Expanded(
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: <Widget>[
+                            _buildPageArea(tab),
+                            if (_isFullscreen)
+                              Positioned(
+                                right: 12,
+                                bottom: 12,
+                                child: Material(
+                                  color: Theme.of(context).colorScheme.surface,
+                                  shape: const CircleBorder(),
+                                  elevation: 6,
+                                  child: IconButton(
+                                    tooltip: AppLocalizations.of(
+                                      context,
+                                    )!.browserExitFullscreen,
+                                    onPressed: _toggleFullscreen,
+                                    icon: const Icon(Icons.fullscreen_exit),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
+                      if (!_isFullscreen)
+                        WorkspaceBrowserBottomToolbar(
+                          canGoBack: tab.canGoBack,
+                          canGoForward: tab.canGoForward,
+                          tabCount: _sessionStore.tabs.length,
+                          onBack: () {
+                            _syncActiveSession();
+                            _sessionStore.goBack();
+                          },
+                          onForward: () {
+                            _syncActiveSession();
+                            _sessionStore.goForward();
+                          },
+                          onBackLongPress: _openHistorySheet,
+                          onForwardLongPress: _openHistorySheet,
+                          onNewTab: () => widget.onOpenBrowserTab(),
+                          onOpenTabs: _openTabSheet,
+                          onOpenMenu: _toggleMenuPopup,
+                          menuButtonKey: _menuButtonKey,
+                          onSelectElement: _startElementPicker,
+                        ),
                     ],
                   ),
                 ),
@@ -652,6 +698,212 @@ class _WorkspaceBrowserContentState extends State<WorkspaceBrowserContent> {
     }
   }
 
+  /// Fullscreen hides the browser chrome and system bars, like Operit 1
+  /// and Harness. The floating exit button and the menu entry restore
+  /// both, and dispose restores system bars if the screen goes away.
+  void _toggleFullscreen() {
+    setState(() => _isFullscreen = !_isFullscreen);
+    unawaited(
+      SystemChrome.setEnabledSystemUIMode(
+        _isFullscreen ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
+      ),
+    );
+  }
+
+  Widget _buildElementPickerBanner() {
+    final l10n = AppLocalizations.of(context)!;
+    final colorScheme = Theme.of(context).colorScheme;
+    return Material(
+      color: colorScheme.surfaceContainerLow,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+        child: Row(
+          children: <Widget>[
+            Icon(
+              Icons.bug_report_outlined,
+              size: 19,
+              color: colorScheme.primary,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                l10n.browserTapElementToSelect,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: colorScheme.onSurface,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: _cancelElementPicker,
+              child: Text(l10n.cancel),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Select element to fix. Installs the in-page picker, then polls for
+  /// the tapped element and offers copy and send to chat.
+  Future<void> _startElementPicker() async {
+    if (_isPickingElement) {
+      return;
+    }
+    _syncActiveSession();
+    try {
+      await _sessionStore.evaluateValue(
+        WorkspaceBrowserElementPicker.installScript,
+      );
+    } catch (_) {
+      if (mounted) {
+        AppToastController.instance.show(
+          AppLocalizations.of(context)!.browserExternalNavigationFailed,
+        );
+      }
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    setState(() => _isPickingElement = true);
+    _elementPickerTimer?.cancel();
+    _elementPickerTimer = Timer.periodic(
+      const Duration(milliseconds: 500),
+      (_) => unawaited(_pollElementPicker()),
+    );
+  }
+
+  Future<void> _pollElementPicker() async {
+    if (!_isPickingElement) {
+      return;
+    }
+    Object? value;
+    try {
+      value = await _sessionStore.evaluateValue(
+        WorkspaceBrowserElementPicker.pollScript,
+      );
+    } catch (_) {
+      return;
+    }
+    final picked = WorkspaceBrowserElementPicker.decodePicked(value);
+    if (picked == null || !mounted) {
+      return;
+    }
+    _elementPickerTimer?.cancel();
+    setState(() => _isPickingElement = false);
+    _showPickedElement(picked);
+  }
+
+  void _cancelElementPicker() {
+    _elementPickerTimer?.cancel();
+    if (mounted) {
+      setState(() => _isPickingElement = false);
+    }
+    unawaited(
+      _sessionStore
+          .evaluateValue(WorkspaceBrowserElementPicker.cancelScript)
+          .catchError((_) => null),
+    );
+  }
+
+  void _showPickedElement(Map<String, Object?> element) {
+    final l10n = AppLocalizations.of(context)!;
+    final text = WorkspaceBrowserElementPicker.describeForChat(element);
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        final theme = Theme.of(sheetContext);
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Text(
+                  l10n.browserSelectElementToFix,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Container(
+                  constraints: const BoxConstraints(maxHeight: 260),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: theme.colorScheme.outlineVariant),
+                  ),
+                  child: SingleChildScrollView(
+                    child: SelectableText(
+                      text,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontFamily: 'monospace',
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: <Widget>[
+                    FilledButton.icon(
+                      onPressed: () {
+                        Navigator.of(sheetContext).pop();
+                        if (widget.onSendTextToChat != null) {
+                          widget.onSendTextToChat!(text);
+                        } else {
+                          PendingChatDraftHandler.setPendingDraft(text);
+                          AppToastController.instance.show(
+                            l10n.browserElementSentToChat,
+                          );
+                        }
+                      },
+                      icon: const Icon(Icons.chat_bubble_outline, size: 18),
+                      label: Text(l10n.browserSendElementToChat),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        unawaited(Clipboard.setData(ClipboardData(text: text)));
+                        Navigator.of(sheetContext).pop();
+                        AppToastController.instance.show(
+                          l10n.browserElementCopied,
+                        );
+                      },
+                      icon: const Icon(Icons.copy_outlined, size: 18),
+                      label: Text(l10n.browserCopyElement),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  void _openDevTools(WorkspaceBrowserTabState tab) {
+    _syncActiveSession();
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheetContext) => WorkspaceBrowserDevToolsSheet(
+        evaluateValue: _sessionStore.evaluateValue,
+        pageUrl: tab.url,
+        pageTitle: tab.title,
+      ),
+    );
+  }
+
   void _attachBrowserUi() {
     _sessionStore.attachUi(
       delegate: WorkspaceBrowserViewDelegate(
@@ -848,6 +1100,24 @@ class _WorkspaceBrowserContentState extends State<WorkspaceBrowserContent> {
                           },
                           activeDownloadCount:
                               _sessionStore.activeDownloadCount,
+                          onSelectElement: () {
+                            _dismissMenuPopup();
+                            _startElementPicker();
+                          },
+                          onDevTools: () {
+                            _dismissMenuPopup();
+                            _openDevTools(tab);
+                          },
+                          onFullscreen: () {
+                            _dismissMenuPopup();
+                            _toggleFullscreen();
+                          },
+                          isFullscreen: _isFullscreen,
+                          onCloseBrowser: () {
+                            _dismissMenuPopup();
+                            _sessionStore.closeAllTabs();
+                            widget.onCloseRequested();
+                          },
                         ),
                       ),
                     ),

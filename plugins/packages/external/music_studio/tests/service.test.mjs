@@ -31,10 +31,10 @@ test("undo redo revisions monotonic; switching catalog uses persisted active ID"
 });
 test("no invisible playback or false export success; heartbeat, queue, ack", async () => {
   const { service } = fixture(); const s = await get(service);
-  await assert.rejects(service.request({ action: "command", ...ref(s), type: "play" }), /未打开/);
+  await assert.rejects(service.request({ action: "command", ...ref(s), type: "play" }), /is not open/);
   const status = { unlocked: false, playing: false, beat: 0, peak: 0, voices: 0, dropped: 0, projectId: s.project.id };
   await service.request({ action: "sync", status, ...ref(s) });
-  await assert.rejects(service.request({ action: "command", ...ref(s), type: "play" }), /点击一次/);
+  await assert.rejects(service.request({ action: "command", ...ref(s), type: "play" }), /tap play once/);
   await service.request({ action: "sync", status: { ...status, unlocked: true }, ...ref(s) });
   const receipt = await service.request({ action: "command", ...ref(s), type: "play" }); assert.equal(receipt.state, "queued"); assert.equal((await get(service)).commands.length, 1);
   await service.request({ action: "ack", id: receipt.id, state: "done", message: "Applied play" }); assert.equal((await get(service)).commands.length, 0); assert.equal((await get(service)).receipts[0].state, "done");

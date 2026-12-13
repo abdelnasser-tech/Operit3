@@ -18,10 +18,10 @@ function parse(value: unknown): Ticket {
 }
 // Model output is untrusted: only fixed, user-facing phrases can cross the channel boundary.
 const PUBLIC_QUESTIONS: Readonly<Record<string, string>> = Object.freeze({
-  reproduction: "复现步骤", expected_actual: "预期和实际结果", device: "设备与系统", browser: "浏览器及版本", extension: "相关扩展的名称", error: "出现的错误信息",
+  reproduction: "reproduction steps", expected_actual: "expected and actual results", device: "device and system", browser: "browser and version", extension: "name of the related extension", error: "the error message shown",
 });
 const PUBLIC_GUIDANCE: Readonly<Record<string, string>> = Object.freeze({
-  restart_game: "点击游戏页面中的重新开始按钮", allow_javascript: "允许这个网页运行 JavaScript", check_extension: "检查相关浏览器扩展的设置", reload: "重新加载页面",
+  restart_game: "tap the restart button on the game page", allow_javascript: "allow this page to run JavaScript", check_extension: "check the related browser extension settings", reload: "reload the page",
 });
 function publicPhrases(input: unknown, table: Readonly<Record<string, string>>): string[] {
   if (!Array.isArray(input) || input.length > 12) return [];
@@ -204,7 +204,7 @@ export class Repository implements Store {
       after = page[page.length - 1].key;
     }
     const result: {eventId: string; messageKey: string; text: string}[] = [];
-    const stageLabels: Record<string, string> = {new:"等待处理",triage:"正在诊断",needs_info:"等待补充",not_actionable:"无需修改",implement:"正在修复",review:"正在验收",delivery:"正在交付",completed:"已完成",interrupted:"处理中断",failed:"需要关注"};
+    const stageLabels: Record<string, string> = {new:"Waiting",triage:"Diagnosing",needs_info:"Waiting for more info",not_actionable:"No change needed",implement:"Fixing",review:"Accepting",delivery:"Delivering",completed:"Completed",interrupted:"Interrupted",failed:"Needs attention"};
     for (const item of queries) {
       const source = item.message;
       const status = await this.channelStatus({channel, parentChatId, projectPath, accountId:source.accountId, conversationId, authorId:source.authorId});
@@ -218,10 +218,10 @@ export class Repository implements Store {
         if (ticket.id === id && ticket.parentChatId === parentChatId && ticket.projectPath === projectPath && ticket.source === channel) entries.push(ticket);
       }
       entries.sort((a,b) => b.updatedAt - a.updatedAt);
-      const details = entries.slice(0,5).map(ticket => `工单 ${ticket.id}：${stageLabels[ticket.stage] ?? "状态未知"}`);
-      if (!explicit && status.pending) details.push(`${status.pending} 条反馈正在整理`);
-      if (entries.length > 5) details.push(`另有 ${entries.length - 5} 张工单`);
-      const text = details.length ? `目前进度：${details.join("；")}。` : "暂时没有找到与你的这条查询对应的工单；如刚提交反馈，可能仍在收集中。";
+      const details = entries.slice(0,5).map(ticket => `Ticket ${ticket.id}: ${stageLabels[ticket.stage] ?? "Unknown status"}`);
+      if (!explicit && status.pending) details.push(`${status.pending} feedback items being organized`);
+      if (entries.length > 5) details.push(`${entries.length - 5} more tickets`);
+      const text = details.length ? `Current progress: ${details.join("; ")}.` : "No ticket matching this query was found yet; if you just submitted feedback, it may still be being collected.";
       result.push({eventId:JSON.stringify(["status_query", source.key]),messageKey:source.key,text});
     }
     for (const [id, item] of selected) {
@@ -232,15 +232,15 @@ export class Repository implements Store {
       let marker: Ticket["notes"][number] | undefined, text = "";
       if (ticket.stage === "completed") {
         marker = [...ticket.notes].reverse().find(note => note.kind === "delivery_verification");
-        text = `反馈已完成处理，修复已通过验收并生成本地提交。工单：${id}`;
+        text = `Feedback processing is complete; the fix passed acceptance and a local commit was created. Ticket: ${id}`;
       } else if (ticket.stage === "needs_info" && ticket.error === null) {
         marker = [...ticket.notes].reverse().find(note => note.kind === "triage");
         try {
           const report = marker === undefined ? null : JSON.parse(marker.text);
           if (report?.decision !== "needs_info") marker = undefined;
           const questions = publicPhrases(report?.publicQuestions, PUBLIC_QUESTIONS);
-          text = questions.length ? `为了弄清楚这个问题，方便补充${questions.join("、")}吗？回复时请带上工单：${id}`
-            : `这条反馈还需要一些信息：请补充复现步骤、你预期的结果和实际情况，回复时请带上工单：${id}`;
+          text = questions.length ? `To understand this issue, could you add ${questions.join(", ")}? Please include the ticket when replying: ${id}`
+            : `This feedback needs a bit more information: please add reproduction steps, the result you expected and what actually happened, and include the ticket when replying: ${id}`;
         } catch { marker = undefined; }
       } else if (ticket.stage === "not_actionable") {
         marker = [...ticket.notes].reverse().find(note => note.kind === "triage");
@@ -248,8 +248,8 @@ export class Repository implements Store {
           const report = marker === undefined ? null : JSON.parse(marker.text);
           if (report?.decision !== "not_actionable") marker = undefined;
           const guidance = publicPhrases(report?.publicGuidance, PUBLIC_GUIDANCE);
-          text = guidance.length ? `目前看起来无需修改代码，可以试试${guidance.join("，然后")}。如果仍有问题，请补充情况。工单：${id}`
-            : `目前判断这条反馈无需修改代码；如果仍有问题，请补充具体情况。工单：${id}`;
+          text = guidance.length ? `It currently looks like no code change is needed; try ${guidance.join(", then ")}. If the problem remains, please add more detail. Ticket: ${id}`
+            : `This feedback currently looks like it needs no code change; if the problem remains, please add specific detail. Ticket: ${id}`;
         } catch { marker = undefined; }
       }
       if (marker !== undefined && Number.isSafeInteger(marker.at)) result.push({eventId: JSON.stringify([id, ticket.stage, marker.at]), messageKey: item.message.key, text});

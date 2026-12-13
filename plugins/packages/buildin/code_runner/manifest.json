@@ -1,0 +1,32 @@
+{
+    "api_version": "2.0.0",
+    "author": [
+        "Operit 3"
+    ],
+    "description": {
+        "default": "Run JavaScript, Python, Ruby, Go, Rust, C, and C++ code and files.",
+        "en": "Operit 1 Code Runner on the Operit 2 host: multi-language code execution for JavaScript (in-process and Node), Python in a persistent venv, Ruby, Go, Rust, C, and C++, from code strings or files, with Node and Python package installers and a per-language self-test. Languages run in the terminal environment and must be installed there. Every option has a stored default in the Code Runner settings screen, none is hidden."
+    },
+    "display_name": {
+        "default": "Code Runner",
+        "en": "Code Runner"
+    },
+    "enabled_by_default": true,
+    "main": "dist/main.js",
+    "schema_version": 1,
+    "subpackages": [
+        {
+            "description": {
+                "en": "run_javascript_es5, run_javascript_node, run_python, run_ruby, run_go, run_rust, run_c, run_cpp, file variants, package installers, main self-test, plus settings tools."
+            },
+            "display_name": {
+                "en": "Code Runner Tools"
+            },
+            "enabled_by_default": true,
+            "entry": "dist/packages/code_runner_tools.js",
+            "id": "code_runner_tools"
+        }
+    ],
+    "toolpkg_id": "com.operit.code_runner",
+    "version": "0.1.0"
+}

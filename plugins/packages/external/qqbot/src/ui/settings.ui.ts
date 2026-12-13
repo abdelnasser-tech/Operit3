@@ -5,9 +5,9 @@ import { errorText } from "../model.js";
 
 type Section = "status" | "connection" | "reply" | "diagnostics";
 const groupReplyOptions: { mode: GroupReplyMode; label: string }[] = [
-  { mode: "mentioned", label: "仅被 @ 时回复" },
-  { mode: "all", label: "回复所有收到的群消息" },
-  { mode: "ai", label: "AI 判断是否接话" },
+  { mode: "mentioned", label: "Reply only when @-mentioned" },
+  { mode: "all", label: "Reply to all received group messages" },
+  { mode: "ai", label: "AI judges whether to join in" },
 ];
 
 /** Guides setup around connecting QQ, choosing a role and starting the bot. */
@@ -76,53 +76,53 @@ export default function settings(ctx: ComposeDslContext): ComposeNode {
       setErrors({ ...errors, [section]: failureMessage });
     } finally {
       try { await refresh(); }
-      catch (failure) { setErrors({ ...errors, [section]: failureMessage || `状态读取失败：${errorText(failure)}` }); }
+      catch (failure) { setErrors({ ...errors, [section]: failureMessage || `Failed to read status: ${errorText(failure)}` }); }
       working.current = false; setBusy("");
     }
   }
 
   /** Requires usable current credentials without ever returning the saved secret to the UI. */
   function credentials(): ConfigureParams {
-    if (appId.trim() === "") throw new Error("请先填写 QQ 机器人的 AppID。");
-    if (secret.trim() === "" && (!status?.configured || appId.trim() !== status.appId)) throw new Error("请填写这个机器人的 AppSecret。");
+    if (appId.trim() === "") throw new Error("Enter the QQ bot AppID first.");
+    if (secret.trim() === "" && (!status?.configured || appId.trim() !== status.appId)) throw new Error("Enter this bot AppSecret.");
     return { app_id: appId.trim(), use_sandbox: sandbox, ...(secret.trim() === "" ? {} : { app_secret: secret.trim() }) };
   }
 
   /** Converts user-facing seconds once and validates all reply settings before saving. */
   function replies(): AutoReplyParams {
-    if (!c2c && !group) throw new Error("请至少选择一种回复范围：私聊或群消息。");
+    if (!c2c && !group) throw new Error("Select at least one reply scope: direct chats or group messages.");
     const seconds = Number(deadline);
-    if (deadline.trim() === "" || !Number.isFinite(seconds) || !/^\d+(?:\.\d{1,3})?$/.test(deadline.trim()) || seconds < 1 || seconds > 600) throw new Error("回复等待时间请填写 1～600 秒。");
-    if (waifuProfile.trim() === "") throw new Error("请填写回复效果配置，默认使用 default。");
+    if (deadline.trim() === "" || !Number.isFinite(seconds) || !/^\d+(?:\.\d{1,3})?$/.test(deadline.trim()) || seconds < 1 || seconds > 600) throw new Error("Reply wait time must be 1 to 600 seconds.");
+    if (waifuProfile.trim() === "") throw new Error("Enter the reply effect configuration; default is default.");
     return { c2c_enabled: c2c, group_enabled: group, group_context: groupContext, group_reply_mode: groupReplyMode, listen_group_messages: listenGroupMessages, character_selection: selection, assistant_instruction: instruction,
       chat_group: chatGroup.trim(), waifu_profile: waifuProfile.trim(), ai_timeout_ms: Math.round(seconds * 1000) };
   }
 
   /** Saves and verifies the values currently visible in the connection form. */
   async function connect(): Promise<void> {
-    await operate("connection", "正在验证连接…", async () => {
+    await operate("connection", "Verifying connection...", async () => {
       await call({ action: "configure", params: { ...credentials(), test_connection: true } });
       setSecret(""); setEditConnection(false);
-      return "接入信息已保存，连接验证通过。";
+      return "Access information saved and connection verified.";
     });
   }
 
   /** Saves reply edits without enabling a stopped bot. */
   async function saveReplies(): Promise<void> {
-    await operate("reply", "正在保存回复设置…", async () => {
+    await operate("reply", "Saving reply settings...", async () => {
       await call({ action: "auto_configure", params: { ...replies(), start_now: status?.autoReply.running === true } });
-      return "回复设置已保存。";
+      return "Reply settings saved.";
     });
   }
 
   /** Starts with the current drafts; the backend owns persistence and authenticated startup. */
   async function start(): Promise<void> {
-    await operate("reply", "正在启动机器人…", async () => {
+    await operate("reply", "Starting bot...", async () => {
       const connection = credentials(), reply = replies();
       await call({ action: "auto_configure", params: { ...reply, enabled: true, start_now: false } });
       await call({ action: "configure", params: { ...connection, listener_enabled: true, test_connection: true } });
       setSecret(""); setEditConnection(false);
-      return "机器人已启动，可以在 QQ 中发消息试试。下次打开应用时会自动恢复运行。";
+      return "Bot started; send a message in QQ to try it. It resumes automatically next time the app opens.";
     });
   }
 
@@ -132,7 +132,7 @@ export default function settings(ctx: ComposeDslContext): ComposeNode {
     try {
       const result = await call({ action: "reply_roles" });
       if ("roles" in result) setRoles(result.roles);
-    } catch (failure) { setRoleError(`角色列表读取失败：${errorText(failure)}`); }
+    } catch (failure) { setRoleError(`Failed to read character list: ${errorText(failure)}`); }
   }
 
   function description(text: string): ComposeNode {
@@ -172,116 +172,116 @@ export default function settings(ctx: ComposeDslContext): ComposeNode {
   const replyChanged = saved !== undefined && (c2c !== saved.c2cEnabled || group !== saved.groupEnabled || groupContext !== saved.groupContext || groupReplyMode !== saved.groupReplyMode || listenGroupMessages !== saved.listenGroupMessages || selection !== saved.characterSelection || instruction !== saved.assistantInstruction
     || chatGroup.trim() !== saved.chatGroup || waifuProfile.trim() !== status?.waifuProfile || Number(deadline) * 1000 !== saved.aiTimeoutMs);
   const active = status !== null && (status.service.status === "ready" || status.service.status === "connecting" || status.autoReply.running);
-  const state = status === null ? "正在读取状态…" : !status.configured ? "尚未接入 QQ" : {
-    stopped: "机器人已停止", connecting: "正在连接 QQ…", ready: status.autoReply.running ? "机器人运行中" : "QQ 已连接，自动回复未运行", error: "QQ 连接失败",
+  const state = status === null ? "Reading status..." : !status.configured ? "QQ not connected yet" : {
+    stopped: "Bot stopped", connecting: "Connecting to QQ...", ready: status.autoReply.running ? "Bot running" : "QQ connected, auto-reply not running", error: "QQ connection failed",
   }[status.service.status];
-  const choices: ReplyRole[] = [{ selection: "", name: "跟随当前角色" }, { selection: "model:chat", name: "模型对话" }, ...roles];
-  if (!choices.some(role => role.selection === selection)) choices.push({ selection, name: "已保存的角色（不在当前列表中）" });
+  const choices: ReplyRole[] = [{ selection: "", name: "Follow current character" }, { selection: "model:chat", name: "Model conversation" }, ...roles];
+  if (!choices.some(role => role.selection === selection)) choices.push({ selection, name: "Saved character (not in the current list)" });
   const connectionFields: ComposeNode[] = status !== null && (editConnection || !status.configured) ? [
-    description("从 QQ 开放平台的机器人管理页面获取 AppID 和 AppSecret。"),
+    description("Get the AppID and AppSecret from the bot management page of the QQ Open Platform."),
     field("appId", "AppID", appId, setAppId),
-    field("secret", status.configured && appId.trim() === status.appId ? "AppSecret（已保存，留空保留）" : "AppSecret", secret, setSecret, { sensitive: true }),
-    toggle("sandbox", "使用沙箱环境（测试机器人）", sandbox, setSandbox),
-    button("connect", "保存并验证", connect, true),
+    field("secret", status.configured && appId.trim() === status.appId ? "AppSecret (saved, leave empty to keep)" : "AppSecret", secret, setSecret, { sensitive: true }),
+    toggle("sandbox", "Use sandbox environment (test bot)", sandbox, setSandbox),
+    button("connect", "Save and verify", connect, true),
   ] : [
-    description(status === null ? "正在读取接入信息…" : `AppID：${status.appId} · ${status.useSandbox ? "沙箱环境" : "正式环境"} · 密钥已保存`),
-    ...(connectionChanged ? [description("接入信息有未保存的修改，启动时会一起保存并验证。")] : []),
-    button("editConnection", "修改接入信息", () => setEditConnection(true)),
+    description(status === null ? "Reading access information..." : `AppID: ${status.appId} - ${status.useSandbox ? "Sandbox" : "Production"} - secret saved`),
+    ...(connectionChanged ? [description("Access information has unsaved changes; starting saves and verifies them together.")] : []),
+    button("editConnection", "Edit access information", () => setEditConnection(true)),
   ];
 
   const replyFields: ComposeNode[] = [
-    ctx.UI.DropdownMenu({ key: "role", label: "回复角色", text: choices.find(role => role.selection === selection)!.name,
+    ctx.UI.DropdownMenu({ key: "role", label: "Reply character", text: choices.find(role => role.selection === selection)!.name,
       enabled: busy === "" && status !== null, fillMaxWidth: true, onClick: index => setSelection(choices[index].selection) },
       choices.map(role => ctx.UI.Text({ text: role.name, paddingVertical: 8 }))),
-    description("每个私聊和群聊都有独立会话。更换角色用于新会话，已有会话会保留原来的角色。"),
-    ...(roleError ? [ctx.UI.Text({ text: roleError, color: colors.error }), button("reloadRoles", "重新读取角色", loadRoles)] : []),
-    toggle("c2c", "回复私聊消息", c2c, setC2c),
-    toggle("group", "回复群消息", group, setGroup),
-    toggle("listenGroupMessages", "记录群友普通消息", listenGroupMessages, setListenGroupMessages),
-    description("保存实际收到的群消息。AI 可读取最近 80 条，已绑定的聊天也会显示新消息。能否收到未 @ 消息取决于 QQ 开放平台授予的事件权限。"),
-    toggle("isolateMembers", "按成员隔离群上下文", groupContext === "member", enabled => setGroupContext(enabled ? "member" : "shared")),
-    description(groupContext === "shared" ? "同群共享一个会话。触发自动回复的新消息会打断正在生成的回复。不同群和私聊互相独立。" : "每位成员使用独立 AI 会话。触发自动回复的新消息只会打断同一成员的回复，读取前文也只返回该成员的消息。"),
-    ctx.UI.DropdownMenu({ key: "groupReplyMode", label: "群消息回复条件",
+    description("Each direct chat and group chat has its own conversation. Changing the character applies to new conversations; existing ones keep their original character."),
+    ...(roleError ? [ctx.UI.Text({ text: roleError, color: colors.error }), button("reloadRoles", "Reload characters", loadRoles)] : []),
+    toggle("c2c", "Reply to direct messages", c2c, setC2c),
+    toggle("group", "Reply to group messages", group, setGroup),
+    toggle("listenGroupMessages", "Record ordinary group member messages", listenGroupMessages, setListenGroupMessages),
+    description("Save group messages actually received. The AI can read the latest 80, and bound chats also show new messages. Whether non-@ messages arrive depends on event permissions granted by the QQ Open Platform."),
+    toggle("isolateMembers", "Isolate group context by member", groupContext === "member", enabled => setGroupContext(enabled ? "member" : "shared")),
+    description(groupContext === "shared" ? "The group shares one conversation. A new message that triggers auto-reply interrupts the reply being generated. Different groups and direct chats are independent." : "Each member uses an independent AI conversation. A new message that triggers auto-reply only interrupts the same member reply, and earlier context returns only that member messages."),
+    ctx.UI.DropdownMenu({ key: "groupReplyMode", label: "Group message reply condition",
       text: groupReplyOptions.find(option => option.mode === groupReplyMode)?.label ?? groupReplyOptions[0].label,
       enabled: busy === "" && status !== null, fillMaxWidth: true,
       onClick: index => { const option = groupReplyOptions[index]; if (option) setGroupReplyMode(option.mode); } },
       groupReplyOptions.map(option => ctx.UI.Text({ text: option.label, paddingVertical: 8 }))),
-    ...(groupReplyMode === "ai" ? [description("被 @ 时直接回复。普通群消息会先由模型结合近期文本判断。评估通过后才生成回复。")] : []),
-    button("advanced", advanced ? "收起高级设置" : "高级设置", () => setAdvanced(!advanced)),
+    ...(groupReplyMode === "ai" ? [description("Reply directly when @-mentioned. Ordinary group messages are first judged by the model with recent text. A reply is generated only after passing evaluation.")] : []),
+    button("advanced", advanced ? "Collapse advanced settings" : "Advanced settings", () => setAdvanced(!advanced)),
   ];
   if (advanced) replyFields.push(
-    field("deadline", "回复等待时间（秒，1～600）", deadline, setDeadline),
-    field("instruction", "回复要求", instruction, setInstruction, { multiline: true }),
-    field("chatGroup", "聊天记录分组", chatGroup, setChatGroup),
-    field("waifuProfile", "回复效果配置", waifuProfile, setWaifuProfile),
-    description("默认使用 default。分句、表情等效果在 Waifu 插件中配置。"),
+    field("deadline", "Reply wait time (seconds, 1-600)", deadline, setDeadline),
+    field("instruction", "Reply requirements", instruction, setInstruction, { multiline: true }),
+    field("chatGroup", "Chat history grouping", chatGroup, setChatGroup),
+    field("waifuProfile", "Reply effect configuration", waifuProfile, setWaifuProfile),
+    description("Default is default. Sentence splitting, emoji and similar effects are configured in the Waifu plugin."),
   );
-  if (replyChanged) replyFields.push(button("saveReplies", "保存回复设置", saveReplies), description(active ? "修改尚未保存。保存后会用于后续回复。" : "修改尚未保存。启动机器人时也会一起保存。"));
-  const stop = () => operate("reply", "正在停止机器人…", async () => {
+  if (replyChanged) replyFields.push(button("saveReplies", "Save reply settings", saveReplies), description(active ? "Changes are not saved yet. After saving they apply to later replies." : "Changes are not saved yet. Starting the bot saves them too."));
+  const stop = () => operate("reply", "Stopping bot...", async () => {
     await call({ action: "stop" });
-    return "机器人已停止，下次打开应用时也会保持停止。";
+    return "Bot stopped; it stays stopped next time the app opens.";
   });
-  if (status?.autoReply.running || status?.service.status === "connecting") replyFields.push(button("stop", "停止机器人", stop, true));
+  if (status?.autoReply.running || status?.service.status === "connecting") replyFields.push(button("stop", "Stop bot", stop, true));
   else {
-    replyFields.push(button("start", connectionChanged || replyChanged ? "保存并启动机器人" : "启动机器人", start, true));
-    if (active) replyFields.push(button("stop", "停止机器人", stop));
+    replyFields.push(button("start", connectionChanged || replyChanged ? "Save and start bot" : "Start bot", start, true));
+    if (active) replyFields.push(button("stop", "Stop bot", stop));
   }
   replyFields.push(...feedback("reply"));
 
   const statusCard = card("statusCard", state, [
-      description(status?.autoReply.running ? `已回复 ${status.autoReply.repliedCount} 条消息` : "先完成接入和回复设置，再启动机器人。"),
+      description(status?.autoReply.running ? `Replied to ${status.autoReply.repliedCount} messages` : "Finish access and reply settings first, then start the bot."),
       ...(busy ? [description(busy)] : []),
-      ...(status?.service.lastError ? [ctx.UI.Text({ text: `连接错误：${status.service.lastError}`, color: colors.error })] : []),
-      ...(status?.autoReply.lastError ? [ctx.UI.Text({ text: `回复错误：${status.autoReply.lastError}`, color: colors.error })] : []),
-      ctx.UI.TextButton({ key: "refresh", text: status === null ? "重新读取配置" : "刷新状态", enabled: busy === "", onClick: async () => {
+      ...(status?.service.lastError ? [ctx.UI.Text({ text: `Connection error: ${status.service.lastError}`, color: colors.error })] : []),
+      ...(status?.autoReply.lastError ? [ctx.UI.Text({ text: `Reply error: ${status.autoReply.lastError}`, color: colors.error })] : []),
+      ctx.UI.TextButton({ key: "refresh", text: status === null ? "Reload configuration" : "Refresh status", enabled: busy === "", onClick: async () => {
         if (status === null) { initialized.current = false; await load(); }
-        else await operate("status", "正在刷新状态…", async () => { await refresh(); return ""; });
+        else await operate("status", "Refreshing status...", async () => { await refresh(); return ""; });
       } }),
       ...feedback("status"),
     ], status?.autoReply.running === true);
-  const connectionCard = card("connectionCard", "1. 接入 QQ", [...connectionFields, ...feedback("connection")]);
-  const replyCard = card("replyCard", "2. 设置回复", replyFields);
+  const connectionCard = card("connectionCard", "1. Connect QQ", [...connectionFields, ...feedback("connection")]);
+  const replyCard = card("replyCard", "2. Set up replies", replyFields);
   const children: ComposeNode[] = [
-    ctx.UI.Text({ text: "QQ 机器人", style: "headlineMedium" }),
-    description("接入 QQ，选择一个角色，就能自动回复消息。"),
+    ctx.UI.Text({ text: "QQ Bot", style: "headlineMedium" }),
+    description("Connect QQ and pick a character to auto-reply to messages."),
     width >= 900
       ? ctx.UI.Row({ key: "qqbot-panes", fillMaxWidth: true, spacing: 20, verticalAlignment: "start" }, [
         ctx.UI.Column({ weight: 1, spacing: 16 }, [statusCard, connectionCard]),
         ctx.UI.Column({ weight: 1 }, [replyCard]),
       ])
       : ctx.UI.Column({ key: "qqbot-panes", fillMaxWidth: true, spacing: 16 }, [statusCard, connectionCard, replyCard]),
-    button("diagnostics", diagnostics ? "收起诊断信息" : "诊断信息", () => setDiagnostics(!diagnostics)),
+    button("diagnostics", diagnostics ? "Collapse diagnostics" : "Diagnostics", () => setDiagnostics(!diagnostics)),
   ];
-  if (diagnostics) children.push(card("diagnosticsCard", "诊断信息", [
-    description(`收到事件：${status?.service.receivedCount ?? 0} · 待处理：${status?.queue.size ?? 0}/${status?.queue.capacity ?? 200}`),
-    button("recentEvents", "查看待处理消息", () => operate("diagnostics", "正在读取消息…", async () => {
+  if (diagnostics) children.push(card("diagnosticsCard", "Diagnostics", [
+    description(`Events received: ${status?.service.receivedCount ?? 0} - Pending: ${status?.queue.size ?? 0}/${status?.queue.capacity ?? 200}`),
+    button("recentEvents", "View pending messages", () => operate("diagnostics", "Reading messages...", async () => {
       const result = await call({ action: "receive", params: { limit: 10, consume: false } });
       if ("events" in result) setEvents(result.events);
       return "";
     })),
-    ...(events === null ? [] : events.length === 0 ? [description("暂无待处理消息。自动回复已处理的消息可在聊天记录中查看。")] : events.map(event =>
-      description(`${event.scene === "c2c" ? "私聊" : event.scene === "group" ? "群消息" : event.eventType} · ${event.timestamp || event.receivedAt}\n${event.content || "[非文本消息]"}`))),
+    ...(events === null ? [] : events.length === 0 ? [description("No pending messages. Messages handled by auto-reply are in chat history.")] : events.map(event =>
+      description(`${event.scene === "c2c" ? "Direct chat" : event.scene === "group" ? "Group message" : event.eventType} · ${event.timestamp || event.receivedAt}\n${event.content || "[Non-text message]"}`))),
     ...(status?.autoReply.deliveries ?? []).filter(item => item.state === "failed").flatMap(item => [
-      description(`回复未完成 · 已发送 ${item.delivered} 段\n${item.error}\n重试可能重复发送，请先核对 QQ 中的回复。`),
-      button(`retry:${item.key}`, "确认后重试", () => operate("diagnostics", "正在恢复回复…", async () => { await call({ action: "retry_delivery", key: item.key }); return "已加入回复队列。"; })),
-      button(`skip:${item.key}`, "跳过这条回复", () => operate("diagnostics", "正在跳过…", async () => { await call({ action: "retry_delivery", key: item.key, skip: true }); return "已跳过这条回复。"; })),
+      description(`Reply incomplete - sent ${item.delivered} parts\n${item.error}\nRetrying may send duplicates; check the reply in QQ first.`),
+      button(`retry:${item.key}`, "Retry after confirming", () => operate("diagnostics", "Recovering reply...", async () => { await call({ action: "retry_delivery", key: item.key }); return "Added to the reply queue."; })),
+      button(`skip:${item.key}`, "Skip this reply", () => operate("diagnostics", "Skipping...", async () => { await call({ action: "retry_delivery", key: item.key, skip: true }); return "Reply skipped."; })),
     ]),
     ...feedback("diagnostics"),
-    button("clearEvents", "清空待处理事件", () => operate("diagnostics", "正在清空事件…", async () => {
+    button("clearEvents", "Clear pending events", () => operate("diagnostics", "Clearing events...", async () => {
       const result = await call({ action: "clear" }); setEvents([]);
-      return "clearedCount" in result ? `已清空 ${result.clearedCount} 条待处理事件。` : "";
+      return "clearedCount" in result ? `Cleared ${result.clearedCount} pending events.` : "";
     })),
   ]));
 
   /** Loads drafts once, leaving a failed initial load available for an explicit retry. */
   async function load(): Promise<void> {
     if (initialized.current || working.current) return;
-    initialized.current = true; working.current = true; setBusy("正在读取配置…");
+    initialized.current = true; working.current = true; setBusy("Reading configuration...");
     try {
       const result = await call({ action: "status" });
       if ("status" in result) initialize(result.status);
       setErrors({ ...errors, status: "" });
-    } catch (failure) { initialized.current = false; setErrors({ ...errors, status: `配置读取失败：${errorText(failure)}` }); }
+    } catch (failure) { initialized.current = false; setErrors({ ...errors, status: `Failed to read configuration: ${errorText(failure)}` }); }
     finally { working.current = false; setBusy(""); }
     await loadRoles();
   }

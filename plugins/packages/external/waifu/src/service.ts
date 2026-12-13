@@ -96,8 +96,8 @@ export async function composePrompt(event: ToolPkg.SystemPromptComposeHookEvent)
   if (settings.enableEmoticons) {
     const categories = Object.keys(settings.emojis);
     if (categories.length === 0) throw new Error("Emoticons are enabled without any configured images");
-    rules.push(`在句末判断情绪，可使用 <emotion>类别</emotion> 输出表情。只允许这些类别：${categories.join(", ")}。例如：很高兴见到你！<emotion>happy</emotion>。没有合适情绪时无需插入。不要输出未定义的类别。`);
-  } else rules.push("不要输出 <emotion> 标签。");
-  if (settings.enableSelfie) rules.push(`用户要求自拍时，调用已经提供的绘图工具生成图片，外貌关键词：${settings.selfiePrompt}。按用户要求补充表情、动作、服装和背景。使用 Markdown 图片返回工具实际生成的图片地址。`);
+    rules.push(`Judge the emotion at the end of the sentence; you may output an emoji with <emotion>category</emotion>. Only these categories are allowed: ${categories.join(", ")}. For example: Great to see you! <emotion>happy</emotion>. Do not insert one when no emotion fits. Do not output undefined categories.`);
+  } else rules.push("Do not output <emotion> tags.");
+  if (settings.enableSelfie) rules.push(`When the user asks for a selfie, call the provided drawing tool to generate an image with appearance keywords: ${settings.selfiePrompt}. Add expression, pose, clothing and background as the user asked. Return the actual generated image address from the tool as a Markdown image.`);
   return { systemPrompt: `${payload.systemPrompt}\n\n[Waifu]\n${rules.join("\n")}` };
 }

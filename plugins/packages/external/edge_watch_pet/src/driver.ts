@@ -26,11 +26,11 @@ export async function sendMood(target: WatchTarget, mood: import("./service").Mo
 
 /** Enforces the version and settings vocabulary shared with the watch. */
 export function parseConfig(data: unknown): WatchConfig {
-  if (!data || typeof data !== "object") throw Error("手表设置格式无效");
+  if (!data || typeof data !== "object") throw Error("Watch settings format is invalid");
   const { version, accent, haptics, keepAwake } = data as Partial<WatchConfig>;
   if (Object.keys(data).length !== 4 || version !== 1 || typeof haptics !== "boolean" ||
       typeof keepAwake !== "boolean" || (accent !== "mint" && accent !== "peach" && accent !== "lilac")) {
-    throw Error("手表设置版本或字段不受支持");
+    throw Error("Watch settings version or fields are not supported");
   }
   return { version, accent, haptics, keepAwake };
 }
@@ -38,13 +38,13 @@ export function parseConfig(data: unknown): WatchConfig {
 /** Reads current Space membership and limits probing to directly reachable Android Edge nodes. */
 async function watchNodes(): Promise<SpaceNode[]> {
   const state = JSON.parse(await toolCall("list_core_nodes", {}));
-  if (!state || typeof state.currentNodeId !== "string" || !Array.isArray(state.nodes)) throw Error("设备空间返回的设备列表无效");
+  if (!state || typeof state.currentNodeId !== "string" || !Array.isArray(state.nodes)) throw Error("Device list returned by the device space is invalid");
   const nodes: SpaceNode[] = [];
   const seen = new Set<string>();
   for (const node of state.nodes) {
     if (!node || typeof node.nodeId !== "string" || !node.nodeId || typeof node.displayName !== "string" ||
         typeof node.platform !== "string" || typeof node.model !== "string" || typeof node.reachable !== "boolean" ||
-        (node.relayHops !== undefined && (!Number.isInteger(node.relayHops) || node.relayHops < 1))) throw Error("设备空间返回的设备信息无效");
+        (node.relayHops !== undefined && (!Number.isInteger(node.relayHops) || node.relayHops < 1))) throw Error("Device information returned by the device space is invalid");
     if (node.nodeId === state.currentNodeId || !node.reachable || node.platform !== "android-edge" ||
         (node.relayHops !== undefined && node.relayHops > 1) || seen.has(node.nodeId)) continue;
     seen.add(node.nodeId);
@@ -76,9 +76,9 @@ export async function discoverWatches(): Promise<WatchDiscovery> {
 
 /** Accepts only an exact identity still present in the live eligible device list. */
 export async function connectWatch(nodeId: unknown): Promise<ConnectedWatch> {
-  if (typeof nodeId !== "string" || !nodeId) throw Error("请选择已识别的手表");
+  if (typeof nodeId !== "string" || !nodeId) throw Error("Select a recognized watch");
   const node = (await watchNodes()).find(node => node.nodeId === nodeId);
-  if (!node) throw Error("这块手表已断开，请刷新设备列表");
+  if (!node) throw Error("This watch disconnected; refresh the device list");
   return inspectWatch(node);
 }
 

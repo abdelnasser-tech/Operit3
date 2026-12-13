@@ -72,9 +72,15 @@ function violations(input) {
   for (const [name, text] of [["prepare", prepare], ["filter", filter]]) {
     if (!/toolRuntimeContextForConfiguration\(/.test(text) || !/scopeToolRuntimeContext\(toolContext,/.test(text)) failures.push(name + " independent configuration scope");
   }
-  if (!/scopeToolRuntimeContext\(\s*toolRuntimeContext,/.test(input.enhanced)
-    || !/executionData:\s*configuration\.executionData\.clone\(\)/.test(input.enhanced)
-    || !/extensionOwner:\s*configuration\.extensionOwner\.clone\(\)/.test(input.enhanced)) failures.push("scheduled turn captures resolved configuration");
+  const scheduled = region(input.enhanced, "pub async fn sendMessageWithRuntime(", "async fn executeSendMessageWithRuntime(");
+  const fallback = region(input.enhanced, "async fn executeSendWithFallback(", "async fn prepareFallbackAttempt(");
+  const capture = region(input.enhanced, "fn toolRuntimeContextForConfiguration(", "/// Serializes one functional model role");
+  if (!/let toolRuntimeContext = toolRuntimeContextForConfiguration\(\s*&runtime\.chatConfiguration,/.test(scheduled)
+    || !/\.executeSendWithFallback\([\s\S]*?toolRuntimeContext,\s*executionGeneration,/.test(scheduled)
+    || !/let mut primaryToolContext = Some\(toolRuntimeContext\);/.test(fallback)
+    || !/scopeToolRuntimeContext\(\s*attemptToolContext,/.test(fallback)
+    || !/executionData:\s*configuration\.executionData\.clone\(\)/.test(capture)
+    || !/extensionOwner:\s*configuration\.extensionOwner\.clone\(\)/.test(capture)) failures.push("scheduled turn captures resolved configuration");
   return failures;
 }
 
@@ -118,6 +124,15 @@ test("static negative: unscoped model tool filtering is a red item", () => {
   const input = sources();
   input.enhanced = input.enhanced.replace("let hookContext = ToolExecutionManager::scopeToolRuntimeContext(toolContext,", "let hookContext = dispatchWithoutSnapshot(toolContext,");
   assert.ok(violations(input).indexOf("filter independent configuration scope") !== -1);
+});
+
+/** Proves replacing the scheduled turn's captured configuration snapshot is a red item. */
+test("static negative: scheduled turn must capture the resolved configuration", () => {
+  const input = sources();
+  const before = input.enhanced;
+  input.enhanced = input.enhanced.replace("let toolRuntimeContext = toolRuntimeContextForConfiguration(", "let toolRuntimeContext = defaultToolRuntimeContext(");
+  assert.notEqual(input.enhanced, before, "The negative case must change the scheduled turn capture");
+  assert.ok(violations(input).indexOf("scheduled turn captures resolved configuration") !== -1);
 });
 
 /** Proves returning the source object's namespace to every registered recipient breaks the isolation boundary. */

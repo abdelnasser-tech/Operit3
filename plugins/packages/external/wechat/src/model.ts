@@ -173,10 +173,10 @@ export function defaultConfig(): Config {
     autoReply: {
       enabled: false,
       aiTimeoutMs: 120000,
-      chatGroup: "微信 Bot",
+      chatGroup: "WeChat Bot",
       characterSelection: "",
       assistantInstruction:
-        "请直接回复微信用户，不要输出内部思考或工具执行过程。",
+        "Reply directly to the WeChat user; do not output internal reasoning or tool execution process.",
       waifuProfile: "native",
     },
     cursor: "",

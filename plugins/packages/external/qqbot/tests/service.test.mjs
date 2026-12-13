@@ -293,7 +293,7 @@ test("reply role choices use public character APIs and expose only display names
   });
   const result = await service.receive({ action: "reply_roles" });
   assert.deepEqual(plain(result), { success: true, roles: [
-    { selection: "card:alice", name: "爱丽丝" }, { selection: "group:friends", name: "朋友们（角色组）" },
+    { selection: "card:alice", name: "爱丽丝" }, { selection: "group:friends", name: "朋友们 (role group)" },
   ] });
   assert.deepEqual(calls, [
     { packageName: "com.operit.character_cards", method: "character.list", input: {} },
@@ -530,7 +530,7 @@ test("QQ channel sends text and media to known conversations without incoming me
   const { conversations } = await f.service.channel({ action: "conversations" });
   const direct = conversations.find(session => session.scene === "c2c");
   const room = conversations.find(session => session.scene === "group");
-  await assert.rejects(f.service.channel({ action: "send", conversationKey: "unknown", text: "hi" }), /会话/);
+  await assert.rejects(f.service.channel({ action: "send", conversationKey: "unknown", text: "hi" }), /conversation/);
   await f.service.channel({ action: "send", conversationKey: direct.key, text: "hello" });
   await f.service.channel({ action: "send", conversationKey: room.key, media: { kind: "image", source: "https://cdn.example/photo.png" } });
   const [text, media] = f.http.filter(request => request.url.endsWith("/messages"));
@@ -657,7 +657,7 @@ test("member isolation uses individual model chats and filters history while pre
   assert.deepEqual(f.recorded.map(request => request.chatId), [root, root]);
   const history=(await f.service.receive({action:"chat_context",chatId:f.submitted[0].chatId})).context;
   assert.ok(history.messages.every(m=>m.authorId==="alice"));assert.equal(history.messages.length,2);
-  await assert.rejects(f.service.receive({action:"chat_context",chatId:root}),/隔离/);
+  await assert.rejects(f.service.receive({action:"chat_context",chatId:root}),/isolation/);
   await f.complete(f.service.receive({action:"stop"}));
 });
 test("QQ member isolation interrupts the same member while another member keeps generating", async () => {

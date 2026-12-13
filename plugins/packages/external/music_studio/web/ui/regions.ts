@@ -13,7 +13,7 @@ export function trackRegions(track: Track, project: Project): Region[] {
     const flush = (): void => {
       if (start < 0) return;
       const section = project.sections.find(s => start >= s.start && start < s.start + s.length);
-      regions.push({ key: `${track.id}:${start}:${end}`, trackId: track.id, name: section?.name ?? `乐段 ${regions.length + 1}`, start, end });
+      regions.push({ key: `${track.id}:${start}:${end}`, trackId: track.id, name: section?.name ?? `Section ${regions.length + 1}`, start, end });
     };
     while (index < notes.length && notes[index].start < to) {
       const n = notes[index++];

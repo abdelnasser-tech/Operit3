@@ -24,13 +24,13 @@ interface RunwayTask { id?: string; status?: string; output?: string[]; failure?
  * until SUCCEEDED; output URLs expire, so the file is downloaded at once.
  */
 export async function generateVideo(input: VideoRequest & { model: string }): Promise<ProviderResult> {
-  if (input.reference_video) throw new Error('Runway 本工具不支持以视频作为输入；视频编辑请使用 xAI、Veo/Omni 或 Seedance。');
-  if (input.duration !== undefined && (input.duration < 2 || input.duration > 15)) throw new Error('Runway 视频时长应为 2 到 15 秒的整数，具体上限取决于模型（gen4.5 为 10 秒）。');
-  if (input.model === 'gen4.5' && input.duration !== undefined && input.duration > 10) throw new Error('gen4.5 视频时长上限为 10 秒。');
-  if (input.model === 'gen4.5' && input.prompt.length > 1000) throw new Error('gen4.5 提示词上限为 1000 字符。');
-  if (input.seed !== undefined && (input.seed < 0 || input.seed > 4294967295)) throw new Error('Runway seed 应为 0 到 4294967295。');
+  if (input.reference_video) throw new Error('This Runway tool does not support video as input; for video editing use xAI, Veo/Omni or Seedance.');
+  if (input.duration !== undefined && (input.duration < 2 || input.duration > 15)) throw new Error('Runway video duration should be an integer from 2 to 15 seconds; the exact cap depends on the model (gen4.5 is 10 seconds).');
+  if (input.model === 'gen4.5' && input.duration !== undefined && input.duration > 10) throw new Error('gen4.5 video duration cap is 10 seconds.');
+  if (input.model === 'gen4.5' && input.prompt.length > 1000) throw new Error('gen4.5 prompt cap is 1000 characters.');
+  if (input.seed !== undefined && (input.seed < 0 || input.seed > 4294967295)) throw new Error('Runway seed should be 0 to 4294967295.');
   const ratio = input.aspect_ratio ? (RATIOS[input.aspect_ratio] ?? (/^\d+:\d+$/.test(input.aspect_ratio) ? input.aspect_ratio : undefined)) : '1280:720';
-  if (!ratio) throw new Error('Runway 比例请填写 16:9、9:16、1:1、4:3、3:4、21:9，或像素比例如 1280:720。');
+  if (!ratio) throw new Error('Runway ratio should be 16:9, 9:16, 1:1, 4:3, 3:4, 21:9, or a pixel ratio such as 1280:720.');
   const key = apiKey('RUNWAYML_API_SECRET');
   const promptImage = input.reference_image ? await imageDataUri(input.reference_image) : undefined;
   const created = await requestCustom<RunwayTask>(`${BASE}/${promptImage ? 'image_to_video' : 'text_to_video'}`, { model: input.model, promptText: input.prompt, ratio, duration: input.duration ?? 5, ...(promptImage ? { promptImage } : {}), ...(input.negative_prompt ? { negativePrompt: input.negative_prompt } : {}), ...(input.seed !== undefined ? { seed: input.seed } : {}) }, runwayHeaders(key));
@@ -39,9 +39,9 @@ export async function generateVideo(input: VideoRequest & { model: string }): Pr
     switch (value.status) {
       case 'SUCCEEDED': return 'done';
       case 'PENDING': case 'THROTTLED': case 'RUNNING': return 'pending';
-      default: throw new Error(`Runway 视频任务失败：${value.failure ?? value.failureCode ?? JSON.stringify(value)}`);
+      default: throw new Error(`Runway video task failed: ${value.failure ?? value.failureCode ?? JSON.stringify(value)}`);
     }
   }, 5000);
-  const file = await saveRemote('runway', requiredString(completed.output?.[0], '视频 URL'), 'mp4', input.file_name);
+  const file = await saveRemote('runway', requiredString(completed.output?.[0], 'video URL'), 'mp4', input.file_name);
   return { prompt: input.prompt, model: input.model, files: [file] };
 }
