@@ -366,8 +366,9 @@ jobs:
         working-directory: apps/flutter/app/android
         run: |
           printf 'flutter.sdk=%s\nsdk.dir=%s\n' "$GITHUB_WORKSPACE/apps/flutter/app/.fvm/flutter_sdk" "$ANDROID_HOME" > local.properties
+          mkdir -p app/src/main/assets
           rustup target add aarch64-linux-android
-          ./gradlew :app:testDebugUnitTest --no-daemon -Ptarget-platform=android-arm64 -x cargoBuildOperitFlutterBridgeDebugarm64v8a -x verifyOperitAndroidRuntimeArtifacts -x stageOperitAndroidAssetsDebug
+          ./gradlew :app:testDebugUnitTest --no-daemon -Ptarget-platform=android-arm64 -x cargoBuildOperitFlutterBridgeDebugarm64v8a -x verifyOperitAndroidRuntimeArtifacts
       # Catalog parity gate: browser page controls, Shower virtual
       # display tools and the avatar model renderer must stay wired
       # through catalog, registration, SDK and hosts together.
