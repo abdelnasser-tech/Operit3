@@ -1870,8 +1870,8 @@ class _ModelSelectorItemState extends State<_ModelSelectorItem> {
           )
         else
           _SettingsHeaderRow(
-            icon: headerIcon,
-            title: (headerTitle ?? context.l10n.uiAgentModelSelectorPopupTitle),
+            icon: widget.headerIcon,
+            title: (widget.headerTitle ?? context.l10n.uiAgentModelSelectorPopupTitle),
             value: modelDisplayName(
               widget.currentBinding.modelId,
               listedName: listedNameInSummaries(

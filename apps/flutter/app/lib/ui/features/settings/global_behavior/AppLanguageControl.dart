@@ -330,7 +330,6 @@ class _LanguageScriptGlyph extends StatelessWidget {
     final satin = SettingsSatinPalette.of(theme);
     final script = switch (language) {
       AppLanguage.system => 'A',
-      AppLanguage.chinese => 'Zh',
       AppLanguage.english => 'En',
       AppLanguage.french => 'Fr',
       AppLanguage.russian => 'Ру',

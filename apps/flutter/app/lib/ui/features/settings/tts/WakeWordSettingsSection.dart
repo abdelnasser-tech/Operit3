@@ -207,7 +207,7 @@ class _WakeWordSettingsSectionState extends State<WakeWordSettingsSection> {
   @override
   Widget build(BuildContext context) {
     final settings = _settings;
-    return _SectionCard(
+    return SatinCollapsibleSectionCard(
       title: 'Voice Wake-up',
       icon: Icons.record_voice_over_outlined,
       initiallyExpanded: widget.initiallyExpanded,

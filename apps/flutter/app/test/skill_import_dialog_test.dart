@@ -100,7 +100,7 @@ void main() {
       expect(result, isNull);
       expect(bridge.scopedSkills, isEmpty);
       expect(find.byType(SkillImportDialog), findsOneWidget);
-      expect(find.textContaining('技能文件已导入，但未能加载'), findsOneWidget);
+      expect(find.textContaining('Skill files were imported but could not be loaded'), findsOneWidget);
       expect(
         find.textContaining('A very long skill description'),
         findsNothing,
@@ -170,7 +170,7 @@ Future<SkillImportResult?> _importZip(
   final gateCalls = <String>[];
   await tester.pumpWidget(
     MaterialApp(
-      locale: const Locale('zh'),
+      locale: const Locale('en'),
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       home: Scaffold(
@@ -197,11 +197,11 @@ Future<SkillImportResult?> _importZip(
   await tester.pumpAndSettle();
   await tester.tap(find.text('ZIP'));
   await tester.pumpAndSettle();
-  await tester.tap(find.text('选择 ZIP 文件'));
+  await tester.tap(find.text('Select ZIP file'));
   await tester.pumpAndSettle();
-  await tester.tap(find.text('导入'));
+  await tester.tap(find.text('Import'));
   await tester.pumpAndSettle();
-  await tester.tap(find.text('设备空间'));
+  await tester.tap(find.text('Device space'));
   await tester.pumpAndSettle();
   expect(gateCalls, <String>['zip:/tmp/skills.zip skill:']);
   return result;
@@ -234,7 +234,7 @@ Future<SkillImportResult?> _importMarkdown(
   final gateCalls = <String>[];
   await tester.pumpWidget(
     MaterialApp(
-      locale: const Locale('zh'),
+      locale: const Locale('en'),
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       home: Scaffold(
@@ -266,9 +266,9 @@ Future<SkillImportResult?> _importMarkdown(
   if (!proceedToImport) return result;
   // The Skill ID field is filled in from the file.
   expect(find.text('deep-research'), findsOneWidget);
-  await tester.tap(find.text('导入'));
+  await tester.tap(find.text('Import'));
   await tester.pumpAndSettle();
-  await tester.tap(find.text('设备空间'));
+  await tester.tap(find.text('Device space'));
   await tester.pumpAndSettle();
   expect(gateCalls, <String>['zip: skill:deep-research']);
   return result;

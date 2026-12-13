@@ -951,11 +951,7 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
             if (reusableChatId != currentChatId) {
               await chatCore.switchChat(chatId: reusableChatId);
             } else if (mounted) {
-              _showLocalToast(
-                useEnglish
-                    ? 'Already in a new chat'
-                    : 'Already in a new empty conversation',
-              );
+              _showLocalToast('Already in a new chat');
             }
             return;
           }

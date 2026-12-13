@@ -819,6 +819,9 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
   late List<core_proxy.ApiKeyInfo> _keyPool;
   bool _keyTesting = false;
 
+  /// True while adding a new provider account rather than editing one.
+  bool get _addingAccount => widget.provider == null;
+
   @override
   void initState() {
     super.initState();
@@ -3798,7 +3801,7 @@ class _ProviderDetailScreenState extends State<_ProviderDetailScreen>
           setState(() {
             _expandedModelId = null;
           });
-          await _deleteModel(p, m);
+          await _deleteModels(p, modelId: m.id);
         },
         onTestModel: _testFromSettings,
         onModelSettingsSaved: _refresh,
