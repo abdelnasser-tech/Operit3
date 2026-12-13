@@ -1,7 +1,10 @@
 // ignore_for_file: file_names
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../application/OperitBuildIdentity.dart';
 import '../logging/ClientLogger.dart';
@@ -45,6 +48,8 @@ class AppUpdateController extends ChangeNotifier {
   String? downloadSource;
   bool changingDownloadOptions = false;
   final Set<String> _promptedVersions = <String>{};
+  bool checkOnStartup = true;
+  bool _prefsLoaded = false;
   bool _disposed = false;
   bool _startupCheckAttempted = false;
   bool _cancelRequested = false;
@@ -121,13 +126,55 @@ class AppUpdateController extends ChangeNotifier {
     }
   }
 
+  Future<File> _prefsFile() async {
+    final dir = await getApplicationDocumentsDirectory();
+    return File('${dir.path}/operit3_update_prefs.json');
+  }
+
+  /// Loads persisted dismissals and the startup-check toggle. Dismissing an
+  /// update version must survive restarts, never nag on every opening.
+  Future<void> loadUpdatePrefs() async {
+    if (_prefsLoaded) return;
+    _prefsLoaded = true;
+    try {
+      final file = await _prefsFile();
+      if (!await file.exists()) return;
+      final data = jsonDecode(await file.readAsString());
+      if (data is Map) {
+        checkOnStartup = data['checkOnStartup'] != false;
+        final dismissed = data['dismissedVersions'];
+        if (dismissed is List) {
+          _promptedVersions.addAll(dismissed.whereType<String>());
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveUpdatePrefs() async {
+    try {
+      final file = await _prefsFile();
+      await file.writeAsString(jsonEncode(<String, Object?>{
+        'checkOnStartup': checkOnStartup,
+        'dismissedVersions': _promptedVersions.toList(),
+      }));
+    } catch (_) {}
+  }
+
+  Future<void> setCheckOnStartup(bool value) async {
+    checkOnStartup = value;
+    _emit();
+    await _saveUpdatePrefs();
+  }
+
   /// Shares reminder state across sidebar rebuilds for this application session.
   bool get hasUnpromptedUpdate =>
       release != null && !_promptedVersions.contains(release!.version);
 
   void markUpdatePrompted() {
     final selected = release;
-    if (selected != null) _promptedVersions.add(selected.version);
+    if (selected != null && _promptedVersions.add(selected.version)) {
+      unawaited(_saveUpdatePrefs());
+    }
   }
 
   bool get busy => switch (phase) {
@@ -172,6 +219,7 @@ class AppUpdateController extends ChangeNotifier {
   /// Requests native discovery; the core owns check caching and release selection.
   Future<void> check({bool force = false}) async {
     if (!enabled) return;
+    await loadUpdatePrefs();
     _networkSubscription ??= _backend.backgroundNetwork.distinct().listen(
       _networkChanged,
       onError: (Object error, StackTrace stack) {
@@ -213,6 +261,8 @@ class AppUpdateController extends ChangeNotifier {
   Future<void> checkAtStartup() async {
     if (_startupCheckAttempted) return;
     _startupCheckAttempted = true;
+    await loadUpdatePrefs();
+    if (!checkOnStartup) return;
     await check();
   }
 

@@ -1252,7 +1252,10 @@ class _AboutUpdateAction extends StatelessWidget {
 
         final highlighted = controller.visible;
 
-        return Material(
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+        Material(
           color: Colors.transparent,
           child: InkWell(
             onTap: checking ? null : () => _openUpdates(context, controller),
@@ -1328,6 +1331,17 @@ class _AboutUpdateAction extends StatelessWidget {
               ),
             ),
           ),
+        ),
+        SwitchListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+          title: const Text('Check for Operit 3 updates on startup'),
+          subtitle: const Text(
+            'Off means no automatic check and no update dialog on opening. Manual check above still works.',
+          ),
+          value: controller.checkOnStartup,
+          onChanged: (value) => controller.setCheckOnStartup(value),
+        ),
+          ],
         );
       },
     );

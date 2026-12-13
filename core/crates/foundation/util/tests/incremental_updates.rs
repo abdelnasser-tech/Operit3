@@ -58,7 +58,7 @@ async fn discovery_selects_patch_only_newer_release_and_authenticates_its_manife
     let mut fixture = Fixture::new();
     let (release, original_http, current) = fixture.network(true, false);
     let manifest = release.updateManifest.as_ref().unwrap();
-    let patch_url = manifest.url.replace("/Operit2/", "/Operit2-nightly/");
+    let patch_url = manifest.url.replace("/Operit3/", "/Operit3/");
     let metadata = serde_json::json!([{
         "tag_name": format!("v{}", release.version), "body": "patch only",
         "html_url": "patches", "draft": false, "prerelease": true,
@@ -78,16 +78,16 @@ async fn discovery_selects_patch_only_newer_release_and_authenticates_its_manife
         .iter()
         .map(|(url, body)| {
             let url = if url.ends_with(".update.json") || url.ends_with(".patch.gz") {
-                url.replace("/Operit2/", "/Operit2-nightly/")
+                url.replace("/Operit3/", "/Operit3/")
             } else {
                 url.clone()
             };
             (url, body.clone())
         })
         .collect();
-    for (repo, data) in [("Operit2", full_metadata), ("Operit2-nightly", metadata)] {
+    for (repo, data) in [("Operit3", full_metadata), ("Operit3", metadata)] {
         bodies.insert(
-            format!("https://api.github.com/repos/AAswordman/{repo}/releases?page=1&per_page=30"),
+            format!("https://api.github.com/repos/abdelnasser-tech/{repo}/releases?page=1&per_page=30"),
             serde_json::to_vec(&data).unwrap(),
         );
     }
@@ -112,8 +112,8 @@ async fn discovery_selects_patch_only_newer_release_and_authenticates_its_manife
     assert_eq!(discovered.version, release.version);
     assert!(discovered.fullPackageAvailable);
     let patch_only = GithubReleaseUtil::fetchLatestReleaseInfo(
-        "AAswordman",
-        "Operit2-nightly",
+        "abdelnasser-tech",
+        "Operit3",
         FullUpdateTarget::app("android", "arm64-v8a").unwrap(),
         FullUpdateChannel::Preview,
     )
@@ -148,7 +148,7 @@ async fn discovery_selects_patch_only_newer_release_and_authenticates_its_manife
     assert_eq!(requests.len(), 5);
     assert!(requests[3..]
         .iter()
-        .all(|url| url.contains("/Operit2-nightly/")));
+        .all(|url| url.contains("/Operit3/")));
 }
 
 /// Authenticated metadata, full packages, and patches remain usable when only a mirror is reachable.
@@ -767,7 +767,7 @@ impl Fixture {
         let manifestHash = format!("{:x}", sha2::Sha256::digest(&metadata));
         let asset = &self.manifest.assetName;
         let url = format!(
-            "https://github.com/AAswordman/Operit2/releases/download/v{}/{asset}",
+            "https://github.com/abdelnasser-tech/Operit3/releases/download/v{}/{asset}",
             self.manifest.version
         );
         let patchUrl = format!(

@@ -12,8 +12,16 @@
 name: Android English Build
 on:
   workflow_dispatch:
+# Speed (Dec 13, 2026): one run per branch, a newer dispatch cancels the
+# superseded run instead of three runs finishing and spamming failures.
+# Sources: GitHub Actions concurrency and dependency caching docs,
+# sccache-action README, Gradle performance docs (build cache, parallel).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
+  actions: write
 jobs:
   build-android-runtime:
     runs-on: ubuntu-24.04
@@ -48,12 +56,43 @@ jobs:
       RUSTFLAGS: -Awarnings
       RUST_TOOLCHAIN_VERSION: 1.95.0
       FVM_VERSION: 4.3.0
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+      SCCACHE_CACHE_SIZE: 2G
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: operit2-android-runtime-${{ github.sha }}
           path: apps/flutter/app/android/app/src/main
+      # Cache Flutter SDK, pub packages, Gradle and Cargo registry keyed
+      # on their lockfiles, restore-keys fall back to the closest prior
+      # cache. Object compilation is cached by sccache, not whole target.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            apps/flutter/app/.fvm/flutter_sdk
+            ~/.pub-cache
+          key: ${{ runner.os }}-flutter-${{ hashFiles('apps/flutter/app/.fvmrc', 'apps/flutter/app/pubspec.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-flutter-
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('apps/flutter/app/android/**/*.gradle*', 'apps/flutter/app/android/gradle.properties', 'apps/flutter/app/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: ${{ runner.os }}-cargo-${{ hashFiles('core/Cargo.lock', 'apps/flutter/native/operit-flutter-bridge/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+      - uses: mozilla-actions/sccache-action@v0.0.11
       - uses: dart-lang/setup-dart@v1
         with: {sdk: 3.11.5}
       - uses: actions/setup-node@v4
@@ -272,30 +311,80 @@ jobs:
   # and Emscripten (the same script rebuilds the USearch wasm on a
   # fresh checkout). The Windows build job gets all of these from its
   # own install steps; the ubuntu test job needs its own copies.
-  # Do NOT add `needs: test` to build-android.
+  # Build is not gated on the full test matrix (that would serialize
+  # 18m test + 44m build when green); a failing shard cancels the run.
   test:
+    # Sharded Dec 13, 2026: node, flutter and rust shards run in parallel,
+    # fail-fast false so one shard failure does not hide the others.
+    # Same tests as before, no gate weakened. A failing shard cancels the
+    # whole run (step at the end) so the 44 minute build does not finish
+    # for a red test. Intermediate commits do not trigger this workflow
+    # at all, only workflow_dispatch ship builds run it, always full suite.
+    name: test (${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [node, flutter, rust]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
       RUST_TOOLCHAIN_VERSION: 1.95.0
       FVM_VERSION: 4.3.0
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+      SCCACHE_CACHE_SIZE: 2G
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        if: matrix.shard == 'flutter'
+        with:
+          path: |
+            apps/flutter/app/.fvm/flutter_sdk
+            ~/.pub-cache
+          key: ${{ runner.os }}-flutter-${{ hashFiles('apps/flutter/app/.fvmrc', 'apps/flutter/app/pubspec.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-flutter-
+      - uses: actions/cache@v4
+        if: matrix.shard == 'flutter'
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('apps/flutter/app/android/**/*.gradle*', 'apps/flutter/app/android/gradle.properties', 'apps/flutter/app/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+      - uses: actions/cache@v4
+        if: matrix.shard != 'node'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: ${{ runner.os }}-cargo-${{ hashFiles('core/Cargo.lock', 'apps/flutter/native/operit-flutter-bridge/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+      - uses: mozilla-actions/sccache-action@v0.0.11
+        if: matrix.shard != 'node'
       - uses: actions/setup-node@v4
         with: {node-version: 24}
       - uses: dart-lang/setup-dart@v1
+        if: matrix.shard == 'flutter'
         with: {sdk: 3.11.5}
       - uses: actions/setup-java@v4
+        if: matrix.shard == 'flutter'
         with: {distribution: temurin, java-version: "17"}
       - uses: actions/setup-java@v4
+        if: matrix.shard == 'flutter'
         with: {distribution: temurin, java-version: "21"}
       - uses: dtolnay/rust-toolchain@master
+        if: matrix.shard == 'flutter' || matrix.shard == 'rust'
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN_VERSION }}
-      - run: |
+      - if: matrix.shard == 'flutter'
+        run: |
           dart pub global activate fvm $FVM_VERSION
           echo "$HOME/.pub-cache/bin" >> $GITHUB_PATH
       - working-directory: apps/flutter/app
+        if: matrix.shard == 'flutter'
         run: |
           fvm install --skip-pub-get
           echo "$PWD/.fvm/flutter_sdk/bin" >> $GITHUB_PATH
@@ -306,10 +395,12 @@ jobs:
       # (run 48230583961). The Windows build job gets this from its
       # `corepack enable` step; the ubuntu test job needs its own.
       - name: Install TypeScript compiler
+        if: matrix.shard == 'node' || matrix.shard == 'flutter'
         run: |
           npm install --prefix .ci-tools/typescript --no-audit --no-fund typescript@5.9.3
           corepack enable
       - name: Install Emscripten
+        if: matrix.shard == 'flutter'
         uses: mymindstorm/setup-emsdk@v14
         with:
           version: 4.0.10
@@ -319,13 +410,16 @@ jobs:
       # which live in upstream/bin; without this the pack fails with
       # `spawnSync wasm-ld ENOENT` (run 48251071212).
       - name: Add Emscripten LLVM tools to PATH
+        if: matrix.shard == 'flutter'
         run: echo "$EMSDK/upstream/bin" >> $GITHUB_PATH
       - name: Prepare repo venv python
+        if: matrix.shard == 'flutter' || matrix.shard == 'rust'
         run: |
           mkdir -p .venv/bin
           ln -sf "$(which python3)" .venv/bin/python
           .venv/bin/python --version
       - name: Enable pnpm for nested pack scripts
+        if: matrix.shard == 'flutter'
         env:
           COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
         run: |
@@ -347,14 +441,17 @@ jobs:
       # not. Without this the proxy check below panics in build.rs:50
       # (run 48267774226).
       - name: Prepare models.dev catalog
+        if: matrix.shard == 'rust' || matrix.shard == 'flutter'
         run: .venv/bin/python tools/build_scripts/models_dev_bundle.py
       - name: Generate Dart proxy artifacts
+        if: matrix.shard == 'rust' || matrix.shard == 'flutter'
         working-directory: core
         run: |
           cargo check --manifest-path crates/proxy/local/Cargo.toml --quiet
           test -f ../apps/flutter/app/lib/core/proxy/generated/CoreProxyClients.g.dart
           test -f ../apps/flutter/app/lib/core/proxy/generated/CoreProxyModels.g.dart
       - name: Flutter regression tests
+        if: matrix.shard == 'flutter'
         working-directory: apps/flutter/app
         run: |
           export PATH="$PWD/.fvm/flutter_sdk/bin:$PATH"
@@ -365,6 +462,7 @@ jobs:
       # permission tests existed under android/app/src/test but no CI
       # step ran them. local.properties is generated, never committed.
       - name: Kotlin unit tests (scheduler, triggers, notification)
+        if: matrix.shard == 'flutter'
         working-directory: apps/flutter/app/android
         run: |
           printf 'flutter.sdk=%s\nsdk.dir=%s\n' "$GITHUB_WORKSPACE/apps/flutter/app/.fvm/flutter_sdk" "$ANDROID_HOME" > local.properties
@@ -374,101 +472,142 @@ jobs:
       # Catalog parity gate: browser page controls, Shower virtual
       # display tools and the avatar model renderer must stay wired
       # through catalog, registration, SDK and hosts together.
+      # Node shard has no Flutter build hook to compile plugin dist
+      # (gitignored), and several suites import dist. Compile them here
+      # with the repo TypeScript, same packages the hook used to build.
+      - name: Compile plugin dist for node tests
+        if: matrix.shard == 'node'
+        run: |
+          npm install --no-save --no-package-lock --no-audit --no-fund esbuild@0.25.10 typescript@5.9.3 fflate@0.8.2 react@19.1.1 react-dom@19.1.1 @types/react@19.1.16 @types/react-dom@19.1.9
+          for p in worldbook coding_suite web_search notification_triggers background_triggers document_translate discord_whatsapp_import app_updates voice_studio agent_harness ai_providers_hub floating_modes toolbox apk_editor github code_runner remote_operit windows_control memory_base character_cards; do
+            echo "== $p"
+            .ci-tools/typescript/node_modules/.bin/tsc -p "plugins/packages/buildin/$p/tsconfig.json"
+          done
       - name: Builtin tool catalog parity tests
+        if: matrix.shard == 'node'
         run: node --test tools/tests/builtin_tool_catalog.test.mjs
       - name: Visible Browser node tests
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/buildin/visible_browser
         run: node --test tests/visible_browser.test.mjs
       - name: Chat Export node tests
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/buildin/chat_export
         run: node --test tests/chat_export.test.mjs
       - name: World Book node tests
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/buildin/worldbook
         run: node --test tests-dist/worldbook.integration.test.js tests-dist/toolpkg_hook_runner.test.js tests-dist/worldbook_character_cards_optional.test.js tests-dist/worldbook_manager_toggle.test.js tests-dist/worldbook_settings.test.js
       - name: Coding Suite node tests
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/buildin/coding_suite
         run: node --test tests-dist/coding_settings.test.js
       - name: Web Search node tests
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/buildin/web_search
         run: node --test tests-dist/tests/web_search.test.js tests-dist/tests/deep_research.test.js
       - name: Notification Triggers node tests
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/buildin/notification_triggers
         run: node --test tests-dist/tests/notification_triggers.test.js
       - name: Background Triggers node tests
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/buildin/background_triggers
         run: node --test tests-dist/tests/background_triggers.test.js
       - name: Document Translate node tests
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/buildin/document_translate
         run: node --test tests-dist/tests/document_translate.test.js
       - name: Discord WhatsApp Import node tests
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/buildin/discord_whatsapp_import
         run: node --test tests-dist/tests/discord_whatsapp_import.test.js
       - name: App Updates node tests
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/buildin/app_updates
         run: node --test tests-dist/tests/app_updates.test.js
       - name: Extended File Tools node tests
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/buildin/extended_file_tools
         run: node --test tests-dist/extended_file_tools/tests/extended_file_tools.test.js
       - name: Voice Studio node tests
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/buildin/voice_studio
         run: node --test tests-dist/tests/voice_studio.test.js tests-dist/tests/voice_studio_tools.test.js
       - name: Agent Harness node tests
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/buildin/agent_harness
         run: node --test tests-dist/tests/agent_harness.test.js
       - name: AI Providers Hub node tests
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/buildin/ai_providers_hub
         run: node --test tests-dist/tests/ai_providers_hub.test.js
       # image_workbench tests bundle TypeScript through esbuild and use fflate
       # for packaging checks. Install only those devDependencies into a prefix
       # and expose them via NODE_PATH, like the character_cards step below.
       - name: Image Workbench node tests
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/external/image_workbench
         run: |
-          npm install --prefix "$GITHUB_WORKSPACE/.ci-tools/image-workbench" --no-audit --no-fund esbuild@0.25.10 typescript@5.9.2 fflate@0.8.2
-          NODE_PATH="$GITHUB_WORKSPACE/.ci-tools/image-workbench/node_modules" node --test tests/generation.test.mjs tests/workbench.test.mjs tests/packaging.test.mjs
+          npm install --no-save --no-package-lock --no-audit --no-fund esbuild@0.25.10 typescript@5.9.2 fflate@0.8.2
+          node --test tests/generation.test.mjs tests/workbench.test.mjs tests/packaging.test.mjs
       - name: Floating Modes node tests
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/buildin/floating_modes
         run: node --test tests-dist/tests/floating_modes.test.js
       - name: Toolbox node tests
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/buildin/toolbox
         run: node --test tests-dist/tests/toolbox.test.js tests-dist/tests/devtools.test.js
       - name: APK Editor node tests
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/buildin/apk_editor
         run: node --test tests-dist/tests/apk_editor.test.js
       - name: GitHub node tests
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/buildin/github
         run: node --test tests-dist/tests/github.test.js
       - name: Code Runner node tests
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/buildin/code_runner
         run: node --test tests-dist/tests/code_runner.test.js
       - name: Remote Operit node tests
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/buildin/remote_operit
         run: node --test tests-dist/tests/remote_operit.test.js
       - name: Windows Control node tests
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/buildin/windows_control
         run: node --test tests-dist/tests/windows_control.test.js
       - name: Windows PC Agent node tests
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/buildin/windows_control/resources/pc_agent/operit-pc-agent
         run: node --test tests/agent.test.js
       - name: Extended File Tools node tests (remote suite)
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/buildin
         run: node --test tests-dist/tests/extended_file_tools.test.js
       - name: Built-in declaration audit node tests
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/buildin
         run: node --test tests/builtin-declarations.test.mjs
       - name: English-only user-visible strings audit node tests
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/buildin
         run: node --test tests/english-only-ui.test.mjs
       - name: Systematic bug gate node tests
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/buildin
         run: node --test tests/systematic-bug-gate.test.mjs
       - name: Memory Base space migration node tests
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/buildin/memory_base
         run: node --test tests/migrate-space.test.mjs
       # Memory storage suites (Dec 13, 2026): initialization and
       # persistence across reopen, wired beside migration so a Memory
       # identity or repair-write regression fails here, not on device.
       - name: Memory Base storage node tests
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/buildin/memory_base
         run: node --test tests/storage-initialization.test.mjs tests/storage-persistence.test.mjs
       # character_cards tests load TypeScript through esbuild and the
@@ -476,6 +615,7 @@ jobs:
       # devDependencies into a prefix and expose them via NODE_PATH, so CI
       # does not need the package's full pnpm install (playwright included).
       - name: Character Cards node tests (Tavern PNG, identity, tool policy, architecture)
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/buildin/character_cards
         run: |
           npm install --prefix "$GITHUB_WORKSPACE/.ci-tools/character-cards" --no-audit --no-fund esbuild@0.25.10 typescript@5.9.2
@@ -490,40 +630,48 @@ jobs:
       # so packages whose tests read dist are compiled first with the
       # repo TypeScript installed above.
       - name: Change Review workspace node tests
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/buildin/change_review
         run: |
           npm install --no-save --no-package-lock --no-audit --no-fund esbuild@0.25.10
           node --test tests/workspace.test.mjs
       - name: Workflow template node tests
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/buildin/workflow
         run: |
           "$GITHUB_WORKSPACE/.ci-tools/typescript/node_modules/.bin/tsc" -p tsconfig.json
           node --test web/tests/templates.test.mjs
       - name: Goal re-arm node tests
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/buildin/goal_mode
         run: |
           "$GITHUB_WORKSPACE/.ci-tools/typescript/node_modules/.bin/tsc" -p tsconfig.json
           node --test tests/goal_rearm.test.mjs
       - name: Music Studio theme node tests
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/external/music_studio
         run: |
           npm install --no-save --no-package-lock --no-audit --no-fund esbuild@0.25.10
           node --test tests/theme.test.mjs
       - name: OpenUI plugin node tests
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/external/openui
         run: |
-          npm install --prefix "$GITHUB_WORKSPACE/.ci-tools/openui" --no-audit --no-fund esbuild@0.25.10
-          NODE_PATH="$GITHUB_WORKSPACE/.ci-tools/openui/node_modules" "$GITHUB_WORKSPACE/.ci-tools/typescript/node_modules/.bin/tsc" -p tsconfig.json
-          NODE_PATH="$GITHUB_WORKSPACE/.ci-tools/openui/node_modules" node --test tests/plugin.test.mjs
+          npm install --no-save --no-package-lock --no-audit --no-fund esbuild@0.25.10
+          node scripts/build.mjs
+          node --test tests/plugin.test.mjs
       - name: Project Maintenance web host node tests
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/external/project_maintenance
         run: |
-          "$GITHUB_WORKSPACE/.ci-tools/typescript/node_modules/.bin/tsc" -p tsconfig.json
+          node scripts/build.mjs
           node --test tests/web-host.test.mjs
       - name: Voice Call identity node tests
+        if: matrix.shard == 'node'
         working-directory: plugins/packages/external/voice_call
         run: NODE_PATH="$GITHUB_WORKSPACE/.ci-tools/character-cards/node_modules" node --test tests/identity.test.mjs
       - name: Rust smoke test
+        if: matrix.shard == 'rust'
         working-directory: core
         run: cargo test -p operit-util --lib
       # System settings parser tests (Dec 13, 2026 limits wave): floors,
@@ -531,15 +679,18 @@ jobs:
       # to the module because the whole operit-providers lib suite has a
       # known unrelated failure and is not wired yet.
       - name: System settings Rust tests
+        if: matrix.shard == 'rust'
         working-directory: core
         run: cargo test -p operit-providers --lib system_settings
       # Whole operit-plugin-sdk lib suite, not just api_compatibility: the
       # terminal display and sidebar title tests in it were failing
       # unwired (Dec 12, 2026 reliability wave).
       - name: ToolPkgParser v1-compat tests
+        if: matrix.shard == 'rust'
         working-directory: core
         run: cargo test -p operit-plugin-sdk --lib
       - name: Skill archive import tests
+        if: matrix.shard == 'rust'
         working-directory: core
         run: cargo test -p operit-tools --test skill_archive_import
       # Upgrade migration gates (Dec 12, 2026): open data written by the
@@ -554,9 +705,15 @@ jobs:
       # scheduler-host setup was fixed (the suite now installs the native
       # runtime task scheduler itself, 5/5 locally).
       - name: Preference and Memory upgrade migration tests
+        if: matrix.shard == 'rust'
         working-directory: core
         run: |
           cargo test -p operit-store --test plugin_storage
           cargo test -p operit-store --test plugin_preferences
           cargo test -p operit-store --test preferences_upgrade
           cargo test -p operit-store --test preference_layout
+      - name: Cancel run on test failure (fail fast, stop build waste)
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel ${{ github.run_id }} --repo ${{ github.repository }} || true

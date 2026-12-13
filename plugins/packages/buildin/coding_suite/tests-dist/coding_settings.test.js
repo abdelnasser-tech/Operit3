@@ -39,7 +39,7 @@ const configModule = require("../dist/config.js");
 const promptModule = require("../dist/prompt.js");
 const mainModule = require("../dist/main.js");
 const { DEFAULT_SETTINGS, normalizeSettings, validateSettings, isValidRelativePath, memoryPath, pruneMemoryContent, } = configModule;
-(0, node_test_1.test)("normalize fills defaults for old stored config and clamps ranges", () => {
+(0, node_test_1.test)("normalize fills defaults for old stored config and keeps unlimited ranges", () => {
     const normalized = normalizeSettings({ prompt: "old prompt", memoryEnabled: false });
     strict_1.default.equal(normalized.prompt, "old prompt");
     strict_1.default.equal(normalized.memoryEnabled, false);

@@ -43,7 +43,7 @@ const {
   pruneMemoryContent,
 } = configModule;
 
-test("normalize fills defaults for old stored config and clamps ranges", () => {
+test("normalize fills defaults for old stored config and keeps unlimited ranges", () => {
   const normalized = normalizeSettings({ prompt: "old prompt", memoryEnabled: false });
   assert.equal(normalized.prompt, "old prompt");
   assert.equal(normalized.memoryEnabled, false);
