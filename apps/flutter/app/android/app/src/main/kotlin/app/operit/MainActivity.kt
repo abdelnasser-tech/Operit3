@@ -26,6 +26,7 @@ class MainActivity : FlutterActivity() {
     private lateinit var runtimeRouter: RuntimeMethodChannelRouter
     private lateinit var nativeCrashChannel: NativeCrashChannel
     private lateinit var incomingFileChannel: IncomingFileChannel
+    private lateinit var taskerChannel: TaskerChannel
     internal val documentPickerRequest = DocumentPickerRequest()
     private var pendingNotificationActivation: Map<String, String>? = null
     private var notificationActivationReceiverReady = false
@@ -75,10 +76,12 @@ class MainActivity : FlutterActivity() {
         nativeCrashChannel = NativeCrashChannel(this)
         nativeCrashChannel.configure(flutterEngine.dartExecutor.binaryMessenger)
         incomingFileChannel = IncomingFileChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+        taskerChannel = TaskerChannel(this, flutterEngine.dartExecutor.binaryMessenger)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         if (::incomingFileChannel.isInitialized) incomingFileChannel.clear()
+        if (::taskerChannel.isInitialized) taskerChannel.clear()
         try {
             if (::ownerSystem.isInitialized) {
                 ownerSystem.release()

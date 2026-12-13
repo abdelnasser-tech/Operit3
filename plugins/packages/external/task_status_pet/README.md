@@ -1,53 +1,53 @@
-# 任务状态猫
+# Task Status Cat
 
-启用插件后，在工具箱打开「任务状态猫」。授予系统悬浮权限，选择显示规则；默认在 Operit 退到后台时显示，返回前台时收起。点击「显示任务猫」可立即打开，下一次应用可见状态变化时恢复自动规则。
+After enabling the plugin, open "Task Status Cat" in the toolbox. Grant system floating permission and choose a display rule. By default it shows when Operit moves to the background and collapses when returning to the foreground. Clicking "Show task cat" opens it immediately, and the automatic rule resumes at the next app visibility state change.
 
-后台规则只使用 `ToolPkg.registerAppLifecycleHook` 的 `application_on_foreground` / `application_on_background`。宿主统一含义：桌面主窗口最小化、隐藏或关闭后留在托盘／Dock 时进入后台；移动端场景退到后台、Web 标签页隐藏也进入后台。失焦、输入法、系统弹窗、窗口被遮挡和辅助浮窗都不改变前后台。插件启用时收到当前状态回放，不查询窗口焦点，也不重复订阅原始生命周期广播。
+The background rule uses only `ToolPkg.registerAppLifecycleHook` `application_on_foreground` / `application_on_background`. Host unified meaning: on desktop, the main window minimized, hidden, or closed and staying in the tray/Dock enters background. On mobile, the scene moving to background and a Web tab hiding also enter background. Loss of focus, input method, system popups, window occlusion, and auxiliary floating windows do not change foreground/background. When the plugin is enabled, it receives a replay of the current state. It does not query window focus and does not resubscribe to raw lifecycle broadcasts.
 
-插件详情页的「打开」和工具箱入口均进入设置页，提供显示、隐藏、权限、后台规则和大小控制。猫本体和任务详情是由浮窗服务打开的独立路由；设置页注册为首个 UI 路由，避免普通页面入口直接打开缺少浮窗初始状态的猫界面。
+The plugin detail page "Open" and the toolbox entry both enter the settings page, providing show, hide, permission, background rule, and size controls. The cat itself and task details are independent routes opened by the floating window service. The settings page is registered as the first UI route, avoiding an ordinary page entry directly opening a cat interface lacking floating window initial state.
 
-- 订阅真实聊天 runtime 事件和完整待审批快照，不解析日志或消息文本。连接/处理用思考动作，输出和工具执行用工作动作，错误用困惑动作。
-- 多任务共用一只猫，显示活跃数量。待批准请求优先，其次异常与其他运行任务；还有任务运行时不进入完成待机。
-- 成功完成播放 3 秒动作，然后进入空闲；取消和 idle 状态不触发庆祝。可关闭「完成后保留空闲状态」。
-- 点击猫展开实时详情；显示工具原始说明和完整参数，提供「允许一次／拒绝」。请求由审批 broker 按原始 chatId/requestId 处理，其他界面的决定会同步更新。不会因点击猫而自动批准。
-- 猫图片与文字条使用无高亮的点击手势，点击打开详情；按住或拖动时不显示按钮水波纹和整块按压底色。
-- 支持拖动、64–256 逻辑像素大小、始终显示/只在后台显示、隐藏和停用。大小通过滑块调整，松手后保存。窗口管理、位置和平台能力复用 `ToolPkg.ui.floatingWindows`。本次应用运行期间记住猫上次拖动的位置，前后台切换或手动隐藏后再次显示会恢复；退出应用后重置，坐标不写入配置。
-- 猫下方显示实际任务名称、模型响应轮次和当前执行的工具；多任务显示总数，点击查看各任务。轮次直接来自执行器，工具调用次数不会冒充轮次；初次启用时从现有 `Chat.agentStatus` 读取当前轮次。
-- UI 和悬浮窗通过 IPC 连接主 runtime 的单个串行状态机；启动时读取聊天状态与待审批请求，设置通过 PluginConfig 持久化。任务内容和瞬时状态不写入插件配置。
-- 六个 720×704 的透明无损动画 WebP，按 12 fps 时间基准编排。工作动作保留用户原图的全部 48 帧和 4 秒循环。其余动作在原图的 90×88 像素网格上用 Python 绘制，加入抬爪、头部动作和原图的尾巴摆动，逐帧无损编码。编码器会合并停留帧。每种状态只存一份 WebP，由宿主图片解码器播放。
-- 待机和思考各有一次单侧耳尖轻动，分别安排在放松和托腮的片段。
+- Subscribes to real chat runtime events and complete pending approval snapshots, without parsing logs or message text. Connection/processing uses the thinking action, output and tool execution use the working action, and errors use the confused action.
+- Multiple tasks share one cat, showing the active count. Pending approval requests take priority, then errors and other running tasks. While tasks are still running, it does not enter completion standby.
+- Successful completion plays a 3 second action, then enters idle. Cancellation and idle state do not trigger celebration. "Keep idle state after completion" can be turned off.
+- Clicking the cat expands real-time details, showing the tool's original description and complete parameters, with "Allow once / Reject". Requests are handled by the approval broker by original chatId/requestId, and decisions in other interfaces sync and update. Clicking the cat does not automatically approve.
+- The cat image and text strip use a click gesture with no highlight, and clicking opens details. Holding or dragging shows no button ripple or whole-block press background.
+- Supports dragging, 64 to 256 logical pixel size, always show / show only in background, hide, and disable. Size is adjusted by slider and saved on release. Window management, position, and platform capabilities reuse `ToolPkg.ui.floatingWindows`. During this app run, it remembers the cat's last dragged position and restores it after foreground/background switching or manual hide and show again. It resets after app exit, and coordinates are not written to configuration.
+- Below the cat it shows the actual task name, model response round, and currently executing tool. Multiple tasks show the total count, and clicking views each task. Rounds come directly from the executor, and tool call count does not impersonate rounds. On first enable, the current round is read from existing `Chat.agentStatus`.
+- UI and floating window connect through IPC to the main runtime's single serial state machine. On startup it reads chat state and pending approval requests, and settings persist through PluginConfig. Task content and transient state are not written to plugin configuration.
+- Six 720x704 transparent lossless animated WebPs, arranged on a 12 fps time base. The working action keeps all 48 frames and the 4 second loop of the user's original image. The other actions are drawn with Python on the original image's 90x88 pixel grid, adding paw raises, head movements, and the original image's tail swing, losslessly encoded frame by frame. The encoder merges dwell frames. Each state stores only one WebP, played by the host image decoder.
+- Idle and thinking each have one single-side ear tip slight movement, arranged in the relaxing and chin-resting segments respectively.
 
-| 状态 | 时长 |
+| State | Duration |
 | --- | --- |
-| 工作 | 4 秒循环 |
-| 思考 | 4 秒循环 |
-| 等待批准 | 8 秒循环 |
-| 完成 | 3 秒，随后由主状态机转空闲 |
-| 空闲 | 8 秒循环 |
-| 异常 | 6 秒循环 |
+| Working | 4 second loop |
+| Thinking | 4 second loop |
+| Waiting for approval | 8 second loop |
+| Complete | 3 seconds, then the main state machine moves to idle |
+| Idle | 8 second loop |
+| Error | 6 second loop |
 
-Windows、macOS、Android、Linux/X11 使用宿主系统悬浮接口；Android 需要用户明确授予悬浮权限。iOS、Web、OpenHarmony 和 Wayland 当前宿主提供应用内范围，离开 Operit 后不可见，设置页显示真实范围。后台任务存活受主引擎和系统进程生命周期约束，本插件不另开保活服务。聊天切换使用宿主 Chat.switchTo，不宣称能使系统主动唤起主应用。
+Windows, macOS, Android, and Linux/X11 use the host system floating interface. Android needs the user to explicitly grant floating permission. iOS, Web, OpenHarmony, and Wayland currently have host-provided application scope and are not visible after leaving Operit. The settings page shows the real scope. Background task survival is constrained by the main engine and system process lifecycle, and this plugin does not open a separate keep-alive service. Chat switching uses host Chat.switchTo and does not claim it can make the system proactively wake the main app.
 
-## 生命周期与启动诊断
+## Lifecycle and startup diagnostics
 
-默认控制台日志可按以下标记过滤：
+Default console logs can be filtered by these markers:
 
-- `[MainWindowLifecycle]`：macOS 原生窗口的可见、最小化、焦点、应用隐藏与遮挡状态；Windows 的激活、显示和最小化变化。
-- `CoreApplication: lifecycle`：Flutter 收到的原始状态、平台、事件时间和投递耗时。`inactive` 保留为焦点事实，不直接当作后台。
-- `AppVisibility`：宿主统一后的主界面状态、前后值与来源；桌面使用主窗口事实，移动端与 Web 使用 Flutter 场景可见状态。
-- `[task-status-pet]`：统一的 `application-hook` 事件、事件编号、排队耗时、处理耗时、显示或隐藏的具体原因，以及设置／任务／审批初始化阶段。普通任务更新和资源缓存读取使用 debug 级别；生命周期和可见性决策使用 info 级别。
-- `RuntimeFloatingWindow`：插件窗口 ID 与原生窗口 ID 的关联、打开／关闭、排队延迟和失败。
-- `FloatingWindows`：父引擎创建、等待 ready、超时回收，以及子引擎的 handler、configure、show、首帧 ready 阶段。未完成的启动每 5 秒记录一次等待状态。
+- `[MainWindowLifecycle]`: macOS native window visible, minimized, focus, app hidden, and occlusion state; Windows activation, show, and minimize changes.
+- `CoreApplication: lifecycle`: raw state, platform, event time, and delivery time received by Flutter. `inactive` is kept as a focus fact and is not directly treated as background.
+- `AppVisibility`: host-unified main interface state, previous and current values, and source. Desktop uses main window facts, and mobile and Web use Flutter scene visibility state.
+- `[task-status-pet]`: unified `application-hook` events, event number, queue time, processing time, specific reason for show or hide, and settings/task/approval initialization stages. Ordinary task updates and resource cache reads use debug level. Lifecycle and visibility decisions use info level.
+- `RuntimeFloatingWindow`: association between plugin window ID and native window ID, open/close, queue delay, and failure.
+- `FloatingWindows`: parent engine creation, waiting for ready, timeout reclamation, and child engine handler, configure, show, and first-frame ready stages. Incomplete startup records waiting state every 5 seconds.
 
-这些日志不输出聊天正文、审批参数或动画资源内容。原始 Flutter 广播用于诊断和需要平台事实的高级插件；任务猫只接收宿主去重后的应用生命周期。主界面隐藏不代表 runtime 终止，`detached` 不再被误当作进程退出。
+These logs do not output chat body, approval parameters, or animation resource content. Raw Flutter broadcasts are for diagnostics and advanced plugins needing platform facts. The task cat receives only host-deduplicated app lifecycle. Main interface hiding does not mean runtime termination, and `detached` is no longer mistaken for process exit.
 
-工作素材来自用户提供的蓝猫 APNG。其余五种动作使用用户确认的 Python 序列帧。素材来源和初版设计记录见 [设计记录](../../../../docs/design/task-status-cat-v1/prompts.md)。
+Working material comes from the user-provided blue cat APNG. The other five actions use user-confirmed Python frame sequences. For material source and first-version design records, see the [design record](../../../../docs/design/task-status-cat-v1/prompts.md).
 
-## 检查与打包
+## Check and package
 
 ```sh
 .ci-tools/typescript/node_modules/.bin/tsc -p plugins/packages/external/task_status_pet/tsconfig.json
 node --test tools/tests/task_status_pet.test.mjs
 ```
 
-插件包随 `plugins/tools/sync_plugin_packages.py` 的 external 插件同步流程自动发现。检查覆盖类型、后台/前台、拖动位置的会话内恢复与退出重置、并发任务、完成/取消、审批时序、停用、终止后迟到事件和资源唯一性。尚未进行真实设备运行验证。
+The plugin package is automatically discovered with the `plugins/tools/sync_plugin_packages.py` external plugin sync flow. Checks cover types, background/foreground, in-session recovery and exit reset of drag position, concurrent tasks, completion/cancellation, approval timing, disabling, late events after termination, and resource uniqueness. Real device running verification has not been done yet.

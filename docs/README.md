@@ -1,71 +1,71 @@
-# 文档
+# Documentation
 
-按需要阅读对应主题。构建入口见 [BUILDING](../BUILDING.md)，插件开发见 [插件文档](../plugins/docs/README.md)，平台接入见 [Host 文档](../hosts/README.md)。
+Read the corresponding topic as needed. For the build entry, see [BUILDING](../BUILDING.md). For plugin development, see [Plugin Docs](../plugins/docs/README.md). For platform integration, see [Host Docs](../hosts/README.md).
 
-## 架构
+## Architecture
 
-| 主题 | 内容 |
+| Topic | Content |
 | --- | --- |
-| [CoreNode、Space 与 Binding](core-node-space-binding-architecture.md) | 节点、空间、执行位置和跨设备续跑 |
-| [Link 与访问边界](link-access-architecture.md) | Call / Watch / Push、认证与传输职责 |
-| [路由与分发](device-net-routing-distribution.md) | 链路测量、加权路由和共享 Watch |
-| [Edge](edge-architecture.md) | 受限设备的成员、配置与服务边界 |
-| [权限与 AI 能力](permission-access-architecture.md) | 系统权限、AI 模式、工具批准和工作区检查 |
+| [CoreNode, Space, and Binding](core-node-space-binding-architecture.md) | Nodes, spaces, execution location, and cross-device resume |
+| [Link and access boundaries](link-access-architecture.md) | Call / Watch / Push, authentication, and transport responsibilities |
+| [Routing and distribution](device-net-routing-distribution.md) | Link measurement, weighted routing, and shared Watch |
+| [Edge](edge-architecture.md) | Restricted device membership, configuration, and service boundaries |
+| [Permissions and AI capability](permission-access-architecture.md) | System permissions, AI modes, tool approval, and workspace checks |
 
-源码结构以 [Core 领域结构](../core/crates/README.md) 和 [crate 边界](../core/CRATE_BOUNDARIES.md) 为准。
+Source structure follows the [Core domain structure](../core/crates/README.md) and [crate boundaries](../core/CRATE_BOUNDARIES.md).
 
-## 数据与存储
+## Data and storage
 
-| 主题 | 内容 |
+| Topic | Content |
 | --- | --- |
-| [事务同步与迁移](transaction-sync-contract.md) | 设计草案：准则、定义、情况期望与细节 |
-| [事务模型](transaction-model.md) | 统一类型、事务运算、迁移等价与高阶事务 |
-| [持久化同步](sync-architecture.md) | 接收、重放、原子提交、日志查询与内存边界 |
-| [工作区文件同步](workspace-file-sync.md) | 同步范围、扫描、冲突与离线副本 |
-| [VFS 挂载](vfs-mounts.md) | 工作区外部目录及文档树 |
-| [附件生命周期](chat-attachment-locations.md) | 来源节点、临时文件与流式导入 |
-| [插件存储](plugin-storage.md) | Preferences、对象存储和数据集事务 |
-| [数据救援](data-rescue.md) | 备份、恢复与修复工具 |
-| [每日聊天备份](chat-backups.md) | 跨平台备份目录选择、自动聊天备份与保留规则 |
+| [Transaction sync and migration](transaction-sync-contract.md) | Design draft: criteria, definitions, case expectations, and details |
+| [Transaction model](transaction-model.md) | Unified types, transaction operations, migration equivalence, and higher-order transactions |
+| [Persistent sync](sync-architecture.md) | Receiving, replay, atomic commit, log query, and memory boundaries |
+| [Workspace file sync](workspace-file-sync.md) | Sync scope, scanning, conflicts, and offline copies |
+| [VFS mounts](vfs-mounts.md) | Directories outside the workspace and document trees |
+| [Attachment lifecycle](chat-attachment-locations.md) | Source nodes, temporary files, and streaming import |
+| [Plugin storage](plugin-storage.md) | Preferences, object storage, and dataset transactions |
+| [Data rescue](data-rescue.md) | Backup, restore, and repair tools |
+| [Daily chat backups](chat-backups.md) | Cross-platform backup directory selection, automatic chat backup, and retention rules |
 
-## 插件与界面
+## Plugins and interface
 
-| 主题 | 内容 |
+| Topic | Content |
 | --- | --- |
-| [ToolPkg 运行时](toolpkg-runtime.md) | 安装归属、自动路由、资源、超时与 XML 注册 |
-| [聊天发送 API](chat-send-api.md) | 提交、控制与响应流 |
-| [主题模板](theme-v1-contract.md) | ToolPkg 声明、校验与客户端配置 |
-| [Theme Studio 协议](theme-studio-protocol-v1.md) | 预览握手、帧回执与导出 |
-| [WebView 渲染与缩放](webview-rendering.md) | 合成、缩放、输入映射与原生视图边界 |
-| [TTS 供应商](tts-providers.md) | 协议目录、音色与音频处理 |
+| [ToolPkg runtime](toolpkg-runtime.md) | Installation ownership, automatic routing, resources, timeouts, and XML registration |
+| [Chat send API](chat-send-api.md) | Submission, control, and response streams |
+| [Theme templates](theme-v1-contract.md) | ToolPkg declarations, validation, and client configuration |
+| [Theme Studio protocol](theme-studio-protocol-v1.md) | Preview handshake, frame receipts, and export |
+| [WebView rendering and zoom](webview-rendering.md) | Compositing, zoom, input mapping, and native view boundaries |
+| [TTS providers](tts-providers.md) | Protocol catalog, voices, and audio processing |
 
-Compose 的执行模型与二进制协议维护在 [Compose runtime](../core/crates/plugin/sdk/src/toolpkg/compose/README.md)。
+The Compose execution model and binary protocol are maintained in [Compose runtime](../core/crates/plugin/sdk/src/toolpkg/compose/README.md).
 
-## 运行与维护
+## Operation and maintenance
 
-| 主题 | 内容 |
+| Topic | Content |
 | --- | --- |
-| [CLI 网络控制](cli-network-control.md) | 配对、角色、成员与审批命令 |
-| [CLI 工作区](cli-workspaces.md) | 独立工作区 ID、目录挂载、聊天绑定与原生路径入口 |
-| [TUI 无头管理](tui-headless-management.md) | 配置面板与后台 daemon |
-| [版本与发布](release-versioning.md) | 版本、渠道、产物与更新 |
-| [应用更新与应用管理](application-updates-and-package-tools.md) | App/CLI 共享更新、原生安装状态与各平台能力 |
-| [日志分级](logging-levels.md) | 日志级别、深度与查看入口 |
-| [GitHub OAuth](github-oauth-broker.md) | 登录事务、回调与凭证归属 |
-| [远程公告](remote-announcements.md) | 公告来源与展示 |
-| [Android Root](android-root-shell.md) | 授权、执行模式与命令生命周期 |
-| [Android 模块运行](android-module-architecture.md) | 模块应用入口、目录构建、共享 Core/Dart 与 Android Host 安装链 |
-| [Android 定时事件](android-host-event-schedules.md) | 调度、交接与失败诊断 |
+| [CLI network control](cli-network-control.md) | Pairing, roles, members, and approval commands |
+| [CLI workspaces](cli-workspaces.md) | Independent workspace IDs, directory mounts, chat bindings, and native path entries |
+| [TUI headless management](tui-headless-management.md) | Configuration panel and background daemon |
+| [Versions and releases](release-versioning.md) | Versions, channels, artifacts, and updates |
+| [App updates and app management](application-updates-and-package-tools.md) | App/CLI shared updates, native installation state, and per-platform capability |
+| [Log levels](logging-levels.md) | Log levels, depth, and viewing entries |
+| [GitHub OAuth](github-oauth-broker.md) | Login transactions, callbacks, and credential ownership |
+| [Remote announcements](remote-announcements.md) | Announcement sources and display |
+| [Android Root](android-root-shell.md) | Authorization, execution modes, and command lifecycle |
+| [Android module operation](android-module-architecture.md) | Module app entry, catalog building, shared Core/Dart, and Android Host installation chain |
+| [Android scheduled events](android-host-event-schedules.md) | Scheduling, handover, and failure diagnostics |
 
-## 桥接与性能
+## Bridging and performance
 
-- [JavaScript / Rust 桥接](performance/javascript-rust-bridge.md)
-- [Rust / Dart 共享二进制](rust-dart-shared-buffer-design.md)
-- [插件发送准备](performance/plugin-send-preparation.md)
+- [JavaScript / Rust bridge](performance/javascript-rust-bridge.md)
+- [Rust / Dart shared binary](rust-dart-shared-buffer-design.md)
+- [Plugin send preparation](performance/plugin-send-preparation.md)
 
-## 白皮书
+## Whitepapers
 
-- [中文](Operit2技术白皮书.pdf)
+- [Chinese (PDF)](Operit2技术白皮书.pdf)
 - [English](Operit2-Technical-Whitepaper.pdf)
 
-文档维护稳定的使用方式、协议和架构边界。修复过程、阶段进度、单次跑分和测试通过清单留在提交或评审记录中；可重复执行的检查入口放在对应主题文档。
+Documentation maintains stable usage, protocols, and architecture boundaries. Fix processes, stage progress, single benchmark runs, and test-pass lists stay in commit or review records. Repeatable check entries go in the corresponding topic documentation.

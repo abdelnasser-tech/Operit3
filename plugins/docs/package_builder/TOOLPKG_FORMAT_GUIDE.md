@@ -44,22 +44,22 @@ ToolPkg API `2.0.0` is aimed at multi-platform development, and almost all publi
 The internal structure of a typical `.toolpkg` file is as follows:
 
 ```
-windows_control.toolpkg (ZIP 压缩包)
-├── manifest.json                          # 清单文件（必需）
-├── main.js                                # ToolPkg 主入口脚本（必需）
-├── main.ts                                # 主入口 TypeScript 源码（建议）
-├── packages/                              # 子包脚本目录
-│   └── windows_control.js                 # 子包脚本
-├── ui/                                    # UI 模块目录
+windows_control.toolpkg (ZIP archive)
+├── manifest.json                          # Manifest file (required)
+├── main.js                                # ToolPkg main entry script (required)
+├── main.ts                                # Main entry TypeScript source (recommended)
+├── packages/                              # Subpackage script directory
+│   └── windows_control.js                 # Subpackage script
+├── ui/                                    # UI module directory
 │   └── windows_setup/
-│       └── index.ui.js                    # UI 模块脚本
-├── modules/                               # WASM 模块目录（可选）
-│   └── core.wasm                          # 核心算法模块
-├── resources/                             # 资源文件目录
-│   ├── logo.svg                           # 包 LOGO（可选，由 manifest 的 logo 引用）
+│       └── index.ui.js                    # UI module script
+├── modules/                               # WASM module directory (optional)
+│   └── core.wasm                          # Core algorithm module
+├── resources/                             # Resource file directory
+│   ├── logo.svg                           # Package LOGO (optional, referenced by manifest logo)
 │   └── pc_agent/
-│       └── operit-pc-agent/              # 目录资源（readResource 时自动导出为 zip）
-└── i18n/                                  # 国际化文件（可选）
+│       └── operit-pc-agent/              # Directory resource (automatically exported as zip on readResource)
+└── i18n/                                  # Internationalization files (optional)
     ├── zh-CN.js
     └── en-US.js
 ```
@@ -94,11 +94,11 @@ The manifest file is the core of a ToolPkg, defining all of the package's metada
   "author": ["Operit Team", "Alice"],
   "main": "main.js",
   "display_name": {
-    "zh": "Windows 工具包",
+    "zh": "Windows Toolkit",
     "en": "Windows Bundle"
   },
   "description": {
-    "zh": "Windows 一键配置与控制工具包",
+    "zh": "Windows one-click setup and control toolkit",
     "en": "Windows one-click setup and control bundle"
   },
   "logo": "package_logo",
@@ -108,11 +108,11 @@ The manifest file is the core of a ToolPkg, defining all of the package's metada
       "entry": "packages/windows_control.js",
       "enabled_by_default": false,
       "display_name": {
-        "zh": "Windows 控制",
+        "zh": "Windows Control",
         "en": "Windows Control"
       },
       "description": {
-        "zh": "通过 Operit PC Agent 控制 Windows",
+        "zh": "Control Windows through Operit PC Agent",
         "en": "Control Windows via Operit PC Agent"
       }
     }
@@ -142,11 +142,11 @@ The manifest file is the core of a ToolPkg, defining all of the package's metada
     {
       "id": "quick_chat_workflow",
       "display_name": {
-        "zh": "快速对话工作流",
+        "zh": "Quick Chat Workflow",
         "en": "Quick Chat Workflow"
       },
       "description": {
-        "zh": "手动触发后自动启动聊天并发送一条引导消息。",
+        "zh": "After manual triggering, automatically starts a chat and sends a guide message.",
         "en": "Starts a chat and sends a guidance message after a manual trigger."
       },
       "resource_key": "demo_workflow_template"
@@ -156,11 +156,11 @@ The manifest file is the core of a ToolPkg, defining all of the package's metada
     {
       "id": "quick_start_workspace",
       "display_name": {
-        "zh": "快速开始工作区",
+        "zh": "Quick Start Workspace",
         "en": "Quick Start Workspace"
       },
       "description": {
-        "zh": "包含 .operit/config.json 的最小工作区模板。",
+        "zh": "Minimal workspace template containing .operit/config.json.",
         "en": "A minimal workspace template containing .operit/config.json."
       },
       "resource_key": "demo_workspace_template",
@@ -203,8 +203,8 @@ The manifest file is the core of a ToolPkg, defining all of the package's metada
 **Format 2: Multilingual object**
 ```json
 "display_name": {
-  "zh": "Windows 工具包",
-  "zh-CN": "Windows 工具包",
+  "zh": "Windows Toolkit",
+  "zh-CN": "Windows Toolkit",
   "en": "Windows Bundle",
   "en-US": "Windows Bundle",
   "default": "Windows Bundle"
@@ -227,11 +227,11 @@ A subpackage is the core functional unit of a ToolPkg; each subpackage contains 
   "entry": "packages/windows_control.js",
   "enabled_by_default": false,
   "display_name": {
-    "zh": "Windows 控制",
+    "zh": "Windows Control",
     "en": "Windows Control"
   },
   "description": {
-    "zh": "通过 Operit PC Agent 控制 Windows",
+    "zh": "Control Windows through Operit PC Agent",
     "en": "Control Windows via Operit PC Agent"
   }
 }
@@ -355,7 +355,7 @@ function registerToolPkg() {
     screen: toolboxUI,
     params: {},
     title: {
-      zh: "Windows 一键配置",
+      zh: "Windows one-click setup",
       en: "Windows Quick Setup"
     }
   });
@@ -366,7 +366,7 @@ function registerToolPkg() {
     runtime: "compose_dsl",
     screen: toolboxUI,
     title: {
-      zh: "Windows 面板",
+      zh: "Windows Panel",
       en: "Windows Dashboard"
     }
   });
@@ -376,7 +376,7 @@ function registerToolPkg() {
     route: "toolpkg:com.example.windows_bundle:ui:windows_dashboard",
     surface: "toolbox",
     title: {
-      zh: "Windows 面板",
+      zh: "Windows Panel",
       en: "Windows Dashboard"
     }
   });
@@ -386,7 +386,7 @@ function registerToolPkg() {
     surface: "app_bar",
     icon: "Refresh",
     title: {
-      zh: "刷新 Windows 信息",
+      zh: "Refresh Windows info",
       en: "Refresh Windows information"
     },
     action: refreshWindowsDashboard
@@ -397,11 +397,11 @@ function registerToolPkg() {
     route: "toolpkg:com.example.windows_bundle:ui:windows_dashboard",
     render: "toolpkg:com.example.windows_bundle:ui:windows_dashboard_widget",
     title: {
-      zh: "Windows 面板小组件",
+      zh: "Windows panel widget",
       en: "Windows Widget"
     },
     subtitle: {
-      zh: "点击打开面板",
+      zh: "Click to open panel",
       en: "Tap to open dashboard"
     }
   });
@@ -605,7 +605,7 @@ When the ToolPkg main context imports it once and `ui/panel/index.ui.js` imports
 To share state or invoke capabilities across contexts, explicitly use `ToolPkg.ipc`:
 
 ```javascript
-// manifest.main 指向的脚本顶层
+// Top level of the script manifest.main points to
 let enabled = false;
 
 ToolPkg.ipc.on("demo.get_state", async function () {
@@ -716,11 +716,11 @@ Example:
     {
       "id": "quick_chat_workflow",
       "display_name": {
-        "zh": "快速对话工作流",
+        "zh": "Quick Chat Workflow",
         "en": "Quick Chat Workflow"
       },
       "description": {
-        "zh": "手动触发后自动启动聊天并发送一条引导消息。",
+        "zh": "After manual triggering, automatically starts a chat and sends a guide message.",
         "en": "Starts a chat and sends a guidance message after a manual trigger."
       },
       "resource_key": "demo_workflow_template"
@@ -767,11 +767,11 @@ Example:
     {
       "id": "quick_start_workspace",
       "display_name": {
-        "zh": "快速开始工作区",
+        "zh": "Quick Start Workspace",
         "en": "Quick Start Workspace"
       },
       "description": {
-        "zh": "包含 .operit/config.json 的最小工作区模板。",
+        "zh": "Minimal workspace template containing .operit/config.json.",
         "en": "A minimal workspace template containing .operit/config.json."
       },
       "resource_key": "demo_workspace_template",
@@ -855,10 +855,10 @@ The following applies only to contributing to the main Operit repository; it is 
 In the project's already configured Python virtual environment, run from the repository root:
 
 ```bash
-# 查看计划，不写入资源
+# View the plan, do not write resources
 python plugins/tools/sync_plugin_packages.py --source runtime --dry-run --no-hot-reload
 
-# 构建并同步内置与 external 资源
+# Build and sync built-in and external resources
 python plugins/tools/sync_plugin_packages.py --source runtime --no-hot-reload
 ```
 
@@ -876,7 +876,7 @@ A subpackage script must follow the standard script format, containing a `METADA
     "name": "windows_control",
     "api_version": "2.0.1",
     "description": {
-        "zh": "通过 HTTP 调用 Operit PC Agent 控制 Windows 电脑",
+        "zh": "Control a Windows computer through Operit PC Agent over HTTP",
         "en": "Control a Windows PC through Operit PC Agent over HTTP"
     },
     "enabledByDefault": false,
@@ -884,7 +884,7 @@ A subpackage script must follow the standard script format, containing a `METADA
         {
             "name": "WINDOWS_AGENT_BASE_URL",
             "description": {
-                "zh": "Operit PC Agent 地址",
+                "zh": "Operit PC Agent address",
                 "en": "Operit PC Agent URL"
             },
             "required": true
@@ -894,14 +894,14 @@ A subpackage script must follow the standard script format, containing a `METADA
         {
             "name": "windows_exec",
             "description": {
-                "zh": "在 Windows 上执行命令",
+                "zh": "Execute a command on Windows",
                 "en": "Execute commands on Windows"
             },
             "parameters": [
                 {
                     "name": "command",
                     "description": {
-                        "zh": "要执行的命令",
+                        "zh": "Command to execute",
                         "en": "Command to execute"
                     },
                     "type": "string",
@@ -927,7 +927,7 @@ const WindowsControl = (function () {
 
     async function windows_exec(params) {
         const { command } = params;
-        // 实现逻辑...
+        // Implementation logic...
         return { success: true, output: "..." };
     }
 
@@ -956,12 +956,12 @@ A subpackage can declare the environment variables it needs:
 "env": [
     {
         "name": "API_KEY",
-        "description": { "zh": "API 密钥", "en": "API Key" },
+        "description": { "zh": "API Key", "en": "API Key" },
         "required": true
     },
     {
         "name": "TIMEOUT",
-        "description": { "zh": "超时时间", "en": "Timeout" },
+        "description": { "zh": "Timeout", "en": "Timeout" },
         "required": false,
         "defaultValue": "30000"
     }
@@ -993,11 +993,11 @@ A typical mistake:
 ```javascript
 const items = someJavaApi.listSomething();
 
-items.size(); // 不要这样写
-items.get(0); // 不要这样写
+items.size(); // Do not write it this way
+items.get(0); // Do not write it this way
 
-items.length; // 对
-items[0];     // 对
+items.length; // Correct
+items[0];     // Correct
 ```
 
 Conversely, when JS passes values to Java / Kotlin, an automatic adaptation pass also happens:
@@ -1036,11 +1036,11 @@ UI modules are distributed as ordinary, readable CommonJS JavaScript, keeping `c
 /// <reference path="../../types/v201/index.d.ts" />
 
 function Screen(ctx) {
-    // 状态管理
+    // State management
     const [url, setUrl] = ctx.useState('url', '');
     const [token, setToken] = ctx.useState('token', '');
 
-    // 事件处理
+    // Event handling
     async function handleConnect() {
         const result = await ctx.callTool('windows_control:windows_test_connection', {
             base_url: url,
@@ -1048,21 +1048,21 @@ function Screen(ctx) {
         });
 
         if (result.success) {
-            await ctx.showToast('连接成功！');
+            await ctx.showToast('Connection succeeded!');
         } else {
-            await ctx.showToast('连接失败：' + result.error);
+            await ctx.showToast('Connection failed: ' + result.error);
         }
     }
 
-    // UI 布局
+    // UI layout
     return ctx.UI.Column({ padding: 16 }, [
-        ctx.UI.Text({ text: 'Windows Agent 配置', fontSize: 20, bold: true }),
+        ctx.UI.Text({ text: 'Windows Agent settings', fontSize: 20, bold: true }),
         ctx.UI.Spacer({ height: 16 }),
 
         ctx.UI.TextField({
             value: url,
             onValueChange: setUrl,
-            label: 'Agent 地址',
+            label: 'Agent address',
             placeholder: 'http://192.168.1.8:58321'
         }),
         ctx.UI.Spacer({ height: 8 }),
@@ -1071,12 +1071,12 @@ function Screen(ctx) {
             value: token,
             onValueChange: setToken,
             label: 'Token',
-            placeholder: '输入 Token'
+            placeholder: 'Enter Token'
         }),
         ctx.UI.Spacer({ height: 16 }),
 
         ctx.UI.Button({
-            text: '测试连接',
+            text: 'Test connection',
             onClick: handleConnect
         })
     ]);
@@ -1180,7 +1180,7 @@ const toolName = await ctx.resolveToolName({
 
 #### UI Interaction
 ```javascript
-await ctx.showToast('消息内容');
+await ctx.showToast('Message content');
 const routes = ctx.listRoutes?.() ?? [];
 const hostRoutes = ctx.getHostRoutes?.() ?? [];
 await ctx.navigate('native.settings', {});
@@ -1234,7 +1234,7 @@ Compatibility notes:
 
 #### Other
 ```javascript
-const locale = getLang(); // 'zh' 或 'en'
+const locale = getLang(); // 'zh' or 'en'
 const text = ctx.formatTemplate('Hello {name}!', { name: 'World' });
 const packageName = ctx.getCurrentPackageName();
 const toolPkgId = ctx.getCurrentToolPkgId();
@@ -1268,7 +1268,7 @@ Declare resources in `manifest.json`:
 **In a UI module**:
 ```javascript
 const iconPath = await ToolPkg.readResource('icon');
-// iconPath 是资源文件在设备上的临时路径
+// iconPath is the resource file temporary path on the device
 ```
 
 If `icon` corresponds to a directory resource, the return value is the zip file path temporarily generated at runtime.
@@ -1316,21 +1316,21 @@ Semantic version numbers are recommended:
 
 ```
 my_toolpkg/
-├── manifest.json              # 清单文件
-├── packages/                  # 子包目录
+├── manifest.json              # Manifest file
+├── packages/                  # Subpackage directory
 │   ├── tool1.js
 │   └── tool2.js
-├── ui/                        # UI 模块目录
+├── ui/                        # UI module directory
 │   ├── setup/
 │   │   └── index.ui.js
 │   └── dashboard/
 │       └── index.ui.js
-├── resources/                 # 资源目录
+├── resources/                 # Resource directory
 │   ├── images/
 │   │   └── icon.png
 │   └── data/
 │       └── config.json
-└── i18n/                      # 国际化目录（可选）
+└── i18n/                      # Internationalization directory (optional)
     ├── zh-CN.js
     └── en-US.js
 ```

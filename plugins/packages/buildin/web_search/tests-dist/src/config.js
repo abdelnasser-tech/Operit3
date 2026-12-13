@@ -18,7 +18,8 @@
  * same names Operit 1 / Operit 2 external scripts already used).
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.WEB_SEARCH_CONFIG_FILE = exports.DEFAULT_FALLBACK_ORDER = exports.KEYLESS_PROVIDER_IDS = exports.KEYED_PROVIDER_IDS = exports.WEB_SEARCH_PROVIDERS = exports.FRESHNESS_LABELS = exports.FRESHNESS_VALUES = exports.SAFE_SEARCH_LABELS = exports.SAFE_SEARCH_LEVELS = void 0;
+exports.WEB_SEARCH_CONFIG_FILE = exports.DEFAULT_FALLBACK_ORDER = exports.KEYLESS_PROVIDER_IDS = exports.KEYED_PROVIDER_IDS = exports.WEB_SEARCH_PROVIDERS = exports.FRESHNESS_LABELS = exports.FRESHNESS_VALUES = exports.SAFE_SEARCH_LABELS = exports.SAFE_SEARCH_LEVELS = exports.DEEP_FUNCTION_TYPES = void 0;
+exports.parseDeepFunctionType = parseDeepFunctionType;
 exports.parseSafeSearchLevel = parseSafeSearchLevel;
 exports.parseFreshness = parseFreshness;
 exports.providerInfo = providerInfo;
@@ -35,6 +36,12 @@ exports.redactConfigForLog = redactConfigForLog;
 exports.webSearchConfigDir = webSearchConfigDir;
 exports.loadWebSearchConfig = loadWebSearchConfig;
 exports.saveWebSearchConfig = saveWebSearchConfig;
+/** Function bindings deep_research may call for planning and synthesis. CHAT always exists; the rest follow Functional Config. */
+exports.DEEP_FUNCTION_TYPES = ["CHAT", "SUMMARY", "TITLE_GENERATION", "MEMORY", "UI_CONTROLLER", "TRANSLATION", "GREP", "ROLE_RESPONSE_PLANNER"];
+function parseDeepFunctionType(value) {
+    const clean = typeof value === "string" ? value.trim().toUpperCase() : "";
+    return exports.DEEP_FUNCTION_TYPES.includes(clean) ? clean : "CHAT";
+}
 exports.SAFE_SEARCH_LEVELS = ["off", "moderate", "strict"];
 exports.SAFE_SEARCH_LABELS = { off: "Off", moderate: "Moderate", strict: "Strict" };
 exports.FRESHNESS_VALUES = ["", "day", "week", "month", "year"];
@@ -107,6 +114,16 @@ function defaultWebSearchConfig() {
         cacheEnabled: true,
         cacheTtlMs: 600000,
         deepResearchEnabled: true,
+        deepMaxSubQueries: 6,
+        deepResultsPerQuery: 8,
+        deepMaxSources: 12,
+        deepFetchTopSources: 6,
+        deepMaxSourceChars: 4000,
+        deepRounds: 2,
+        deepPlanWithModel: true,
+        deepSynthesize: true,
+        deepFunctionType: "CHAT",
+        deepSaveReports: false,
         includeRawContent: false,
         keys: {},
         disabledProviders: [],
@@ -172,6 +189,16 @@ function normalizeWebSearchConfig(raw) {
         cacheEnabled: input.cacheEnabled !== false,
         cacheTtlMs: clamp(input.cacheTtlMs, 0, 86400000, base.cacheTtlMs),
         deepResearchEnabled: input.deepResearchEnabled !== false,
+        deepMaxSubQueries: clamp(input.deepMaxSubQueries, 1, 12, base.deepMaxSubQueries),
+        deepResultsPerQuery: clamp(input.deepResultsPerQuery, 1, 20, base.deepResultsPerQuery),
+        deepMaxSources: clamp(input.deepMaxSources, 1, 30, base.deepMaxSources),
+        deepFetchTopSources: clamp(input.deepFetchTopSources, 0, 20, base.deepFetchTopSources),
+        deepMaxSourceChars: clamp(input.deepMaxSourceChars, 500, 20000, base.deepMaxSourceChars),
+        deepRounds: clamp(input.deepRounds, 1, 3, base.deepRounds),
+        deepPlanWithModel: input.deepPlanWithModel !== false,
+        deepSynthesize: input.deepSynthesize !== false,
+        deepFunctionType: parseDeepFunctionType(input.deepFunctionType),
+        deepSaveReports: input.deepSaveReports === true,
         includeRawContent: input.includeRawContent === true,
         keys,
         disabledProviders,

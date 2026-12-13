@@ -103,7 +103,7 @@ The following are argument arrays for the system tool `execute_cli_command`; the
 ["package", "enable", "MyNewScript"]
 ["package", "list"]
 ["package", "show", "MyNewScript"]
-["package", "exec", "MyNewScript:hello_world", "{\"name\":\"世界\"}"]
+["package", "exec", "MyNewScript:hello_world", "{\"name\":\"World\"}"]
 ["log", "package"]
 ```
 
@@ -126,21 +126,21 @@ METADATA
     "name": "Automatic_bilibili_assistant",
     "api_version": "2.0.1",
     "display_name": {
-        "zh": "B站智能助手",
+        "zh": "Bilibili smart assistant",
         "en": "Bilibili Assistant"
     },
-    "description": "高级B站智能助手，通过UI自动化技术实现B站应用交互...",
+    "description": "Advanced Bilibili smart assistant that interacts with the Bilibili app through UI automation...",
     "author": ["Operit Team"],
     "category": "UI_AUTOMATION",
     "env": ["BILIBILI_SESSDATA"],
     "tools": [
         {
             "name": "search_video",
-            "description": "在B站搜索视频内容",
+            "description": "Search video content on Bilibili",
             "parameters": [
                 {
                     "name": "keyword",
-                    "description": "搜索关键词",
+                    "description": "Search keywords",
                     "type": "string",
                     "required": true
                 },
@@ -239,14 +239,14 @@ In `METADATA`, the following text fields all support two forms, a "single-langua
 1) **Single language (string)**
 
 ```json
-"description": "一个简短描述"
+"description": "A short description"
 ```
 
 2) **Bilingual/multilingual (object)**
 
 ```json
 "description": {
-  "zh": "中文描述",
+  "zh": "Chinese description",
   "en": "English description",
   "default": "Fallback description"
 }
@@ -271,12 +271,12 @@ METADATA
   "api_version": "2.0.1",
   "category": "Utility",
   "display_name": {
-    "zh": "双语示例包",
+    "zh": "Bilingual example package",
     "en": "Bilingual Demo Package",
     "default": "Bilingual Demo Package"
   },
   "description": {
-    "zh": "演示双语元数据",
+    "zh": "Demonstrates bilingual metadata",
     "en": "Bilingual metadata demo",
     "default": "Bilingual metadata demo"
   },
@@ -284,7 +284,7 @@ METADATA
     {
       "name": "MY_API_KEY",
       "description": {
-        "zh": "用于访问某 API 的密钥",
+        "zh": "Key used to access an API",
         "en": "API key for accessing a service",
         "default": "API key"
       },
@@ -295,7 +295,7 @@ METADATA
     {
       "name": "hello",
       "description": {
-        "zh": "向指定的人问好",
+        "zh": "Greet a specified person",
         "en": "Say hello to someone",
         "default": "Say hello"
       },
@@ -303,7 +303,7 @@ METADATA
         {
           "name": "name",
           "description": {
-            "zh": "要问好的人名",
+            "zh": "Name of the person to greet",
             "en": "Name to greet",
             "default": "Name"
           },
@@ -363,13 +363,13 @@ All of these tool functions are **asynchronous** and must be called with `await`
 
 **Example:**
 ```typescript
-// 等待3秒
+// Wait 3 seconds
 await Tools.System.sleep(3000);
 
-// 获取当前页面信息
+// Get current page info
 const pageInfo = await Tools.UI.getPageInfo();
 
-// 在屏幕上滑动
+// Swipe on the screen
 await Tools.UI.swipe(540, 1800, 540, 900);
 ```
 
@@ -470,7 +470,7 @@ For TypeScript development, reference `types/v201/index.d.ts` to get type hints 
 ```typescript
 const EnhancedAIService = Java.com.ai.assistance.operit.api.chat.EnhancedAIService;
 
-// Promise 形式
+// Promise form
 const service = await EnhancedAIService.callSuspend(
     "getAIServiceForFunction",
     ctx,
@@ -496,16 +496,16 @@ METADATA
 {
     "name": "MyNewScript",
     "api_version": "2.0.1",
-    "description": "一个用于演示脚本开发的新脚本。",
+    "description": "A new script for demonstrating script development.",
     "category": "Utility",
     "tools": [
         {
             "name": "hello_world",
-            "description": "向指定的人问好。",
+            "description": "Greet a specified person.",
             "parameters": [
                 {
                     "name": "name",
-                    "description": "要问好的人名",
+                    "description": "Name of the person to greet",
                     "type": "string",
                     "required": true
                 }
@@ -530,7 +530,7 @@ async function hello_world(
     await Tools.System.sleep(500);
     return {
         success: true,
-        message: `你好, ${params.name}! 欢迎使用脚本。`,
+        message: `Hello, ${params.name}! Welcome to the script.`,
     };
 }
 
@@ -568,20 +568,20 @@ The page structure returned by `Tools.UI.getPageInfo()` is a `UINode` object tre
 Finding elements is the first step of automation.
 
 ```typescript
-// 获取当前页面的根节点
+// Get the current page root node
 const page = await UINode.getCurrentPage();
 
-// 1. 通过资源ID查找 (最稳定)
+// 1. Find by resource ID (most stable)
 const searchBox = page.findById('com.example:id/search_box');
 
-// 2. 通过文本内容查找
-const loginButton = page.findByText("登录");
+// 2. Find by text content
+const loginButton = page.findByText("Log in");
 
-// 3. 通过类名查找
+// 3. Find by class name
 const allTextViews = page.findAllByClass('TextView');
 
-// 4. 通过内容描述 (contentDescription) 查找
-const backButton = page.findByContentDesc("返回");
+// 4. Find by content description (contentDescription)
+const backButton = page.findByContentDesc("Back");
 ```
 
 ### Interacting with Elements
@@ -591,7 +591,7 @@ After finding an element, you can operate on it.
 ```typescript
 if (loginButton) {
     await loginButton.click();
-    await Tools.System.sleep(2000); // 等待页面跳转
+    await Tools.System.sleep(2000); // Wait for page navigation
 }
 ```
 

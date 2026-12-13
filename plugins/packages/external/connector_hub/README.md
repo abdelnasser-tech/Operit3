@@ -1,27 +1,27 @@
-# 外部连接器
+# External Connectors
 
-外部连接器是独立的设备级插件，不需要安装「维护中控」。安装并启用 `com.operit.connector_hub`，再按需启用 QQ Bot、微信 Bot 或飞书 Bot。不同渠道缺失、停用或报错不会阻塞其他渠道。
+External Connectors is an independent device-level plugin and does not need Maintenance Control Center installed. Install and enable `com.operit.connector_hub`, then enable QQ Bot, WeChat Bot, or Feishu Bot as needed. A missing, disabled, or erroring channel does not block other channels.
 
-1. 从主侧边栏的「插件」区或工具箱打开「外部连接器」。总览显示各 Bot 的连接状态，顶部可直接切换到 QQ、微信或飞书。微信扫码后开始监听；QQ 和飞书输入应用的 App ID、App Secret，校验成功后开始监听。QQ、微信页的「高级设置」直达对应插件原有的控制界面。
-2. 给 Bot 发第一条消息。控制台会发现会话，可按渠道或名称查找，无需填写用户、群或会话 ID。
-3. 打开会话，查看近期收发记录。可回复最近一条入站消息，也可指定一条消息，附上设备文件。自动回复单独开启；不会因新接入自动启用。原来已开启的设置会保留。
-4. 若还使用维护中控，在原来的 Bot 软件聊天绑定工作区并启用维护即可。不需要再创建一套渠道配置。只用软件内反馈时，也可以不启用外部连接器。
+1. Open "External Connectors" from the main sidebar "Plugins" area or the toolbox. The overview shows each Bot's connection status, and the top can switch directly to QQ, WeChat, or Feishu. WeChat starts listening after QR code scanning. For QQ and Feishu, enter the app's App ID and App Secret, and listening starts after validation succeeds. The QQ and WeChat pages' "Advanced settings" go directly to the corresponding plugin's original control interface.
+2. Send the Bot a first message. The console discovers conversations, searchable by channel or name, with no need to enter a user, group, or conversation ID.
+3. Open a conversation to view recent sent and received records. You can reply to the most recent inbound message, or specify a message and attach a device file. Auto-reply is turned on separately and is not automatically enabled by new integration. Previously enabled settings are kept.
+4. If you also use Maintenance Control Center, bind a workspace in the original Bot app chat and enable maintenance. No second channel configuration needs to be created. When using only in-app feedback, External Connectors can also stay disabled.
 
-控制台不是平台历史归档：只显示本机近期入站消息、附件摘要，以及该版本开始由 Bot 向平台提交的消息（包括自动回复、维护通知和手动发送）。出站记录区分「平台已接受」「平台拒绝」和「发送结果未知」，不代表对方已读。单次回复拆成多条时分别记录；超时、断线等不确定结果不会自动重发。旧版控制台发送记录仍可查看。微信原生语音需要指定时长、编码和采样率；控制台把普通音频作为文件发送。飞书 MP4 可直接按原生视频发送，封面可选。其他平台媒体权限、窗口和格式限制仍适用。
+The console is not a platform history archive. It shows only this device's recent inbound messages, attachment summaries, and messages submitted by the Bot to the platform starting from this version (including auto-reply, maintenance notifications, and manual sends). Outbound records distinguish "Platform accepted", "Platform rejected", and "Send result unknown", and do not mean the other party read it. When a single reply splits into multiple messages, each is recorded separately. Uncertain results such as timeout and disconnection are not resent automatically. Old-version console send records remain viewable. WeChat native voice needs duration, encoding, and sample rate specified. The console sends ordinary audio as a file. Feishu MP4 can be sent directly as native video, with optional cover. Other platform media permissions, windows, and format limits still apply.
 
-近期收到的附件可从会话中手动保存，单件上限 8 MiB。保存入口只接受当前账户、当前会话中的真实消息；过期附件或权限不足时不会返回原始地址或密钥。旧记录可能没有可保存的附件。
+Recently received attachments can be saved manually from the conversation, with a single-item limit of 8 MiB. The save entry accepts only real messages in the current account and current conversation. For expired attachments or insufficient permission, it does not return the original URL or key. Old records may have no savable attachment.
 
-## 插件接口
+## Plugin interface
 
-在 manifest 声明 `com.operit.connector_hub`（最低 `1.0.0`），使用自包含的 `src/api.ts` 调用 `connectors.v1`。例如：
+Declare `com.operit.connector_hub` (minimum `1.0.0`) in the manifest and use the self-contained `src/api.ts` to call `connectors.v1`. For example:
 
 ```ts
 const { connectors, conversations } = await request({ action: "dashboard" });
 const session = conversations[0];
 if (session) {
   const history = await request({ action: "history", channel: session.channel, conversationKey: session.key });
-  if (history.latestReplyKey) await request({ action: "reply", channel: session.channel, key: history.latestReplyKey, text: "已收到" });
+  if (history.latestReplyKey) await request({ action: "reply", channel: session.channel, key: history.latestReplyKey, text: "Received" });
 }
 ```
 
-`open_chat` 复用 Bot 管理的软件聊天；`subscribe`、`peek`、`ack` 使用宿主提供的调用包身份作为订阅命名空间，调用方不能指定其他消费方。`reply`、`send` 每次提交一种内容；QQ 和飞书可用 `send` 向已发现会话主动发送。微信需要用 `reply` 回复已收到的消息。控制台的 QQ 会话默认主动发送，点选「引用回复」后引用指定消息。结构化能力见各渠道插件。管理和凭据操作仅供控制台内部使用，公开接口不返回上下文令牌、原始媒体密钥或平台原始响应。
+`open_chat` reuses the Bot-managed app chat. `subscribe`, `peek`, and `ack` use the host-provided calling package identity as the subscription namespace, and the caller cannot specify another consumer. `reply` and `send` submit one content type each time. QQ and Feishu can use `send` to proactively send to a discovered conversation. WeChat needs `reply` to reply to a received message. Console QQ conversations proactively send by default, and after selecting "Quote reply" they quote the specified message. For structured capabilities, see each channel plugin. Management and credential operations are for console internal use only, and the public interface does not return context tokens, raw media keys, or platform raw responses.

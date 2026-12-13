@@ -643,6 +643,12 @@ void main() {
       )!;
       expect(storage.lists, isEmpty);
       expect(storage.creates, 0);
+      await tester.scrollUntilVisible(
+        find.text(l10n.chatRestoreTitle),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text(l10n.chatRestoreTitle));
       await tester.pumpAndSettle();
       expect(find.text(l10n.chatRestoreEmpty), findsOneWidget);

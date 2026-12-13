@@ -85,6 +85,8 @@ const Map<SettingsCategory, List<String>> settingsControlIndex =
         'Widget button mode',
       ],
       SettingsCategory.scheduler: <String>[
+        'Tasker',
+        'Trigger Tasker task',
         'Scheduled automations',
         'Add schedule',
         'Run now',
@@ -121,6 +123,22 @@ const Map<SettingsCategory, List<String>> settingsControlIndex =
         'Select all unlocked',
         'Clean up empty chats',
       ],
+      SettingsCategory.annualReport: <String>[
+        'Annual report',
+        'Year in review',
+        'Include estimated cost',
+        'Include chat activity',
+        'Copy Markdown',
+        'Save Markdown',
+      ],
+      SettingsCategory.data: <String>[
+        'Automatic backup',
+        'Backup schedule',
+        'Repeat',
+        'Earliest time of day',
+        'Catch up on app open',
+        'Copies to keep',
+      ],
     };
 
 /// The settings entries shown in the Settings list, in display order, grouped
@@ -138,6 +156,7 @@ List<(String, List<SettingsCategory>)> settingsListGroups(
         SettingsCategory.functionalConfig,
         SettingsCategory.localModels,
         SettingsCategory.usage,
+        SettingsCategory.annualReport,
         SettingsCategory.tagMarket,
         SettingsCategory.githubAccount,
       ],
@@ -219,6 +238,7 @@ enum SettingsCategory {
   functionalConfig,
   localModels,
   usage,
+  annualReport,
   tagMarket,
   githubAccount,
   tts,
@@ -288,6 +308,13 @@ class SettingsCategorySpec {
         subtitle: l10n.settingsUsageReportSubtitle,
         description: l10n.settingsDataDetailedStatsDescription,
         icon: Icons.query_stats_outlined,
+      ),
+      SettingsCategory.annualReport => const SettingsCategorySpec(
+        title: 'Annual report',
+        subtitle: 'Your year in review, tokens, models, chats, streaks',
+        description:
+            'Annual report: requests and tokens by year and month, top models, providers and function types, active days and streaks, busiest day and peak hour, estimated cost, and chat activity, with Markdown copy and save.',
+        icon: Icons.celebration_outlined,
       ),
       SettingsCategory.tagMarket => SettingsCategorySpec(
         title: l10n.settingsCategoryTagMarketTitle,

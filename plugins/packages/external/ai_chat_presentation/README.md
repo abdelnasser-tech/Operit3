@@ -1,76 +1,76 @@
-# AI 分段对话
+# AI Segmented Conversation
 
-设置界面由独立的 `src/settings.ui.ts` 默认导出，`src/main.ts` 注册该界面及聊天钩子。注册阶段只记录界面引用；打开设置时加载界面，通过 `withContext("main", ...)` 调用主运行时的配置服务。
+The settings interface is default-exported by the independent `src/settings.ui.ts`, and `src/main.ts` registers that interface and the chat hook. The registration stage only records the interface reference. Opening settings loads the interface and calls the main runtime configuration service through `withContext("main", ...)`.
 
-在聊天输入菜单打开当前会话的“AI 分段对话”开关，或在工具箱的“AI 分段对话”中选择对话并启用。用户继续在主对话发送消息；AI 在其“原始对话”子对话中正常运行，自主决定展示哪些内容、如何分段以及每段前等待多久。主对话只显示用户输入和 AI 明确发布的消息。插件无需 QQ Bot。本模式与 Waifu 的自动回复加工不同：只有 AI 显式发布的内容才对用户展示。当前会话开启 Waifu、其版本不兼容或状态无法核实时，本插件阻止发送并提示检查冲突，不会自动让普通回复显示出来。
+Open the current conversation's "AI Segmented Conversation" toggle in the chat input menu, or select a conversation and enable it in the toolbox "AI Segmented Conversation". The user keeps sending messages in the main conversation. The AI runs normally in its "Original conversation" sub-conversation and decides on its own what content to show, how to segment it, and how long to wait before each segment. The main conversation shows only user input and messages the AI explicitly publishes. The plugin does not need QQ Bot. This mode differs from Waifu auto-reply processing: only content the AI explicitly publishes is shown to the user. When Waifu is on for the current conversation, its version is incompatible, or its state cannot be verified, this plugin blocks sending and prompts to check the conflict. It does not automatically let an ordinary reply show.
 
-## 关联恢复
+## Association recovery
 
-保留独立内部执行记录和显式发布工具；AI 不调用发布工具时，展示对话不出现 AI 消息。内部最终回复不会自动分句或发布。
+An independent internal execution record and explicit publishing tool are kept. When the AI does not call the publishing tool, no AI message appears in the display conversation. The internal final reply is not automatically sentence-split or published.
 
-这次连接修复给实际展示对话和内部执行对话写入双向关联，创建前验证父记录位于当前 Core；保存配置时可重建已删除的内部对话，并从持久化关联恢复丢失的本地规则。设置页显示两个 ID，并提供「重新连接内部对话」，保留旧内部历史。该操作会从当前展示历史重新建立内部记录，不自动复制旧内部独有内容。
+This connection fix writes a two-way association to the actual display conversation and the internal execution conversation, and verifies before creation that the parent record is in the current Core. When saving configuration, a deleted internal conversation can be rebuilt, and a lost local rule can be recovered from the persistent association. The settings page shows both IDs and provides "Reconnect internal conversation", keeping the old internal history. That operation re-establishes the internal record from the current display history and does not automatically copy content unique to the old internal record.
 
-当父记录属于其他 Core/身份或已经删除时，插件报告实际 ID 和宿主错误，不会创建替代父记录。应在包含该展示对话的 Core 中选择和启用。
+When the parent record belongs to another Core/identity or has been deleted, the plugin reports the actual ID and host error and does not create a replacement parent record. Select and enable it in the Core containing that display conversation.
 
-本版延续双对话方案的历史边界：初次启用只复制当前公开 SDK 提供的正文；结构化历史附件不能完整克隆。关闭期间的主对话新内容、主对话回退和旧内部历史不会自动双向同步。停止内部执行使用插件设置页的「停止回复」，不能假定主聊天原生停止按钮会级联取消子对话。
+This version continues the two-conversation approach's history boundary. First enabling copies only body text provided by the current public SDK. Structured history attachments cannot be cloned completely. New main conversation content while off, main conversation rollback, and old internal history do not sync two-way automatically. To stop internal execution, use "Stop reply" on the plugin settings page. Do not assume the main chat native stop button cascades to cancel the sub-conversation.
 
-对边缘节点的适配方向是让它消费显式发布消息，完整内部记录留在执行 Core。本版只验证了已有展示对话的投递，尚未新增直接向边缘节点路由、推送或订阅的接口。
+The adaptation direction for edge nodes is to have them consume explicitly published messages, with the complete internal record staying on the execution Core. This version only verified delivery to an existing display conversation and has not yet added interfaces to route, push, or subscribe directly to edge nodes.
 
-## 使用
+## Use
 
-1. 在聊天输入菜单打开“AI 分段对话”，或在工具箱选择已有对话，打开“启用分段对话”。
-2. 填写展示提示词，并设置默认每字延迟。保存后自动创建原始子对话、复制已有消息记录。
-3. 返回主对话正常聊天。AI 可以分多次展示消息，也可以选择不展示。
-4. 展开主对话下的“原始对话”，或在设置页点击“查看原始子对话”，查看正常模型回复、思考和工具执行记录。
+1. Open "AI Segmented Conversation" in the chat input menu, or select an existing conversation in the toolbox and turn on "Enable segmented conversation".
+2. Fill in the display prompt and set the default per-character delay. After saving, the original sub-conversation is created automatically and existing message records are copied.
+3. Return to the main conversation and chat normally. The AI can show messages multiple times, or choose not to show.
+4. Expand "Original conversation" under the main conversation, or click "View original sub-conversation" on the settings page, to view normal model replies, thinking, and tool execution records.
 
-每段支持 Markdown。默认首段立即展示，后续按每字延迟等待，最多 3 秒；AI 可以为每段指定独立等待时间。设置页提供停止回复、最近任务状态和错误信息。移除配置会停止该对话当前及排队中的回复，保留两个对话。
+Each segment supports Markdown. By default the first segment shows immediately and later segments wait by per-character delay, at most 3 seconds. The AI can specify an independent wait time for each segment. The settings page provides stop reply, recent task status, and error information. Removing the configuration stops that conversation's current and queued replies and keeps both conversations.
 
-## 执行与展示
+## Execution and display
 
-插件通过现有输入钩子接收选定主对话的输入，先用 `Tools.Chat.sendMessage` 的 `record_only` 保存用户发言，再通过 `Tools.Chat.sendMessageStreaming` 在原始子对话执行正式聊天。附件和原生运行区域随原始输入转发；用户引用已展示消息时，插件将引用映射到对应的原始消息。
+The plugin receives the selected main conversation's input through the existing input hook. It first saves the user message with `Tools.Chat.sendMessage` `record_only`, then executes formal chat in the original sub-conversation through `Tools.Chat.sendMessageStreaming`. Attachments and the native runtime area are forwarded with the original input. When the user quotes a shown message, the plugin maps the quote to the corresponding original message.
 
-原始子对话通过 `Tools.Chat.createNew({ sourceChatId, parentChatId, setAsCurrentChat: false })` 创建，复用现有的对话创建和配置流程。其实际生成、工具、摘要及用量记录由宿主管理。普通输出留在子对话中，插件不解析或截断模型原文来猜测消息边界。
+The original sub-conversation is created through `Tools.Chat.createNew({ sourceChatId, parentChatId, setAsCurrentChat: false })`, reusing the existing conversation creation and configuration flow. Its actual generation, tools, summarization, and usage records are managed by the host. Ordinary output stays in the sub-conversation. The plugin does not parse or truncate the model original text to guess message boundaries.
 
-在插件启动的原始对话执行期间，系统提示词提供当前展示会话 ID，并引导 AI 调用插件工具 `ai_chat_presentation:show_messages`：
+During original conversation execution started by the plugin, the system prompt provides the current display session ID and guides the AI to call the plugin tool `ai_chat_presentation:show_messages`:
 
 ```json
 {
-  "session_id": "系统提示词给出的当前会话 ID",
-  "message_id": "本次展示调用的唯一标识",
-  "segments_json": "[{\"text\":\"我想到一个办法\"},{\"text\":\"要不要试试？\",\"delayMs\":600}]"
+  "session_id": "current session ID given by the system prompt",
+  "message_id": "unique identifier for this display call",
+  "segments_json": "[{\"text\":\"I thought of a way\"},{\"text\":\"Want to try it?\",\"delayMs\":600}]"
 }
 ```
 
-工具通过现有插件 IPC 回到主运行环境，并逐段调用 `Tools.Chat.deliverPrepared`。不新增宿主或 SDK 接口。没有活动会话的调用会被拒绝；会话结束或用户停止后不能继续发布。相同 `message_id` 和内容可安全重试；相同标识对应不同内容时拒绝。已受理但响应丢失的单段使用原时间戳重试，复用宿主去重。
+The tool returns to the main runtime environment through existing plugin IPC and calls `Tools.Chat.deliverPrepared` segment by segment. No host or SDK interface is added. Calls with no active session are rejected. After the session ends or the user stops it, publishing cannot continue. The same `message_id` and content can be retried safely. The same identifier with different content is rejected. A single segment accepted but with a lost response is retried with the original timestamp, reusing host deduplication.
 
-每个对话的输入按接收顺序执行；一个失败不会丢弃后续已接受的输入。AI 可以在调用其他工具前后多次发布消息。直接在原始子对话中发起的普通聊天保持正常行为，不会自动向主对话发布。
+Each conversation's input executes in received order. One failure does not discard later accepted input. The AI can publish messages multiple times before and after calling other tools. Ordinary chat initiated directly in the original sub-conversation keeps normal behavior and does not automatically publish to the main conversation.
 
-## 配置与恢复
+## Configuration and recovery
 
-- 插件默认关闭，新建配置也默认关闭，最多选择 8 个主对话。
-- 每个主对话最多排队 16 条输入；每次展示工具调用最多 32 段，整个回复最多 128 段。
-- 每段最多 12000 字，每次调用正文总长最多 48000 字；单次调用的等待总长最多 30 秒，较长批次可拆成多次调用。
-- 配置、对话关联和最近任务保存在设备本地 DataStore。修改配置不替换已经创建的子对话。
-- 应用或插件重启后保留对话关联，将未完成的任务标记为已停止。查看原始记录后可重新发送，插件不会自动重复模型执行。
-- 原名“AI 自主回复”，包 ID `com.operit.ai_chat_presentation` 和会话开关 ID 保持不变。旧版已开启的会话在下一次输入时自动创建原始子对话。
-- AI 直接在正式聊天中选择展示内容，不再额外调用模型从最终回复中摘选片段。
-- 本插件与负责定时消息的“AI 主动消息”（`com.operit.proactive_messages`）独立，不读取或修改其配置及预约。
+- The plugin is off by default, new configurations are also off by default, and at most 8 main conversations can be selected.
+- Each main conversation queues at most 16 inputs. Each display tool call is at most 32 segments, and a whole reply is at most 128 segments.
+- Each segment is at most 12000 characters, and each call's total body length is at most 48000 characters. A single call's total wait is at most 30 seconds. Longer batches can be split into multiple calls.
+- Configuration, conversation associations, and recent tasks are stored in device-local DataStore. Changing configuration does not replace an already created sub-conversation.
+- After app or plugin restart, conversation associations are kept and unfinished tasks are marked stopped. After viewing the original record you can resend. The plugin does not automatically repeat model execution.
+- The former name was "AI Autonomous Reply". Package ID `com.operit.ai_chat_presentation` and the session toggle ID stay unchanged. Sessions enabled in the old version automatically create the original sub-conversation on the next input.
+- The AI selects display content directly in formal chat and no longer calls a model again to excerpt fragments from the final reply.
+- This plugin is independent of "AI Proactive Messages" (`com.operit.proactive_messages`), which handles scheduled messages. It does not read or modify its configuration or reservations.
 
-## 构建与验证
+## Build and verify
 
 ```sh
 node plugins/packages/buildin/workflow/node_modules/typescript/bin/tsc --project plugins/packages/external/ai_chat_presentation/tsconfig.json --noEmit
 node --test plugins/packages/external/ai_chat_presentation/tests/*.test.mjs
 ```
 
-插件沿用 `plugins/tools/sync_plugin_packages.py` 的 TypeScript 编译和 ToolPkg 打包流程，无额外前端依赖。
+The plugin follows the `plugins/tools/sync_plugin_packages.py` TypeScript compilation and ToolPkg packaging flow, with no extra frontend dependencies.
 
-测试直接执行当前 TypeScript 源码，模拟宿主聊天与持久化边界，覆盖主子对话路由、AI 分段及静默选择、段间延迟、重复和丢失响应、附件与引用、初始历史复制、排队与失败恢复、停止和过期会话、旧版会话开关迁移、Waifu 冲突处理及存储错误。设置页测试使用生产 Compose 渲染、动作分发和 `withContext` 运行时，验证选择对话、保存配置和原始子对话入口。
+Tests execute the current TypeScript source directly and simulate host chat and persistence boundaries, covering main-sub conversation routing, AI segmentation and silent choice, inter-segment delay, duplicates and lost responses, attachments and quotes, initial history copying, queueing and failure recovery, stopping and expired sessions, old session toggle migration, Waifu conflict handling, and storage errors. Settings page tests use production Compose rendering, action dispatch, and the `withContext` runtime to verify conversation selection, configuration saving, and the original sub-conversation entry.
 
-实际宿主验证（隔离身份、loopback 模型，无外部模型请求）：
+Actual host verification (isolated identity, loopback model, no external model requests):
 
 ```powershell
 .venv/Scripts/python.exe tools/tests/ai_chat_presentation_cli_smoke.py --binary apps/cli/target/debug/operit2.exe --package .ci-artifacts/ai-chat-presentation-0.3.1/ai_chat_presentation-0.3.1.toolpkg
 ```
 
-验证真实归档导入、菜单启用、持久化父子关系、内部静默回复不出现在展示对话、真实发布工具只投递选定两段、内部最终回复保留而不泄漏。
+This verifies real archive import, menu enabling, persistent parent-child relationship, internal silent replies not appearing in the display conversation, the real publishing tool delivering only the selected two segments, and the internal final reply being kept without leaking.

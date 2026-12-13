@@ -281,56 +281,65 @@ class _AppContentState extends State<AppContent> {
         final frame = Column(
           key: _frameKey,
           children: <Widget>[
-            AnimatedBuilder(
-              animation: widget.topBarController,
-              builder: (context, _) {
-                final titleContent = widget.topBarController.titleContent;
-                final actions = widget.topBarController.actions;
-                final navigationIcon = widget.canGoBack
-                    ? Icons.arrow_back
-                    : widget.useTabletLayout
-                    ? null
-                    : Icons.segment;
-                final shouldFlipNavigationIcon =
-                    !widget.canGoBack && !widget.useTabletLayout;
-                return ThemeTopBarChrome(
-                  title:
-                      titleContent?.content(context) ??
-                      TopBarTitleText(
-                        primaryText: widget.currentRouteTitle,
-                        contentColor: appBarContentColor,
-                      ),
-                  navigationIcon: navigationIcon,
-                  navigationTooltip: widget.canGoBack ? 'Back' : 'Navigation',
-                  onNavigationPressed: widget.canGoBack
-                      ? widget.onGoBack
-                      : widget.onNavigationButtonPressed,
-                  contentColor:
-                      themeSnapshot.surfaceStyleFor(
-                                ThemeSurfaceRegion.topBar,
-                              ) ==
-                              ThemeSurfaceStyle.normal &&
-                          backgroundVisible
-                      ? Colors.transparent
-                      : theme.colorScheme.surface,
-                  surfaceStyle: themeSnapshot.surfaceStyleFor(
-                    ThemeSurfaceRegion.topBar,
-                  ),
-                  contentForeground: appBarContentColor,
-                  topPadding: topPadding,
-                  flipNavigationIcon: shouldFlipNavigationIcon,
-                  actions: <Widget>[
-                    if (actions != null) ...actions(context),
-                    for (final entry in widget.appBarEntries)
-                      IconButton(
-                        tooltip: entry.title,
-                        onPressed: () => widget.onAppBarEntrySelected(entry),
-                        icon: Icon(entry.icon, color: appBarContentColor),
-                      ),
-                  ],
-                );
-              },
-            ),
+            // Pages that own their top chrome, like the browser with its
+            // tab strip and address bar, hide the shell bar so there is no
+            // double bar. Only the status bar inset stays reserved.
+            if (widget.currentScreen.hidesAppShellTopBar)
+              ColoredBox(
+                color: contentColor,
+                child: SizedBox(height: topPadding, width: double.infinity),
+              )
+            else
+              AnimatedBuilder(
+                animation: widget.topBarController,
+                builder: (context, _) {
+                  final titleContent = widget.topBarController.titleContent;
+                  final actions = widget.topBarController.actions;
+                  final navigationIcon = widget.canGoBack
+                      ? Icons.arrow_back
+                      : widget.useTabletLayout
+                      ? null
+                      : Icons.segment;
+                  final shouldFlipNavigationIcon =
+                      !widget.canGoBack && !widget.useTabletLayout;
+                  return ThemeTopBarChrome(
+                    title:
+                        titleContent?.content(context) ??
+                        TopBarTitleText(
+                          primaryText: widget.currentRouteTitle,
+                          contentColor: appBarContentColor,
+                        ),
+                    navigationIcon: navigationIcon,
+                    navigationTooltip: widget.canGoBack ? 'Back' : 'Navigation',
+                    onNavigationPressed: widget.canGoBack
+                        ? widget.onGoBack
+                        : widget.onNavigationButtonPressed,
+                    contentColor:
+                        themeSnapshot.surfaceStyleFor(
+                                  ThemeSurfaceRegion.topBar,
+                                ) ==
+                                ThemeSurfaceStyle.normal &&
+                            backgroundVisible
+                        ? Colors.transparent
+                        : theme.colorScheme.surface,
+                    surfaceStyle: themeSnapshot.surfaceStyleFor(
+                      ThemeSurfaceRegion.topBar,
+                    ),
+                    contentForeground: appBarContentColor,
+                    topPadding: topPadding,
+                    flipNavigationIcon: shouldFlipNavigationIcon,
+                    actions: <Widget>[
+                      if (actions != null) ...actions(context),
+                      for (final entry in widget.appBarEntries)
+                        IconButton(
+                          tooltip: entry.title,
+                          onPressed: () => widget.onAppBarEntrySelected(entry),
+                          icon: Icon(entry.icon, color: appBarContentColor),
+                        ),
+                    ],
+                  );
+                },
+              ),
             Expanded(
               child: ColoredBox(
                 color: contentColor,

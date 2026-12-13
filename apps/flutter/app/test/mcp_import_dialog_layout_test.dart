@@ -21,7 +21,7 @@ void main() {
       await _openDialog(tester, width: width, scale: scale);
 
       final labelTops = <double>[];
-      for (final label in ['ZIP', 'GitHub', '配置', '表单']) {
+      for (final label in ['ZIP', 'GitHub', 'Deploy', 'Config', 'Form']) {
         final choice = find.widgetWithText(TextButton, label);
         expect(choice.hitTestable(), findsOneWidget);
         final paragraph = tester.renderObject<RenderParagraph>(
@@ -36,17 +36,16 @@ void main() {
         expect(tester.getSize(choice).height, greaterThanOrEqualTo(48));
         labelTops.add(tester.getTopLeft(choice).dy);
       }
-      if (width <= 393) {
-        expect(labelTops.toSet().length, greaterThan(1));
-      } else {
-        expect(labelTops.toSet(), hasLength(1));
-      }
+      // Five modes never fit one readable row in the dialog width,
+      // so the selector always wraps to two rows.
+      expect(labelTops.toSet().length, greaterThan(1));
 
       for (final (label, field, action) in [
-        ('GitHub', 'GitHub 仓库 URL', '安装'),
-        ('配置', 'MCP 配置', '合并'),
-        ('表单', '服务 ID', '合并'),
-        ('ZIP', 'MCP ID', '安装'),
+        ('GitHub', 'GitHub Repository URL', 'Install'),
+        ('Deploy', 'Project folder', 'Deploy server'),
+        ('Config', 'MCP Configuration', 'Merge'),
+        ('Form', 'Service ID', 'Merge'),
+        ('ZIP', 'MCP ID', 'Install'),
       ]) {
         await tester.tap(find.widgetWithText(TextButton, label));
         await tester.pumpAndSettle();
@@ -61,7 +60,7 @@ void main() {
     tester,
   ) async {
     await _openDialog(tester, width: 393);
-    await tester.tap(find.widgetWithText(TextButton, '表单'));
+    await tester.tap(find.widgetWithText(TextButton, 'Form'));
     await tester.pumpAndSettle();
     addTearDown(tester.view.resetViewInsets);
     tester.view.viewInsets = FakeViewPadding(
@@ -69,9 +68,12 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('合并').hitTestable(), findsOneWidget);
-    expect(find.text('关闭').hitTestable(), findsOneWidget);
-    final environmentField = find.widgetWithText(TextFormField, '环境变量');
+    expect(find.text('Merge').hitTestable(), findsOneWidget);
+    expect(find.text('Close').hitTestable(), findsOneWidget);
+    final environmentField = find.widgetWithText(
+      TextFormField,
+      'Environment variables',
+    );
     await tester.ensureVisible(environmentField);
     await tester.pumpAndSettle();
     expect(environmentField.hitTestable(), findsOneWidget);

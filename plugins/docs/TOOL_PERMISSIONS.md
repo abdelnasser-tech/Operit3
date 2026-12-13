@@ -1,10 +1,6 @@
-# 工具审批呈现接口
+# Tool Approval Presentation Interface
 
-`ToolPkg.registerToolPermissionHook` 让启用的插件观察当前 Core 的待审批工具调用。
-注册后和应用回到前台时会重放当前列表；创建、批准、拒绝、超时和取消都会触发 `requests_changed`。
-事件是完整快照，按 `requestedAtMillis`、`requestId` 排序，包含各聊天的请求。
-审批数据和决策属于独立的 `ToolPkg.toolPermissions`，不依赖 UI。
-事件直接提供完整请求列表；其他运行时调用可用 `ToolPkg.toolPermissions.list()` 查询。
+`ToolPkg.registerToolPermissionHook` lets an enabled plugin observe the current Core's pending-approval tool calls. After registration and when the app returns to the foreground, the current list is replayed. Creation, approval, rejection, timeout, and cancellation all trigger `requests_changed`. Events are complete snapshots sorted by `requestedAtMillis` and `requestId`, containing requests from each chat. Approval data and decisions belong to the independent `ToolPkg.toolPermissions` and do not depend on UI. Events directly provide the complete request list. Other runtime calls can query with `ToolPkg.toolPermissions.list()`.
 
 ```ts
 /** Declares the oldest approval as the content of one managed window. */
@@ -26,31 +22,18 @@ export function registerToolPkg(): void {
 await ToolPkg.toolPermissions.respond(request.chatId, request.requestId, "allow");
 ```
 
-每项请求含 `requestId`、`chatId`、`description`、`requestedAtMillis` 和
-`tool: {name, parameters: [{name, value}]}`。插件收到的参数排除内部调用归属字段
-`__operit_package_caller_name`、`__operit_package_chat_id`、`__operit_package_caller_card_id`。
+Each request contains `requestId`, `chatId`, `description`, `requestedAtMillis`, and `tool: {name, parameters: [{name, value}]}`. Parameters received by the plugin exclude the internal call ownership fields `__operit_package_caller_name`, `__operit_package_chat_id`, and `__operit_package_caller_card_id`.
 
-| 决策 | 作用范围 |
+| Decision | Scope |
 | --- | --- |
-| `allow` | 当前调用 |
-| `deny` | 拒绝当前调用 |
-| `allow_session` | 当前工具在这次 runtime 运行中的后续调用，跨聊天，重启清除 |
+| `allow` | Current call |
+| `deny` | Reject the current call |
+| `allow_session` | Later calls of the current tool in this runtime run, across chats, cleared on restart |
 
-插件接口与聊天内卡片共用审批 broker。`chatId` 必须与请求所属聊天一致；
-已处理、超时、取消、重复提交和未知决策都返回错误。第一项成功提交的决策生效，
-其他界面随快照移除该请求。审批不会改变 AI 模式，也不能增加 Host 的系统权限。
+The plugin interface and in-chat card share the approval broker. `chatId` must match the chat the request belongs to. Already processed, timed out, cancelled, duplicate submission, and unknown decisions all return errors. The first successfully submitted decision takes effect, and other interfaces remove that request with the snapshot. Approval does not change AI mode and cannot increase Host system permissions.
 
-调用方由原生执行引擎认证。只有当前已启用且注册了工具审批 hook 的包可使用
-`list` / `respond`；JavaScript 参数不能指定审批插件身份。启用此类插件表示信任其
-展示和提交工具审批，应只安装可信来源。它不是 AI 工具接口。
-注册阶段不能查询或提交审批。
+The caller is authenticated by the native execution engine. Only a currently enabled package that registered a tool approval hook can use `list` / `respond`. JavaScript parameters cannot specify the approval plugin identity. Enabling such a plugin means trusting it to display and submit tool approvals, so install only from trusted sources. It is not an AI tool interface. Approval cannot be queried or submitted during the registration stage.
 
-Core 在专用队列中串行派发审批通知，每次派发前读取最新的请求列表，并等待
-当前回调完成后再派发下一项。队列独立于工具执行的前置策略 hook，审批 UI
-不需要等待工具执行完成。窗口创建期间请求被处理时，后续通知会更新或关闭窗口。
-插件直接使用事件快照，不需要自行建队列、重新查询列表或记录已展示的请求。
-`floatingWindows.set` 的创建、更新、恢复显示与幂等关闭由窗口宿主管理。
-等待工具的 Future 被取消时，broker 会清除请求并通知所有界面。
+Core serially dispatches approval notifications in a dedicated queue, reads the latest request list before each dispatch, and waits for the current callback to complete before dispatching the next item. The queue is independent of the tool execution pre-policy hook, and approval UI does not need to wait for tool execution to complete. When a request is processed during window creation, later notifications update or close the window. Plugins use the event snapshot directly and do not need to build their own queue, re-query the list, or record shown requests. `floatingWindows.set` creation, update, restore display, and idempotent close are managed by the window host. When the Future waiting for a tool is cancelled, the broker clears the request and notifies all interfaces.
 
-官方可选插件见 [权限悬浮窗](../packages/external/permission_overlay/README.md)。
-悬浮窗的真实显示范围和系统授权流程见 [通用悬浮窗](FLOATING_WINDOWS.md)。
+For the official optional plugin, see [Permission Floating Window](../packages/external/permission_overlay/README.md). For the floating window's real display scope and system authorization flow, see [General Floating Windows](FLOATING_WINDOWS.md).

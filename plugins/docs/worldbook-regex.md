@@ -1,6 +1,6 @@
 # Worldbook regex and message transforms
 
-Worldbook 1.3.0 adds ordered replacement rules. Open **Worldbook manager → 正则规则**
+Worldbook 1.3.0 adds ordered replacement rules. Open **Worldbook manager → Regex rules**
 to add, edit, enable, reorder, test, import, or export them. Existing keyword
 regex still controls which worldbook entries activate; replacement rules change
 the selected content after activation.

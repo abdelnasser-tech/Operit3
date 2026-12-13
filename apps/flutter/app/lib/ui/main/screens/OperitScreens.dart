@@ -29,6 +29,7 @@ abstract class OperitScreen {
     this.keepAlive = false,
     this.retainInBackStack = false,
     this.handlesBottomSafeArea = false,
+    this.hidesAppShellTopBar = false,
   });
 
   final String routeTypeName;
@@ -41,6 +42,11 @@ abstract class OperitScreen {
 
   /// Lets a page extend its surfaces while keeping its own controls inset.
   final bool handlesBottomSafeArea;
+
+  /// Hides the app shell top bar for pages that own their full top chrome,
+  /// so the page does not show a second bar above its own. The shell still
+  /// reserves the status bar inset above the page.
+  final bool hidesAppShellTopBar;
 
   Map<String, Object?> routeArgs() {
     return const <String, Object?>{};
@@ -84,7 +90,14 @@ class AiChatScreenRoute extends OperitScreen {
 /// navigation away from it.
 class BrowserScreenRoute extends OperitScreen {
   const BrowserScreenRoute()
-    : super(routeTypeName: 'Browser', title: 'Browser', keepAlive: true);
+    : super(
+        routeTypeName: 'Browser',
+        title: 'Browser',
+        keepAlive: true,
+        // The browser owns its tab strip, address bar, and toolbar, with
+        // minimize in its menu, so the shell bar would only duplicate it.
+        hidesAppShellTopBar: true,
+      );
 
   @override
   String? stableScreenKey() {

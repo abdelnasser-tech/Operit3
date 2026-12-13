@@ -1,8 +1,8 @@
-# 插件 WebSocket API
+# Plugin WebSocket API
 
-ToolPkg API `2.0.0` 提供 `Tools.Net.webSocket(request)`，用于通过统一网络宿主打开文本 WebSocket。请求和响应由 Rust SDK 声明，TypeScript 定义由 SDK 生成器输出。
+ToolPkg API `2.0.0` provides `Tools.Net.webSocket(request)` to open a text WebSocket through the unified network host. Requests and responses are declared by the Rust SDK, and TypeScript definitions are output by the SDK generator.
 
-## 操作
+## Operations
 
 ```ts
 const opened = await Tools.Net.webSocket({
@@ -33,28 +33,28 @@ for (const event of read.events) {
 await Tools.Net.webSocket({ op: "close", handle });
 ```
 
-`open` 返回引擎拥有的句柄；只有收到 `opened` 后才可发送。`read` 按顺序取走当前队列中的事件，可使用宿主定时器持续读取。业务认证、消息编码、心跳和服务端指定的会话恢复由调用方处理。
+`open` returns an engine-owned handle. Sending is possible only after `opened` is received. `read` takes events currently in the queue in order, and a host timer can be used to keep reading. Business authentication, message encoding, heartbeat, and server-specified session recovery are handled by the caller.
 
-| 请求 | 成功响应 |
+| Request | Success response |
 | --- | --- |
 | `{ op: "open", url, connect_timeout_seconds }` | `{ op: "open", handle }` |
 | `{ op: "read", handle }` | `{ op: "read", events }` |
 | `{ op: "send", handle, text }` | `{ op: "send" }` |
 | `{ op: "close", handle }` | `{ op: "close" }` |
 
-事件为 `opened`、带 `text` 的 `message`、`closed`，或带 `message` 的 `error`。连接错误通过事件交付；无效句柄、参数和发送错误使当前调用失败。终止事件仍可读取，之后应显式 `close` 释放句柄。
+Events are `opened`, `message` with `text`, `closed`, or `error` with `message`. Connection errors are delivered through events. Invalid handles, parameters, and send errors fail the current call. Terminal events can still be read, after which `close` should be called explicitly to release the handle.
 
-## 所有权和容量
+## Ownership and capacity
 
-- 必须有当前启用插件的真实引擎所有者。
-- 句柄只在创建它的引擎内有效。UI 和工具应通过 main runtime IPC 访问常驻连接。
-- 一个引擎最多拥有 16 个连接。引擎释放时关闭所有未释放的连接。
-- 每个接收队列最多保存 256 个普通事件、4 MiB 文本；超出限制会终止连接并保留明确错误事件。
-- 单条发送文本最多 4 MiB。连接超时范围为 1..120 秒。
-- 接口接受 `ws` 和 `wss`，TLS 校验保持开启，使用标准 WebSocket 握手，不暴露平台专用握手参数。
+- There must be a real engine owner for the currently enabled plugin.
+- A handle is valid only inside the engine that created it. UI and tools should access resident connections through main runtime IPC.
+- One engine owns at most 16 connections. Engine release closes all unreleased connections.
+- Each receive queue stores at most 256 ordinary events and 4 MiB of text. Exceeding the limit terminates the connection and keeps an explicit error event.
+- A single sent text is at most 4 MiB. Connection timeout range is 1..120 seconds.
+- The interface accepts `ws` and `wss`, TLS validation stays on, the standard WebSocket handshake is used, and platform-specific handshake parameters are not exposed.
 
-## 宿主实现
+## Host implementation
 
-`WebSocketHost` 在既有二进制发送方法之外提供 `sendWebSocketText`。共享原生 HTTP 宿主通过同一异步网络执行器发送 WebSocket 文本帧，Android、iOS/macOS、Windows、Linux 和 OpenHarmony 的分发器转交这一能力；浏览器宿主使用浏览器 WebSocket 的文本发送与接收。
+`WebSocketHost` provides `sendWebSocketText` in addition to the existing binary send method. The shared native HTTP host sends WebSocket text frames through the same asynchronous network executor, and the Android, iOS/macOS, Windows, Linux, and OpenHarmony dispatchers hand over this capability. The browser host uses browser WebSocket text send and receive.
 
-插件侧调用沿 `Tools` → 普通工具管线 → 引擎会话 → `WebSocketHost` 执行，复用工具准入、错误交付和插件身份，不建立额外网络执行通道。
+Plugin-side calls execute along `Tools`, ordinary tool pipeline, engine session, and `WebSocketHost`, reusing tool admission, error delivery, and plugin identity, without establishing an extra network execution channel.

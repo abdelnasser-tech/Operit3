@@ -1,46 +1,46 @@
-# Waifu 模式插件
+# Waifu Mode Plugin
 
-独立的 ToolPkg API 2.0.0 插件，包 ID 为 `com.operit.waifu`。普通聊天可以直接使用 Waifu 模式，支持输入合并、流式分句、打字节奏、情绪表情图片、自定义提示词和自拍提示规则。QQBot 等插件也可以通过 `requires` 和公开客户端使用分句能力。
+An independent ToolPkg API 2.0.0 plugin, package ID `com.operit.waifu`. Ordinary chat can use Waifu mode directly, supporting input merging, streaming sentence splitting, typing rhythm, emotion expression images, custom prompts, and selfie prompt rules. Plugins such as QQBot can also use the sentence-splitting capability through `requires` and the public client.
 
-## 安装与配置
+## Install and configure
 
-导入并启用 `waifu.toolpkg` 及其声明依赖的角色卡插件。在工具箱的“Waifu 模式”页面为当前角色开启模式，也可以在聊天输入菜单中切换。设置绑定到角色卡、角色组或模型对话选择，普通聊天会按会话实际绑定的角色读取设置。
+Import and enable `waifu.toolpkg` and the character card plugin it declares as a dependency. Turn the mode on for the current character on the toolbox "Waifu Mode" page, or switch it in the chat input menu. Settings bind to the character card, character group, or model conversation selection, and ordinary chat reads settings by the character actually bound to the conversation.
 
-会话绑定通过角色卡插件的 `chat.configuration.binding.find` 查询，只用于确定 Waifu 设置所属的选择。关闭角色卡插件期间创建的会话可以没有绑定；后来启用角色卡插件不会自动为这些会话绑定角色。Waifu 对未绑定会话不添加输入开关、不合并输入、不追加提示词，也不接管回复展示，文字、图片及引用按普通聊天流程发送。用户明确绑定后，才使用该选择已有的 Waifu 设置。绑定查询本身的存储或依赖错误仍会报告。
+Conversation binding is queried through the character card plugin's `chat.configuration.binding.find` and is used only to determine which selection the Waifu settings belong to. A conversation created while the character card plugin is off can have no binding. Later enabling the character card plugin does not automatically bind a character to those conversations. For an unbound conversation, Waifu adds no input toggle, does not merge input, does not append a prompt, and does not take over reply display. Text, images, and quotes are sent through the ordinary chat flow. Only after the user explicitly binds does it use that selection's existing Waifu settings. Storage or dependency errors in the binding query itself are still reported.
 
-设置页按 Operit1 的方式提供总开关、合并发送与等待时间、打字速度、句末标点、自定义提示词、表情管理和自拍外貌关键词。表情管理可预览内置图片、导入本地图片和移除图片。修改自动保存，从下一次回复起生效。
+The settings page provides, in the Operit1 manner, a master toggle, merged sending and wait time, typing speed, sentence-ending punctuation, custom prompt, expression management, and selfie appearance keywords. Expression management can preview built-in images, import local images, and remove images. Changes save automatically and take effect from the next reply.
 
-输入合并会等待短消息停止输入后再提交；持续发言最长等待 15 秒，一批达到 20 条或 16000 个字符也会立即提交。连续提交的附件与引用保留原有信息并按顺序发送。通过插件 API 提交的消息不经过人工输入合并。分句交付使用宿主消息展示接口，每条已交付气泡和完成状态都会写入会话记录；重新进入聊天后保留相同的气泡。模型上下文仍使用完整的原始语义消息。
+Input merging waits for short messages to stop being entered before submitting. Continuous speaking waits at most 15 seconds, and a batch reaching 20 messages or 16000 characters also submits immediately. Consecutively submitted attachments and quotes keep their original information and are sent in order. Messages submitted through the plugin API do not go through manual input merging. Segmented delivery uses the host message display interface, and each delivered bubble and completion state is written to the conversation record. Re-entering the chat keeps the same bubbles. Model context still uses the complete original semantic message.
 
-回退对话或编辑并重发时，宿主先等待 `before_history_truncate` 生命周期完成，再恢复工作区、删除原历史并发送新内容。Waifu 清除该会话尚未交付的合并输入和排队发送，等待正在执行的原生请求取消；角色卡插件同时结束原群聊计划并释放恢复游标。新发送不会夹带旧批次，其他会话的输入不受影响。生命周期或取消失败时停止回退，保留原历史。此流程需要同时更新宿主、角色卡和 Waifu 插件。
+When rolling back a conversation or editing and resending, the host first waits for the `before_history_truncate` lifecycle to complete, then restores the workspace, deletes the original history, and sends the new content. Waifu clears that conversation's undelivered merged input and queued sends and waits for the executing native request to cancel. The character card plugin simultaneously ends the original group chat plan and releases the recovery cursor. The new send does not carry the old batch, and other conversations' input is unaffected. If lifecycle or cancellation fails, rollback stops and the original history is kept. This flow requires updating the host, character card, and Waifu plugins together.
 
-- 首个文本段立即交付，后续文本段按每字符延迟等待，单段最多 3 秒。等待和网络发送不会阻塞模型流的收集。
-- 可移除句末标点，保留省略号、代码和公式。
-- 内置旧版的 9 类、53 张表情图片。启用后，提示词要求模型按情绪输出 `<emotion>happy</emotion>` 等标签，接口返回独立图片段。
-- `emojis` 保存完整的分类到图片来源映射。`resource:` 指定包内资源，HTTP(S) 地址和 Host 文件路径表示自定义图片。可新增分类或修改已有分类。
-- 自拍开关添加外貌和绘图提示规则。需要填写外貌关键词，并安装、配置可用的绘图工具。模型产生的 Markdown 图片也会作为独立图片段交付。
-- 自定义 XML 按不透明的原始内容交付，不解析属性、不修改内部文字，也不转成图片或情绪段。普通聊天不对 XML 应用打字延迟，仍将其作为 Markdown 内容交给宿主现有的 XML 渲染链路，由对应插件处理；例如电子嘴巴的 `<voice ...>`。成对标签和自闭合标签整体交付，尚未闭合的内容等待回复完成后原样交付，具体格式是否合法由渲染方判断。依赖 API 保持现有协议，以 `kind: "text"` 原样传递 XML，由消费插件决定如何展示。
-- 每次回复固定配置快照。修改配置从下一次回复起生效。
+- The first text segment is delivered immediately, and later text segments wait by per-character delay, at most 3 seconds per segment. Waiting and network sending do not block model stream collection.
+- Sentence-ending punctuation can be removed, keeping ellipses, code, and formulas.
+- Built-in old-version expressions: 9 categories, 53 images. When enabled, the prompt asks the model to output tags such as `<emotion>happy</emotion>` by emotion, and the interface returns independent image segments.
+- `emojis` stores the complete category-to-image-source mapping. `resource:` specifies an in-package resource, and HTTP(S) URLs and Host file paths indicate custom images. Categories can be added or existing categories modified.
+- The selfie toggle adds appearance and drawing prompt rules. Appearance keywords must be filled in, and a usable drawing tool must be installed and configured. Markdown images produced by the model are also delivered as independent image segments.
+- Custom XML is delivered as opaque original content, without parsing attributes, modifying inner text, or converting it to an image or emotion segment. Ordinary chat does not apply typing delay to XML and still hands it as Markdown content to the host's existing XML rendering chain for the corresponding plugin to handle, for example the electronic mouth's `<voice ...>`. Paired tags and self-closing tags are delivered as a whole, and not-yet-closed content waits until the reply completes and is delivered as-is. Whether the specific format is valid is judged by the renderer. The dependency API keeps the existing protocol and passes XML as-is with `kind: "text"`, leaving display to the consuming plugin.
+- Each reply fixes a configuration snapshot. Configuration changes take effect from the next reply.
 
-普通聊天模式 CLI 工具：
+Ordinary chat mode CLI tools:
 
 ```text
 waifu:waifu_mode_get {}
-waifu:waifu_mode_set {"selection":"card:<角色 ID>","mode_json":"完整 Mode JSON"}
+waifu:waifu_mode_set {"selection":"card:<character ID>","mode_json":"complete Mode JSON"}
 ```
 
-`Mode` 包含 `enabled`、`mergeSend`、`mergeDelayMs` 和 `settings`。`waifu_mode_get` 返回当前角色选择和完整配置。
+`Mode` contains `enabled`, `mergeSend`, `mergeDelayMs`, and `settings`. `waifu_mode_get` returns the current character selection and complete configuration.
 
-外部插件配置通过命名 profile 独立管理，默认名称为 `default`；消费插件明确选择 profile。CLI 工具：
+External plugin configuration is managed independently through named profiles, default name `default`. The consuming plugin explicitly selects a profile. CLI tools:
 
 ```text
 waifu:waifu_settings_get {"profile":"default"}
-waifu:waifu_settings_set {"profile":"default","settings_json":"完整 Settings JSON"}
+waifu:waifu_settings_set {"profile":"default","settings_json":"complete Settings JSON"}
 ```
 
-## 作为插件依赖调用
+## Call as a plugin dependency
 
-在消费插件的 manifest 中声明：
+Declare in the consuming plugin's manifest:
 
 ```json
 {
@@ -48,7 +48,7 @@ waifu:waifu_settings_set {"profile":"default","settings_json":"完整 Settings J
 }
 ```
 
-把公开文件 `src/api.ts` 原样复制到消费插件的 `src/dependencies/waifu/api.ts`：
+Copy the public file `src/api.ts` as-is to the consuming plugin's `src/dependencies/waifu/api.ts`:
 
 ```ts
 import { stream } from "./dependencies/waifu/api.js";
@@ -68,35 +68,35 @@ async function reply(chatId: string, text: string): Promise<void> {
 }
 ```
 
-事件协议：
+Event protocol:
 
 ```ts
-{ type: "segment", index: 0, segment: { kind: "text", text: "你好。" } }
+{ type: "segment", index: 0, segment: { kind: "text", text: "Hello." } }
 { type: "segment", index: 1, segment: { kind: "image", source: "/operitapp/data/cache/...", emotion: "happy" } }
 { type: "completed", result: /* originating native Chat receipt */ }
 ```
 
-`source` 是 Host 可读的文件路径或图片地址。消费插件负责将图片交付到目标平台。不要把路径当作聊天文本发送。`completed.result.aiResponse` 是原始最终回执，已经交付的句子无需再次发送。
+`source` is a Host-readable file path or image URL. The consuming plugin is responsible for delivering the image to the target platform. Do not send the path as chat text. `completed.result.aiResponse` is the original final receipt, and already delivered sentences do not need to be sent again.
 
-## 调用边界
+## Call boundaries
 
-公开客户端保留调用插件的原生 Chat 执行所有权。模型调用和取消使用该调用方的 `Tools.Chat`；Waifu main runtime 持有设置、分句会话和表情解析，通过 `session.open` / `session.feed` / `session.close` 公共方法接收 JSON。单次 IPC 只处理一个快照，不会挂起整个模型请求，公开调用的 60 秒期限不会限制整个回复时长。
+The public client keeps the calling plugin's native Chat execution ownership. Model calls and cancellation use that caller's `Tools.Chat`. The Waifu main runtime holds settings, sentence-splitting sessions, and expression resolution, and receives JSON through the `session.open` / `session.feed` / `session.close` public methods. A single IPC handles only one snapshot and does not hang the whole model request, so the public call's 60 second deadline does not limit the whole reply duration.
 
-提示钩子作用于已启用普通 Waifu 模式的会话，以及外部消费者明确开启的分句会话。外部消费者持有会话时，由该消费者交付分句，普通聊天展示接口不会重复接管。思考、工具、状态语义部分不会交付为句子。已发送内容遭到改写、未知情绪、图片读取失败、队列超限或模型未成功完成都会明确报错。提前退出迭代会取消实际模型请求、关闭观察器并释放插件会话。最多允许 64 个并发会话，每个会话最多 64 条助手消息；单快照限制 2 MiB，待交付队列限制 256 段。
+Prompt hooks apply to conversations with ordinary Waifu mode enabled and to sentence-splitting sessions explicitly opened by external consumers. When an external consumer holds the session, that consumer delivers segments, and the ordinary chat display interface does not take over again. Thinking, tool, and status semantic parts are not delivered as sentences. Rewritten already sent content, unknown emotion, image read failure, queue over limit, or the model not completing successfully all error explicitly. Exiting iteration early cancels the actual model request, closes the observer, and releases the plugin session. At most 64 concurrent sessions are allowed, each session at most 64 assistant messages. A single snapshot is limited to 2 MiB, and the pending delivery queue is limited to 256 segments.
 
-## 检查
+## Check
 
-仓库根目录：
+Repository root:
 
 ```powershell
 node plugins/packages/buildin/workflow/node_modules/typescript/bin/tsc --noEmit -p plugins/packages/external/waifu/tsconfig.json
 node --test plugins/packages/external/waifu/tests/*.test.mjs plugins/packages/external/qqbot/tests/*.test.mjs
 ```
 
-正式 CLI 的真实模型与依赖验证：
+Real model and dependency verification with the official CLI:
 
 ```powershell
 .venv/Scripts/python.exe tools/tests/waifu_cli_smoke.py --chat <chat-id>
 ```
 
-脚本使用已安装 CLI 的当前身份和持久化设置，调用 QQBot 的真实公开客户端；不创建临时身份或改写模型配置，也不向 QQ 发消息。结果包含文本、图片和交付时间。
+The script uses the installed CLI's current identity and persistent settings and calls QQBot's real public client. It does not create a temporary identity or rewrite model configuration, and does not send messages to QQ. Results include text, images, and delivery times.

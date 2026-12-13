@@ -1,25 +1,25 @@
-# AI 主动消息
+# AI Proactive Messages
 
-可选的设备本地插件，默认关闭。在工具箱的“AI 主动消息”中为对话设置固定间隔、可选随机追加间隔、每次触发概率、提前准备次数和提示词。
+An optional device-local plugin, off by default. In the toolbox "AI Proactive Messages", set a fixed interval, optional random extra interval, trigger probability per check, number of preparations ahead, and a prompt for a conversation.
 
-- 每次间隔为固定分钟数加上独立抽取的 `0～随机追加分钟数`。
-- 每次检查独立抽取触发概率；0% 不调用 AI，100% 每次都准备。
-- 支持最多 8 个对话，每个对话一条规则，每条提前准备 1～8 次，所有对话最多 32 条待处理计划。
-- 默认新规则关闭，间隔 60 分钟、随机追加 0 分钟、概率 50%、提前准备 4 次。
+- Each interval is a fixed number of minutes plus an independently drawn `0 to random extra minutes`.
+- Each check independently draws the trigger probability. 0% does not call the AI, 100% prepares every time.
+- Supports at most 8 conversations, one rule per conversation, 1 to 8 preparations ahead per rule, and at most 32 pending plans across all conversations.
+- A new rule is off by default, with a 60 minute interval, 0 minutes random extra, 50% probability, and 4 preparations ahead.
 
-## 插件与宿主的分工
+## Division of work between plugin and host
 
-插件在前台计算时间、抽取概率，通过 `Tools.Chat.scheduleMessage` 提交生成指令。宿主复用正式聊天的输入处理、角色配置、提示词、模型请求与用量统计流程准备消息，随后持久化预约。插件不自行拼接历史、不直接调用功能模型，没有平台分支或发送定时器。
+The plugin computes time and draws probability in the foreground, then submits a generation instruction through `Tools.Chat.scheduleMessage`. The host reuses the formal chat input processing, character configuration, prompt, model request, and usage statistics flow to prepare the message, then persists the reservation. The plugin does not assemble history itself, does not call a function model directly, and has no platform branches or send timer.
 
-准备使用目标对话实际绑定的角色、模型、记忆输入处理和摘要后的正式历史，保留角色头像、发言者身份、模型、token 与生成耗时。准备消耗正常模型调用额度，未命中概率不调用模型。生成过程不写入用户发言、不切换当前对话，不执行工具。
+Preparation uses the target conversation's actually bound character, model, memory input processing, and formal history after summarization, keeping the character avatar, speaker identity, model, tokens, and generation time. Preparation consumes normal model call quota. A probability miss does not call the model. Generation does not write a user message, does not switch the current conversation, and does not execute tools.
 
-当前规则未提供多人群聊的发言者选择；需要明确参与者的对话会停止准备并显示错误。角色配置解析失败同样停止准备，避免发送其他身份的内容。
+Current rules do not provide speaker selection for multi-person group chats. A conversation needing an explicit participant stops preparation and shows an error. Character configuration resolution failure also stops preparation, avoiding sending content under another identity.
 
-应用前台启动、恢复、打开设置页和分钟时钟会补充计划。宿主定期及投递前检查对话和角色配置；变化后撤销旧计划并返回 `invalidated`，插件在前台按原预约时间重新准备，已过期的计划跳过。准备过程中对话变化会拒绝该结果。升级时先撤销旧版纯文本预约。后台无法调用模型时，需要回到前台补充。
+App foreground start, resume, opening the settings page, and the minute clock replenish plans. The host checks conversation and character configuration periodically and before delivery. After a change, it revokes the old plan and returns `invalidated`. The plugin re-prepares in the foreground at the original reservation time, and expired plans are skipped. A conversation change during preparation rejects that result. On upgrade, old plain-text reservations are revoked first. When the model cannot be called in the background, returning to the foreground is needed to replenish.
 
-## 统一正式接口
+## Unified formal interface
 
-所有平台使用同一套 SDK 接口、参数和结果。TypeScript 声明由 Rust SDK 定义生成，经统一工具注册、参数校验和插件身份认证。
+All platforms use the same SDK interface, parameters, and results. TypeScript declarations are generated from the Rust SDK definition and go through unified tool registration, parameter validation, and plugin identity authentication.
 
 ```ts
 await Tools.Chat.scheduleMessage({
@@ -27,47 +27,47 @@ await Tools.Chat.scheduleMessage({
   chatId,
   title: "Operit",
   text: "",
-  generation: { instruction: "根据最近对话自然地延续话题，只输出主动消息正文。" },
-  timestamp: dueAt, // Unix 毫秒，未来 1 秒至 30 天
+  generation: { instruction: "Continue the topic naturally based on the recent conversation, output only the proactive message body." },
+  timestamp: dueAt, // Unix milliseconds, 1 second to 30 days in the future
 });
 
 const { messages } = await Tools.Chat.listScheduledMessages();
 await Tools.Chat.cancelScheduledMessage("unique-message-id");
 ```
 
-`scheduleMessage` 和 `listScheduledMessages` 返回的消息包含 `id, chatId, timestamp, status, error, text, notificationAttempted, notificationRegistered, notificationError`，`text` 是宿主实际准备的正文。传入 `generation` 时要求 `text` 为空；已有纯文本调用仍使用非空 `text`。`listScheduledMessages` 只列出调用插件自己的预约及结果。终态包括 `delivered`、`cancelled`、`skipped`、`invalidated` 和 `failed`，`error` 为字符串或 `null`。`cancelScheduledMessage` 返回 `{ id, cancelled: true }`，重复撤销安全。
+Messages returned by `scheduleMessage` and `listScheduledMessages` contain `id, chatId, timestamp, status, error, text, notificationAttempted, notificationRegistered, notificationError`. `text` is the body actually prepared by the host. When passing `generation`, `text` must be empty. Existing plain-text calls still use non-empty `text`. `listScheduledMessages` lists only the calling plugin's own reservations and results. Terminal states include `delivered`, `cancelled`, `skipped`, `invalidated`, and `failed`, and `error` is a string or `null`. `cancelScheduledMessage` returns `{ id, cancelled: true }`, and repeated revocation is safe.
 
-`scheduled` 表示正文准备和预约持久化成功；`delivered` 只表示聊天消息已入库，提交入口同时向已打开的主界面、悬浮窗及独立窗口消息流发布同一数据库记录。去重恢复也重新发布，不重复写入。界面收到更新会记录 `ChatFlowTrace chat.messages_applied`；这表示消息列表状态已应用，不等于已经进入可见区域，当前没有 UI 可见性回执。
+`scheduled` means body preparation and reservation persistence succeeded. `delivered` only means the chat message was stored. The submission entry simultaneously publishes the same database record to the already open main interface, floating window, and independent window message streams. Deduplication recovery also republishes without writing again. When the interface receives an update it records `ChatFlowTrace chat.messages_applied`. This means the message list state was applied, not that it entered the visible area. There is currently no UI visibility receipt.
 
-通知结果独立记录：`notificationAttempted` 表示已发起通知请求，`notificationRegistered` 表示 Host 接受请求，不证明系统展示；`notificationError` 保存通知失败，消息仍可为 `delivered`。旧 Android 记录没有写入这两个布尔字段，其 `false` 不能作为未尝试通知的证据。未收到 Host 确认的请求不自动重发。插件记录页分别显示写入结果与通知结果。
+Notification results are recorded independently. `notificationAttempted` means a notification request was initiated, `notificationRegistered` means the Host accepted the request and does not prove system display, and `notificationError` stores a notification failure while the message can still be `delivered`. Old Android records did not write these two boolean fields, so their `false` cannot serve as evidence that no notification was attempted. Requests without Host confirmation are not resent automatically. The plugin records page shows write results and notification results separately.
 
-ID 自动按已认证的插件身份隔离。相同 ID 和相同参数可安全重试，即使调用响应丢失或预约已到期；相同 ID 与不同内容冲突时拒绝。需要新计划时使用新 ID。宿主保留最多 60 条待处理消息和最近 256 条结果。
+IDs are automatically isolated by authenticated plugin identity. The same ID with the same parameters can be retried safely, even if the call response was lost or the reservation already expired. The same ID with different content conflicts and is rejected. Use a new ID for a new plan. The host keeps at most 60 pending messages and the most recent 256 results.
 
-宿主还提供跨平台的 `Tools.Chat.deliverPrepared({ chatId, text, timestamp, notify })`，供需要立即提交已生成 AI 文本的其他插件使用。本插件的发送完全使用预约接口。即时提交以对话 ID 和毫秒时间戳去重，返回通知错误与消息写入结果。
+The host also provides the cross-platform `Tools.Chat.deliverPrepared({ chatId, text, timestamp, notify })` for other plugins that need to submit already generated AI text immediately. This plugin's sending uses the reservation interface entirely. Immediate submission deduplicates by conversation ID and millisecond timestamp and returns the notification error and message write result.
 
-## 宿主内部的平台适配
+## Platform adaptation inside the host
 
-Android、HarmonyOS、Windows、macOS、Linux、Web 使用宿主调度器，在可执行时将内容写入指定对话，并通过已有的平台通知实现展示通知。对话忙时宿主自动延后；恢复后同一对话的多条过期消息仅投递最近一条，超过一天的旧消息跳过。
+Android, HarmonyOS, Windows, macOS, Linux, and Web use the host scheduler to write content into the specified conversation when executable and show a notification through the existing platform notification implementation. When a conversation is busy, the host delays automatically. After recovery, of multiple expired messages for the same conversation only the most recent is delivered, and old messages over a day old are skipped.
 
-iOS 在预约时将已生成内容提交系统本地通知，到点由系统展示。宿主在应用恢复前台后检查上下文并同步有效消息，不再次通知。应用挂起期间不能更新或撤回已经展示的系统通知，恢复后检测到上下文变化的正文不会再写入对话。iOS 的通知权限交互和实际展示仍受系统设置约束。
+iOS submits the already generated content to a system local notification at reservation time, and the system shows it when due. After the app returns to the foreground, the host checks context and syncs valid messages without notifying again. While the app is suspended, an already shown system notification cannot be updated or withdrawn. After recovery, a body whose context is detected to have changed is no longer written into the conversation. iOS notification permission interaction and actual display are still constrained by system settings.
 
-所有平台的预约均保存在宿主设备本地存储中，宿主重启后自动恢复。应用退出、设备休眠、浏览器后台节流等会影响非 iOS 的实际投递时间；iOS 的系统通知不会唤醒插件调用 AI。接口不承诺绕过操作系统的执行限制。
+Reservations on all platforms are stored in host device-local storage and recover automatically after host restart. App exit, device sleep, browser background throttling, and similar factors affect actual delivery time on non-iOS. iOS system notifications do not wake the plugin to call the AI. The interface does not promise to bypass operating system execution limits.
 
-恢复任务由应用初始化统一启动，先预约插件目录加载，再等待目录就绪，随后检查对话与角色配置。准备中断、对话忙、上下文或参与者改变会保留各自原因；它们不等于数据库投递失败。对话忙时不准备新正文，已经接受的预约在忙状态结束后继续核验。
+Recovery tasks are started uniformly by app initialization. The plugin catalog load is scheduled first, then it waits for the catalog to be ready, then checks conversation and character configuration. Preparation interruption, busy conversation, and context or participant changes keep their respective reasons. They do not equal database delivery failure. When a conversation is busy, no new body is prepared, and already accepted reservations continue verification after the busy state ends.
 
-关闭或删除规则会通过统一接口撤销待发消息。停用或卸载插件前，请先在设置页关闭规则：预约由宿主持有，插件停止运行本身不会撤销已经提交的计划。更改规则会先撤销旧计划，再重新抽取和准备。
+Turning off or deleting a rule revokes pending messages through the unified interface. Before disabling or uninstalling the plugin, first turn off rules on the settings page. Reservations are held by the host, and the plugin stopping running does not by itself revoke already submitted plans. Changing a rule revokes the old plan first, then redraws and re-prepares.
 
-## 持久化与错误处理
+## Persistence and error handling
 
-插件的规则和准备记录通过 `Tools.Storage.dataStore` 保存。宿主的已接受预约单独保存在设备本地 `runtime/scheduled_chat_messages.json` 中，不要求插件运行时保持存活。插件不跨设备同步发送状态。
+Plugin rules and preparation records are stored through `Tools.Storage.dataStore`. Host accepted reservations are stored separately in device-local `runtime/scheduled_chat_messages.json` and do not require the plugin runtime to stay alive. The plugin does not sync send state across devices.
 
-`DataStore.data().get("state")` 返回深度只读快照。插件校验后复制为自己持有的可修改运行状态，再通过 `DataStore.edit` 显式保存。0.1.3 修复了旧版直接修改只读快照导致的重启、重新打开设置、旧数据升级和计划恢复报错；保留原有规则和预约 ID，无需清除插件数据。
+`DataStore.data().get("state")` returns a deep read-only snapshot. After validation, the plugin copies it into its own mutable runtime state, then saves explicitly through `DataStore.edit`. 0.1.3 fixed restart, reopening settings, old data upgrade, and plan recovery errors caused by the old version directly modifying the read-only snapshot. Original rules and reservation IDs are kept, with no need to clear plugin data.
 
-插件写入成功后才提交预约；宿主先原子保存预约身份，再调用系统。iOS 预约结果未知时保留身份，宿主在前台使用相同 ID 重试。撤销意图先持久化，失败可恢复。聊天文本提交使用真实数据库的完成消息，重试不会重复写入；通知失败在结果中单独记录。
+The plugin submits a reservation only after writing succeeds. The host atomically saves the reservation identity first, then calls the system. When an iOS reservation result is unknown, the identity is kept and the host retries in the foreground with the same ID. Revocation intent is persisted first, and failure is recoverable. Chat text submission uses a real database completion message, and retry does not write again. Notification failure is recorded separately in the result.
 
-## 构建与测试
+## Build and test
 
-该插件需要包含这些正式 SDK 和宿主实现的应用版本，不能单独安装到旧应用中。由仓库既有的 `plugins/tools/sync_plugin_packages.py` 编译和打包，无额外前端依赖。
+This plugin needs an app version containing these formal SDK and host implementations and cannot be installed alone into an old app. It is compiled and packaged by the repository's existing `plugins/tools/sync_plugin_packages.py`, with no extra frontend dependencies.
 
 ```sh
 node plugins/packages/buildin/workflow/node_modules/typescript/bin/tsc --project plugins/packages/external/proactive_messages/tsconfig.json --noEmit
@@ -80,6 +80,6 @@ cargo check --manifest-path core/Cargo.toml -p operit-runtime --target aarch64-a
 cargo check --manifest-path core/Cargo.toml -p operit-runtime --target wasm32-unknown-unknown
 ```
 
-插件测试直接读取当前 TypeScript 源码，在内存中转译执行，无需预先生成 `dist`。存储使用生产 SDK 的 DataStore facade，保留深度只读快照和显式编辑语义；仅模拟宿主持久化和聊天预约。设置页测试运行实际 Compose 渲染、动作分发和 `withContext`，覆盖重启后的页面加载、编辑保存、删除及预约撤销。其他用例验证概率与间隔、存储失败、预约响应丢失、前后台切换、撤销、升级、重启和计划上限。
+Plugin tests read the current TypeScript source directly and transpile and execute it in memory, with no need to generate `dist` first. Storage uses the production SDK DataStore facade, keeping deep read-only snapshot and explicit edit semantics. Only host persistence and chat reservation are simulated. Settings page tests run actual Compose rendering, action dispatch, and `withContext`, covering page load after restart, edit saving, deletion, and reservation revocation. Other cases verify probability and interval, storage failure, lost reservation response, foreground/background switching, revocation, upgrade, restart, and plan limits.
 
-SDK 测试验证实际生成绑定和错误传播；原生集成测试验证真实数据库、去重、预约持久化、隔离、恢复投递和撤销。iOS 实际通知展示、权限交互与点击跳转需真机验证。
+SDK tests verify actual generated bindings and error propagation. Native integration tests verify the real database, deduplication, reservation persistence, isolation, recovery delivery, and revocation. Actual iOS notification display, permission interaction, and tap navigation need real-device verification.

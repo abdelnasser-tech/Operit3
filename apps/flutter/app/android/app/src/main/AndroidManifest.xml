@@ -192,6 +192,24 @@
         <receiver
             android:name=".HostEventScheduleReceiver"
             android:exported="false" />
+        <activity
+            android:name=".TaskerEditActivity"
+            android:exported="true"
+            android:label="Operit prompt"
+            android:theme="@style/AppTheme">
+            <intent-filter>
+                <action android:name="com.twofortyfouram.locale.intent.action.EDIT_SETTING" />
+            </intent-filter>
+        </activity>
+        <receiver
+            android:name=".TaskerFireReceiver"
+            android:exported="true"
+            android:label="Operit prompt">
+            <intent-filter>
+                <action android:name="com.twofortyfouram.locale.intent.action.FIRE_SETTING" />
+                <action android:name="app.operit3.tasker.PROMPT" />
+            </intent-filter>
+        </receiver>
         <receiver
             android:name=".OperitFloatingWidgetProvider"
             android:exported="true"

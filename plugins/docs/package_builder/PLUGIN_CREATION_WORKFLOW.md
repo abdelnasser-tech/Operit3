@@ -75,14 +75,14 @@ Organize the development directory as follows:
 
 ```text
 <dev_root>/
-  types/                 # 从已安装的 PackageBuilder/types 完整复制
+  types/                 # Copied in full from the installed PackageBuilder/types
   <package_id>/
-    package.json         # TypeScript 开发依赖与构建命令
+    package.json         # TypeScript dev dependencies and build commands
     tsconfig.json
     src/
     dist/
-    manifest.json        # ToolPkg 清单；单文件脚本包不需要
-  artifacts/             # 成品位于源码目录之外，避免打包包含自身
+    manifest.json        # ToolPkg manifest; not needed for single-file script packages
+  artifacts/             # Finished product sits outside the source directory so packaging does not include itself
 ```
 
 Once a package id is determined, keep it unchanged. When continuing development, locate the original source code first; an installed finished product cannot be treated as a complete source project. Confirm whether the package's `.ts` files, `tsconfig.json`, resources, and `dist/` are complete, explain what is missing, and do not claim out of thin air that a project has been restored.

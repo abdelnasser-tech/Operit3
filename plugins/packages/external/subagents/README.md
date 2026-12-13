@@ -1,59 +1,59 @@
-# 子代理插件 / Subagents
+# Subagents Plugin
 
-插件 ID：`com.operit.subagents`，ToolPkg API：`2.0.0`。
+Plugin ID: `com.operit.subagents`, ToolPkg API: `2.0.0`.
 
-安装并启用 `dist/subagents.toolpkg` 后，Classic 和 Agent 聊天输入框上方会在存在运行中子代理时显示面板；Classic 模式将面板放在输入气泡外的上方。没有运行中任务时整块区域收起，不占输入区高度。面板默认只显示状态栏，点击标题或箭头可展开、收起任务列表；任务执行、等待期间仍可收起，状态更新不会自动展开。也可通过项目原有的 external 插件打包流程分发。本插件作为可选插件提供，默认不启用。
+After installing and enabling `dist/subagents.toolpkg`, Classic and Agent chat show a panel above the input box while subagents are running. In Classic mode the panel sits above the input bubble, outside it. When no task is running, the whole area collapses and takes no input-area height. By default the panel shows only a status bar. Click the title or arrow to expand or collapse the task list. It can still be collapsed while tasks execute or wait, and status updates do not expand it automatically. It can also be distributed through the project's existing external plugin packaging flow. This plugin is optional and is not enabled by default.
 
-## 使用
+## Use
 
-子代理由 AI 通过 `spawn_agent` 工具创建，面板不提供「+」或用户手动创建入口。子代理会写入原生 `parentChatId`，在工作区、角色和分组侧边栏中收在父会话下，默认不展开；同时通过独立的 `sourceChatId` 继承源会话配置，不复制消息历史；工具创建会携带实际调用参与者 ID。角色组中的具体参与者应通过主聊天工具创建，以保留真实参与者身份。
+Subagents are created by the AI through the `spawn_agent` tool. The panel provides no "+" or manual user creation entry. A subagent writes the native `parentChatId` and is grouped under the parent conversation in the workspace, character, and group sidebars, collapsed by default. It also inherits the source conversation configuration through a separate `sourceChatId`, without copying message history. Tool creation carries the actual calling participant ID. A specific participant in a character group should be created through the main chat tool to preserve the real participant identity.
 
-点击列表中的任务，在工作区打开以子代理名称命名的会话标签页，通过宿主统一 `AiChat` 控件查看子会话，包括以往轮次在内的持久消息和实时执行内容；正文、思考内容和工具展示均复用主聊天的渲染。控件以 `chatId` 绑定独立会话槽，不切换主聊天；`showInput: false` 将发送、等待和打断操作交给子代理管理器。同一个子代理多次点击会聚焦已有标签页，在分屏中也会复用原来的页面；不同子代理各自独立。页面绑定打开时的父会话与 agent ID，切换主聊天不会改变已打开的子会话。
+Click a task in the list to open a workspace conversation tab named after the subagent and view the sub-conversation through the host's unified `AiChat` control, including persistent messages from earlier rounds and live execution content. Body text, thinking content, and tool display all reuse the main chat rendering. The control binds an independent conversation slot by `chatId` and does not switch the main chat. `showInput: false` leaves sending, waiting, and interrupting to the subagent manager. Clicking the same subagent repeatedly focuses the existing tab, and reuses the original page in split screen too. Different subagents are independent. The page binds the parent conversation and agent ID from when it was opened, so switching the main chat does not change an already open sub-conversation.
 
-「等待 30 秒」可以反复使用。超时仅结束这次等待，agent 继续执行。「发送」用于已结束的轮次；「打断并发送」请求取消当前轮次，收到真实结束回执后，在同一子会话发送新指令。原生取消请求确认不代表轮次已经结束。
+"Wait 30 seconds" can be used repeatedly. A timeout ends only that wait; the agent keeps running. "Send" is for a finished round. "Interrupt and send" requests cancellation of the current round and, after receiving the real end receipt, sends the new instruction in the same sub-conversation. A native cancel request acknowledgement does not mean the round has ended.
 
-「关闭子代理」会取消并关闭任务及其后代，保留原有会话。用户仍可打开保留的聊天继续提问，并在该聊天创建新的子代理；旧任务的关闭状态不受影响。关闭过程中的并发创建仍被拒绝。关闭后的任务不能继续发送，有其他任务运行时可在面板「历史」中查看。最后一个任务结束后面板收起，已打开的工作区会话仍可查看结果。
+"Close subagent" cancels and closes the task and its descendants while keeping the original conversation. The user can still open the kept chat, keep asking questions, and create new subagents in that chat. The old task's closed state is unaffected. Concurrent creation during closing is still rejected. A closed task cannot be sent to further. While other tasks are running, it can be viewed in the panel's "History". After the last task ends, the panel collapses, and already open workspace conversations can still be viewed for results.
 
-主聊天激活 `subagents` 工具包后可以使用：
+After the main chat activates the `subagents` tool package, these tools are available:
 
-| 工具 | 参数 | 行为 |
+| Tool | Parameters | Behavior |
 | --- | --- | --- |
-| `spawn_agent` | `name`, `task` | 创建并立即返回 agent ID，后台执行 |
-| `get_capacity` | 无 | 查询全空间共享的并发上限、占用和可用名额 |
-| `wait_agent` | `agent_ids`, 可选 `timeout_ms` | 等待任一所选当前轮次结束，允许 1..30000 毫秒；省略时使用设置页默认值，超时可再次等待 |
-| `send_input` | `agent_id`, `message`, `interrupt=false` | 发送新轮次；运行中需显式打断 |
-| `close_agent` | `agent_id` | 等待实际停止，关闭任务及后代，保留历史 |
-| `list_agents` | 无 | 读取当前聊天子任务与最终结果 |
+| `spawn_agent` | `name`, `task` | Creates and returns the agent ID immediately, runs in the background |
+| `get_capacity` | none | Queries the space-wide shared concurrency limit, usage, and available slots |
+| `wait_agent` | `agent_ids`, optional `timeout_ms` | Waits for any selected current round to end, allows 1..30000 milliseconds. When omitted, uses the settings page default. After a timeout you can wait again |
+| `send_input` | `agent_id`, `message`, `interrupt=false` | Sends a new round. Interrupting while running must be explicit |
+| `close_agent` | `agent_id` | Waits for actual stop, closes the task and descendants, keeps history |
+| `list_agents` | none | Reads the current chat's subtasks and final results |
 
-所有模型工具从宿主取得真实聊天 ID，不接受调用参数指定其他父会话。工具箱的「子代理设置」可将整个空间的并发上限设为 1–8，默认 8；新建、后续轮次和嵌套子代理共享限制。降低上限不会取消运行中的任务，释放足够名额后才能启动新轮次。并发查询是快照，其他聊天可能同时占用名额；达到上限时调用会明确失败，等待完成后可重试。独立任务可先按可用名额连续派发，再等待任一完成并继续派发。
+All model tools obtain the real chat ID from the host and do not accept a parameter specifying another parent conversation. The toolbox "Subagent settings" can set the whole space's concurrency limit to 1 to 8, default 8. New tasks, later rounds, and nested subagents share the limit. Lowering the limit does not cancel running tasks; a new round can start only after enough slots are freed. A concurrency query is a snapshot, and other chats may take slots at the same time. When the limit is reached, the call fails explicitly and can be retried after waiting for completion. Independent tasks can first be dispatched consecutively up to the available slots, then wait for any one to complete and keep dispatching.
 
-同一设置页还可设置主代理未指定超时时的默认等待时间、是否允许子代理创建下一级任务，以及聊天任务面板默认是否展开。设置保存在空间内；已有面板的展开状态由用户操作控制，新挂载的面板使用最新默认值。关闭嵌套分派不影响已经创建的任务。
+The same settings page can also set the default wait time when the main agent does not specify a timeout, whether subagents may create next-level tasks, and whether the chat task panel is expanded by default. Settings are saved in the space. The expanded state of an existing panel is controlled by user action; a newly mounted panel uses the latest default. Turning off nested dispatch does not affect already created tasks.
 
-`wait_agent` 观察的是调用时的轮次。其他入口打断并启动下一轮时，旧 wait 返回旧轮次的取消回执；下一次 wait 才观察新轮次。多选等待采用任一结束语义，继续等待剩余任务时应传入仍在运行的 ID。
+`wait_agent` observes the round at call time. If another entry interrupts and starts the next round, the old wait returns the old round's cancellation receipt. Only the next wait observes the new round. Multi-select waiting uses any-finished semantics. To keep waiting for the remaining tasks, pass the IDs still running.
 
-## 多端协作
+## Multi-node collaboration
 
-应用内置 `multi-node-collaboration` Skill，介绍主 Agent 在同一设备空间内按节点分工、让子 Agent 切换执行节点并收取结果的用法。在插件管理中开启该 Skill 的 AI 可见性，并安装、启用本插件后使用。
+The app includes the built-in `multi-node-collaboration` Skill, which introduces how the main Agent divides work by node within the same device space, has sub Agents switch execution nodes, and collects results. Turn on that Skill's AI visibility in plugin management, and install and enable this plugin before use.
 
-主 Agent 用 `list_core_nodes` 选择可达且 `canExecute=true` 的目标，把完整节点 ID 和自包含任务写入 `spawn_agent.task`。子 Agent 在自己的会话中调用 `switch_core`，在迁移续跑后用 `list_core_nodes.currentNodeId` 核验目标，再开始设备上的工作。各子会话独立绑定执行节点，父子关系与 agent ID 保留；主 Agent 继续通过 `wait_agent`、`send_input` 和 `close_agent` 管理任务，可同时派发其他独立工作。Skill 源文件位于 `plugins/skills/buildin/multi-node-collaboration/SKILL.md`。
+The main Agent uses `list_core_nodes` to choose a reachable target with `canExecute=true`, and writes the full node ID and a self-contained task into `spawn_agent.task`. The sub Agent calls `switch_core` in its own conversation, verifies the target with `list_core_nodes.currentNodeId` after migration resume, and then starts work on the device. Each sub-conversation binds its execution node independently, and the parent-child relationship and agent ID are kept. The main Agent keeps managing tasks through `wait_agent`, `send_input`, and `close_agent`, and can dispatch other independent work at the same time. The Skill source file is at `plugins/skills/buildin/multi-node-collaboration/SKILL.md`.
 
-## 架构和生命周期
+## Architecture and lifecycle
 
-- `src/manager.ts` 管理创建、轮次、容量、等待订阅、取消和关闭。
-- `src/service.ts` 在包主运行时持有唯一 manager，通过 `ToolPkg.ipc` 接收工具和 UI 操作。
-- `src/storage.ts` 使用 host Storage 对详细记录和父会话状态列表进行原子提交，UI 通过 exact-key watch 订阅。
-- `src/ui/panel.ui.ts` 只持有状态订阅、展开状态和工作区导航；首次读取和没有运行中子代理时保持零高度。
-- `src/ui/conversation.ui.ts` 在工作区使用 `AiChat({ chatId, showInput: false })` 展示持久消息与实时内容，并提供发送、等待、打断和关闭控制；关闭标签页只释放订阅，不取消任务。
-- 工作区通过 `ctx.navigate` 的 `workspaceTabId` 参数按父会话和 agent ID 复用标签页，`workspaceTabTitle` 设置标签名称。
-- 原生 `part` 事件是完整语义快照：同一消息的新修订替换整份 parts，删除的内容会消失。
+- `src/manager.ts` manages creation, rounds, capacity, wait subscriptions, cancellation, and closing.
+- `src/service.ts` holds the single manager in the package main runtime and receives tool and UI operations through `ToolPkg.ipc`.
+- `src/storage.ts` uses host Storage to atomically commit detailed records and the parent conversation state list. The UI subscribes through exact-key watch.
+- `src/ui/panel.ui.ts` holds only the status subscription, expanded state, and workspace navigation. It keeps zero height on first read and when no subagent is running.
+- `src/ui/conversation.ui.ts` shows persistent messages and live content in the workspace with `AiChat({ chatId, showInput: false })` and provides send, wait, interrupt, and close controls. Closing the tab only releases the subscription; it does not cancel the task.
+- The workspace reuses tabs by parent conversation and agent ID through the `workspaceTabId` parameter of `ctx.navigate`, and sets the tab name with `workspaceTabTitle`.
+- Native `part` events are complete semantic snapshots. A new revision of the same message replaces the whole parts set, and deleted content disappears.
 
-插件主运行时重启会丢失正在执行轮次的观察句柄。这类记录明确标记为 `interrupted`，不伪造完成回执、不自动重新提交。重新发送前会核对原生会话是否仍在执行；关闭时会请求取消并等待实际空闲。SDK 当前没有重新附着到已有执行流或直接向生成中模型注入指令的接口。
+Restarting the plugin main runtime loses the observation handle for a round being executed. Such records are explicitly marked `interrupted`. No completion receipt is faked and nothing is resubmitted automatically. Before resending, it checks whether the native conversation is still executing. On close, it requests cancellation and waits for actual idle. The SDK currently has no interface to reattach to an existing execution stream or inject instructions directly into a generating model.
 
-插件不会在结果完成后自动恢复主模型生成；主聊天通过 `wait_agent` 工具获取结果并继续自己的轮次。
+The plugin does not automatically resume main model generation after a result completes. The main chat obtains the result through the `wait_agent` tool and continues its own round.
 
-## 检查和打包
+## Check and package
 
-在仓库根目录运行，使用工作区已有的 TypeScript 和 fflate 开发依赖：
+Run from the repository root, using the workspace's existing TypeScript and fflate dev dependencies:
 
 ```powershell
 node plugins/packages/external/subagents/scripts/check.mjs
@@ -61,47 +61,47 @@ node --test plugins/packages/external/subagents/tests/manager.test.mjs plugins/p
 node plugins/packages/external/subagents/scripts/pack.mjs
 ```
 
-打包只发出插件 JavaScript 并创建 `dist/subagents.toolpkg`，不构建 Rust 或 Flutter。归档包含 manifest、README 和所有运行时 JS，相对模块路径保持不变。
+Packaging only emits the plugin JavaScript and creates `dist/subagents.toolpkg`. It does not build Rust or Flutter. The archive contains the manifest, README, and all runtime JS, with relative module paths unchanged.
 
-打包检查使用归档内实际发出的模块执行注册，并要求运行时相对导入显式携带 `.js` 扩展名。工具子包的默认启用声明位于 `src/tools.ts` 的 METADATA 中；容器本身仍默认关闭。
+The packaging check executes registration with the actual emitted modules inside the archive and requires runtime relative imports to explicitly carry the `.js` extension. The tool subpackage's default-enabled declaration is in the METADATA in `src/tools.ts`; the container itself is still off by default.
 
-## 与 Goal Mode 一起运行 CLI 验证
+## CLI verification with Goal Mode
 
-仓库根目录使用已有 CLI 和项目 venv 运行：
+From the repository root, run with the existing CLI and project venv:
 
 ```powershell
 .venv/Scripts/python.exe tools/tests/subagents_goal_cli_smoke.py --binary apps/cli/target/debug/operit2.exe --scenario wait
 .venv/Scripts/python.exe tools/tests/subagents_goal_cli_smoke.py --binary apps/cli/target/debug/operit2.exe --scenario lifecycle
 ```
 
-脚本创建独立身份、配置、运行目录和工作区，启动真正的 CLI `link session`，通过实际插件导入和模型工具调用执行测试。模型请求只发送到测试进程的 loopback HTTP/SSE 服务；插件、工具、持久化、子聊天和原生完成回执都由真实 Core 执行。脚本不调用 Rust 或 Flutter 构建；验证宿主改动时需要先更新被测 CLI。模型使用 loopback 协议夹具，不访问真实外部模型服务。
+The script creates an independent identity, configuration, runtime directory, and workspace, starts a real CLI `link session`, and runs the test through actual plugin import and model tool calls. Model requests go only to the test process's loopback HTTP/SSE service. The plugin, tools, persistence, sub-chats, and native completion receipts are all executed by the real Core. The script does not invoke a Rust or Flutter build; update the CLI under test first when verifying host changes. The model uses a loopback protocol fixture and does not access a real external model service.
 
-`wait` 场景检查：
+The `wait` scenario checks:
 
-- 插件导入后的 `sourceType` 为 `EXTERNAL`，并发现全部五个工具。
-- Goal 与 Subagents 的 `above_input` 贡献同时存在，Goal 排在子任务面板上方。
-- Goal 设置、暂停、恢复、模型请求前的目标注入，以及父子会话目标隔离。
-- 主模型实际创建子代理，默认等待真实的 30 秒超时，再次等待同一轮次得到原生 `completed` 回执；只产生一次子任务模型请求。
-- 父子消息落库，Goal 独立模型复核后变为 `completed`，最后清除目标。
+- After plugin import, `sourceType` is `EXTERNAL`, and all five tools are discovered.
+- The Goal and Subagents `above_input` contributions exist at the same time, with Goal above the subtask panel.
+- Goal setting, pause, resume, goal injection before the model request, and parent-child conversation goal isolation.
+- The main model actually creates a subagent, waits through the real default 30 second timeout, and waits again on the same round to get the native `completed` receipt. Only one subtask model request is produced.
+- Parent and child messages are persisted, Goal becomes `completed` after independent model review, and the goal is finally cleared.
 
-`lifecycle` 场景还检查同一子会话的后续指令、运行中打断、新轮次等待、列表、关闭已完成任务和取消并关闭运行中任务。失败会直接保留错误，不跳过步骤。脚本会打印诊断目录，内含 CLI 命令与响应、模型请求、宿主日志，以及已执行成功的场景观测。
+The `lifecycle` scenario also checks follow-up instructions in the same sub-conversation, interrupting while running, waiting on the new round, listing, closing a completed task, and cancelling and closing a running task. Failures keep the error directly and do not skip steps. The script prints a diagnostics directory containing CLI commands and responses, model requests, host logs, and observations from scenarios that executed successfully.
 
-2026-10-23 验证结果：严格 TypeScript、26 项插件行为测试、实际归档加载检查通过；包含插件、Compose 和调用上下文回归在内的 139 项 Node 测试通过；真实 Rust/JavaScript 宿主的 11 项 Compose 测试通过（另外 4 项性能测试按原声明忽略）。更新后的 CLI 完整 `lifecycle` 场景通过，包含默认 30 秒超时与继续等待、同会话后续对话、运行中打断、关闭已完成与运行中任务、持久化历史，以及 Goal 的独立完成复核，共 16 个主模型步骤、5 次子模型请求。
+Verification result on 2026-10-23: strict TypeScript, 26 plugin behavior tests, and the actual archive load check passed. 139 Node tests passed, including plugin, Compose, and call-context regressions. 11 Compose tests on the real Rust/JavaScript host passed (another 4 performance tests ignored as originally declared). The updated CLI full `lifecycle` scenario passed, including the default 30 second timeout and continued waiting, follow-up conversation in the same session, interrupting while running, closing completed and running tasks, persistent history, and Goal's independent completion review, with 16 main model steps and 5 sub-model requests in total.
 
-本次修复同时涉及宿主运行时：异步宿主请求恢复时保持所属调用的 ID 与 runtime 一致，调用结束时释放自己的状态监听；Compose 首次渲染后的 effect 状态变化会持续推送到所属页面。应用需加载更新后的宿主并重新导入插件包。Flutter 实机布局、真实外部模型和其他平台尚未验收。
+This fix also touched the host runtime: when an asynchronous host request resumes, it keeps the owning call's ID and runtime consistent, and releases its own state listener when the call ends. Effect state changes after Compose's first render keep being pushed to the owning page. The app needs to load the updated host and re-import the plugin package. Flutter real-device layout, real external models, and other platforms have not been accepted yet.
 
-2026-10-23 统一聊天控件验证：子代理详情已移除自定义消息渲染，复用宿主 `AiChat`。26 项插件行为测试及其所属的 139 项 Node 回归通过，10 项 Flutter 控件与布局测试通过，涵盖 DSL 参数传递、局部会话绑定与切换、同会话更新不重复绑定和绑定错误展示。
+2026-10-23 unified chat control verification: subagent details removed custom message rendering and reuse the host `AiChat`. The 26 plugin behavior tests and their containing 139 Node regressions passed. 10 Flutter control and layout tests passed, covering DSL parameter passing, local conversation binding and switching, same-conversation updates without duplicate binding, and binding error display.
 
-2026-10-23 输入区域验证：Classic 的 `above_input` 槽位已移到输入气泡外上方；没有处于 `starting`、`running`、`closing` 状态的任务时，面板及历史入口保持零高度，已打开的详情可继续查看。139 项 Node 回归及 10 项 Flutter 测试通过，覆盖全部终态、展开历史后收起、详情保留、聊天切换，以及普通与悬浮 Classic 输入布局和原有弹窗定位。
+2026-10-23 input area verification: Classic's `above_input` slot moved above the input bubble, outside it. When no task is in `starting`, `running`, or `closing` state, the panel and history entry keep zero height, and already open details can still be viewed. The 139 Node regressions and 10 Flutter tests passed, covering all terminal states, collapsing after expanding history, detail retention, chat switching, and ordinary and floating Classic input layouts and original popup positioning.
 
-2026-10-23 对齐验证：标题、状态图标、历史与创建按钮，以及任务行内的名称、状态和关闭按钮显式垂直居中；面板使用统一的左右留白，宿主槽位跟随输入气泡的悬浮边距，空内容仍为零高度。14 项 Flutter 测试通过，直接将插件源码输出交给 Flutter DSL 渲染器，检查 320/700 宽度、1/1.5 倍字体、长名称及 Classic/Agent 普通与悬浮布局的实际坐标；139 项 Node 回归通过。
+2026-10-23 alignment verification: the title, status icon, history and create buttons, and the name, status, and close button inside task rows are explicitly vertically centered. The panel uses uniform left and right padding, the host slot follows the input bubble's floating margin, and empty content is still zero height. 14 Flutter tests passed, handing the plugin source output directly to the Flutter DSL renderer and checking actual coordinates at 320/700 widths, 1/1.5x font, long names, and Classic/Agent ordinary and floating layouts. The 139 Node regressions passed.
 
-在 `apps/flutter/app` 运行对齐回归，测试使用工作区现有的 Node 与 TypeScript 依赖导出插件节点：
+Run the alignment regression in `apps/flutter/app`. The test uses the workspace's existing Node and TypeScript dependencies to export plugin nodes:
 
 ```powershell
 fvm flutter test --no-pub test/subagents_composer_alignment_test.dart test/chat_input_popup_geometry_test.dart
 ```
 
-2026-10-23 保留聊天修复：已关闭任务的 `closed` 状态不再永久阻止其保留聊天创建新任务；关闭中及控制操作期间仍拒绝并发创建，旧任务仍禁止继续发送。新增同运行时和重启后的回归，28 项插件行为测试及包含它们的 141 项 Node 回归通过。真实 CLI 的 Goal 联动 `lifecycle` 场景通过，并补充在已关闭子会话中直接发送用户消息后创建、等待、关闭新代理的 4 个模型步骤，总计 16 个原主模型步骤、4 个保留聊天步骤和 6 次子模型请求；模型使用 loopback 服务。
+2026-10-23 kept-chat fix: a closed task's `closed` state no longer permanently blocks its kept chat from creating new tasks. Concurrent creation is still rejected during closing and control operations, and the old task still cannot be sent to further. Same-runtime and after-restart regressions were added. 28 plugin behavior tests and their containing 141 Node regressions passed. The real CLI Goal-linked `lifecycle` scenario passed, with 4 added model steps for sending a user message directly in the closed sub-conversation, then creating, waiting for, and closing a new agent, for 16 original main model steps, 4 kept-chat steps, and 6 sub-model requests in total. The model uses a loopback service.
 
-2026-10-23 输入辅助面板统一：Classic 与 Agent 的待发送队列共用原生组件，均位于输入气泡上方；队列、子代理和目标卡片使用相同的输入框外边距，插件不再叠加横向留白。标题统一使用跟随全局字号的 `labelMedium`，正文使用 `bodySmall`，标题内边距为横向 12px、纵向 4px，标题按钮为 32px、图标 20px，任务行操作为 28px、图标 16px。DSL Card 的 `themeSurface` 由 SDK 源定义生成，直接接入宿主 `OperitGlassSurface`；外层使用 `card` 质感，条目使用 `control` 质感，透明与磨砂设置跟随全局主题。保留默认单行、按需展开和空状态零高度。36 项 Node 测试、46 项 Flutter 测试及修改文件的 Dart 静态检查通过，覆盖真实队列与插件的实际边缘、间距、字号、按钮尺寸、明暗主题、透明开关、320/700 宽度、字体放大，以及两种输入模式的普通与悬浮布局。
+2026-10-23 input auxiliary panel unification: Classic and Agent pending-send queues share the native component, both above the input bubble. The queue, subagents, and goal card use the same input box outer margin, and the plugin no longer stacks horizontal padding. Titles uniformly use `labelMedium` following the global font size, body text uses `bodySmall`, title padding is 12px horizontal and 4px vertical, title buttons are 32px with 20px icons, and task row actions are 28px with 16px icons. The DSL Card `themeSurface` is generated from the SDK source definition and connects directly to the host `OperitGlassSurface`. The outer layer uses the `card` texture and entries use the `control` texture; transparency and frosted settings follow the global theme. The default single line, expand on demand, and empty-state zero height are kept. 36 Node tests, 46 Flutter tests, and Dart static checks on changed files passed, covering the actual edges, spacing, and font sizes of the real queue and plugin, light and dark themes, the transparency toggle, 320/700 widths, font scaling, and ordinary and floating layouts in both input modes.

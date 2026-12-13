@@ -1,75 +1,75 @@
-# 微信 Bot
+# WeChat Bot
 
-Operit 官方可选插件，包 ID `com.operit.wechat_bot`，ToolPkg API `2.0.0`。
+An official optional Operit plugin, package ID `com.operit.wechat_bot`, ToolPkg API `2.0.0`.
 
-通过宿主原生 HTTP 直接连接微信 Bot 后端。扫码登录、长轮询、文本及加密媒体收发均在插件 main runtime 内运行，不需要 OpenClaw、Python、终端进程、本地端口或中转服务器。
+It connects directly to the WeChat Bot backend through the host's native HTTP. QR code login, long polling, and text and encrypted media sending and receiving all run inside the plugin main runtime. No OpenClaw, Python, terminal process, local port, or relay server is needed.
 
-## 使用
+## Use
 
-1. 安装并启用本插件。使用「外部连接器」统一管理时，也安装并启用连接器；无需安装维护中控、角色卡或 Waifu。
-2. 在「外部连接器」获取微信登录二维码，扫码确认后会自动开始监听。手机要求验证码时，在同一面板提交。也可使用原「微信 Bot 设置」扫码并启动。
-3. 用微信发第一条消息，控制台会自动发现会话。默认只接收消息；需要 AI 自动回复时，配置聊天模型并启用自动回复。默认 `native` 模式发送原生模型文本；可选角色卡或安装 Waifu 并选择其配置以启用分句和情绪图。
-4. 每位微信用户对应独立的原生聊天；应用重启会恢复显式启用的监听。「停止监听」会取消正在处理的回复；原设置页「退出登录」会清除本机账号凭据和待处理消息，保留软件聊天。
+1. Install and enable this plugin. When managing uniformly with External Connectors, also install and enable the connector. Maintenance Control Center, character cards, and Waifu do not need to be installed.
+2. In External Connectors, get the WeChat login QR code. After scanning and confirming, listening starts automatically. When the phone asks for a verification code, submit it in the same panel. You can also use the original "WeChat Bot Settings" to scan and start.
+3. Send the first message with WeChat, and the console discovers the conversation automatically. By default it only receives messages. For AI auto-reply, configure a chat model and enable auto-reply. The default `native` mode sends native model text. Optionally use a character card, or install Waifu and select its profile to enable sentence splitting and emotion images.
+4. Each WeChat user corresponds to an independent native chat. App restart restores explicitly enabled listening. "Stop listening" cancels a reply being processed. "Log out" on the original settings page clears this device's account credentials and pending messages while keeping app chats.
 
-二维码使用包内生成器生成 SVG，由原生 Compose `Svg` 显示，不依赖外部二维码服务或 WebView。登录过期、验证码受限、路由变化及接口错误均显示实际状态。
+The QR code is generated as SVG by the in-package generator and displayed by native Compose `Svg`, without depending on an external QR code service or WebView. Login expiry, verification code limits, route changes, and interface errors all show the actual status.
 
-## 消息与媒体
+## Messages and media
 
-- 支持微信 Bot 私聊文本、图片、视频、文件和语音消息；语音中的服务端转写文本会提交给模型。媒体按实际 MIME 类型作为原生 Chat 附件提交，不假造识别结果，也不宣称转换不支持的音频编码。
-- 收到的 SILK 语音会在本地转为 24 kHz 单声道 WAV，再交给 Chat；转换限制为原件 2 MiB、音频 2 分钟。无法转换时仍保留原始附件，控制台下载始终提供原文件。实际识别能力取决于当前模型是否支持音频。
-- 出站图片、视频、文件和语音经过真实文件读取、二进制 MD5、AES-128-ECB / PKCS#7 加密和 CDN 上传，再提交 `sendmessage`。每个文件最多 25 MiB；语音需明确提供原文件编码、采样率及毫秒时长，不进行隐式转码。
-- 媒体来源接受宿主文件路径和 HTTPS URL。文件消息可指定显示名称，说明文字独立发送。上传失败不会继续提交媒体消息，也不会自动换用其他传输方式。
-- 入站媒体支持协议规定的原始 16 字节和十六进制文本两种 base64 密钥表示，以及图片的显式十六进制 `aeskey`。解密时校验完整 PKCS#7 填充；文件保存在插件配置目录的 `incoming` 中，以保留聊天附件引用。
-- 发送使用具体用户的 `context_token`。手动工具可明确传入令牌，也可使用该用户最近入站消息所保存的上下文；没有上下文时明确报错。
-- 单条文本最多 4000 个 Unicode 字符。AI 产生的较长文本按字符边界分段发送，不拆开代理对，不把最终执行回执重复发送为消息。
-- 引用会提取可用的引用文字和媒体。仅有服务端 ID 时只在相同用户历史中查找，找不到则省略，不把 ID 拼进正文。
-- `wechat_set_typing` 使用实际 `typing_ticket` 设置或取消正在输入状态。
+- Supports WeChat Bot private chat text, image, video, file, and voice messages. Server transcript text in voice messages is submitted to the model. Media is submitted as native Chat attachments by actual MIME type. Recognition results are not faked, and conversion of unsupported audio encodings is not claimed.
+- Received SILK voice is converted locally to 24 kHz mono WAV, then handed to Chat. Conversion is limited to a 2 MiB original and 2 minutes of audio. When conversion is impossible, the original attachment is still kept, and console download always provides the original file. Actual recognition ability depends on whether the current model supports audio.
+- Outbound images, videos, files, and voice go through real file reading, binary MD5, AES-128-ECB / PKCS#7 encryption, and CDN upload, then submit `sendmessage`. Each file is at most 25 MiB. Voice must explicitly provide the original file encoding, sample rate, and duration in milliseconds; no implicit transcoding is done.
+- Media sources accept host file paths and HTTPS URLs. File messages can specify a display name, and caption text is sent independently. If upload fails, the media message is not submitted further and no other transport is substituted automatically.
+- Inbound media supports the protocol-specified raw 16-byte and hex text base64 key representations, and an explicit hex `aeskey` for images. Decryption validates complete PKCS#7 padding. Files are stored in `incoming` in the plugin configuration directory to keep chat attachment references.
+- Sending uses the specific user's `context_token`. Manual tools can pass the token explicitly or use the context saved from that user's most recent inbound message. With no context, it errors explicitly.
+- A single text message is at most 4000 Unicode characters. Longer AI-generated text is sent in segments at character boundaries without splitting surrogate pairs, and the final execution receipt is not resent as a message.
+- Quotes extract available quoted text and media. With only a server ID, it searches only the same user's history and omits it if not found, without splicing the ID into the body.
+- `wechat_set_typing` uses the actual `typing_ticket` to set or cancel the typing state.
 
-## 交付与生命周期
+## Delivery and lifecycle
 
-- 设置页和工具通过包内 IPC 访问唯一 main runtime。每个设备只运行一个监听。自动回复最多并行处理三个用户。同一用户发来新消息时会打断当前回复，多条待回复消息只处理最新一条。
-- `installation_scope: "device"`。登录凭据、队列、游标、回复配置和会话绑定只保存在本设备，不同步到共享空间。会话绑定包含 Bot ID，切换账号不混用聊天记录。
-- 持久化保留有效入站消息、去重标识和回复上下文。遗漏游标不会清空旧值；单条畸形或不支持的消息不会卡住同批其他消息。启用自动回复时先合并同一用户的待回复消息。不同用户的待回复任务超过容量时保留服务器游标。
-- 收到成功的 `getupdates` 响应才显示已连接。网络与可恢复的业务错误使用退避重连；账号过期提示重新扫码。出站失败不自动重发。
-- 停止和退出会先阻止新的回复、取消实际原生 Chat 请求，然后等待已经发出的 HTTP 请求结束。当前网络接口没有单次请求取消句柄，因此停止可能等待本次长轮询到期，不会另开第二个监听绕过它。
-- 每条自动回复在认领后、开始处理前保存交付记录，每段收到发送成功后保存已交付数量。失败、部分交付或应用中断后，保留最多 200 条失败记录供核对，新消息可以继续触发回复。设置页可逐条选择「重试整个请求」或「跳过」。重试可能重复已交付的内容，需先核对。被新消息打断的回复停止发送后续内容，已发送的内容仍可在会话历史查看。
-- 设置页状态刷新不覆盖未保存的输入；关闭页面会释放状态刷新定时器。保存回复设置不会启动已停止的监听，也不会打断仍启用的当前回复。
-- 应用需保持运行才能接收消息。当前实现不注册普通微信群功能，也不读取个人微信的好友列表或全部聊天记录。
+- The settings page and tools access the single main runtime through in-package IPC. Each device runs only one listener. Auto-reply processes at most three users in parallel. When the same user sends a new message, the current reply is interrupted, and of multiple pending reply messages only the latest is processed.
+- `installation_scope: "device"`. Login credentials, queue, cursor, reply configuration, and conversation bindings are stored only on this device and do not sync to a shared space. Conversation bindings include the Bot ID, so switching accounts does not mix chat history.
+- Persistence keeps valid inbound messages, deduplication identifiers, and reply context. A missing cursor does not clear the old value. A single malformed or unsupported message does not block other messages in the same batch. When auto-reply is enabled, the same user's pending reply messages are merged first. When pending reply tasks from different users exceed capacity, the server cursor is kept.
+- Connected is shown only after a successful `getupdates` response is received. Network and recoverable business errors reconnect with backoff. Account expiry prompts rescanning. Outbound failures are not resent automatically.
+- Stop and logout first block new replies and cancel actual native Chat requests, then wait for already issued HTTP requests to end. The current network interface has no per-request cancellation handle, so stopping may wait for this long poll to expire. It does not open a second listener to bypass it.
+- Each auto-reply saves a delivery record after claiming and before processing starts, and saves the delivered count after each segment is sent successfully. After failure, partial delivery, or app interruption, at most 200 failure records are kept for checking, and new messages can keep triggering replies. The settings page can choose "Retry whole request" or "Skip" item by item. Retry may duplicate already delivered content, so check first. A reply interrupted by a new message stops sending later content, and already sent content remains viewable in conversation history.
+- Settings page status refresh does not overwrite unsaved input. Closing the page releases the status refresh timer. Saving reply settings does not start a stopped listener and does not interrupt a current reply that is still enabled.
+- The app must keep running to receive messages. The current implementation does not register ordinary WeChat group features and does not read a personal WeChat friend list or all chat history.
 
-## 工具
+## Tools
 
-| 工具 | 用途 |
+| Tool | Purpose |
 | --- | --- |
-| `usage_advice` | 查看接入和回复说明 |
-| `wechat_status` | 登录、连接、队列、会话及交付状态，不返回 Bot token |
-| `wechat_login` / `wechat_login_verify` / `wechat_login_cancel` | 获取二维码、提交验证码、取消本次扫码 |
-| `wechat_logout` | 退出登录，删除本设备凭据及待处理消息 |
-| `wechat_test_connection` | 验证当前账号凭据 |
-| `wechat_service_start` / `wechat_service_stop` | 启停监听；启动可显式 `restart` |
-| `wechat_receive_events` / `wechat_clear_events` | 预览、消费或清空队列 |
-| `wechat_send_message` / `wechat_send_media` | 发送文本或加密媒体 |
-| `wechat_download_media` | 下载指定已接收消息中的全部媒体 |
-| `wechat_set_typing` | 设置或取消正在输入提示 |
-| `wechat_auto_reply_configure` | 保存角色、Waifu 配置、超时及回复要求 |
-| `wechat_auto_reply_start` / `wechat_auto_reply_stop` | 开关自动回复，不启动已停止的监听 |
-| `wechat_auto_reply_run_once` | 监听就绪且持续自动回复关闭时处理一条消息 |
-| `wechat_delivery_resolve` | 显式重试或跳过失败交付 |
-| `wechat_reset_conversation` | 解除当前 Bot 对某位用户的会话绑定，旧聊天保留 |
+| `usage_advice` | Views connection and reply instructions |
+| `wechat_status` | Login, connection, queue, conversation, and delivery status. Does not return the Bot token |
+| `wechat_login` / `wechat_login_verify` / `wechat_login_cancel` | Gets the QR code, submits a verification code, cancels this scan |
+| `wechat_logout` | Logs out, deletes this device's credentials and pending messages |
+| `wechat_test_connection` | Verifies current account credentials |
+| `wechat_service_start` / `wechat_service_stop` | Starts and stops listening. Start can explicitly `restart` |
+| `wechat_receive_events` / `wechat_clear_events` | Previews, consumes, or clears the queue |
+| `wechat_send_message` / `wechat_send_media` | Sends text or encrypted media |
+| `wechat_download_media` | Downloads all media in a specified received message |
+| `wechat_set_typing` | Sets or cancels the typing indicator |
+| `wechat_auto_reply_configure` | Saves character, Waifu profile, timeout, and reply requirements |
+| `wechat_auto_reply_start` / `wechat_auto_reply_stop` | Toggles auto-reply, does not start a stopped listener |
+| `wechat_auto_reply_run_once` | Processes one message when listening is ready and continuous auto-reply is off |
+| `wechat_delivery_resolve` | Explicitly retries or skips a failed delivery |
+| `wechat_reset_conversation` | Unbinds the current Bot's conversation for a user, old chat is kept |
 
-## 宿主能力
+## Host capabilities
 
-媒体使用本仓库新增的通用能力，而不是插件私有的平台实现：
+Media uses general capabilities added in this repository, not plugin-private platform implementations:
 
-- `CryptoJS.binary.randomHex`：安全随机字节。
-- `CryptoJS.binary.md5`：对 base64 表示的原始字节计算 MD5。
-- `CryptoJS.binary.encryptAesEcb` / `decryptAesEcb`：二进制 AES-128-ECB / PKCS#7；输入、输出均为 base64，密钥为 32 位十六进制。
-- `OkHttp` 请求体类型 `base64`：由标准 HTTP 工具解码成真实字节，保留显式 `Content-Type`，不会把 base64 文本上传为文件。
+- `CryptoJS.binary.randomHex`: secure random bytes.
+- `CryptoJS.binary.md5`: computes MD5 over raw bytes represented in base64.
+- `CryptoJS.binary.encryptAesEcb` / `decryptAesEcb`: binary AES-128-ECB / PKCS#7. Input and output are both base64, and the key is 32 hex digits.
+- OkHttp request body type `base64`: decoded by the standard HTTP tool into real bytes, keeping the explicit `Content-Type`, without uploading base64 text as a file.
 
-本插件需要包含这些更改的 Operit 宿主；仅把插件导入旧宿主不会添加原生能力。所有平台共用同一插件和 Rust 能力，没有 Android / Windows / Web 专用分支。
+This plugin needs an Operit host containing these changes. Importing only the plugin into an old host does not add native capabilities. All platforms share the same plugin and Rust capabilities, with no Android / Windows / Web specific branches.
 
-## 开发检查
+## Development checks
 
-在仓库根目录执行：
+Run from the repository root:
 
 ```powershell
 node plugins/packages/buildin/workflow/node_modules/typescript/bin/tsc --noEmit -p plugins/packages/external/wechat/tsconfig.json
@@ -77,9 +77,9 @@ node --test plugins/packages/external/wechat/tests/*.test.mjs plugins/packages/e
 node plugins/packages/external/wechat/tests/live-smoke.mjs
 ```
 
-`live-smoke.mjs` 只访问真实的未登录二维码接口，不输出二维码内容，不登录账号，不发送消息。其他 Node 测试使用确定性网络、文件、计时器与 Chat 边界，并调用真实的插件代码、Waifu 公开客户端和服务实现。
+`live-smoke.mjs` only accesses the real not-logged-in QR code interface. It does not output QR code content, log in to an account, or send messages. Other Node tests use deterministic network, file, timer, and Chat boundaries and call real plugin code, the Waifu public client, and service implementations.
 
-在 `core` 目录执行原生检查：
+Run native checks in the `core` directory:
 
 ```powershell
 cargo check -p operit-js-bridge --tests --offline --locked
@@ -88,30 +88,30 @@ cargo test -p operit-js-bridge wechat --lib --offline --locked
 cargo test -p operit-tools binary_body_tests --lib --offline --locked
 ```
 
-插件由 `plugins/tools/sync_plugin_packages.py` 的标准目录发现、TypeScript 编译和 ToolPkg 打包链路处理，与 QQ Bot 同样作为可选插件交付。真实账号扫码、设备后台运行和微信端媒体展示需要实际设备验证，协议及模拟测试不替代这些验证。
+The plugin is handled by `plugins/tools/sync_plugin_packages.py` through the standard directory discovery, TypeScript compilation, and ToolPkg packaging chain, delivered as an optional plugin like QQ Bot. Real account scanning, device background running, and WeChat-side media display need actual device verification. Protocol and simulation tests do not replace these verifications.
 
-## 协议与依赖来源
+## Protocol and dependency sources
 
-- 腾讯微信渠道源码与协议：<https://github.com/Tencent/openclaw-weixin>、<https://github.com/Tencent/openclaw-weixin/blob/main/docs/protocol_zh_CN.md>。
-- 包内二维码生成器：`qrcode-generator` 2.0.4，Copyright (c) Kazuhiko Arase，MIT。保留原始文件及声明中的授权说明，完整授权见 `THIRD_PARTY_LICENSES.md`。
+- Tencent WeChat channel source and protocol: <https://github.com/Tencent/openclaw-weixin>, <https://github.com/Tencent/openclaw-weixin/blob/main/docs/protocol_zh_CN.md>.
+- In-package QR code generator: `qrcode-generator` 2.0.4, Copyright (c) Kazuhiko Arase, MIT. Keep the license notice in the original files and declarations. See `THIRD_PARTY_LICENSES.md` for the full license.
 
-## 渠道公开 API
+## Channel public API
 
-`manifest.public_api` 发布 `src/channel-api.ts`。调用方在 manifest 中声明本 Bot 为依赖后，只需将该文件复制到自己的 `src/dependencies/wechat/api.ts`，即可本地引用。消息、配置、上下文、请求和返回类型均定义在此单文件内；不需要复制收件箱或 Bot 实现。
+`manifest.public_api` publishes `src/channel-api.ts`. After declaring this Bot as a dependency in their manifest, callers only need to copy that file to their own `src/dependencies/wechat/api.ts` to reference it locally. Message, configuration, context, request, and return types are all defined in this single file. There is no need to copy the inbox or Bot implementation.
 
 ```ts
 import {request, peek} from "./dependencies/wechat/api";
 const status = await request({action: "status"});
-const {messages} = await peek(20, "实际会话 ID");
-// 消费者持久化处理成功后，再逐条确认。
+const {messages} = await peek(20, "actual conversation ID");
+// After the consumer persists successful processing, acknowledge item by item.
 for (const message of messages) {
-  // 先由调用方处理并持久化 message。
+  // First process and persist message on the caller side.
   // await request({action: "ack", key: message.key});
 }
 ```
 
-`request` 按 `action` 推导返回类型；未安装、停用、版本不符或调用失败时会拒绝 Promise。`reply` 的上游响应保持 `unknown`，不对平台未承诺的字段作类型保证。
+`request` derives the return type from `action`. It rejects the Promise when not installed, disabled, version-mismatched, or the call fails. The upstream response of `reply` stays `unknown`, with no type guarantee for fields the platform does not promise.
 
-## 会话与维护订阅
+## Conversations and maintenance subscription
 
-`channel.v1` 提供 Bot 自己的私聊会话列表、软件聊天绑定、有界近期历史，以及独立消费者订阅。维护中控自动读取这些会话，直接使用其宿主聊天的工作区，无需再填写微信会话 ID 或父聊天。关闭自动回复时，普通事件队列采用最近 200 条滚动记录；已订阅的维护消息独立持久保存。开启自动回复后仍保留队列容量检查，满载时保留服务器游标，避免无声丢失待回复消息。当前微信通道只支持所接接口实际提供的私聊，不宣称支持普通微信群。
+`channel.v1` provides the Bot's own private chat conversation list, app chat bindings, bounded recent history, and independent consumer subscriptions. Maintenance Control Center reads these conversations automatically and directly uses their host chat workspace, with no need to enter a WeChat conversation ID or parent chat again. With auto-reply off, the ordinary event queue uses the most recent 200 rolling records. Subscribed maintenance messages are persisted independently. After auto-reply is turned on, queue capacity checks are still kept, and at full load the server cursor is kept to avoid silently losing pending reply messages. The current WeChat channel supports only the private chats actually provided by the connected interface and does not claim support for ordinary WeChat groups.

@@ -18,6 +18,14 @@
  */
 
 export type SafeSearchLevel = "off" | "moderate" | "strict";
+
+/** Function bindings deep_research may call for planning and synthesis. CHAT always exists; the rest follow Functional Config. */
+export const DEEP_FUNCTION_TYPES = ["CHAT", "SUMMARY", "TITLE_GENERATION", "MEMORY", "UI_CONTROLLER", "TRANSLATION", "GREP", "ROLE_RESPONSE_PLANNER"] as const;
+export type DeepFunctionType = typeof DEEP_FUNCTION_TYPES[number];
+export function parseDeepFunctionType(value: unknown): DeepFunctionType {
+  const clean = typeof value === "string" ? value.trim().toUpperCase() : "";
+  return (DEEP_FUNCTION_TYPES as readonly string[]).includes(clean) ? clean as DeepFunctionType : "CHAT";
+}
 export type Freshness = "" | "day" | "week" | "month" | "year";
 
 export const SAFE_SEARCH_LEVELS: SafeSearchLevel[] = ["off", "moderate", "strict"];
@@ -124,8 +132,28 @@ export interface WebSearchConfig {
   cacheEnabled: boolean;
   /** How long cached results live, ms. */
   cacheTtlMs: number;
-  /** When false, deep_search refuses and tells the model to use web_search instead. */
+  /** When false, deep_search and deep_research refuse and tell the model to use web_search instead. */
   deepResearchEnabled: boolean;
+  /** Deep research: planned sub-queries per round, 1..12. The main query always runs too. */
+  deepMaxSubQueries: number;
+  /** Deep research: results requested per query, 1..20. */
+  deepResultsPerQuery: number;
+  /** Deep research: sources kept after ranking and dedupe, 1..30. */
+  deepMaxSources: number;
+  /** Deep research: top sources whose full page text is fetched, 0..20. 0 means snippets only. */
+  deepFetchTopSources: number;
+  /** Deep research: characters of fetched text kept per source, 500..20000. */
+  deepMaxSourceChars: number;
+  /** Deep research: search rounds, 1..3. Later rounds ask the model for follow-up queries from the gaps. */
+  deepRounds: number;
+  /** Deep research: ask the model to plan sub-queries. Off, or a model failure, uses a fixed facet plan. */
+  deepPlanWithModel: boolean;
+  /** Deep research: ask the model to write a cited synthesis. Off, or a model failure, returns the evidence report only. */
+  deepSynthesize: boolean;
+  /** Deep research: function binding used for planning and synthesis. */
+  deepFunctionType: DeepFunctionType;
+  /** Deep research: save each report as Markdown under the plugin config dir, deep_research_reports. */
+  deepSaveReports: boolean;
   /** When true, Exa/Tavily also return full page text with results. */
   includeRawContent: boolean;
   /** API keys by provider id. Empty string means not configured. */
@@ -149,6 +177,16 @@ export function defaultWebSearchConfig(): WebSearchConfig {
     cacheEnabled: true,
     cacheTtlMs: 600000,
     deepResearchEnabled: true,
+    deepMaxSubQueries: 6,
+    deepResultsPerQuery: 8,
+    deepMaxSources: 12,
+    deepFetchTopSources: 6,
+    deepMaxSourceChars: 4000,
+    deepRounds: 2,
+    deepPlanWithModel: true,
+    deepSynthesize: true,
+    deepFunctionType: "CHAT",
+    deepSaveReports: false,
     includeRawContent: false,
     keys: {},
     disabledProviders: [],
@@ -211,6 +249,16 @@ export function normalizeWebSearchConfig(raw: unknown): WebSearchConfig {
     cacheEnabled: input.cacheEnabled !== false,
     cacheTtlMs: clamp(input.cacheTtlMs, 0, 86400000, base.cacheTtlMs),
     deepResearchEnabled: input.deepResearchEnabled !== false,
+    deepMaxSubQueries: clamp(input.deepMaxSubQueries, 1, 12, base.deepMaxSubQueries),
+    deepResultsPerQuery: clamp(input.deepResultsPerQuery, 1, 20, base.deepResultsPerQuery),
+    deepMaxSources: clamp(input.deepMaxSources, 1, 30, base.deepMaxSources),
+    deepFetchTopSources: clamp(input.deepFetchTopSources, 0, 20, base.deepFetchTopSources),
+    deepMaxSourceChars: clamp(input.deepMaxSourceChars, 500, 20000, base.deepMaxSourceChars),
+    deepRounds: clamp(input.deepRounds, 1, 3, base.deepRounds),
+    deepPlanWithModel: input.deepPlanWithModel !== false,
+    deepSynthesize: input.deepSynthesize !== false,
+    deepFunctionType: parseDeepFunctionType(input.deepFunctionType),
+    deepSaveReports: input.deepSaveReports === true,
     includeRawContent: input.includeRawContent === true,
     keys,
     disabledProviders,

@@ -1,15 +1,18 @@
 import type { ComposeDslContext, ComposeNode, ComposeThemeSnapshot } from "../../../../types/v201/compose-dsl";
 import type { MemoryGraph } from "./model";
 
-export interface MemoryGraphDisplay { data: { graph: MemoryGraph; items: { uuid: string }[] }; selected: string | null; selectedEdge: string | null; theme: ComposeThemeSnapshot }
+export interface MemoryGraphOptions { showEdgeLabels: boolean; hideUnconnected: boolean }
+export interface MemoryGraphDisplay { data: { graph: MemoryGraph; items: { uuid: string }[] }; selected: string | null; selectedEdge: string | null; theme: ComposeThemeSnapshot; options?: MemoryGraphOptions }
 
 /** Hosts only the graph canvas; all persistence, forms and navigation stay in DSL. */
 export function renderMemoryGraph(ctx: ComposeDslContext, key: string, display: MemoryGraphDisplay, select: (kind: "memory" | "edge", id: string) => void, fail: (error: string) => void): ComposeNode {
   const controller = ctx.createWebViewController(key + ":controller");
   const [path, setPath] = ctx.useState(key + ":path", "");
+  const [showEdgeLabels, setShowEdgeLabels] = ctx.useState(key + ":edge-labels", true);
+  const [hideUnconnected, setHideUnconnected] = ctx.useState(key + ":hide-unconnected", false);
   // The canvas needs identities and geometry, never complete memory bodies.
   const data = ctx.useMemo(key + ":canvas-data", () => ({ graph: display.data.graph, items: display.data.items.map(item => ({ uuid: item.uuid })) }), [display.data]);
-  const projection = { ...display, data };
+  const projection = { ...display, data, options: { showEdgeLabels, hideUnconnected } };
   const current = ctx.useRef(key + ":display", projection); current.current = projection;
   const ready = ctx.useRef(key + ":ready", false);
   const active = ctx.useRef(key + ":active", true);
@@ -60,6 +63,8 @@ export function renderMemoryGraph(ctx: ComposeDslContext, key: string, display: 
     })),
     ctx.UI.Box({ modifier: ctx.Modifier.align("bottomStart"), padding: 12 }, ctx.UI.Surface({ shape: { cornerRadius: 12 }, color: ctx.MaterialTheme.colorScheme.surfaceContainerHigh }, ctx.UI.Row({}, [
       ...([ ["in", "Zoom in", "Add"], ["out", "Zoom out", "Remove"], ["fit", "Fit to canvas", "FitScreen"] ] as const).map(([command, label, icon]) => ctx.UI.IconButton({ key: "graph-" + command, tooltip: label, width: 36, height: 36, icon, onClick: () => camera(command) })),
+      ctx.UI.FilterChip({ key: "graph-edge-labels", selected: showEdgeLabels, label: ctx.UI.Text({ text: "Labels" }), onClick: () => setShowEdgeLabels(!showEdgeLabels) }),
+      ctx.UI.FilterChip({ key: "graph-connected-only", selected: hideUnconnected, label: ctx.UI.Text({ text: "Connected only" }), onClick: () => setHideUnconnected(!hideUnconnected) }),
     ]))),
   ]);
 }

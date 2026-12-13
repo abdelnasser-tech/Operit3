@@ -38,7 +38,8 @@ function svg<K extends keyof SVGElementTagNameMap>(tag: K, attributes: Record<st
   return element;
 }
 /** Applies the camera transform to the existing geometry. */
-function paintCamera(): void { surface.querySelector("g")?.setAttribute("transform", `translate(${camera.x} ${camera.y}) scale(${camera.scale})`); surface.classList.toggle("labels-hidden", camera.scale < 0.55); }
+let showEdgeLabels = true;
+function paintCamera(): void { surface.querySelector("g")?.setAttribute("transform", `translate(${camera.x} ${camera.y}) scale(${camera.scale})`); surface.classList.toggle("labels-hidden", !showEdgeLabels || camera.scale < 0.55); }
 /** Fits the current graph using the actual canvas size. */
 function fit(): void { if (scene === null) return; camera = fitMemoryGraph(memoryGraphBounds(scene.positions, scene.sizes), surface.clientWidth, surface.clientHeight); paintCamera(); }
 /** Reports display bridge failures without exposing mutation APIs. */
@@ -51,9 +52,15 @@ window.updateMemoryGraph = function updateMemoryGraph(value: MemoryGraphDisplay)
   const palette = value.theme.colors;
   document.documentElement.style.colorScheme = value.theme.brightness;
   for (const role of ["surface", "onSurface", "primary", "onPrimary", "outline", "primaryContainer", "onPrimaryContainer", "surfaceContainerHigh", "onSurfaceVariant", "error"]) document.documentElement.style.setProperty("--" + role, palette[role]);
-  const nextSignature = JSON.stringify(value.data.graph);
+  showEdgeLabels = value.options?.showEdgeLabels !== false;
+  const connected = new Set<string>();
+  for (const edge of value.data.graph.edges) { connected.add(edge.sourceId); connected.add(edge.targetId); }
+  const visibleNodes = value.options?.hideUnconnected ? value.data.graph.nodes.filter(node => connected.has(node.id)) : value.data.graph.nodes;
+  const visibleIds = new Set(visibleNodes.map(node => node.id));
+  const visibleEdges = value.data.graph.edges.filter(edge => visibleIds.has(edge.sourceId) && visibleIds.has(edge.targetId));
+  const nextSignature = JSON.stringify({ nodes: visibleNodes, edges: visibleEdges });
   const changed = nextSignature !== signature;
-  if (changed) { signature = nextSignature; scene = layoutMemoryGraph(value.data.graph.nodes, value.data.graph.edges, measureMemoryNode); }
+  if (changed) { signature = nextSignature; scene = layoutMemoryGraph(visibleNodes, visibleEdges, measureMemoryNode); }
   if (scene === null) throw new Error("Graph layout was not initialized");
   if (!changed) {
     updateSelection(value);
@@ -62,7 +69,7 @@ window.updateMemoryGraph = function updateMemoryGraph(value: MemoryGraphDisplay)
   }
   nodeElements.clear(); edgeElements.clear(); incidentEdges.clear();
   const group = svg("g", {});
-  for (const edge of value.data.graph.edges) {
+  for (const edge of visibleEdges) {
     const source = graphEntry(scene.positions, edge.sourceId), target = graphEntry(scene.positions, edge.targetId);
     const line = svg("line", { x1: String(source.x), y1: String(source.y), x2: String(target.x), y2: String(target.y), class: "edge" + (value.selectedEdge === edge.id ? " selected" : ""), "stroke-width": String(Math.max(0.7, Math.min(4, edge.weight * (edge.isCrossFolderLink ? 1.6 : 2.4)))), ...(edge.isCrossFolderLink ? { "stroke-dasharray": "8 6" } : {}) });
     const hit = svg("line", { x1: String(source.x), y1: String(source.y), x2: String(target.x), y2: String(target.y), class: "edge-hit", "data-edge": edge.id, tabindex: "0", role: "button", "aria-label": "Link " + (edge.label ?? "") });
@@ -73,7 +80,7 @@ window.updateMemoryGraph = function updateMemoryGraph(value: MemoryGraphDisplay)
     const label = svg("text", { x: String((source.x + target.x) / 2), y: String((source.y + target.y) / 2 - 8), class: "edge-label" }, edge.label ?? ""); group.append(label);
     edgeElements.set(edge.id, { line, hit, label });
   }
-  for (const node of value.data.graph.nodes) {
+  for (const node of visibleNodes) {
     const location = graphEntry(scene.positions, node.id), size = graphEntry(scene.sizes, node.id);
     const element = svg("g", { transform: `translate(${location.x} ${location.y})`, class: "node" + (value.selected === node.id ? " selected" : ""), "data-memory": node.id, tabindex: "0", role: "button", "aria-label": node.label });
     element.append(svg("rect", { x: String(-size.width / 2), y: String(-size.height / 2), width: String(size.width), height: String(size.height), rx: String(Math.min(14, size.height / 2)), style: "fill:color-mix(in srgb,#" + (node.color >>> 0).toString(16).padStart(8, "0").slice(2) + " 18%,var(--surfaceContainerHigh))" }));
@@ -82,7 +89,7 @@ window.updateMemoryGraph = function updateMemoryGraph(value: MemoryGraphDisplay)
   }
   surface.replaceChildren(group);
   selectedNode = value.selected; selectedEdge = value.selectedEdge;
-  const status = document.getElementById("status"); if (status !== null) status.textContent = value.data.items.length === 0 ? "No memories yet" : "";
+  const status = document.getElementById("status"); if (status !== null) status.textContent = value.data.items.length === 0 ? "No memories yet" : visibleNodes.length === 0 ? "No connected memories" : "";
   if (changed) fit(); else paintCamera();
 };
 /** Changes selection styling without recreating geometry or losing keyboard focus. */

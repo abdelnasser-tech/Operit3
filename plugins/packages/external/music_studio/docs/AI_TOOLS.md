@@ -1,15 +1,15 @@
-# AI 编曲接口
+# AI Arrangement Interface
 
-## 必须先读工程
+## Read the project first
 
-1. `music_project.get` 获取当前工程、实际 `project.id` / `revision`、轨道/效果器/音符 ID。
-2. `music_project.catalog` 获取音色、效果参数范围、模板、合成器与自动化范围、资源上限。
-3. 每次修改携带 **projectId + revision**。成功后用返回的新 revision；冲突时重新 get 并重新理解修改意图，不盲重放旧批次。
-4. `patch / notes / lanes / operations / options` 等标注 string 的参数必须是 **JSON 字符串**；内部数字/布尔值仍用 JSON 原生类型。
+1. `music_project.get` gets the current project, the actual `project.id` / `revision`, and track/effect/note IDs.
+2. `music_project.catalog` gets sounds, effect parameter ranges, templates, synthesizer and automation ranges, and resource limits.
+3. Every modification carries **projectId + revision**. After success, use the returned new revision. On conflict, get again and re-understand the modification intent. Do not blindly replay the old batch.
+4. Parameters marked string, such as `patch / notes / lanes / operations / options`, must be **JSON strings**. Inner numbers and booleans still use native JSON types.
 
-## 子包
+## Subpackages
 
-| 子包 | 工具 |
+| Subpackage | Tools |
 | --- | --- |
 | `music_project` | get, catalog, create, open, duplicate, import_project, export_project, undo, redo, delete_project |
 | `music_tracks` | add, set, remove |
@@ -19,23 +19,23 @@
 | `music_arrangement` | configure, generate_pattern, sections, automation, batch |
 | `music_transport` | status, control, render_wav |
 
-以 `src/packages/*.ts` 中的 METADATA 为实际参数签名来源。`music_project.create` 的 template 可为 `the-world-revolving`、`field-of-hopes-and-dreams`；不指定则新建空白工程。初次安装展示工程则默认为用户提供的 THE WORLD REVOLVING 完整 MIDI 示范。
+Use the METADATA in `src/packages/*.ts` as the actual parameter signature source. `music_project.create` template can be `the-world-revolving` or `field-of-hopes-and-dreams`. Without specifying, it creates a new blank project. On first install, the displayed project defaults to the user-provided complete THE WORLD REVOLVING MIDI demo.
 
-## 时间、音高与增益
+## Time, pitch, and gain
 
-- `start / duration / beat` 是从 0 开始的**四分音符拍**，不是秒或小节。4/4 的第 17 小节起点为 64 拍。
-- 音高 MIDI 0..127，力度 0.01..1，音符时长至少 0.01 拍，不得越过工程结尾。
-- `gain` 是线性轨道增益，`pan` 为 -1..1；自动化 level 是轨道效果之后的额外倍率。
-- 空白工程默认循环；两首 MIDI 示范默认完整 song mode。
-- 不要把每拍/每个音符拆成工具调用，用 batch 或一批 notes。最多 100 个操作，整批原子验证，失败不保存部分结果。
+- `start / duration / beat` are **quarter-note beats** starting from 0, not seconds or bars. In 4/4, the start of bar 17 is beat 64.
+- Pitch is MIDI 0..127, velocity 0.01..1, note duration at least 0.01 beats, and notes must not cross the project end.
+- `gain` is linear track gain and `pan` is -1..1. Automation level is an extra multiplier after track effects.
+- Blank projects loop by default. The two MIDI demos default to complete song mode.
+- Do not split each beat or note into a tool call. Use batch or a batch of notes. At most 100 operations, with whole-batch atomic validation. Failure does not save partial results.
 
-## 示例：一笔事务创建音色与渐进包络
+## Example: create a sound and progressive envelope in one transaction
 
-传给 `music_arrangement.batch` 的 `operations` 是下列数组序列化后的字符串；另传当前 `projectId` / `revision`。以下示例要求工程至少 32 拍：
+The `operations` passed to `music_arrangement.batch` is the serialized string of the array below. Also pass the current `projectId` / `revision`. This example requires the project to be at least 32 beats:
 
 ```json
 [
-  {"type":"track.add","id":"ai_arp","preset":"prism-arp","name":"AI · Ascending Prism"},
+  {"type":"track.add","id":"ai_arp","preset":"prism-arp","name":"AI - Ascending Prism"},
   {"type":"pattern.generate","trackId":"ai_arp","options":{"kind":"arpeggio","start":0,"bars":8,"root":62,"scale":"minor","velocity":0.65,"seed":17}},
   {"type":"effect.add","trackId":"ai_arp","effectType":"delay","mix":0.2,"params":{"beats":0.75,"feedback":0.28,"pingPong":1}},
   {"type":"automation.set","trackId":"ai_arp","lanes":[
@@ -45,45 +45,44 @@
 ]
 ```
 
-`automation.set` / `music_arrangement.automation` **替换该轨道全部自动化**，不是追加；传 `[]` 清除。
+`automation.set` / `music_arrangement.automation` **replaces all automation on that track**, it does not append. Passing `[]` clears it.
 
-- 最多 3 条，不可重复 target。
-- 每条 1..1024 点，beat 必须严格递增且位于工程内。
-- level 0..1.5；pan -1..1（绝对声像，覆盖静态 pan）；cutoff 40..18000 Hz。
-- 相邻点线性插值，首点前/末点后保持边界值。
-- 设置 level=0 是后效果器静音；想保留混响尾音，请改音符/合成器包络，而不是后级硬静音。
-- 缩短工程必须同一事务处理越界 notes、sections、automation 和 loop，否则整笔拒绝。
+- At most 3 lanes, with no repeated target.
+- Each lane has 1..1024 points. Beat must strictly increase and lie inside the project.
+- level 0..1.5; pan -1..1 (absolute pan, overriding static pan); cutoff 40..18000 Hz.
+- Adjacent points interpolate linearly. Before the first point and after the last point, the boundary value is held.
+- Setting level=0 is post-effect mute. To keep a reverb tail, change the note/synthesizer envelope instead of hard muting at the later stage.
+- Shortening a project must handle out-of-range notes, sections, automation, and loop in the same transaction, otherwise the whole transaction is rejected.
 
-## 合成与效果
+## Synthesis and effects
 
-`music_instruments.design` 接受部分 synth patch。新增参数：`width` 0..1、`filterEnv` -6..6 八度、`lfoRate` 0..16 Hz、`lfoDepth` 0..3 八度、`pitchSweep` -48..48 半音。filterEnv 为负时随音符时长渐开，为正时从高频衰减；LFO 调制声部滤波，pitchSweep 在音符内滑向相对终点。
+`music_instruments.design` accepts a partial synth patch. New parameters: `width` 0..1, `filterEnv` -6..6 octaves, `lfoRate` 0..16 Hz, `lfoDepth` 0..3 octaves, `pitchSweep` -48..48 semitones. When filterEnv is negative, it gradually opens with note duration. When positive, it decays from high frequency. LFO modulates voice filtering, and pitchSweep glides within the note toward the relative endpoint.
 
-`atmosphere` 是三段共振气流与同调谐波的运行时环境，不是音频文件。此引擎的 `noiseLevel` 是气流量（0关闭），`blend` 是谐波比例（1为纯谐波），`brightness` 调整分频位置/高频权重，`width=0` 使引擎输出居中；参数范围均为0..1。`ensemble` 是合成弦/管等近似音色，不是采样乐器。FM 只有两算子。低频建议 width=0、detune=0、unison=1，并与宽中高频分层。
+`atmosphere` is a runtime environment of three resonant airflow bands and same-tuned harmonics, not an audio file. In this engine, `noiseLevel` is airflow amount (0 off), `blend` is harmonic proportion (1 is pure harmonic), `brightness` adjusts divider position/high-frequency weight, and `width=0` centers engine output. Parameter ranges are all 0..1. `ensemble` is an approximate sound such as synthesized strings/pipes, not a sampled instrument. FM has only two operators. For low frequencies, width=0, detune=0, unison=1 are recommended, layered with wide mid-high frequencies.
 
-Effect 链按数组顺序串联。delay 的 `pingPong >= 0.5` 开启左右交替；并非连续宽度控制。所有具体参数从 catalog 查询，未知键会报错。
+The effect chain connects in array order. Delay `pingPong >= 0.5` enables left-right alternation. It is not a continuous width control. Query all specific parameters from catalog. Unknown keys error.
 
-## 播放与导出不是即时成功
+## Playback and export are not instant success
 
-工具可以在界面关闭时编曲，但播放/渲染要求 WebView 已打开；play 还要求用户先点击一次播放完成解锁。
+Tools can arrange while the interface is closed, but playback/rendering requires the WebView to be open. Play also requires the user to click play once first to complete unlocking.
 
-`control` / `render_wav` 返回 queued 后，轮询 `status` 的 receipts，只有 `done` 和真实保存路径才表示导出成功。渲染期间修改工程会作废该命令。渲染命令最多等待 10 分钟，其余命令 2 分钟；设备速度与页面可见性影响完成时间。
+After `control` / `render_wav` returns queued, poll `status` receipts. Only `done` and a real save path mean export succeeded. Modifying the project during rendering voids that command. Render commands wait at most 10 minutes, other commands 2 minutes. Device speed and page visibility affect completion time.
 
-WAV 为 44.1 kHz PCM16 双声道，包含自动化和效果，不含节拍器；长度限制和文件位置见 README。不要把 JSON 导出冒充音频，也不要承诺专业响度/真机性能而未测量。
+WAV is 44.1 kHz PCM16 two-channel, including automation and effects, without metronome. See the README for length limits and file location. Do not pass off JSON export as audio, and do not promise professional loudness or real-device performance without measurement.
 
+## Controllable dual oscillator and Bass layers
 
-## 可控双振荡器与 Bass 叠层
+`catalog.synthRanges` returns all ranges, and `catalog.synthIntegers` marks parameters that can only use integers.
 
-`catalog.synthRanges` 返回全部范围，`catalog.synthIntegers` 标记只能使用整数的参数。
+- `wave/waveB`: sine / triangle / sawtooth / square / glass / hollow.
+- A: `unison` 1..8, `detune` 0..50 ct, `width` 0..1. B: `unisonB/detuneB/widthB` same ranges, set independently.
+- `blend` is the B proportion 0..1. B tuning: `oscBOctave` -3..3, `oscBSemitone` -12..12 (integer), `oscBFine` -100..100 ct.
+- `phase` 0..1 cycles. `phaseRandom` 0..1, 0 is fixed start phase. A single voice is not additionally randomized.
+- `subLevel/noiseLevel` 0..1, default 0. Sub is a centered sine layer, `subOctave` -2/-1/0 (relative to MIDI pitch). These three are used for spectral/ensemble/fm.
+- `haasMs` -35..35 ms, positive delays R, negative delays L, 0 off. `haasMix` 0..1, 0 bypass.
+- `bassMono` 0..500 Hz, 0 off. After effects and Haas, it applies a 12 dB/oct high-pass to the side signal, attenuating low-frequency stereo differences, but does not completely eliminate all side signal below the cutoff frequency.
+- FM is still two-operator. A/B waveform and voice settings are used only for spectral/ensemble. drums uses decay/brightness, and atmosphere is stereo noise.
 
-- `wave/waveB`: sine / triangle / sawtooth / square / glass / hollow。
-- A: `unison` 1..8、`detune` 0..50 ct、`width` 0..1；B: `unisonB/detuneB/widthB` 同范围，独立设置。
-- `blend` 为 B 占比 0..1；B 调音：`oscBOctave` −3..3、`oscBSemitone` −12..12（整数）、`oscBFine` −100..100 ct。
-- `phase` 0..1 周期；`phaseRandom` 0..1，0 固定起始相位。单声部不额外随机化。
-- `subLevel/noiseLevel` 0..1，默认 0。Sub 为居中正弦层，`subOctave` −2/−1/0（相对 MIDI 音高）。这三项用于 spectral/ensemble/fm。
-- `haasMs` −35..35 ms，正值延迟 R，负值延迟 L；0 关闭。`haasMix` 0..1，0 旁通。
-- `bassMono` 0..500 Hz，0 关闭；在效果器与 Haas 后对侧信号做 12 dB/oct 高通，衰减低频立体声差异，但不是完全消除截止频率以下的所有侧信号。
-- FM 仍为两算子；A/B 波形与声部设置只用于 spectral/ensemble。drums 用 decay/brightness，atmosphere 为立体声噪声。
+For example, thick bass: `{"wave":"sawtooth","waveB":"sawtooth","blend":0.45,"unison":5,"unisonB":4,"detune":22,"detuneB":15,"oscBFine":-7,"subLevel":0.45,"subOctave":-1,"bassMono":150}`.
 
-例如厚低音：`{"wave":"sawtooth","waveB":"sawtooth","blend":0.45,"unison":5,"unisonB":4,"detune":22,"detuneB":15,"oscBFine":-7,"subLevel":0.45,"subOctave":-1,"bassMono":150}`。
-
-需要 Haas 可再设 `{"haasMs":12,"haasMix":1}`，但应检查单声道折叠。`phaseRandom=0` 可用于固定起相。更多声部增加计算开销，不会提高同时音符上限（64）。
+For Haas, additionally set `{"haasMs":12,"haasMix":1}`, but check mono fold-down. `phaseRandom=0` can be used for fixed start phase. More voices increase computation cost and do not raise the simultaneous note limit (64).

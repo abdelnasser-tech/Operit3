@@ -6,6 +6,7 @@ import 'package:operit_ui/operit_ui.dart';
 import '../appearance/AppearanceSettingsPanel.dart';
 import '../access_links/AccessLinksSettingsPanel.dart';
 import '../about/AboutOperitScreen.dart';
+import '../data/AnnualReportPanel.dart';
 import '../data/DataSettingsPanel.dart';
 import '../data/UsageStatisticsDetailScreen.dart';
 import '../extra/GitHubAccountSettingsPanel.dart';
@@ -48,6 +49,7 @@ class SettingsDetailView extends StatelessWidget {
         SettingsCategory.functionalConfig => const FunctionalConfigPanel(),
         SettingsCategory.localModels => const LocalModelSettingsPanel(),
         SettingsCategory.usage => const UsageStatisticsDetailScreen(),
+        SettingsCategory.annualReport => const AnnualReportPanel(),
         SettingsCategory.tagMarket => const TagMarketSettingsPanel(),
         SettingsCategory.githubAccount => const GitHubAccountSettingsPanel(),
         SettingsCategory.tts => const ModelSettingsPanel(),

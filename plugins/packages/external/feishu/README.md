@@ -1,15 +1,15 @@
-# 飞书 Bot
+# Feishu Bot
 
-飞书 Bot 使用飞书自建应用和官方长连接事件协议，不需要公网回调地址。需要支持二进制 WebSocket 的 Operit 宿主版本。
+Feishu Bot uses a Feishu self-built app and the official long-connection event protocol, with no public callback URL needed. It needs an Operit host version supporting binary WebSocket.
 
-1. 在飞书开放平台创建企业自建应用，开启机器人能力。事件订阅方式选择「使用长连接接收事件」，添加「接收消息」`im.message.receive_v1`，按私聊或群聊场景配置接收、发送消息和读取消息资源权限。发布版本并按组织规则完成审批。
-2. 在 Operit 启用「飞书 Bot」和「外部连接器」。在控制台飞书栏输入 App ID 和 App Secret 并连接。飞书要求先建立连接才能保存长连接配置时，先连接，再回开放平台保存、发布配置。
-3. 与机器人私聊，或将机器人加进允许访问的群聊后发送一条消息。控制台会自动发现该会话。私聊和群聊的 AI 自动回复分别开启，默认关闭。群聊仅响应明确 @ 到本应用机器人的用户消息，并在被 @ 的消息下按话题回复。只需要群内 @ 时，使用 `im:message.group_at_msg:readonly`，不必申请读取所有群消息。
+1. In the Feishu Open Platform, create an enterprise self-built app and enable bot capability. For event subscription method, choose "Use long connection to receive events", add "Receive message" `im.message.receive_v1`, and configure receive, send message, and read message resource permissions for private chat or group chat scenes. Publish a version and complete approval under organization rules.
+2. In Operit, enable "Feishu Bot" and "External Connectors". In the console Feishu tab, enter the App ID and App Secret and connect. When Feishu requires establishing a connection before the long-connection configuration can be saved, connect first, then return to the Open Platform to save and publish the configuration.
+3. Chat privately with the bot, or add the bot to an accessible group chat and send a message. The console discovers that conversation automatically. AI auto-reply for private chat and group chat is enabled separately and is off by default. Group chat responds only to user messages explicitly @ mentioning this app's bot and replies in a thread under the @ mentioned message. When only group @ is needed, use `im:message.group_at_msg:readonly` without applying to read all group messages.
 
-同一会话中，能触发自动回复的新消息会打断旧回复，多条待回复消息只处理最新一条。入站消息仍保存在会话历史。
+In the same conversation, a new message that can trigger auto-reply interrupts the old reply, and of multiple pending reply messages only the latest is processed. Inbound messages are still stored in conversation history.
 
-Bot 支持文本、富文本正文、图片、语音、视频和文件入站。自动回复会把可下载的附件交给当前聊天模型，仅发送已完成的文本答复。模型是否能理解音频、视频或文档取决于其能力和宿主处理器。手动回复及 `channel.v1` 支持上传图片、Opus 语音、MP4 视频（封面可选）和文件；还可通过 API 发送富文本或交互卡片。卡片点击回调、日历和云文档操作不属于这个消息连接器。
+The Bot supports text, rich text body, image, voice, video, and file inbound. Auto-reply hands downloadable attachments to the current chat model and sends only the completed text answer. Whether the model can understand audio, video, or documents depends on its capability and host processors. Manual reply and `channel.v1` support uploading images, Opus voice, MP4 video (cover optional), and files. Rich text or interactive cards can also be sent through the API. Card click callbacks, calendar, and cloud document operations do not belong to this message connector.
 
-线上验证时，在测试应用上逐一确认：私聊与群消息能出现在控制台；同一事件复投不重复显示；从图片、语音、视频、文件分别回复；断网恢复后长连接重新建立。App Secret 仅在本机控制台输入，不需要粘贴到聊天。
+For online verification, confirm one by one on a test app: private chat and group messages appear in the console; redelivery of the same event does not display twice; reply separately from image, voice, video, and file; and the long connection re-establishes after network recovery. The App Secret is entered only in the local console and does not need to be pasted into chat.
 
-协议参考：飞书开放平台 `im/v1/message` 与 `im/v1/message_resource` 文档，飞书官方 Node SDK `larksuite/node-sdk` 的 `ws-client` 及 `pbbp2` 帧定义。
+Protocol references: Feishu Open Platform `im/v1/message` and `im/v1/message_resource` documentation, and the Feishu official Node SDK `larksuite/node-sdk` `ws-client` and `pbbp2` frame definitions.

@@ -11,6 +11,7 @@ import '../../../../core/notifications/ScheduledAutomationService.dart';
 import '../../../../data/preferences/SystemSettingsStore.dart';
 import '../../../theme/OperitGlassSurface.dart';
 import '../components/SettingsControlStyles.dart';
+import 'TaskerSettingsCard.dart';
 
 /// Settings panels for the Operit 1 and AndroidHarness system
 /// categories: Browser, Notifications, Accessibility, Floating,
@@ -1127,6 +1128,10 @@ class SchedulerSettingsPanel extends StatelessWidget {
                   ),
                 ),
               ],
+            ),
+            _Card(
+              title: 'Tasker',
+              children: const <Widget>[TaskerSettingsCard()],
             ),
           ],
         );

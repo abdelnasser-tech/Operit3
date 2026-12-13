@@ -7,8 +7,8 @@
         "en": "Web Search Tools"
     },
     "description": {
-        "zh": "web_search、combined_search、按引擎搜索、图片搜索、web_fetch 与 deep_search。已配置 API Key 时用 Tavily / Brave / Serper 等付费搜索 API，未配置时用 DuckDuckGo 等免 Key 引擎兜底。",
-        "en": "web_search, combined_search, per-engine search, image search, web_fetch, and deep_search. Keyed search APIs (Tavily, Brave, Serper, and more) when the user configures a key in Web Search settings; keyless DuckDuckGo / Bing / Brave / Google engines as fallback when no key is set."
+        "zh": "web_search、combined_search、按引擎搜索、图片搜索、web_fetch、deep_search 与 deep_research。已配置 API Key 时用 Tavily / Brave / Serper 等付费搜索 API，未配置时用 DuckDuckGo 等免 Key 引擎兜底。",
+        "en": "web_search, combined_search, per-engine search, image search, web_fetch, deep_search, and deep_research. Keyed search APIs (Tavily, Brave, Serper, and more) when the user configures a key in Web Search settings; keyless DuckDuckGo / Bing / Brave / Google engines as fallback when no key is set."
     },
     "category": "Search",
     "tools": [
@@ -153,6 +153,28 @@
             ]
         },
         {
+            "name": "deep_research",
+            "description": { "en": "Full deep research (Operit 1 deepsearching): plans sub-queries, searches them all, ranks and dedupes sources, fetches the top pages, runs follow-up rounds from the gaps, and writes a synthesis citing sources as [n]. Every option can be set per call, otherwise Web Search settings apply. If the model or a fetch fails, it returns the collected evidence and says what failed instead of inventing an answer." },
+            "parameters": [
+                { "name": "query", "description": { "en": "Research question." }, "type": "string", "required": true },
+                { "name": "sub_queries", "description": { "en": "Your own planned sub-queries. When given, model planning is skipped." }, "type": "array", "required": false },
+                { "name": "provider", "description": { "en": "Search provider id, or auto. Default is the configured provider." }, "type": "string", "required": false },
+                { "name": "freshness", "description": { "en": "Recency filter: day, week, month, or year." }, "type": "string", "required": false },
+                { "name": "include_domains", "description": { "en": "Only these domains (Tavily). Array or comma-separated." }, "type": "array", "required": false },
+                { "name": "exclude_domains", "description": { "en": "Never these domains (Tavily). Array or comma-separated." }, "type": "array", "required": false },
+                { "name": "max_sub_queries", "description": { "en": "Planned sub-queries per round, 1-12. Default from settings (6)." }, "type": "number", "required": false },
+                { "name": "results_per_query", "description": { "en": "Results requested per query, 1-20. Default from settings (8)." }, "type": "number", "required": false },
+                { "name": "max_sources", "description": { "en": "Sources kept after ranking, 1-30. Default from settings (12)." }, "type": "number", "required": false },
+                { "name": "fetch_top_sources", "description": { "en": "Top sources whose full page text is fetched, 0-20. 0 is snippets only. Default from settings (6)." }, "type": "number", "required": false },
+                { "name": "max_source_chars", "description": { "en": "Fetched characters kept per source, 500-20000. Default from settings (4000)." }, "type": "number", "required": false },
+                { "name": "rounds", "description": { "en": "Search rounds, 1-3. Later rounds plan follow-ups from the gaps. Default from settings (2)." }, "type": "number", "required": false },
+                { "name": "plan_with_model", "description": { "en": "Ask the model to plan sub-queries. Off uses a fixed facet plan. Default from settings (on)." }, "type": "boolean", "required": false },
+                { "name": "synthesize", "description": { "en": "Write a cited synthesis. Off returns the evidence report only. Default from settings (on)." }, "type": "boolean", "required": false },
+                { "name": "function_type", "description": { "en": "Function binding for planning and synthesis: CHAT, SUMMARY, TITLE_GENERATION, MEMORY, UI_CONTROLLER, TRANSLATION, GREP, ROLE_RESPONSE_PLANNER. Default from settings (CHAT)." }, "type": "string", "required": false },
+                { "name": "save_report", "description": { "en": "Save the report as Markdown in the plugin config dir, deep_research_reports. Default from settings (off)." }, "type": "boolean", "required": false }
+            ]
+        },
+        {
             "name": "web_search_status",
             "description": { "zh": "查看网络搜索的当前配置：默认搜索引擎、已配置 API Key 的服务商（只显示是否配置，不显示 Key）、缓存状态。", "en": "Show the current web search setup: default provider, which providers have an API key configured (yes/no only, never the key itself), and cache state." },
             "parameters": []
@@ -162,6 +184,7 @@
 
 import { loadWebSearchConfig, configuredKeyedProviders, providerInfo, type WebSearchConfig } from "../config";
 import { defaultSearchRuntime, deepSearch, renderWebSearch, searchImages, searchScholar, searchWeb, webFetch, type SearchContext } from "../search";
+import { deepResearch, type DeepResearchOptions } from "../deep_research";
 
 async function context(): Promise<SearchContext> {
   const config: WebSearchConfig = await loadWebSearchConfig({
@@ -258,6 +281,60 @@ async function deepSearchTool(params: { query: string; sub_queries?: string[]; m
   return { success: true, results: await deepSearch({ query: params.query, subQueries: params.sub_queries, maxResults: params.max_results, provider: params.provider }, ctx) };
 }
 
+interface DeepResearchParams {
+  query: string;
+  sub_queries?: string[];
+  provider?: string;
+  freshness?: "day" | "week" | "month" | "year";
+  include_domains?: string[] | string;
+  exclude_domains?: string[] | string;
+  max_sub_queries?: number;
+  results_per_query?: number;
+  max_sources?: number;
+  fetch_top_sources?: number;
+  max_source_chars?: number;
+  rounds?: number;
+  plan_with_model?: boolean;
+  synthesize?: boolean;
+  function_type?: string;
+  save_report?: boolean;
+}
+
+async function deepResearchTool(params: DeepResearchParams): Promise<unknown> {
+  const ctx = await context();
+  const options: DeepResearchOptions = {
+    query: params.query,
+    subQueries: params.sub_queries,
+    provider: params.provider,
+    freshness: params.freshness,
+    includeDomains: asStringList(params.include_domains),
+    excludeDomains: asStringList(params.exclude_domains),
+    maxSubQueries: params.max_sub_queries,
+    resultsPerQuery: params.results_per_query,
+    maxSources: params.max_sources,
+    fetchTopSources: params.fetch_top_sources,
+    maxSourceChars: params.max_source_chars,
+    rounds: params.rounds,
+    planWithModel: params.plan_with_model,
+    synthesize: params.synthesize,
+    functionType: params.function_type,
+    saveReport: params.save_report,
+  };
+  const result = await deepResearch(options, ctx, Tools.Chat, { configDir: ToolPkg.getConfigDir(), files: Tools.Files });
+  return {
+    success: result.success,
+    results: result.report,
+    plan: result.plan,
+    plan_source: result.planSource,
+    sources: result.sources,
+    synthesis: result.synthesis,
+    model_used: result.modelUsed,
+    warnings: result.warnings,
+    saved_report_path: result.savedReportPath,
+    limits: result.limits,
+  };
+}
+
 async function scholarSearch(params: { query: string; max_results?: number }): Promise<unknown> {
   const ctx = await context();
   return { success: true, results: await searchScholar(params, ctx) };
@@ -273,6 +350,7 @@ async function status(): Promise<unknown> {
     `Keyless fallback order: ${ctx.config.fallbackOrder.join(", ")}`,
     `Default results: ${ctx.config.maxResults}, timeout: ${ctx.config.timeoutMs}ms, safe search: ${ctx.config.safeSearch}, region: ${ctx.config.region || "default"}, language: ${ctx.config.language || "default"}`,
     `Cache: ${ctx.config.cacheEnabled ? `on (${Math.round(ctx.config.cacheTtlMs / 60000)} min)` : "off"}, Deep Research: ${ctx.config.deepResearchEnabled ? "on" : "off"}`,
+    `Deep research defaults: ${ctx.config.deepMaxSubQueries} sub-queries, ${ctx.config.deepResultsPerQuery} results per query, ${ctx.config.deepMaxSources} sources, fetch top ${ctx.config.deepFetchTopSources} (${ctx.config.deepMaxSourceChars} chars each), ${ctx.config.deepRounds} round(s), model planning ${ctx.config.deepPlanWithModel ? "on" : "off"}, synthesis ${ctx.config.deepSynthesize ? "on" : "off"} via ${ctx.config.deepFunctionType}, save reports ${ctx.config.deepSaveReports ? "on" : "off"}.`,
     "Add an API key in Web Search settings (Tavily, Brave, Serper, and more) to use the keyed providers.",
   ];
   return { success: true, results: lines.join("\n") };
@@ -291,5 +369,6 @@ exports.search_google = (params: SearchParams) => wrap((p: SearchParams) => engi
 exports.search_scholar = (params: { query: string; max_results?: number }) => wrap(scholarSearch, params);
 exports.search_images = (params: { query: string; engine?: string }) => wrap(imageSearch, params);
 exports.web_fetch = (params: { url: string }) => wrap(fetchPage, params);
+exports.deep_research = (params: DeepResearchParams) => wrap(deepResearchTool, params);
 exports.deep_search = (params: { query: string; sub_queries?: string[]; max_results?: number; provider?: string }) => wrap(deepSearchTool, params);
 exports.web_search_status = () => wrap(status, undefined as never);

@@ -1,17 +1,17 @@
-# 本地维护演示
+# Local Maintenance Demo
 
-这个实验演示如何将一个独立 Git 仓库绑定到 Operit 聊天，让聊天中的反馈形成工单并由后台代理处理。先在运行节点准备好 Git、Node.js、可用的模型配置，以及一个**干净、有初始提交的专用测试仓库**。运行节点必须持续在线；当前实验不提供离线设备唤醒，也不是系统级仓库隔离。
+This experiment demonstrates how to bind an independent Git repository to an Operit chat so feedback in the chat forms tickets handled by background agents. First prepare Git, Node.js, a usable model configuration, and a **clean dedicated test repository with an initial commit** on the execution node. The execution node must stay online. The current experiment provides no offline device wake-up and is not system-level repository isolation.
 
-## 安装插件
+## Install plugins
 
-在 Operit2 仓库根目录构建插件（需要先安装仓库已有的 TypeScript 构建依赖）：
+Build the plugins from the Operit2 repository root (the repository's existing TypeScript build dependencies need to be installed first):
 
 ```sh
 node plugins/packages/external/subagents/scripts/pack.mjs
 node plugins/packages/external/project_maintenance/scripts/build.mjs
 ```
 
-使用你希望承载工单的 Operit 身份和空间，导入并启用子代理与项目维护插件。以下命令使用 CLI 当前配置的身份；如果 GUI 使用不同身份或空间，工单不会自动出现在那个 GUI 中。
+Using the Operit identity and space you want to host tickets, import and enable the subagents and project maintenance plugins. The commands below use the CLI's currently configured identity. If the GUI uses a different identity or space, tickets do not automatically appear in that GUI.
 
 ```sh
 apps/cli/target/debug/operit2 cli plugin import plugins/packages/external/subagents/dist/subagents.toolpkg
@@ -20,15 +20,15 @@ apps/cli/target/debug/operit2 cli plugin import plugins/packages/external/projec
 apps/cli/target/debug/operit2 cli plugin enable com.operit.project_maintenance
 ```
 
-如子代理属于应用内置包，按宿主提示从插件列表加载，而不是覆盖内置包。插件是否可用可用 `cli plugin list` 检查；侧边栏入口叫“维护中控”。首次使用还需要为父聊天配置可用模型、工具权限和运行节点。不要把 API 密钥放进命令、仓库或工单。
+If subagents belongs to an app built-in package, load it from the plugin list as the host prompts instead of overwriting the built-in package. Whether a plugin is usable can be checked with `cli plugin list`. The sidebar entry is called "Maintenance Control Center". First use also needs a usable model, tool permissions, and an execution node configured for the parent chat. Do not put API keys in commands, the repository, or tickets.
 
-## 绑定并提交
+## Bind and submit
 
-1. 创建或选择专门用于反馈的聊天。先使用软件自带的工作区功能，将专用 Git 仓库绑定到该聊天；再在“维护中控 → 渠道连接”选择该聊天并启用收集，无需重复填写仓库路径。
-2. 在聊天里描述问题，可以分成几条消息。例如：“分数好像不对”“我点了一次却加了两分”“应该每次只加一分”。消息持久化后，系统通常等待约 12 秒的安静期再聚合并启动诊断；持续聊天会在约 60 秒触发一次聚合。
-3. 打开“维护中控”查看工单、诊断和验收记录；也可以在原聊天中询问进度。想直接提交一条完整反馈，可在面板选择“提交反馈”。
-4. 查看测试仓库的 `git status` 和 `git log`，以及工单中的独立 Git 核验结果。没有配置远端时，成功交付只会创建本地提交，不会有 PR。
+1. Create or select a chat dedicated to feedback. First use the app's built-in workspace feature to bind the dedicated Git repository to that chat. Then in "Maintenance Control Center, Channel Connection", select that chat and enable collection, without entering the repository path again.
+2. Describe the problem in the chat, split across several messages if you like. For example: "The score seems wrong", "I clicked once but it added two points", "It should add only one point each time". After messages persist, the system usually waits about 12 seconds of quiet, then aggregates and starts diagnosis. Continuous chatting triggers one aggregation at about 60 seconds.
+3. Open "Maintenance Control Center" to view tickets, diagnosis, and acceptance records. You can also ask about progress in the original chat. To submit one complete feedback directly, choose "Submit feedback" in the panel.
+4. Check the test repository's `git status` and `git log`, and the independent Git verification result in the ticket. With no remote configured, successful delivery creates only a local commit and there is no PR.
 
-同一个仓库的工单会排队。信息不足的工单可在详情页补充；状态不明或中断的工单必须先检查代理、工作区和远端结果，不能假定其安全结束。这个演示不会自动合并代码。
+Tickets for the same repository queue. A ticket with insufficient information can be supplemented on the detail page. A ticket with unknown or interrupted state must first have its agent, workspace, and remote result checked. Do not assume it ended safely. This demo does not merge code automatically.
 
-QQ、微信接入需要安装对应 external Bot，配置账号，并从维护中控自动发现的 Bot 会话中开启维护，复用对应软件聊天的工作区；具体配置与已知的通知、附件和恢复限制见同目录的 README。真实账号、移动设备和真实远端 PR 需要单独验证。
+QQ and WeChat integration needs the corresponding external Bot installed and the account configured, with maintenance enabled from the Bot conversation automatically discovered by Maintenance Control Center, reusing the corresponding app chat's workspace. For specific configuration and known notification, attachment, and recovery limits, see the README in the same directory. Real accounts, mobile devices, and real remote PRs need separate verification.

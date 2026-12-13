@@ -19,7 +19,7 @@ ToolPkg.registerNavigationEntry({
   id: 'details',
   route: 'toolpkg:com.example.plugin:ui:details',
   surface: 'workspace',
-  title: { en: 'Details', zh: '详情' },
+  title: { en: 'Details', zh: 'Details' },
 });
 ```
 

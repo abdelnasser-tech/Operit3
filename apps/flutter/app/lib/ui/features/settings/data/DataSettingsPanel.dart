@@ -26,6 +26,7 @@ import '../../../common/components/M3LoadingIndicator.dart';
 import '../../../theme/OperitGlassSurface.dart';
 import '../components/SettingsControlStyles.dart';
 import '../system/EncryptedBackupCard.dart';
+import 'BackupScheduleControls.dart';
 
 const XTypeGroup _rawSnapshotFileTypeGroup = XTypeGroup(
   label: 'Operit snapshot',
@@ -651,8 +652,10 @@ class _DataSettingsPanelState extends State<DataSettingsPanel> {
           Text(l10n.settingsDataDatabaseBackupDescription),
           const SizedBox(height: 12),
           Text(
-            ready
+            ready && service.schedule.enabled
                 ? l10n.settingsDataBackupScheduled
+                : ready
+                ? 'Automatic backup is off'
                 : l10n.settingsDataBackupUnavailable,
             style: theme.textTheme.bodyMedium?.copyWith(
               color: theme.colorScheme.onSurface,
@@ -713,6 +716,8 @@ class _DataSettingsPanelState extends State<DataSettingsPanel> {
             const SizedBox(height: 12),
             const LinearProgressIndicator(),
           ],
+          const SizedBox(height: 8),
+          BackupScheduleControls(service: service),
         ],
       );
     },
@@ -1192,7 +1197,9 @@ class _StorageLocationEditDialogState
       Navigator.of(context).pop(roots);
     } catch (error) {
       if (!mounted) return;
-      setState(() => _errorText = storageDirectorySelectionErrorMessage(l10n, error));
+      setState(
+        () => _errorText = storageDirectorySelectionErrorMessage(l10n, error),
+      );
     }
   }
 

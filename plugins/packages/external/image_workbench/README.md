@@ -1,130 +1,71 @@
-# 生图工作台
+# Image Workbench
 
-官方额外插件 `com.operit.image_workbench` 将原先六个独立绘图包收为内部适配器，
-并扩展为 10 个图片方式与 10 个视频方式。在“更多插件”中添加并启用后，侧边栏和
-工具箱均可打开原生 Compose 工作台，界面与 AI 调用同一个公共工具。插件随应用
-附带，默认不启用。
+The official extra plugin `com.operit.image_workbench` folds the former six independent drawing packages into internal adapters and extends them to 10 image methods and 10 video methods. After adding and enabling it in "More plugins", both the sidebar and toolbox can open the native Compose workbench. The interface and AI call the same public tools. The plugin ships with the app and is not enabled by default.
 
-## 统一工具
+## Unified tools
 
-- `image_workbench:list_methods`：列出生图与视频方式、默认模型、支持的选项与密钥配置状态，不返回密钥。
-- `image_workbench:generate_image`：通过 `provider` 选择 `openai`、`qwen`、`zhipu`、`xai`、`minimax`、`nanobanana`、`flux`、`qwen_edit`、`zimage`、`recraft`。
-- `image_workbench:generate_video`：通过 `provider` 选择 `xai`、`veo`、`wan`、`pixverse`、`minimax_video`、`kling`、`luma`、`runway`、`fal`、`seedance`。
-- `image_workbench:edit_image`：按提示词编辑图片，`flux`（Kontext）、`qwen_edit`、`recraft`（可传 mask 做 inpaint）。
-- `image_workbench:outpaint_image`：扩展画布；Recraft 用原生 outpaint 接口，Flux/Qwen 为提示词驱动扩展。
-- `image_workbench:upscale_image`：放大，仅 Recraft（crisp/creative）。
-- `image_workbench:vectorize_image`：位图转 SVG，仅 Recraft。
-- `image_workbench:remove_background_image`：去背景，仅 Recraft。
-- `image_workbench:interrogate_image`：把图片反推成文生图提示词，使用所选服务的视觉聊天模型。
-- `image_workbench:test_key`：探测一个方式的 API Key 是否被服务端接受，不产生生成费用（401/403 表示密钥被拒绝）。
+- `image_workbench:list_methods`: lists image and video methods, default models, supported options, and key configuration status. Does not return keys.
+- `image_workbench:generate_image`: select `openai`, `qwen`, `zhipu`, `xai`, `minimax`, `nanobanana`, `flux`, `qwen_edit`, `zimage`, or `recraft` through `provider`.
+- `image_workbench:generate_video`: select `xai`, `veo`, `wan`, `pixverse`, `minimax_video`, `kling`, `luma`, `runway`, `fal`, or `seedance` through `provider`.
+- `image_workbench:edit_image`: edits an image by prompt with `flux` (Kontext), `qwen_edit`, or `recraft` (can pass a mask for inpaint).
+- `image_workbench:outpaint_image`: extends the canvas. Recraft uses its native outpaint interface; Flux/Qwen are prompt-driven extensions.
+- `image_workbench:upscale_image`: upscales, Recraft only (crisp/creative).
+- `image_workbench:vectorize_image`: bitmap to SVG, Recraft only.
+- `image_workbench:remove_background_image`: removes background, Recraft only.
+- `image_workbench:interrogate_image`: reverse-derives a text-to-image prompt from an image, using the selected service's vision chat model.
+- `image_workbench:test_key`: probes whether a method's API Key is accepted by the server, without generation cost (401/403 means the key was rejected).
 
-所有图片请求共用 `prompt`、`model`、`file_name`。数量使用 `count`（MiniMax 1-9，
-Recraft 1-6，其余 1-4），参考图片使用 `reference_images`（公网 URL 或 VFS 路径
-数组），提示词优化使用 `optimize_prompt`。尺寸统一为 `宽x高`，MiniMax 内部转换
-为宽高参数；Nano Banana 的 `resolution` 为 `1K`、`2K` 或 `4K`。不支持的参数会
-报错，避免用户以为某个选项已经生效。`list_methods` 返回各方式实际支持的字段。
+All image requests share `prompt`, `model`, and `file_name`. Count uses `count` (MiniMax 1-9, Recraft 1-6, others 1-4), reference images use `reference_images` (array of public URLs or VFS paths), and prompt optimization uses `optimize_prompt`. Size is uniformly `widthxheight`; MiniMax converts internally to width and height parameters. Nano Banana `resolution` is `1K`, `2K`, or `4K`. Unsupported parameters error, avoiding the user thinking an option took effect. `list_methods` returns the fields each method actually supports.
 
-结果统一为 `{success, message, data: {provider, kind, prompt, model, assets, markdown, created_at}}`。
-每个 asset 有 `uri` 和 `markdown`，文件通过现有 Host 文件工具写入插件 VFS 目录。
-工作台预览、路径和复制引用均使用这些结果。页面会话保留最近 20 次成功结果；文件独立保存。
+Results are uniformly `{success, message, data: {provider, kind, prompt, model, assets, markdown, created_at}}`. Each asset has `uri` and `markdown`, and files are written through the existing Host file tool into the plugin VFS directory. Workbench preview, paths, and copied references all use these results. The page session keeps the most recent 20 successful results; files are stored independently.
 
-OpenAI 兼容响应支持 `b64_json`、`url` 或同时返回两个字段。同时存在时使用 `b64_json`
-写入 VFS；仅返回 `url` 时下载该图片；两者均缺失或为空时会报错。
+OpenAI-compatible responses support `b64_json`, `url`, or both fields returned at the same time. When both exist, `b64_json` is used to write VFS. When only `url` is returned, that image is downloaded. When both are missing or empty, it errors.
 
-## 各方式的真实接口与限制
+## Real interfaces and limits per method
 
-图片（全部需要用户在工作台配置自己的 API Key，密钥只存在设置里，不进代码）：
+Images (all need the user to configure their own API Key in the workbench. Keys exist only in settings, not in code):
 
-- OpenAI：`POST /v1/images/generations`，`gpt-image-1`。
-- Qwen：DashScope 异步 `image-synthesis`，`qwen-image-plus`。
-- 智谱：`POST /api/paas/v4/images/generations`，`glm-image`。
-- xAI：`POST /v1/images/generations`，`grok-2-image-1212`。
-- MiniMax：`POST /v1/image_generation`，`image-01`。
-- Nano Banana：Grsai 异步任务，`nano-banana-pro`。
-- Flux：Black Forest Labs API（`x-key` 认证，非 Bearer），`flux-pro-1.1`；
-  `flux-pro-1.1-ultra` 用 `aspect_ratio`，`flux-kontext-pro/max` 与 `flux-2-pro`
-  用 `input_image` 编辑；结果为 10 分钟有效的签名 URL，立即下载保存。
-- Qwen 图片编辑：DashScope 同步 `multimodal-generation`，`qwen-image-edit-plus`，
-  必须有参考图，纯文生图请用 `qwen`。
-- Z-Image：DashScope 同步 `multimodal-generation`，`z-image-turbo`；提示词最多
-  800 字符，总像素 512x512 至 2048x2048，每次 1 张；`size` 与 `aspect_ratio` 二选一。
-- Recraft：`POST /v1/images/generations`，`recraftv3`；`style`/`substyle` 仅
-  V2/V3 模型支持，`recraftv3_vector` 等向量模型返回 SVG；`n` 为 1-6。
+- OpenAI: `POST /v1/images/generations`, `gpt-image-1`.
+- Qwen: DashScope asynchronous `image-synthesis`, `qwen-image-plus`.
+- Zhipu: `POST /api/paas/v4/images/generations`, `glm-image`.
+- xAI: `POST /v1/images/generations`, `grok-2-image-1212`.
+- MiniMax: `POST /v1/image_generation`, `image-01`.
+- Nano Banana: Grsai asynchronous task, `nano-banana-pro`.
+- Flux: Black Forest Labs API (`x-key` authentication, not Bearer), `flux-pro-1.1`. `flux-pro-1.1-ultra` uses `aspect_ratio`; `flux-kontext-pro/max` and `flux-2-pro` use `input_image` editing. The result is a signed URL valid for 10 minutes, downloaded and saved immediately.
+- Qwen image editing: DashScope synchronous `multimodal-generation`, `qwen-image-edit-plus`. A reference image is required. For pure text-to-image, use `qwen`.
+- Z-Image: DashScope synchronous `multimodal-generation`, `z-image-turbo`. Prompt at most 800 characters, total pixels 512x512 to 2048x2048, 1 image per request. Choose one of `size` and `aspect_ratio`.
+- Recraft: `POST /v1/images/generations`, `recraftv3`. `style`/`substyle` are supported only by V2/V3 models. Vector models such as `recraftv3_vector` return SVG. `n` is 1-6.
 
-视频（全部异步任务、轮询后下载保存，同样需要用户自己的 API Key）：
+Video (all asynchronous tasks, downloaded and saved after polling, also needing the user's own API Key):
 
-- xAI：`POST /v1/videos/generations`，`grok-imagine-video`，1-15 秒，480p/720p，
-  图生视频与视频编辑。
-- Google Veo/Omni：Gemini Interactions API（`GEMINI_API_KEY`，`x-goog-api-key`），
-  默认 `gemini-omni-1.2-flash`，3-15 秒，360p/720p/1080p/4k，16:9/9:16，带原生
-  音频，视频以 base64 内联返回。Veo 3.1 预览模型（`veo-3.1-generate-preview` 等）
-  已于 2026-10-22 退役，`predictLongRunning` 返回 404，本插件直接拒绝该模型，
-  不假装可用；Google Flow 是网页应用，没有公开 API，Omni 是其 API 后继。
-- Wan：DashScope 异步 `video-generation/video-synthesis`，`wan2.7-t2v`，2-15 秒，
-  720P/1080P；有参考图时自动用 `wan2.7-i2v`（首帧）；`wan2.2` 时长固定 5 秒。
-  不支持以视频作为输入。
-- PixVerse：官方 OpenAPI v2（`PIXVERSE_API_KEY`，`API-KEY` + 每次新鲜的
-  `Ai-trace-id`），`v6`，时长仅 5 或 8 秒；图生视频需先上传图片取 `img_id`，
-  公网图片 URL 会先下载到 VFS 再上传，因为 PixVerse 不接受图片 URL 输入。
-- MiniMax 视频：Hailuo API（`MINIMAX_API_KEY`），`MiniMax-Hailuo-02`，6 或 10 秒
-  （`Video-01` 固定 6 秒），768P/1080P；视频接口默认 `https://api.minimax.chat`，
-  可用 `MINIMAX_VIDEO_API_BASE_URL` 单独覆盖，与图片的 `MINIMAX_API_BASE_URL` 分开。
-- Kling 可灵：官方 API（`KLING_ACCESS_KEY` 与 `KLING_SECRET_KEY` 一起签发
-  HS256 JWT，缺一不可），默认 `kling-v2-5-turbo`，文生 `text2video` 与图生
-  `image2video`，时长仅 5 或 10 秒，比例 16:9/9:16/1:1，`mode` 为 std/pro，
-  `cfg_scale` 为 0 到 1；本地参考图以原始 base64 发送，不经过 Beeimg。
-- Luma Dream Machine：官方 API（`LUMA_API_KEY`），默认 `ray-2`（另有
-  `ray-flash-2`），540p/720p/1080p/4k，时长 5 或 10 秒，可 `loop`；首帧图生
-  视频走 `keyframes.frame0`，Luma 只接受图片 URL，本地参考图经 Beeimg 上传。
-- Runway：官方开发者 API（`RUNWAYML_API_SECRET`，另带
-  `X-Runway-Version: 2024-11-06`），默认 `gen4.5`（提示词上限 1000 字符，
-  2 到 10 秒），`model` 可换 Runway 上的其他视频模型，其比例、时长与负面
-  提示词规则由服务端按模型校验；共享 `aspect_ratio` 映射为 Runway 像素比，
-  也可直接填像素比例如 `1280:720`；输出 URL 会过期，生成后立即下载保存。
-- fal：官方队列 API（`FAL_KEY`，`Authorization: Key ...`），`model` 是 fal
-  端点 ID，默认 `bytedance/seedance-2.5/flash/text-to-video`，可换任意 fal
-  视频模型；带参考图时默认端点自动切到其 `image-to-video` 兄弟端点，自定义
-  模型需本身是 image-to-video 或 reference-to-video 端点；提交后轮询服务端
-  返回的 `status_url`，完成后再取 `response_url`，不自行拼 URL。
-- Seedance：ByteDance 直连 BytePlus ModelArk（`SEEDANCE_API_KEY`），默认
-  `dreamina-seedance-2-5-260628`，4 到 30 秒（2.0 系列上限 15 秒），
-  480p/720p/1080p/4k，比例含 21:9 与 adaptive，支持首帧图、参考视频
-  （公网 URL）、`seed`、`watermark` 与 `generate_audio`。BytePlus 服务地区
-  不含美国，美国用户请用上面的 fal 方式调用 Seedance。
+- xAI: `POST /v1/videos/generations`, `grok-imagine-video`, 1-15 seconds, 480p/720p, image-to-video and video editing.
+- Google Veo/Omni: Gemini Interactions API (`GEMINI_API_KEY`, `x-goog-api-key`), default `gemini-omni-1.2-flash`, 3-15 seconds, 360p/720p/1080p/4k, 16:9/9:16, with native audio, video returned inline as base64. Veo 3.1 preview models (`veo-3.1-generate-preview` and similar) retired on 2026-10-22, and `predictLongRunning` returns 404. This plugin directly rejects that model instead of pretending it is usable. Google Flow is a web app with no public API; Omni is its API successor.
+- Wan: DashScope asynchronous `video-generation/video-synthesis`, `wan2.7-t2v`, 2-15 seconds, 720P/1080P. With a reference image it automatically uses `wan2.7-i2v` (first frame). `wan2.2` duration is fixed at 5 seconds. Video as input is not supported.
+- PixVerse: official OpenAPI v2 (`PIXVERSE_API_KEY`, `API-KEY` plus a fresh `Ai-trace-id` each time), `v6`, duration only 5 or 8 seconds. Image-to-video needs the image uploaded first to get `img_id`. A public image URL is first downloaded to VFS, then uploaded, because PixVerse does not accept image URL input.
+- MiniMax video: Hailuo API (`MINIMAX_API_KEY`), `MiniMax-Hailuo-02`, 6 or 10 seconds (`Video-01` fixed at 6 seconds), 768P/1080P. The video interface defaults to `https://api.minimax.chat` and can be overridden separately with `MINIMAX_VIDEO_API_BASE_URL`, separate from the image `MINIMAX_API_BASE_URL`.
+- Kling: official API (`KLING_ACCESS_KEY` and `KLING_SECRET_KEY` together sign an HS256 JWT; neither can be missing), default `kling-v2-5-turbo`, text-to-video `text2video` and image-to-video `image2video`, duration only 5 or 10 seconds, ratios 16:9/9:16/1:1, `mode` is std/pro, `cfg_scale` is 0 to 1. Local reference images are sent as raw base64, not through Beeimg.
+- Luma Dream Machine: official API (`LUMA_API_KEY`), default `ray-2` (also `ray-flash-2`), 540p/720p/1080p/4k, duration 5 or 10 seconds, can `loop`. First-frame image-to-video goes through `keyframes.frame0`. Luma accepts only image URLs, so local reference images are uploaded through Beeimg.
+- Runway: official developer API (`RUNWAYML_API_SECRET`, plus `X-Runway-Version: 2024-11-06`), default `gen4.5` (prompt limit 1000 characters, 2 to 10 seconds). `model` can switch to other video models on Runway, whose ratio, duration, and negative prompt rules are validated by the server per model. The shared `aspect_ratio` maps to a Runway pixel ratio, and a pixel ratio such as `1280:720` can also be entered directly. Output URLs expire, so they are downloaded and saved immediately after generation.
+- fal: official queue API (`FAL_KEY`, `Authorization: Key ...`). `model` is a fal endpoint ID, default `bytedance/seedance-2.5/flash/text-to-video`, and can switch to any fal video model. With a reference image, the default endpoint automatically switches to its `image-to-video` sibling endpoint. A custom model must itself be an image-to-video or reference-to-video endpoint. After submission, it polls the server-returned `status_url` and fetches `response_url` after completion, without assembling URLs itself.
+- Seedance: ByteDance direct BytePlus ModelArk (`SEEDANCE_API_KEY`), default `dreamina-seedance-2-5-260628`, 4 to 30 seconds (2.0 series limit 15 seconds), 480p/720p/1080p/4k, ratios including 21:9 and adaptive, supporting first-frame image, reference video (public URL), `seed`, `watermark`, and `generate_audio`. BytePlus service regions do not include the United States. US users should call Seedance through the fal method above.
 
-图片编辑：
+Image editing:
 
-- 编辑（inpaint/remove）：Flux Kontext（提示词定位，无 mask 参数）、Qwen 图片
-  编辑（提示词）、Recraft `imageToImage`，Recraft 传 `mask` 时用 `inpaint`。
-- 扩展画布：Recraft 原生 `outpaint`；Flux/Qwen 没有画布几何参数，方向与倍率
-  写入编辑提示词，由模型决定扩展，README 与工具说明均如实写明。
-- 放大：仅 Recraft 有托管放大接口（`crispUpscale`/`creativeUpscale`）；Flux 与
-  Qwen 没有，调用其他方式会直接报错而不是假装放大。
-- 向量化与去背景：仅 Recraft（`vectorize`/`removeBackground`）。
-- 反推提示词：视觉聊天模型调用，不是生图调用；OpenAI `gpt-4o-mini`、Qwen
-  `qwen-vl-max`（DashScope compatible-mode）、xAI `grok-2-vision-1212`。
+- Edit (inpaint/remove): Flux Kontext (prompt positioning, no mask parameter), Qwen image editing (prompt), Recraft `imageToImage`. When Recraft passes a `mask`, it uses `inpaint`.
+- Canvas extension: Recraft native `outpaint`. Flux/Qwen have no canvas geometry parameters, so direction and multiplier are written into the edit prompt and the model decides the extension. The README and tool descriptions state this truthfully.
+- Upscale: only Recraft has a hosted upscale interface (`crispUpscale`/`creativeUpscale`). Flux and Qwen do not. Calling other methods errors directly instead of pretending to upscale.
+- Vectorize and background removal: Recraft only (`vectorize`/`removeBackground`).
+- Reverse prompt: a vision chat model call, not an image generation call. OpenAI `gpt-4o-mini`, Qwen `qwen-vl-max` (DashScope compatible-mode), xAI `grok-2-vision-1212`.
 
-未接入（诚实限制，不假装可用）：FramePack 与 IOPaint 是本地/自托管工具，没有
-可直接用 API Key 调用的托管接口；Civitai 是模型库，不是生成 API；Google Flow
-没有公开 API（见上）；Nano Banana 3（Gemini 原生图片模型）需 Gemini API 的
-图片生成权限，不在本插件的 DashScope/Grsai 路径内；Mage（mage.space）有官方
-API 与 SDK（`MAGE_API_KEY`，图片架构 `mango`），但其文档域名在本轮抓取中被
-策略拦截，原始 HTTP 路径与认证头格式未能核实，因此没有凭猜测接入，详见
-`FMHY-NEXT-PASS.md` 的清单。
+Not connected (honest limits, not pretending to be usable): FramePack and IOPaint are local/self-hosted tools with no hosted interface directly callable with an API Key. Civitai is a model library, not a generation API. Google Flow has no public API (see above). Nano Banana 3 (Gemini native image model) needs Gemini API image generation permission and is not in this plugin's DashScope/Grsai path. Mage (mage.space) has an official API and SDK (`MAGE_API_KEY`, image architecture `mango`), but its documentation domain was blocked by policy in this round of fetching, and the raw HTTP path and authentication header format could not be verified, so it was not connected by guessing. See the list in `FMHY-NEXT-PASS.md`.
 
-## 配置
+## Configuration
 
-在工作台中选择方式后展开“配置 API Key 与接口”。配置保存在统一的 `image_workbench`
-环境变量命名空间，原独立包命名空间中的配置需要在这里重新保存。各方式分别配置，
-使用一种方式无需填写其他方式的密钥。支持自定义地址的方式可配置对应接口地址。
-`test_key` 可在生成前探测密钥是否被接受。
+After selecting a method in the workbench, expand "Configure API Key and interface". Configuration is stored in the unified `image_workbench` environment variable namespace. Configuration in the former independent package namespaces needs to be saved again here. Each method is configured separately, and using one method does not require filling in other methods' keys. Methods supporting custom addresses can configure the corresponding interface address. `test_key` can probe whether a key is accepted before generation.
 
-MiniMax、Nano Banana、Qwen 图片编辑和 Recraft 的本地参考图会上传到 Beeimg，
-因此需要配置 `BEEIMG_API_KEY`；工作台会在参考图输入旁显示此行为。使用公网图片
-URL 不需要上传本地文件。Flux、xAI 图生视频与 Veo/Omni 通过 data URL 直接发送
-本地图片，不经过 Beeimg；Wan 的首帧与 PixVerse 的图生视频按上节方式处理。
+Local reference images for MiniMax, Nano Banana, Qwen image editing, and Recraft are uploaded to Beeimg, so `BEEIMG_API_KEY` needs to be configured. The workbench shows this behavior beside the reference image input. Using a public image URL does not need local file upload. Flux, xAI image-to-video, and Veo/Omni send local images directly through data URLs, not through Beeimg. Wan first frame and PixVerse image-to-video are handled as in the section above.
 
-## 检查与打包
+## Check and package
 
 ```sh
 corepack pnpm install --frozen-lockfile
@@ -133,6 +74,4 @@ corepack pnpm test
 corepack pnpm run pack:toolpkg
 ```
 
-标准插件同步器会打包本目录，并从 external 附带资源中移除已经删除的六个独立入口。
-服务端真实生成需要有效密钥，自动测试使用可检查请求与文件写入的 HTTP/Host 夹具，
-测试密钥均为假密钥（如 `flux-secret`），不含真实凭据。
+The standard plugin synchronizer packages this directory and removes the already deleted six independent entries from external bundled resources. Real server generation needs a valid key. Automated tests use HTTP/Host fixtures that can inspect requests and file writes, and test keys are all fake keys (such as `flux-secret`), containing no real credentials.

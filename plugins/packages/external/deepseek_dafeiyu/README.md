@@ -1,39 +1,39 @@
-# 大肥鱼桌宠
+# Big Fat Fish Desktop Pet
 
-DeepSeek 社区二创「鲸鱼娘·大肥鱼」悬浮窗插件，非官方产品。
+A DeepSeek community fan-work "Whale Girl - Big Fat Fish" floating window plugin. Not an official product.
 
-在工具箱打开「大肥鱼桌宠」，查看平台范围；需要授权的平台先点击申请权限，授权返回后刷新状态，再点击「保存并打开 / 应用设置」。
+Open "Big Fat Fish Desktop Pet" in the toolbox and view the platform scope. On platforms needing authorization, first click to request permission, refresh status after authorization returns, then click "Save and open / Apply settings".
 
-- 五组实际动作素材：待机眨眼转头、元气挥手、端碗吃饭、原地踏步、对屏碎碎念。每组约 10 秒、源素材 241 帧；角色的眼睛、口型、表情和肢体随动作变化。
-- 单击挥手，双击喂饭，拖动移动，长按播放碎碎念。气泡为预设台词；没有连接模型、语音或聊天会话。
-- 设置页可分别预览、重播五组动作。播放动画开关和行走展示开关也立即影响预览。
-- 独立设置页：大小、动画、行走展示、整窗穿透、恢复默认、显示、隐藏和关闭。
-- 设置通过 PluginConfig 持久化。修改大小、动画、行走展示和穿透后自动保存并更新已打开的桌宠，保留窗口、UI 会话和当前位置。大小滑块合并 80 毫秒内的连续编辑；拖动位置属于当前会话，下次打开使用保存的默认位置。
-- 穿透后可从工具箱直接关闭穿透。插件不隐式申请权限，不启动后台服务，也不要求 API Key。
-- macOS、Windows、Android 和合成器支持的 Linux/X11 使用系统悬浮窗；其他平台使用应用内悬浮层，并在设置页明确显示范围。应用内悬浮不会跨越其他应用。
+- Five groups of actual action material: idle blink and head turn, energetic wave, holding a bowl and eating, stepping in place, and muttering at the screen. Each group is about 10 seconds with 241 source frames. The character's eyes, mouth shape, expression, and limbs change with the action.
+- Single click to wave, double click to feed, drag to move, long press to play muttering. Bubbles are preset lines. No model, voice, or chat session is connected.
+- The settings page can preview and replay the five action groups separately. The play animation toggle and walking display toggle also affect preview immediately.
+- Independent settings page: size, animation, walking display, whole-window pass-through, restore defaults, show, hide, and close.
+- Settings persist through PluginConfig. After changing size, animation, walking display, and pass-through, it saves automatically and updates the already open desktop pet, keeping the window, UI session, and current position. The size slider merges continuous edits within 80 milliseconds. Drag position belongs to the current session, and next open uses the saved default position.
+- After pass-through, it can be turned off directly from the toolbox. The plugin does not implicitly request permission, does not start a background service, and does not require an API Key.
+- macOS, Windows, Android, and Linux/X11 with compositor support use system floating windows. Other platforms use an in-app floating layer, with the scope explicitly shown on the settings page. In-app floating does not cross into other apps.
 
-透明动画为本地 WebP，宿主图片解码器负责播放，状态切换时才更新 DSL；没有逐帧 JavaScript 桥调用。待机、踏步循环播放，交互动作按素材实际时长播放一次，然后回到待机。Image 的 `animationKey` 在交互触发时更新，为动画资源创建新的解码流，重复点击也能从头播放；无关的重绘保留播放进度。关闭窗口会释放 UI 会话及 effect 定时器。拖动由宿主直接处理，以按下时的指针屏幕坐标和窗口位置为固定锚点，用实时屏幕坐标差定位，不经过逐帧 JS/Rust 桥。
+Transparent animation is local WebP, played by the host image decoder. DSL updates only when state switches, with no per-frame JavaScript bridge calls. Idle and stepping loop, and interaction actions play once for the material's actual duration, then return to idle. The Image `animationKey` updates when an interaction triggers, creating a new decoding stream for the animation resource, so repeated clicks can also play from the start. Unrelated redraws keep playback progress. Closing the window releases the UI session and effect timers. Dragging is handled directly by the host, using pointer screen coordinates and window position at press time as a fixed anchor and positioning by real-time screen coordinate difference, without a per-frame JS/Rust bridge.
 
-## 素材与许可
+## Material and license
 
-动作素材来自 **https://github.com/PC2005-cloud/dsh-pet**，固定版本 `38ae8465cd69ba15e8c8a29e7208997a0baa3451`。上游允许素材开源使用、**禁止商用**；形象遵循 **CC BY-NC-SA 4.0**。这些素材不属于上游代码的 MIT 许可范围。作者、原始文件、许可原文及修改说明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。对外分发请保留原项目地址、署名和许可；商业发行需要另行取得素材和形象授权。
+Action material comes from **https://github.com/PC2005-cloud/dsh-pet**, pinned version `38ae8465cd69ba15e8c8a29e7208997a0baa3451`. Upstream allows open-source use of the material and **forbids commercial use**. The character design follows **CC BY-NC-SA 4.0**. This material is not within the upstream code's MIT license scope. For author, original files, license original text, and modification notes, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). For external distribution, keep the original project URL, attribution, and license. Commercial release needs separate material and character design authorization.
 
-原始透明 WebM 和 SHA-256 固定在 `resources/source/`，转换脚本只做统一裁切、缩放、近透明底清理和编码，保留 24 fps 的实际动作。重建无需联网：
+Original transparent WebM and SHA-256 are pinned in `resources/source/`. The conversion script only does uniform cropping, scaling, near-transparent background cleanup, and encoding, keeping the actual 24 fps action. Rebuilding needs no network:
 
 ```sh
 python3 -m pip install Pillow imageio-ffmpeg
 python3 plugins/packages/external/deepseek_dafeiyu/tools/convert_animations.py
 ```
 
-也可安装带 `libvpx-vp9` 的 ffmpeg，通过 `--ffmpeg /path/to/ffmpeg` 指定；无需安装 imageio-ffmpeg。脚本会验证源文件摘要，输出 `resources/animation-info.json` 中的尺寸、帧数和时长。更换不同时长的源视频时，需要同步 `src/main.ts` 的 `ACTION_DURATION_MS`，相关测试会检查实际编码时长。
+You can also install ffmpeg with `libvpx-vp9` and specify it through `--ffmpeg /path/to/ffmpeg`, without installing imageio-ffmpeg. The script validates source file digests and outputs size, frame count, and duration in `resources/animation-info.json`. When replacing source video with a different duration, sync `ACTION_DURATION_MS` in `src/main.ts`. Related tests check the actual encoded duration.
 
-## 构建
+## Build
 
-从仓库根目录执行：
+Run from the repository root:
 
 ```sh
 .ci-tools/typescript/node_modules/.bin/tsc -p plugins/packages/external/deepseek_dafeiyu/tsconfig.json
 node --test tools/tests/deepseek_dafeiyu.test.mjs
 ```
 
-按仓库插件同步流程打包为 `deepseek_dafeiyu.toolpkg`。
+Package as `deepseek_dafeiyu.toolpkg` following the repository plugin sync flow.

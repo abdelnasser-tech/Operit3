@@ -9,6 +9,7 @@ import '../../../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../../theme/OperitFormStyles.dart';
 import '../utils/MCPCommandRunner.dart';
 import '../components/ExtensionScopeControls.dart';
+import 'MCPDeployPane.dart';
 
 class MCPImportResult {
   const MCPImportResult({required this.message});
@@ -35,11 +36,12 @@ class MCPImportDialog extends StatefulWidget {
   State<MCPImportDialog> createState() => _MCPImportDialogState();
 }
 
-enum _MCPImportMode { zip, github, config, form }
+enum _MCPImportMode { zip, github, deploy, config, form }
 
 class _MCPImportDialogState extends State<MCPImportDialog> {
   final _formKey = GlobalKey<FormState>();
   final _configFormPaneKey = GlobalKey<_MCPFormConfigPaneState>();
+  final _deployPaneKey = GlobalKey<MCPDeployPaneState>();
   final _pluginIdController = TextEditingController();
   final _repoUrlController = TextEditingController();
   final _nameController = TextEditingController();
@@ -79,7 +81,9 @@ class _MCPImportDialogState extends State<MCPImportDialog> {
               ),
               const SizedBox(height: 16),
               Text(
-                _mode == _MCPImportMode.zip || _mode == _MCPImportMode.github
+                _mode == _MCPImportMode.zip ||
+                        _mode == _MCPImportMode.github ||
+                        _mode == _MCPImportMode.deploy
                     ? 'Locally deployed MCPs are saved only on this device and are not synced to the space.'
                     : 'Remote MCPs can use a device space; configurations containing local commands are limited to this device.',
               ),
@@ -93,6 +97,12 @@ class _MCPImportDialogState extends State<MCPImportDialog> {
                         ),
                         controller: _mergeConfigController,
                         enabled: !_busy,
+                      )
+                    : _mode == _MCPImportMode.deploy
+                    ? MCPDeployPane(
+                        key: _deployPaneKey,
+                        enabled: !_busy,
+                        onDeploy: _deployProject,
                       )
                     : _mode == _MCPImportMode.form
                     ? MCPFormConfigPane(
@@ -177,6 +187,11 @@ class _MCPImportDialogState extends State<MCPImportDialog> {
             onPressed: _busy ? null : _installPlugin,
             child: const Text('Install'),
           )
+        else if (_mode == _MCPImportMode.deploy)
+          FilledButton(
+            onPressed: _busy ? null : _deployFromPane,
+            child: const Text('Deploy server'),
+          )
         else
           FilledButton(
             onPressed: _busy
@@ -209,10 +224,13 @@ class _MCPImportDialogState extends State<MCPImportDialog> {
     final document = jsonDecode(jsonConfig);
     if (document is! Map<String, dynamic> ||
         document['mcpServers'] is! Map<String, dynamic>) {
-      throw const FormatException('MCP configuration must contain an mcpServers object');
+      throw const FormatException(
+        'MCP configuration must contain an mcpServers object',
+      );
     }
     final servers = document['mcpServers'] as Map<String, dynamic>;
-    if (servers.isEmpty) throw const FormatException('MCP configuration is empty');
+    if (servers.isEmpty)
+      throw const FormatException('MCP configuration is empty');
     for (final definition in servers.values) {
       if (definition is! Map<String, dynamic>) {
         throw const FormatException('MCP service must be an object');
@@ -222,7 +240,9 @@ class _MCPImportDialogState extends State<MCPImportDialog> {
       final local = command is String && command.trim().isNotEmpty;
       final remote = url is String && url.trim().isNotEmpty;
       if (local == remote) {
-        throw const FormatException('MCP service must specify exactly one of command or url');
+        throw const FormatException(
+          'MCP service must specify exactly one of command or url',
+        );
       }
     }
     final hasLocal = servers.values.any(
@@ -293,6 +313,34 @@ class _MCPImportDialogState extends State<MCPImportDialog> {
     await _configFormPaneKey.currentState?.merge();
   }
 
+  Future<void> _deployFromPane() async {
+    await _deployPaneKey.currentState?.deploy();
+  }
+
+  /// Deploys one analyzed local project: the generated config is
+  /// merged on this device only, then the server is started or
+  /// left stopped exactly as the deploy options say.
+  Future<void> _deployProject(String jsonConfig, bool startAfterDeploy) async {
+    await _run(() async {
+      final lifecycles = _serverLifecyclesFromConfig(jsonConfig);
+      final count = await widget.clients.permissionsMcpRuntimeMcpLocalServer
+          .mergeConfigFromJsonWithScope(
+            jsonConfig: jsonConfig,
+            scope: 'device',
+          );
+      for (final lifecycle in lifecycles) {
+        await applyMcpServerLifecycle(
+          clients: widget.clients,
+          serverId: lifecycle.serverId,
+          enabled: startAfterDeploy && lifecycle.enabled,
+        );
+      }
+      return startAfterDeploy
+          ? 'Deployed and started $count MCP service'
+          : 'Deployed $count MCP service';
+    });
+  }
+
   Future<void> _installPlugin() async {
     if (!_formKey.currentState!.validate()) {
       return;
@@ -355,11 +403,15 @@ class _MCPImportDialogState extends State<MCPImportDialog> {
     for (final entry in rawServers.entries) {
       final rawServerId = entry.key;
       if (rawServerId is! String || rawServerId.trim().isEmpty) {
-        throw const FormatException('mcpServers keys must be non-empty strings');
+        throw const FormatException(
+          'mcpServers keys must be non-empty strings',
+        );
       }
       final rawConfig = entry.value;
       if (rawConfig is! Map<Object?, Object?>) {
-        throw FormatException('$rawServerId configuration must be a JSON object');
+        throw FormatException(
+          '$rawServerId configuration must be a JSON object',
+        );
       }
       final rawDisabled = rawConfig['disabled'];
       if (rawDisabled != null && rawDisabled is! bool) {
@@ -440,76 +492,44 @@ class _MCPImportModeSelector extends StatelessWidget {
   static const _options = <(_MCPImportMode, String, IconData)>[
     (_MCPImportMode.zip, 'ZIP', Icons.archive_outlined),
     (_MCPImportMode.github, 'GitHub', Icons.code),
-    (_MCPImportMode.config, 'Configuration', Icons.data_object),
+    (_MCPImportMode.deploy, 'Deploy', Icons.rocket_launch_outlined),
+    (_MCPImportMode.config, 'Config', Icons.data_object),
     (_MCPImportMode.form, 'Form', Icons.tune_outlined),
   ];
 
-  /// Fits the original segments or arranges compact segments to fit the labels.
+  /// Five modes wrap by their real label widths, so no label is
+  /// squeezed into an equal-width segment at phone widths.
   @override
   Widget build(BuildContext context) {
-    final painter = TextPainter(
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
-    );
-    final labelStyle = Theme.of(context).textTheme.labelLarge;
-    var widestLabel = 0.0;
-    for (final (_, label, _) in _options) {
-      painter.text = TextSpan(text: label, style: labelStyle);
-      painter.layout();
-      if (painter.width > widestLabel) widestLabel = painter.width;
-    }
-    painter.dispose();
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final slot = constraints.maxWidth / _options.length;
-        // The standard segments reserve 28 for padding, 18 for the icon and
-        // 8 for its gap. Compact segments only need their label and padding.
-        if (slot >= widestLabel + 54) {
-          return _buildSegments(_options, showIcons: true);
-        }
-        if (slot >= widestLabel + 16) return _buildSegments(_options);
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _buildSegments(_options.take(2)),
-            _buildSegments(_options.skip(2)),
-          ],
-        );
-      },
-    );
-  }
-
-  /// Shares the same selected mode across all segments and rows.
-  Widget _buildSegments(
-    Iterable<(_MCPImportMode, String, IconData)> options, {
-    bool showIcons = false,
-  }) {
-    return SegmentedButton<_MCPImportMode>(
-      segments: [
-        for (final (value, label, icon) in options)
-          ButtonSegment(
-            value: value,
+    final colorScheme = Theme.of(context).colorScheme;
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: <Widget>[
+        for (final (value, label, icon) in _options)
+          TextButton.icon(
+            onPressed: enabled ? () => onChanged(value) : null,
+            icon: Icon(icon, size: 18),
             label: Text(label, maxLines: 1, softWrap: false),
-            icon: showIcons ? Icon(icon) : null,
+            style: TextButton.styleFrom(
+              minimumSize: const Size(0, 48),
+              foregroundColor: value == mode
+                  ? colorScheme.onPrimaryContainer
+                  : colorScheme.onSurfaceVariant,
+              backgroundColor: value == mode
+                  ? colorScheme.primaryContainer
+                  : colorScheme.surfaceContainerHigh,
+              side: BorderSide(
+                color: value == mode
+                    ? colorScheme.primary
+                    : colorScheme.outlineVariant,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(24),
+              ),
+            ),
           ),
       ],
-      selected: {if (options.any((option) => option.$1 == mode)) mode},
-      emptySelectionAllowed: true,
-      showSelectedIcon: showIcons,
-      style: showIcons
-          ? null
-          : const ButtonStyle(
-              padding: WidgetStatePropertyAll(
-                EdgeInsets.symmetric(horizontal: 8),
-              ),
-              tapTargetSize: MaterialTapTargetSize.padded,
-            ),
-      onSelectionChanged: enabled
-          ? (selection) {
-              if (selection.isNotEmpty) onChanged(selection.single);
-            }
-          : null,
     );
   }
 }

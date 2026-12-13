@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'BackupSchedule.dart';
 import 'ChatBackupDirectoryStorage.dart';
 import '../host/MountedChatBackupDirectoryStorage.dart';
 
@@ -13,7 +14,9 @@ import '../proxy/generated/CoreProxyClients.g.dart';
 import '../proxy/generated/CoreProxyModels.g.dart';
 import '../runtime/RuntimeBootstrapManager.dart';
 
-/// Copies the database daily through the registered persistent directory Host.
+/// Copies the database on the configured schedule through the
+/// registered persistent directory Host. The schedule defaults to
+/// the previous behavior: daily, from midnight, keep ten copies.
 class ChatBackupService extends ChangeNotifier {
   /// Creates a process owner; injectable clients and storage keep checks independent of UI.
   ChatBackupService({
@@ -22,12 +25,31 @@ class ChatBackupService extends ChangeNotifier {
     ),
     PersistentDirectoryStorage? storage,
     DateTime Function()? now,
-  }) : _storage = storage ?? MountedChatBackupDirectoryStorage(clients),
-       _now = now ?? DateTime.now;
+    Future<ChatBackupSchedule> Function()? loadSchedule,
+    Future<void> Function(ChatBackupSchedule schedule)? saveSchedule,
+  }) : _clients = clients,
+       _storage = storage ?? MountedChatBackupDirectoryStorage(clients),
+       _now = now ?? DateTime.now,
+       _loadScheduleOverride = loadSchedule,
+       _saveScheduleOverride = saveSchedule;
 
   static final ChatBackupService instance = ChatBackupService();
+
+  /// Declared preference owner file, shared with the other extra
+  /// settings screens, so schedule reads never hit the
+  /// undeclared-owner error.
+  static const String scheduleFileName = 'extra_settings.preferences.json';
+  static const String scheduleKey = 'backup_schedule_v1';
+
+  final GeneratedCoreProxyClients _clients;
   final PersistentDirectoryStorage _storage;
   final DateTime Function() _now;
+  final Future<ChatBackupSchedule> Function()? _loadScheduleOverride;
+  final Future<void> Function(ChatBackupSchedule schedule)?
+  _saveScheduleOverride;
+  ChatBackupSchedule _schedule = const ChatBackupSchedule();
+  bool _scheduleLoaded = false;
+  Timer? _scheduleTimer;
   Future<void>? _active;
   bool _selecting = false;
   bool _restoring = false;
@@ -44,6 +66,93 @@ class ChatBackupService extends ChangeNotifier {
   /// Indicates that a scheduled or manual backup check is running.
   bool get backingUp => _active != null;
 
+  /// The live automatic backup schedule. Defaults until [loadSchedule]
+  /// completes, matching the previous hardcoded daily behavior.
+  ChatBackupSchedule get schedule => _schedule;
+
+  /// When the next automatic backup becomes due, or null when it is
+  /// off or no backup folder is configured yet.
+  DateTime? get nextScheduledBackup {
+    if (!_schedule.enabled || configuredDirectorySafe == null) return null;
+    return _schedule.nextDueAt(now: _now(), lastBackupAt: lastSuccess);
+  }
+
+  PersistentDirectory? get configuredDirectorySafe {
+    try {
+      return configuredDirectory;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Loads the saved schedule once per process. A store that cannot
+  /// be read yet, for example before Core is ready, keeps the
+  /// defaults and a later call retries.
+  Future<ChatBackupSchedule> loadSchedule() async {
+    if (_scheduleLoaded) return _schedule;
+    try {
+      final loaded =
+          await (_loadScheduleOverride?.call() ??
+              _clients.preferencesPreferenceStorageManager
+                  .getPreference(fileName: scheduleFileName, key: scheduleKey)
+                  .then(ChatBackupSchedule.fromJson));
+      _schedule = loaded;
+      _scheduleLoaded = true;
+      notifyListeners();
+    } catch (failure, stack) {
+      ClientLogger.e(
+        'Chat backup schedule load failed',
+        tag: 'ChatBackup',
+        error: failure,
+        stackTrace: stack,
+      );
+    }
+    return _schedule;
+  }
+
+  /// Applies a new schedule live, persists it, and re-arms the
+  /// in-process timer. Throws when persistence fails so the caller
+  /// can report it; the live value stays applied either way.
+  Future<void> saveSchedule(ChatBackupSchedule schedule) async {
+    _schedule = schedule;
+    _scheduleLoaded = true;
+    notifyListeners();
+    _armScheduleTimer();
+    if (_saveScheduleOverride != null) {
+      await _saveScheduleOverride(schedule);
+    } else {
+      await _clients.preferencesPreferenceStorageManager.setPreference(
+        fileName: scheduleFileName,
+        key: scheduleKey,
+        value: schedule.toJson(),
+      );
+    }
+  }
+
+  /// While the app stays open, wake at the next due time and run the
+  /// scheduled check. A missed slot also runs on the next app open
+  /// when catch-up is on, so closing the app never loses a backup.
+  void _armScheduleTimer() {
+    _scheduleTimer?.cancel();
+    _scheduleTimer = null;
+    if (!_schedule.enabled) return;
+    final due = _schedule.nextDueAt(now: _now(), lastBackupAt: lastSuccess);
+    if (due == null) return;
+    var delay = due.difference(_now());
+    if (delay.isNegative) delay = Duration.zero;
+    // Re-check at least daily so clock and timezone changes heal.
+    if (delay > const Duration(days: 1)) delay = const Duration(days: 1);
+    _scheduleTimer = Timer(delay, () {
+      unawaited(checkAndBackup());
+    });
+  }
+
+  @override
+  void dispose() {
+    _scheduleTimer?.cancel();
+    super.dispose();
+  }
+
   /// Decodes the machine-local directory record independently of synced preferences.
   PersistentDirectory? get configuredDirectory {
     final value = RuntimeBootstrapManager.instance.config.chatBackupDirectory;
@@ -55,7 +164,8 @@ class ChatBackupService extends ChangeNotifier {
     );
   }
 
-  /// Checks the daily backup without creating another copy for the same date.
+  /// Runs the scheduled backup when it is due. Does nothing when
+  /// automatic backup is off or the next slot is still ahead.
   Future<void> checkAndBackup() => _runBackup(manual: false);
 
   /// Creates a fresh copy even when the selected folder already has today's backup.
@@ -78,8 +188,18 @@ class ChatBackupService extends ChangeNotifier {
     return future;
   }
 
-  /// Copies on manual requests or missing daily backups, then updates status and retention.
+  /// Copies on manual requests or a due scheduled backup, then
+  /// updates status, retention, and the next-slot timer.
   Future<void> _checkAndBackup({required bool manual}) async {
+    await loadSchedule();
+    if (!manual && !_schedule.enabled) {
+      // Automatic backup is off: never prompt for a folder and
+      // never copy. Manual backup stays available in settings.
+      needsDirectory = false;
+      _armScheduleTimer();
+      notifyListeners();
+      return;
+    }
     final PersistentDirectory? selected;
     try {
       selected = configuredDirectory;
@@ -125,23 +245,40 @@ class ChatBackupService extends ChangeNotifier {
           timestamp: int.parse(match.group(2)!),
         ));
       }
-      if (manual || !backups.any((backup) => backup.day == day)) {
-        final name = '$prefix$day-${now.millisecondsSinceEpoch}.sqlite';
-        final snapshot = await _storage.create(selected, name);
-        backups.add((name: name, day: day, timestamp: snapshot.createdAt));
-      }
       backups.sort((a, b) {
         final dateOrder = a.day.compareTo(b.day);
         if (dateOrder != 0) return dateOrder;
         final timeOrder = a.timestamp.compareTo(b.timestamp);
         return timeOrder != 0 ? timeOrder : a.name.compareTo(b.name);
       });
-      lastSuccess = DateTime.fromMillisecondsSinceEpoch(backups.last.timestamp);
+      // The filename day counts too: a copy named for today satisfies
+      // today's slot even if its embedded timestamp is stale.
+      final lastExisting = backups.isEmpty
+          ? null
+          : () {
+              final byTimestamp = DateTime.fromMillisecondsSinceEpoch(
+                backups.last.timestamp,
+              );
+              final byDay = DateTime.tryParse(backups.last.day);
+              return byDay != null && byDay.isAfter(byTimestamp)
+                  ? byDay
+                  : byTimestamp;
+            }();
+      if (manual || _schedule.isDue(now: now, lastBackupAt: lastExisting)) {
+        final name = '$prefix$day-${now.millisecondsSinceEpoch}.sqlite';
+        final snapshot = await _storage.create(selected, name);
+        backups.add((name: name, day: day, timestamp: snapshot.createdAt));
+        backups.sort((a, b) => a.timestamp.compareTo(b.timestamp));
+      }
+      lastSuccess = backups.isEmpty
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(backups.last.timestamp);
       for (final old in backups.take(
-        (backups.length - 10).clamp(0, backups.length),
+        _schedule.copiesToDelete(backups.length),
       )) {
         await _storage.remove(selected, old.name);
       }
+      _armScheduleTimer();
       notifyListeners();
     } catch (failure, stack) {
       _report(failure, stack, invalidDirectory: false);

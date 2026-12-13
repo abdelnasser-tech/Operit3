@@ -1,10 +1,8 @@
-# 像素桌宠设备配置器
+# Pixel Desktop Pet Device Configurator
 
-随 Core 分发在「内置更多包」，**不会默认导入或开启**。使用现有 ToolPkg 运行时与 `Tools.device(nodeId).Edge.execute`，不在 Edge 执行 JS。
-协议见 `plugins/docs/edge-scene.md`。原件保存在本包的 `resources/demo.esp`；
-生成器、源代码和编译后的 CommonJS 同包分发。
+Distributed with Core in "Built-in More Packages" and **not imported or enabled by default**. It uses the existing ToolPkg runtime and `Tools.device(nodeId).Edge.execute` and does not execute JS on Edge. For the protocol, see `plugins/docs/edge-scene.md`. The original is stored in this package's `resources/demo.esp`. The generator, source code, and compiled CommonJS ship in the same package.
 
-## 单包构建（从仓库根目录）
+## Single-package build (from the repository root)
 
 ```powershell
 python -X utf8 plugins/packages/external/edge_pixel_pet/generate_assets.py
@@ -12,10 +10,9 @@ node edge/boards/esp32/editor/node_modules/typescript/bin/tsc -p plugins/package
 python -X utf8 -c "from pathlib import Path; from plugins.tools.sync_plugin_packages import _pack_toolpkg_folder; root=Path.cwd(); _pack_toolpkg_folder(root, root/'plugins/packages/external/edge_pixel_pet', root/'core/crates/runtime/application/assets/plugins/external/edge_pixel_pet.toolpkg')"
 ```
 
-也可以使用既有 `sync_plugin_packages.py --source external --no-hot-reload` 流程。
-单包方式不重打包其他内置插件。
+The existing `sync_plugin_packages.py --source external --no-hot-reload` flow can also be used. The single-package method does not repackage other built-in plugins.
 
-在 Core 的「内置更多包」导入并显式启用 `com.operit.edge_pixel_pet`；也可以使用 CLI：
+In Core's "Built-in More Packages", import and explicitly enable `com.operit.edge_pixel_pet`, or use the CLI:
 
 ```text
 core package more
@@ -23,11 +20,10 @@ core package load com.operit.edge_pixel_pet
 core plugin enable com.operit.edge_pixel_pet
 ```
 
-同一 `.toolpkg` 仍可独立导入，用于测试或市场分发。
-设 `EDGE_SCENE_NODE_ID` 为已授权的 Edge ID，或为其他工具显式传 `node_id`。
+The same `.toolpkg` can still be imported independently for testing or market distribution. Set `EDGE_SCENE_NODE_ID` to an authorized Edge ID, or explicitly pass `node_id` for other tools.
 
-- `edge_pixel_pet:inspect`：查询设备的原生显示能力。
-- `edge_pixel_pet:apply_configuration`：上传并校验资源，将桌宠显示配置保存到设备。
-- `edge_pixel_pet:clear_configuration`：清除保存配置，恢复系统界面。
+- `edge_pixel_pet:inspect`: queries the device's native display capability.
+- `edge_pixel_pet:apply_configuration`: uploads and validates resources and saves the desktop pet display configuration to the device.
+- `edge_pixel_pet:clear_configuration`: clears the saved configuration and restores the system interface.
 
-本包安装在手机或其他可运行 ToolPkg 的宿主上，只承担配置编辑器的作用。设备负责渲染、点击命中和动作，配置包退出、禁用或卸载后设备仍能继续运行。没有 keepalive、远程点击回调或宿主管理的互动状态。
+This package is installed on a phone or another host that can run ToolPkg and serves only as a configuration editor. The device handles rendering, tap hit testing, and actions, and can keep running after the configuration package exits, is disabled, or is uninstalled. There is no keepalive, remote tap callback, or host-managed interaction state.

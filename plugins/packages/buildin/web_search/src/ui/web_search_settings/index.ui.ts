@@ -1,7 +1,7 @@
 import type { ComposeDslContext, ComposeNode } from "../../../../../../types/v200/compose-dsl";
 import type { KeyTestResult, WebSearchSettingsSnapshot } from "../../main";
 import type { Freshness, SafeSearchLevel, WebSearchConfig } from "../../config";
-import { FRESHNESS_LABELS, FRESHNESS_VALUES, SAFE_SEARCH_LABELS, SAFE_SEARCH_LEVELS } from "../../config";
+import { DEEP_FUNCTION_TYPES, FRESHNESS_LABELS, FRESHNESS_VALUES, SAFE_SEARCH_LABELS, SAFE_SEARCH_LEVELS } from "../../config";
 
 type SettingsAction = "read" | "save" | "test";
 
@@ -36,6 +36,17 @@ export default function Settings(ctx: ComposeDslContext): ComposeNode {
     const [cacheTtlMinutes, setCacheTtlMinutes] = ctx.useState("cache-ttl-minutes", "10");
     const [deepResearchEnabled, setDeepResearchEnabled] = ctx.useState("deep-research-enabled", true);
     const [includeRawContent, setIncludeRawContent] = ctx.useState("include-raw-content", false);
+    const [deepMaxSubQueries, setDeepMaxSubQueries] = ctx.useState("deep-max-sub-queries", "6");
+    const [deepResultsPerQuery, setDeepResultsPerQuery] = ctx.useState("deep-results-per-query", "8");
+    const [deepMaxSources, setDeepMaxSources] = ctx.useState("deep-max-sources", "12");
+    const [deepFetchTopSources, setDeepFetchTopSources] = ctx.useState("deep-fetch-top-sources", "6");
+    const [deepMaxSourceChars, setDeepMaxSourceChars] = ctx.useState("deep-max-source-chars", "4000");
+    const [deepRounds, setDeepRounds] = ctx.useState("deep-rounds", "2");
+    const [deepPlanWithModel, setDeepPlanWithModel] = ctx.useState("deep-plan-with-model", true);
+    const [deepSynthesize, setDeepSynthesize] = ctx.useState("deep-synthesize", true);
+    const [deepFunctionType, setDeepFunctionType] = ctx.useState("deep-function-type", "CHAT");
+    const [showDeepFunctionPicker, setShowDeepFunctionPicker] = ctx.useState("show-deep-function-picker", false);
+    const [deepSaveReports, setDeepSaveReports] = ctx.useState("deep-save-reports", false);
     const [activeAction, setActiveAction] = ctx.useState<SettingsAction | null>("active-action", null);
     const [testingProvider, setTestingProvider] = ctx.useState<string | null>("testing-provider", null);
     const [testResults, setTestResults] = ctx.useState<Record<string, KeyTestResult>>("test-results", {});
@@ -62,6 +73,16 @@ export default function Settings(ctx: ComposeDslContext): ComposeNode {
         setCacheTtlMinutes(String(Math.round(config.cacheTtlMs / 60000)));
         setDeepResearchEnabled(config.deepResearchEnabled);
         setIncludeRawContent(config.includeRawContent);
+        setDeepMaxSubQueries(String(config.deepMaxSubQueries));
+        setDeepResultsPerQuery(String(config.deepResultsPerQuery));
+        setDeepMaxSources(String(config.deepMaxSources));
+        setDeepFetchTopSources(String(config.deepFetchTopSources));
+        setDeepMaxSourceChars(String(config.deepMaxSourceChars));
+        setDeepRounds(String(config.deepRounds));
+        setDeepPlanWithModel(config.deepPlanWithModel);
+        setDeepSynthesize(config.deepSynthesize);
+        setDeepFunctionType(config.deepFunctionType);
+        setDeepSaveReports(config.deepSaveReports);
     }
 
     /** The full draft from the form, used by both Save and Test so a key can be tested before it is saved. */
@@ -69,6 +90,10 @@ export default function Settings(ctx: ComposeDslContext): ComposeNode {
         const parsedMax = parseInt(maxResults, 10);
         const parsedTimeout = parseInt(timeoutSeconds, 10);
         const parsedTtl = parseInt(cacheTtlMinutes, 10);
+        const num = (value: string, fallback: number): number => {
+            const parsed = parseInt(value, 10);
+            return isNaN(parsed) ? fallback : parsed;
+        };
         return {
             provider,
             keys,
@@ -84,6 +109,16 @@ export default function Settings(ctx: ComposeDslContext): ComposeNode {
             cacheTtlMs: (isNaN(parsedTtl) ? 10 : parsedTtl) * 60000,
             deepResearchEnabled,
             includeRawContent,
+            deepMaxSubQueries: num(deepMaxSubQueries, 6),
+            deepResultsPerQuery: num(deepResultsPerQuery, 8),
+            deepMaxSources: num(deepMaxSources, 12),
+            deepFetchTopSources: num(deepFetchTopSources, 6),
+            deepMaxSourceChars: num(deepMaxSourceChars, 4000),
+            deepRounds: num(deepRounds, 2),
+            deepPlanWithModel,
+            deepSynthesize,
+            deepFunctionType: deepFunctionType as WebSearchConfig["deepFunctionType"],
+            deepSaveReports,
         };
     }
 
@@ -280,9 +315,30 @@ export default function Settings(ctx: ComposeDslContext): ComposeNode {
             toggleRow("Cache results", "Repeat queries reuse cached results instead of searching again. The cache key includes safe search, region, language, and include page text, so changing a setting never returns stale results.", cacheEnabled, setCacheEnabled),
             UI.TextField({ value: cacheTtlMinutes, onValueChange: setCacheTtlMinutes, placeholder: "10", singleLine: true, label: "Cache lifetime (minutes)" }),
             UI.Divider({ color: colors.outlineVariant }),
-            toggleRow("Deep Research", "Allow deep_search to run multi-query research. When off, deep_search tells the model to use web_search instead.", deepResearchEnabled, setDeepResearchEnabled),
+            toggleRow("Deep Research", "Allow deep_search and deep_research to run multi-query research. When off, both tell the model to use web_search instead.", deepResearchEnabled, setDeepResearchEnabled),
             UI.Divider({ color: colors.outlineVariant }),
             toggleRow("Include page text", "Exa and Tavily also return full page text with results, so pages do not need a second fetch.", includeRawContent, setIncludeRawContent),
+        ]));
+
+        content.push(section([
+            fieldLabel("Deep research (deepsearching)", "deep_research plans sub-queries, searches them, ranks sources, fetches the top pages, runs follow-up rounds from the gaps, then writes a synthesis citing sources as [n]. Every value here can also be overridden per call. Ranges: sub-queries 1-12, results per query 1-20, sources 1-30, fetch top 0-20 (0 is snippets only), characters per source 500-20000, rounds 1-3."),
+            UI.TextField({ value: deepMaxSubQueries, onValueChange: setDeepMaxSubQueries, placeholder: "6", singleLine: true, label: "Sub-queries per round (1-12)" }),
+            UI.TextField({ value: deepResultsPerQuery, onValueChange: setDeepResultsPerQuery, placeholder: "8", singleLine: true, label: "Results per query (1-20)" }),
+            UI.TextField({ value: deepMaxSources, onValueChange: setDeepMaxSources, placeholder: "12", singleLine: true, label: "Sources kept (1-30)" }),
+            UI.TextField({ value: deepFetchTopSources, onValueChange: setDeepFetchTopSources, placeholder: "6", singleLine: true, label: "Fetch full text for top sources (0-20)" }),
+            UI.TextField({ value: deepMaxSourceChars, onValueChange: setDeepMaxSourceChars, placeholder: "4000", singleLine: true, label: "Characters kept per source (500-20000)" }),
+            UI.TextField({ value: deepRounds, onValueChange: setDeepRounds, placeholder: "2", singleLine: true, label: "Search rounds (1-3)" }),
+            UI.Divider({ color: colors.outlineVariant }),
+            toggleRow("Plan with model", "Ask the model to write the sub-queries. Off, or a model failure, uses a fixed facet plan (evidence, latest, limitations, comparison, official documentation) and the report says so.", deepPlanWithModel, setDeepPlanWithModel),
+            UI.Divider({ color: colors.outlineVariant }),
+            toggleRow("Write synthesis", "Ask the model for a cited synthesis over the collected sources. Off, or a model failure, returns the evidence report only, nothing invented.", deepSynthesize, setDeepSynthesize),
+            UI.Divider({ color: colors.outlineVariant }),
+            fieldLabel("Planning and synthesis model", "Function binding from Functional Config. CHAT always exists. Pick SUMMARY or another binding to run research on a different configured model."),
+            pickerRow(deepFunctionType, showDeepFunctionPicker, () => setShowDeepFunctionPicker(true), () => setShowDeepFunctionPicker(false),
+                DEEP_FUNCTION_TYPES.map((id) => ({ id, label: id })),
+                (id) => setDeepFunctionType(id)),
+            UI.Divider({ color: colors.outlineVariant }),
+            toggleRow("Save reports", "Save each deep research report as Markdown in the plugin config folder, under deep_research_reports. The report names its saved path.", deepSaveReports, setDeepSaveReports),
         ]));
 
         content.push(UI.FlowRow({ fillMaxWidth: true, spacing: 12, runSpacing: 6, itemVerticalAlignment: "center" }, [

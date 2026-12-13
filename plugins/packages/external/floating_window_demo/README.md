@@ -1,7 +1,7 @@
-# 通用悬浮窗示例
+# General Floating Window Example
 
-启用插件后，在工具箱打开“悬浮窗示例”，先查询能力。Android 需点击申请权限，在系统设置授权后返回应用，再创建桌宠。
+After enabling the plugin, open "Floating Window Example" in the toolbox and query capability first. On Android, click to request permission, authorize in system settings, return to the app, then create the desktop pet.
 
-“摸摸”会更新同一实时 UI 会话的状态；“向右移动”更新窗口坐标；隐藏再显示应保留计数；窗口内“关闭”演示自关闭。可从控制面板重新创建。示例没有使用 registerDesktopWidget。
+"Pet" updates the same real-time UI session state. "Move right" updates window coordinates. Hiding and showing again should keep the count. "Close" inside the window demonstrates self-close. It can be recreated from the control panel. The example does not use registerDesktopWidget.
 
-接口说明见 `plugins/docs/FLOATING_WINDOWS.md`。编译使用仓库管理的 TypeScript 编译器和本目录 tsconfig.json，打包沿用标准 ToolPkg 流程。
+For interface documentation, see `plugins/docs/FLOATING_WINDOWS.md`. Compilation uses the repository-managed TypeScript compiler and this directory's tsconfig.json, and packaging follows the standard ToolPkg flow.

@@ -349,7 +349,7 @@ jobs:
         run: node --test tests-dist/coding_settings.test.js
       - name: Web Search node tests
         working-directory: plugins/packages/buildin/web_search
-        run: node --test tests-dist/tests/web_search.test.js
+        run: node --test tests-dist/tests/web_search.test.js tests-dist/tests/deep_research.test.js
       - name: Notification Triggers node tests
         working-directory: plugins/packages/buildin/notification_triggers
         run: node --test tests-dist/tests/notification_triggers.test.js
