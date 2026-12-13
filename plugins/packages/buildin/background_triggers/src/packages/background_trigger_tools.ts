@@ -408,7 +408,30 @@ async function importDefinitions(definitions: Record<string, unknown>): Promise<
       "-n app.operit3/app.operit.trigger.TriggerBootReceiver",
     waitMs: 5000,
   });
-  return "Definitions written for native import and armed. Check background_trigger_status.";
+  // Proof, not a claim: wait for native status showing enabled config
+  // with the imported schedule and a provable next-fire time.
+  for (let attempt = 0; attempt < 20; attempt++) {
+    try {
+      const status = JSON.parse(await readFile(`${DIR}/status.json`));
+      const schedules = status?.config?.schedules ?? [];
+      if (status.enabled === true && schedules.length > 0) {
+        return JSON.stringify({
+          armed: true,
+          enabled: true,
+          running: status.running === true,
+          watchdogArmed: status.watchdogArmed === true,
+          schedules: schedules.map((s: any) => ({
+            id: s.id, enabled: s.enabled, nextFireAtMillis: s.nextFireAtMillis,
+          })),
+        });
+      }
+    } catch {}
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  throw new Error(
+    "Definitions written but native service did not arm within 10s: " +
+    "status.json missing or enabled:false. Open Background Triggers settings once, then retry.",
+  );
 }
 
 function wakeOptions(params: Record<string, unknown>): Record<string, unknown> {
@@ -472,6 +495,7 @@ export async function background_trigger_create_poll(
   const url = String(params.url ?? "").trim();
   if (!id || !url) throw new Error("id and url are required");
   return importDefinitions({
+    enabled: true,
     polls: [{
       id,
       url,
@@ -494,6 +518,7 @@ export async function background_trigger_create_schedule(
   const prompt = String(params.promptTemplate ?? params.prompt ?? "").trim();
   if (!id || !prompt) throw new Error("id and prompt are required");
   return importDefinitions({
+    enabled: true,
     schedules: [{
       id,
       enabled: params.enabled !== false,

@@ -225,7 +225,10 @@ object TriggerStore {
                 )
             }
             val merged = current.copy(
-                enabled = incoming.enabled || current.enabled,
+                enabled = incoming.enabled || current.enabled ||
+                    incoming.schedules.any { it.enabled } ||
+                    incoming.polls.any { it.enabled } ||
+                    incoming.routes.any { it.enabled },
                 routes = routes, polls = polls,
                 schedules = merge(current.schedules, incoming.schedules) { it.id },
                 ntfy = ntfy,
@@ -275,6 +278,20 @@ object TriggerStore {
                 }))
                 .put("config", config.toJson(includeSecrets = false))
                 .put("pendingCount", pending(context).size)
+                .put("schedulesArmed", JSONArray(config.schedules.filter { it.enabled }.map {
+                    JSONObject().put("id", it.id)
+                        .put("nextFireAtMillis", it.nextFireAtMillis)
+                        .put("exact", it.exact)
+                }))
+                .put("exactAlarmAllowed", runCatching {
+                    val alarms = context.getSystemService(android.app.AlarmManager::class.java)
+                    android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S ||
+                        alarms.canScheduleExactAlarms()
+                }.getOrDefault(false))
+                .put("batteryExempt", runCatching {
+                    context.getSystemService(android.os.PowerManager::class.java)
+                        .isIgnoringBatteryOptimizations(context.packageName)
+                }.getOrDefault(false))
                 .put("deliveryLog", readArray(context, KEY_LOG))
                 .put("updatedAtMillis", System.currentTimeMillis())
             File(externalDir(context), "status.json").writeText(status.toString(2))

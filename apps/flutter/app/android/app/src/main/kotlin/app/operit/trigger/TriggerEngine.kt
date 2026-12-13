@@ -126,6 +126,7 @@ object TriggerEngine {
             Log.i(TAG, "already running source=$source single_instance=true")
             ensureServer(appContext, config)
             replayPending(appContext)
+            TriggerStore.writeStatus(appContext)
             return true
         }
         generation++
