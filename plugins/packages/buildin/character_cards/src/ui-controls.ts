@@ -1,5 +1,6 @@
 import type { ComposeDslContext, ComposeNode } from "../../../../types/v201/compose-dsl";
 import type { Request, RequestOutput } from "./model";
+import { decodeBase64, extractTavernCardJson } from "./tavern-png";
 
 /** Calls the sole main-runtime service; UI runtimes never own persistence. */
 export function uiRequest<R extends Request>(input: R): Promise<RequestOutput<R>> {
@@ -24,6 +25,15 @@ export async function readUiJson(ctx: ComposeDslContext): Promise<string | null>
   const content = file.content.replace(/^\uFEFF/, "");
   if (content.trim() === "") throw new Error("The selected JSON file is empty");
   return content;
+}
+
+/** Reads one explicitly selected Tavern PNG card and returns its embedded card JSON. */
+export async function readUiTavernPng(ctx: ComposeDslContext): Promise<string | null> {
+  const result = await ctx.openFilePicker({ picker: "document", allowMultiple: false, mimeTypes: ["image/png"] });
+  if (result.cancelled) return null;
+  if (result.files.length !== 1) throw new Error("Please select a Tavern PNG character card");
+  const file = await Tools.Files.readBinary(result.files[0].path);
+  return extractTavernCardJson(decodeBase64(file.contentBase64));
 }
 
 /** Validates numeric drafts only on submission so incomplete input remains editable. */

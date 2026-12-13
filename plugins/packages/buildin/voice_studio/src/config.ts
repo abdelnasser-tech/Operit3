@@ -25,6 +25,9 @@
  *   check, download, delete; license key in the X-License-Key header.
  * - Ultimate Vocal Remover / MVSEP / BandLab Splitter: no public API, so
  *   they are documented as limits, not implemented as calls.
+ * - Suno: no public self-serve API (partner beta only, Dec 2026), so song
+ *   generation uses ElevenLabs Music (POST /v1/music) with the same key.
+ *   See music.ts for the exact shape and its sources.
  */
 
 export type TtsProvider =
@@ -107,6 +110,14 @@ export interface VoiceStudioConfig {
   separationStems: string;
   /** Transcription provider: host STT config, or Fish Audio ASR. */
   sttProvider: SttProvider;
+  /** ElevenLabs Music model: music_v1, music_v2, or music_v2_5. Uses the ElevenLabs key above. */
+  musicModel: string;
+  /** Default music length in ms, 3000-600000, or 0 to let the model decide. Prompt calls only. */
+  musicLengthMs: number;
+  /** Default music to instrumental (no vocals). Prompt calls only. */
+  musicForceInstrumental: boolean;
+  /** Music output format: auto, or an mp3, pcm, or opus format such as mp3_44100_128. */
+  musicOutputFormat: string;
 }
 
 export const VOICE_STUDIO_CONFIG_FILE = "voice_studio.json";
@@ -146,6 +157,10 @@ export function defaultVoiceStudioConfig(): VoiceStudioConfig {
     localSeparationUrl: "",
     separationStems: "vocals,drum,bass",
     sttProvider: "host",
+    musicModel: "music_v2",
+    musicLengthMs: 0,
+    musicForceInstrumental: false,
+    musicOutputFormat: "auto",
   };
 }
 
@@ -209,6 +224,18 @@ export function normalizeVoiceStudioConfig(input: unknown): VoiceStudioConfig {
     localSeparationUrl: cleanString(c.localSeparationUrl, "").replace(/\/+$/, ""),
     separationStems: cleanString(c.separationStems, base.separationStems) || base.separationStems,
     sttProvider: sttProvider === "fish" ? "fish" : "host",
+    musicModel:
+      c.musicModel === "music_v1" || c.musicModel === "music_v2_5" ? c.musicModel : "music_v2",
+    musicLengthMs:
+      typeof c.musicLengthMs === "number" && Number.isFinite(c.musicLengthMs) && c.musicLengthMs > 0
+        ? clampInt(c.musicLengthMs, 3000, 600000, 0)
+        : 0,
+    musicForceInstrumental: c.musicForceInstrumental === true,
+    musicOutputFormat:
+      typeof c.musicOutputFormat === "string" &&
+      (c.musicOutputFormat.trim() === "auto" || /^(mp3|pcm|opus)_\d+(_\d+)?$/.test(c.musicOutputFormat.trim()))
+        ? c.musicOutputFormat.trim()
+        : "auto",
   };
 }
 

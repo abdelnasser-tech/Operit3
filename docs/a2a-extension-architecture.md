@@ -50,7 +50,7 @@ AI 或测试任务界面可继续查询、回复补充输入或请求取消。�
 
 HTTP 使用 Host 提供的异步响应流，支持各平台统一调用、取消清理、超时和响应大小限制。
 发送和取消失败后不自动重试，以免重复提交任务。自动发现的跨源接口不会接收原地址的认证请求头。
-本轮未实现 A2A 服务端、SSE 订阅、推送通知、gRPC 或 HTTP+JSON 绑定。
+A2A 服务端已实现，见下节。未实现 SSE 订阅、推送通知、gRPC 或 HTTP+JSON 绑定。
 
 协议参考：
 - https://a2a-protocol.org/latest/specification/
@@ -77,3 +77,26 @@ HTTP 使用 Host 提供的异步响应流，支持各平台统一调用、取消
 `card` 可省略，在读取或首次调用时获取；也可在清单里携带已经验证的 Agent Card，以便离线展示能力。
 ID 为 1–100 个 ASCII 字母、数字、点、下划线或短横线。UI 通过生成的 CoreProxy 调用 Core，
 不直接联网或自行维护安装状态。市场后端需要接受 `a2a` 类型及对应分类才能在线发布该类条目。
+
+
+## A2A server and External HTTP Chat
+
+The native host server (`ExternalHttpChatService` in operit-runtime)
+serves Operit itself as an A2A agent and as an External HTTP Chat API
+from one listener. It is off by default and configured in Settings,
+Access links, External HTTP Chat and A2A server: enable toggle, bind
+address, port, bearer token, auth and public card toggles, A2A, chat
+API and web page toggles, CORS, agent card fields, system prompt,
+thinking, token usage recording, history, task retention, request
+size and timeout limits, blocking default, and task cancel.
+
+Endpoints: `GET /.well-known/agent-card.json`, A2A JSON-RPC at
+`POST /a2a` and `POST /` (`message/send`, `tasks/get`, `tasks/cancel`,
+plus modern `SendMessage`, `GetTask`, `CancelTask`), `POST /api/chat`,
+`POST /v1/chat/completions` (OpenAI-compatible subset, no streaming),
+`GET /api/health`, `GET /api/status`, and the web chat page at `GET /`.
+
+Limits: replies are direct configured chat model calls. No tool
+execution, character card, memory, or in-app chat history. No
+streaming or push notifications, text parts only, plain HTTP not
+HTTPS. Tasks and conversation history are in memory only.

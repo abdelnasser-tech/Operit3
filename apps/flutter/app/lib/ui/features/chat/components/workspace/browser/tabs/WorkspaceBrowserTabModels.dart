@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:webview_all/webview_all.dart';
 
+import '../../../../../../../../data/preferences/SystemSettingsStore.dart';
 import '../../../../../../../l10n/generated/app_localizations.dart';
 import '../../WorkspaceArtifactOwner.dart';
 
@@ -53,7 +54,9 @@ class WorkspaceBrowserTabState extends ChangeNotifier {
   bool isLoading = false;
   bool canGoBack = false;
   bool canGoForward = false;
-  bool desktopMode = true;
+  // Browser settings desktop mode default for new tabs.
+  bool desktopMode =
+      SystemSettingsStore.current.value.browser.desktopModeDefault;
   double zoomFactor = 0.4;
   int progress = 0;
   bool _disposed = false;

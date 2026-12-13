@@ -454,3 +454,103 @@ test("local server contract and separation readiness are explicit", () => {
   assert.match(report, /not possible/);
   assert.match(report, /LALAL.AI cloud: no key configured/);
 });
+
+/* ---------- ElevenLabs Music (Suno alternative) ---------- */
+
+import {
+  elevenlabsMusicPlanRequest, elevenlabsMusicRequest, musicFileExtension,
+  parseCompositionPlan, parseMusicLengthMs, parseMusicModel, parseMusicOutputFormat,
+} from "../src/music.js";
+
+test("music prompt request carries every documented option", () => {
+  const cfg = testConfig();
+  const req = elevenlabsMusicRequest({
+    prompt: "  a synthwave song about rain  ",
+    model: "music_v2_5",
+    lengthMs: 90000,
+    forceInstrumental: true,
+    outputFormat: "mp3_44100_192",
+    seed: 42,
+  }, cfg);
+  assert.equal(req.url, "https://api.elevenlabs.io/v1/music");
+  assert.equal(req.method, "POST");
+  assert.equal(req.headers?.["xi-api-key"], "el-key");
+  assert.equal(req.responseType, "arraybuffer");
+  assert.deepEqual(JSON.parse(req.body ?? "{}"), {
+    model_id: "music_v2_5",
+    prompt: "a synthwave song about rain",
+    music_length_ms: 90000,
+    force_instrumental: true,
+    output_format: "mp3_44100_192",
+    seed: 42,
+  });
+});
+
+test("music defaults come from settings, auto format is omitted, length 0 means model decides", () => {
+  const cfg = { ...testConfig(), musicModel: "music_v1", musicLengthMs: 60000, musicForceInstrumental: true };
+  const req = elevenlabsMusicRequest({ prompt: "lofi" }, cfg);
+  assert.deepEqual(JSON.parse(req.body ?? "{}"), {
+    model_id: "music_v1",
+    prompt: "lofi",
+    music_length_ms: 60000,
+    force_instrumental: true,
+  });
+  const decided = elevenlabsMusicRequest({ prompt: "lofi" }, testConfig());
+  assert.deepEqual(JSON.parse(decided.body ?? "{}"), { model_id: "music_v2", prompt: "lofi" });
+});
+
+test("music composition plan request and mutual exclusion rules", () => {
+  const cfg = testConfig();
+  const plan = parseCompositionPlan(JSON.stringify({ chunks: [{ text: "[Intro]", duration_ms: 10000 }] }));
+  const req = elevenlabsMusicRequest({ compositionPlan: plan }, cfg);
+  assert.deepEqual(JSON.parse(req.body ?? "{}"), { model_id: "music_v2", composition_plan: plan });
+  assert.throws(() => elevenlabsMusicRequest({ prompt: "x", compositionPlan: plan }, cfg), /mutually exclusive/);
+  assert.throws(() => elevenlabsMusicRequest({}, cfg), /needs a prompt or a composition_plan/);
+  assert.throws(() => elevenlabsMusicRequest({ compositionPlan: plan, lengthMs: 60000 }, cfg), /prompt calls only/);
+  assert.throws(() => elevenlabsMusicRequest({ compositionPlan: plan, forceInstrumental: true }, cfg), /prompt calls only/);
+  assert.throws(() => parseCompositionPlan("not json"), /not valid JSON/);
+  assert.throws(() => parseCompositionPlan("{}"), /chunks array/);
+  assert.equal(parseCompositionPlan(""), undefined);
+});
+
+test("music plan request drafts at no credit cost", () => {
+  const req = elevenlabsMusicPlanRequest("  jazz trio  ", 120000, testConfig());
+  assert.equal(req.url, "https://api.elevenlabs.io/v1/music/plan");
+  assert.deepEqual(JSON.parse(req.body ?? "{}"), { prompt: "jazz trio", music_length_ms: 120000 });
+  assert.throws(() => elevenlabsMusicPlanRequest(" ", undefined, testConfig()), /prompt is required/);
+});
+
+test("music option validation: model, length range, output format, extension", () => {
+  assert.equal(parseMusicModel("music_v2_5", "music_v2"), "music_v2_5");
+  assert.equal(parseMusicModel("bogus", "music_v1"), "music_v1");
+  assert.equal(parseMusicModel(undefined, "bogus"), "music_v2");
+  assert.equal(parseMusicLengthMs(0), undefined);
+  assert.equal(parseMusicLengthMs(3000), 3000);
+  assert.equal(parseMusicLengthMs(600000), 600000);
+  assert.throws(() => parseMusicLengthMs(2999), /out of range/);
+  assert.throws(() => parseMusicLengthMs(600001), /out of range/);
+  assert.equal(parseMusicOutputFormat("opus_48000_128", "auto"), "opus_48000_128");
+  assert.throws(() => parseMusicOutputFormat("wav", "auto"), /Invalid music output_format/);
+  assert.equal(musicFileExtension("auto"), "mp3");
+  assert.equal(musicFileExtension("pcm_44100"), "pcm");
+  assert.equal(musicFileExtension("opus_48000_64"), "opus");
+});
+
+test("music config normalize clamps and defaults every music option", () => {
+  const cfg = normalizeVoiceStudioConfig({
+    musicModel: "bogus", musicLengthMs: 9999999, musicForceInstrumental: "yes", musicOutputFormat: "wav",
+  });
+  assert.equal(cfg.musicModel, "music_v2");
+  assert.equal(cfg.musicLengthMs, 600000);
+  assert.equal(cfg.musicForceInstrumental, false);
+  assert.equal(cfg.musicOutputFormat, "auto");
+  const kept = normalizeVoiceStudioConfig({
+    musicModel: "music_v2_5", musicLengthMs: 45000, musicForceInstrumental: true, musicOutputFormat: "mp3_44100_128",
+  });
+  assert.equal(kept.musicModel, "music_v2_5");
+  assert.equal(kept.musicLengthMs, 45000);
+  assert.equal(kept.musicForceInstrumental, true);
+  assert.equal(kept.musicOutputFormat, "mp3_44100_128");
+  assert.equal(normalizeVoiceStudioConfig({ musicLengthMs: 0 }).musicLengthMs, 0);
+  assert.equal(defaultVoiceStudioConfig().musicModel, "music_v2");
+});

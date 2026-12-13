@@ -22,6 +22,9 @@ import 'package:operit2/ui/features/chat/components/workspace/browser/tabs/Works
 import 'package:operit2/ui/features/chat/components/workspace/browser/userscripts/WorkspaceUserscriptModels.dart';
 import 'package:operit2/ui/features/chat/components/workspace/html_preview/WorkspaceHtmlPreviewServer.dart';
 
+import 'package:operit2/data/preferences/SystemSettings.dart';
+import 'package:operit2/data/preferences/SystemSettingsStore.dart';
+
 import 'RuntimeBrowserAutomationController.dart';
 import 'RuntimeBrowserSurfaceStream.dart';
 import 'RuntimeBrowserPageDownloads.dart';
@@ -82,7 +85,16 @@ class RuntimeBrowserOwner extends ChangeNotifier {
 
   static final RuntimeBrowserOwner instance = RuntimeBrowserOwner._();
 
-  static const String _homeUrl = 'about:blank';
+  // Browser settings new tab URL, then homepage, then the built-in
+  // start page at about:blank.
+  static String get _homeUrl {
+    final browser = SystemSettingsStore.current.value.browser;
+    if (browser.newTabUrl.trim().isNotEmpty) return browser.newTabUrl.trim();
+    if (browser.homepageUrl.trim().isNotEmpty) {
+      return browser.homepageUrl.trim();
+    }
+    return 'about:blank';
+  }
   static const String _logTag = 'WorkspaceBrowser';
   static const double _defaultZoomFactor = 0.4;
   static const double _minZoomFactor = 0.1;
@@ -453,6 +465,13 @@ class RuntimeBrowserOwner extends ChangeNotifier {
 
   /// Drops the registry and automation state before disposing the tab's browser.
   void _releaseTab(WorkspaceBrowserTabState tab) {
+    final browserSettings = SystemSettingsStore.current.value.browser;
+    if (browserSettings.clearCookiesOnExit) {
+      unawaited(WebViewCookieManager().clearCookies());
+    }
+    if (browserSettings.clearCacheOnExit) {
+      unawaited(tab.controller.clearCache());
+    }
     final downloads = _pageDownloads.remove(tab.id);
     if (downloads != null) unawaited(downloads.close());
     stores.downloads.closeEngineSession(tab.id);
@@ -783,10 +802,15 @@ class RuntimeBrowserOwner extends ChangeNotifier {
       });
       _requireLiveTab(tab);
     }
+    final browserSettings = SystemSettingsStore.current.value.browser;
     tab.controller
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setJavaScriptMode(
+        browserSettings.javaScriptEnabled
+            ? JavaScriptMode.unrestricted
+            : JavaScriptMode.disabled,
+      )
       ..setBackgroundColor(Colors.transparent)
-      ..enableZoom(true);
+      ..enableZoom(browserSettings.zoomEnabled);
     await _automation[tab.id]?.applyDefaultSurfaceSize();
     _requireLiveTab(tab);
     await tab.controller.platform.setOnDownloadEvent((event) {
@@ -970,6 +994,10 @@ class RuntimeBrowserOwner extends ChangeNotifier {
           );
           if (tab.isDisposed) {
             return;
+          }
+          if (SystemSettingsStore.current.value.browser.cookiePolicy ==
+              BrowserCookiePolicy.blockAll) {
+            await WebViewCookieManager().clearCookies();
           }
           if (tab.desktopMode && _supportsPageJavaScript(tab)) {
             await _applyDesktopViewport(tab);
@@ -1385,6 +1413,18 @@ class RuntimeBrowserOwner extends ChangeNotifier {
     final preferred = preferredUserAgent?.trim();
     if (preferred != null && preferred.isNotEmpty) {
       return preferred;
+    }
+    final browserSettings = SystemSettingsStore.current.value.browser;
+    switch (browserSettings.userAgentMode) {
+      case BrowserUserAgentMode.custom:
+        final custom = browserSettings.customUserAgent.trim();
+        if (custom.isNotEmpty) return custom;
+      case BrowserUserAgentMode.desktop:
+        return _desktopUserAgent;
+      case BrowserUserAgentMode.mobile:
+        return _mobileUserAgent;
+      case BrowserUserAgentMode.system:
+        break;
     }
     if (desktopMode) {
       return _desktopUserAgent;

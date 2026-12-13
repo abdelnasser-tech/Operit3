@@ -112,10 +112,32 @@ internal class AndroidPackageOperations(
 
     private fun stop(name: String): JSONObject {
         pm.getPackageInfo(name, 0)
-        val target = when {
-            AndroidPrivilegeAuthorization.isShizukuAuthorized() -> AndroidPrivilegedCommandTarget.Shizuku
-            AndroidPrivilegeAuthorization.hasRootConsent(context) -> AndroidPrivilegedCommandTarget.RootAuto
-            else -> throw SecurityException("Force stopping apps requires authorized Shizuku or Root")
+        // Device settings access mode orders and gates the route.
+        // Normal never uses a privileged route. A forced route that is
+        // unavailable only falls back when automatic fallback is on.
+        val accessMode = AndroidPrivilegeAuthorization.deviceAccessMode(context)
+        val autoFallback = AndroidPrivilegeAuthorization.deviceAutoFallback(context)
+        val shizuku = AndroidPrivilegeAuthorization.isShizukuAuthorized()
+        val root = AndroidPrivilegeAuthorization.hasRootConsent(context)
+        val target = when (accessMode) {
+            "normal" -> throw SecurityException(
+                "Force stopping apps is disabled by the Normal device access mode"
+            )
+            "shizuku" -> when {
+                shizuku -> AndroidPrivilegedCommandTarget.Shizuku
+                autoFallback && root -> AndroidPrivilegedCommandTarget.RootAuto
+                else -> throw SecurityException("Force stopping apps requires authorized Shizuku")
+            }
+            "root" -> when {
+                root -> AndroidPrivilegedCommandTarget.RootAuto
+                autoFallback && shizuku -> AndroidPrivilegedCommandTarget.Shizuku
+                else -> throw SecurityException("Force stopping apps requires authorized Root")
+            }
+            else -> when {
+                shizuku -> AndroidPrivilegedCommandTarget.Shizuku
+                root -> AndroidPrivilegedCommandTarget.RootAuto
+                else -> throw SecurityException("Force stopping apps requires authorized Shizuku or Root")
+            }
         }
         val response = AndroidPrivilegedCommandExecutor.execute(
             context, target, "am force-stop '$name'", rootSettings = AndroidPrivilegeAuthorization.rootExecutionSettings(context),

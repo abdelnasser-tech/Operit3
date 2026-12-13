@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../l10n/generated/app_localizations.dart';
+import '../external_http/ExternalHttpChatSettingsPanel.dart';
 import '../runtime/RuntimeSettingsPanel.dart';
 
 class AccessLinksSettingsPanel extends StatelessWidget {
@@ -20,6 +21,8 @@ class AccessLinksSettingsPanel extends StatelessWidget {
         RuntimeSettingsPanel(embedded: true, onOpenProfile: onOpenProfile),
         const SizedBox(height: 2),
         _buildWebEntry(context),
+        const Divider(),
+        const ExternalHttpChatSettingsPanel(),
       ],
     );
   }

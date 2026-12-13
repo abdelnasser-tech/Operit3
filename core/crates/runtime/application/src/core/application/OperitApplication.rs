@@ -117,6 +117,7 @@ pub struct OperitApplication {
     pub(super) applicationUpdate: super::ApplicationUpdate::ApplicationUpdateManager,
     extensionChanges: Option<operit_store::SyncAppliedChanges::SyncAppliedSubscription>,
     scheduledChatDelivery: Arc<crate::services::ToolRuntimeSupportService::RuntimeToolSupport>,
+    externalHttpChat: Arc<crate::services::ExternalHttpChatService::ExternalHttpChatService>,
     hostRuntimeEventRegistration: Option<Arc<Mutex<Box<dyn HostRuntimeEventRegistration>>>>,
 }
 
@@ -262,6 +263,7 @@ impl OperitApplication {
             hostRuntimeEventRegistration: None,
             extensionChanges: None,
             scheduledChatDelivery: runtimeToolSupport,
+            externalHttpChat: Arc::new(crate::services::ExternalHttpChatService::ExternalHttpChatService::new()),
         }
     }
 
@@ -283,6 +285,7 @@ impl OperitApplication {
             // The original application remains the sole lifecycle/subscription owner.
             extensionChanges: None,
             scheduledChatDelivery: self.scheduledChatDelivery.clone(),
+            externalHttpChat: self.externalHttpChat.clone(),
             hostRuntimeEventRegistration: None,
         }
     }
@@ -379,6 +382,10 @@ impl OperitApplication {
         );
         self.dispatchPluginLoading()?;
         self.scheduledChatDelivery.startScheduledChatDelivery()?;
+        // External HTTP Chat and A2A server: off by default, starts only
+        // when the saved config enables it. A bind failure is reported in
+        // the settings status, never fatal to startup.
+        self.startExternalHttpChatIfEnabled();
         AppLogger::v(
             "OperitApplication",
             &format!(
@@ -618,6 +625,124 @@ impl OperitApplication {
         let arguments = serde_json::from_str(&argumentsJson).map_err(|e| e.to_string())?;
         let result = operit_tools::tools::a2a::A2ARepository::A2ARepository::new(self.hostManager.clone())?.invoke(&id, &operation, arguments).await?;
         serde_json::to_string(&result).map_err(|e| e.to_string())
+    }
+
+    /// Reads the External HTTP Chat and A2A server config as JSON.
+    /// Includes the bearer token because the settings screen shows and
+    /// copies it. This call stays on the device.
+    #[allow(non_snake_case)]
+    pub fn getExternalHttpChatConfig(&self) -> Result<String, String> {
+        let config = self.externalHttpPreferences()?.config()?;
+        serde_json::to_string(&config).map_err(|e| e.to_string())
+    }
+
+    /// Saves the External HTTP Chat and A2A config and applies it at
+    /// once: enabling starts the listener, disabling stops it, and any
+    /// change restarts it. Returns `{config, status}` JSON.
+    #[allow(non_snake_case)]
+    pub async fn saveExternalHttpChatConfig(
+        &self,
+        configJson: String,
+    ) -> Result<String, String> {
+        let config: crate::data::preferences::ExternalHttpApiPreferences::ExternalHttpApiConfig =
+            serde_json::from_str(&configJson).map_err(|e| e.to_string())?;
+        let saved = self.externalHttpPreferences()?.save(config)?;
+        let status = self
+            .externalHttpChat
+            .apply(saved.clone(), &self.hostManager, self.scheduledChatDelivery.clone())
+            .await;
+        // The config is saved even when the bind fails; the error is in
+        // the status so the settings screen can show both.
+        let status = match status {
+            Ok(status) => status,
+            Err(_) => self.externalHttpChat.status_json(&saved),
+        };
+        serde_json::to_string(&serde_json::json!({ "config": saved, "status": status }))
+            .map_err(|e| e.to_string())
+    }
+
+    /// Returns External HTTP Chat and A2A server status JSON without
+    /// the token: running, bound address, last error, counts, URLs.
+    #[allow(non_snake_case)]
+    pub fn getExternalHttpChatStatus(&self) -> Result<String, String> {
+        let config = self.externalHttpPreferences()?.config()?;
+        serde_json::to_string(&self.externalHttpChat.status_json(&config))
+            .map_err(|e| e.to_string())
+    }
+
+    /// Generates a new bearer token, saves it, and restarts the server
+    /// when it is running. Old tokens stop working immediately.
+    #[allow(non_snake_case)]
+    pub async fn resetExternalHttpChatToken(&self) -> Result<String, String> {
+        let preferences = self.externalHttpPreferences()?;
+        let mut config = preferences.config()?;
+        config.bearerToken =
+            crate::data::preferences::ExternalHttpApiPreferences::generateExternalHttpToken();
+        let saved = preferences.save(config)?;
+        let status = self
+            .externalHttpChat
+            .apply(saved.clone(), &self.hostManager, self.scheduledChatDelivery.clone())
+            .await;
+        let status = match status {
+            Ok(status) => status,
+            Err(_) => self.externalHttpChat.status_json(&saved),
+        };
+        serde_json::to_string(&serde_json::json!({ "config": saved, "status": status }))
+            .map_err(|e| e.to_string())
+    }
+
+    /// Restarts the External HTTP Chat and A2A server from the saved
+    /// config, for example after the device address changed.
+    #[allow(non_snake_case)]
+    pub async fn restartExternalHttpChat(&self) -> Result<String, String> {
+        let config = self.externalHttpPreferences()?.config()?;
+        let status = self
+            .externalHttpChat
+            .apply(config.clone(), &self.hostManager, self.scheduledChatDelivery.clone())
+            .await;
+        let status = match status {
+            Ok(status) => status,
+            Err(_) => self.externalHttpChat.status_json(&config),
+        };
+        serde_json::to_string(&status).map_err(|e| e.to_string())
+    }
+
+    fn externalHttpPreferences(
+        &self,
+    ) -> Result<crate::data::preferences::ExternalHttpApiPreferences::ExternalHttpApiPreferences, String>
+    {
+        let storage = self
+            .hostManager
+            .runtimeStorageHost
+            .clone()
+            .ok_or("External HTTP Chat requires runtime storage")?;
+        Ok(crate::data::preferences::ExternalHttpApiPreferences::ExternalHttpApiPreferences::withStorage(storage))
+    }
+
+    /// Starts the server in the background when the saved config enables
+    /// it. Bind failures land in the settings status, not startup.
+    fn startExternalHttpChatIfEnabled(&self) {
+        let Ok(preferences) = self.externalHttpPreferences() else { return };
+        let Ok(config) = preferences.config() else { return };
+        if !config.enabled {
+            return;
+        }
+        let Some(scheduler) = self.hostManager.hostRuntimeTaskSchedulerHost.clone() else {
+            return;
+        };
+        let server = self.externalHttpChat.clone();
+        let hostManager = self.hostManager.clone();
+        let backend = self.scheduledChatDelivery.clone();
+        let _ = scheduler.scheduleHostRuntimeAsyncTask(
+            "external-http-chat-autostart",
+            Box::new(move || {
+                Box::pin(async move {
+                    if let Err(error) = server.apply(config, &hostManager, backend).await {
+                        AppLogger::e("ExternalHttpChat", &error);
+                    }
+                })
+            }),
+        );
     }
 
     /// Creates a skill repository with this runtime's host and tool support.

@@ -113,7 +113,10 @@ Future<void> _pumpList(
   WidgetTester tester, {
   ValueChanged<SettingsCategory>? onCategorySelected,
 }) async {
-  tester.view.physicalSize = const Size(390, 900);
+  // Tall enough for the full grouped list, including the Browser,
+  // Notifications, Accessibility, Floating, Scheduler, Device,
+  // Prompt, and Chat history categories.
+  tester.view.physicalSize = const Size(390, 2600);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);

@@ -13,7 +13,9 @@ import '../bridge/PlatformCoreProxy.dart';
 import '../bridge/ProxyCoreRuntimeBridge.dart';
 import '../host/RuntimeHostInteractionSubscriber.dart';
 import '../logging/ClientLogger.dart';
+import '../../data/preferences/SystemSettingsStore.dart';
 import '../notifications/AppNotificationService.dart';
+import '../notifications/ScheduledAutomationService.dart';
 import '../proxy/generated/CoreProxyClients.g.dart';
 import '../proxy/generated/CoreProxyModels.g.dart';
 import '../runtime/RuntimeBootstrapManager.dart';
@@ -84,6 +86,8 @@ class CoreApplicationService with WidgetsBindingObserver {
       );
     }
     PluginHotReload.register(_coreClients);
+    unawaited(SystemSettingsStore.instance.load());
+    ScheduledAutomationService.instance.initialize();
     WidgetsBinding.instance.addObserver(this);
     AppVisibilityService.instance.addListener(_handleVisibilityChanged);
     unawaited(AppVisibilityService.instance.initialize());

@@ -8,6 +8,7 @@ import '../../../../l10n/generated/app_localizations.dart';
 import '../../../common/components/M3LoadingIndicator.dart';
 import 'TerminalProfilesSettings.dart';
 import 'WorkspaceSettingsSection.dart';
+import 'WorkspaceConfigEditor.dart';
 
 class WorkspaceSettingsPanel extends StatefulWidget {
   const WorkspaceSettingsPanel({super.key, GeneratedCoreProxyClients? clients})
@@ -160,6 +161,7 @@ class _WorkspaceSettingsPanelState extends State<WorkspaceSettingsPanel> {
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
           children: <Widget>[
             TerminalProfilesSettings(clients: widget.clients),
+            WorkspaceConfigEditor(workspaceRoot: data.workspaceRoot),
             WorkspaceSettingsSection(
               title: l10n.settingsWorkspaceBoundOverview,
               description: l10n.settingsWorkspaceBoundOverviewDescription,

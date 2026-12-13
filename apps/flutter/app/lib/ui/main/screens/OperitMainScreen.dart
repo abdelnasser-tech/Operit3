@@ -14,6 +14,7 @@ import '../../../core/bridge/ProxyCoreRuntimeBridge.dart';
 import '../../common/contributions/ChatSidebarTabHost.dart'
     show ChatSidebarPreparation, ChatSidebarPreparationScope;
 import '../../../core/notifications/NotificationActivationService.dart';
+import '../../../data/preferences/SystemSettingsStore.dart';
 import '../../../core/host/IncomingAttachmentService.dart';
 import '../../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
@@ -309,8 +310,31 @@ class _OperitMainScreenState extends State<OperitMainScreen>
   ///
   /// An empty selection leaves the composer in its initial loading state, so
   /// a fresh identity always opens one new chat before the first frame settles.
+  static bool _startWithNewChatDone = false;
+
   Future<void> _ensureStartupConversation() async {
     final state = _drawerConversationState.value;
+    // Notifications settings: start with a new chat instead of
+    // resuming the last chat, once per process launch.
+    if (!_startWithNewChatDone &&
+        SystemSettingsStore.current.value.display.startWithNewChat &&
+        state.errorMessage == null) {
+      _startWithNewChatDone = true;
+      try {
+        await _clients.chatRuntimeHolderMain.createNewChat(
+          setAsCurrentChat: true,
+          sourceChatId: null,
+          parentChatId: null,
+          workspaceId: null,
+          input: null,
+        );
+        return;
+      } catch (error, stackTrace) {
+        debugPrint(
+          'Failed to start with a new chat: $error\n$stackTrace',
+        );
+      }
+    }
     if (state.errorMessage != null) {
       return;
     }
@@ -640,6 +664,21 @@ class _OperitMainScreenState extends State<OperitMainScreen>
             if (!mounted) {
               return;
             }
+            // Keep screen on while the assistant is outputting,
+            // Operit 1 default on, Notifications settings.
+            unawaited(
+              const MethodChannel('operit/runtime')
+                  .invokeMethod<void>('setKeepScreenOn', <String, Object?>{
+                    'enabled':
+                        activeChatIds.isNotEmpty &&
+                        SystemSettingsStore
+                            .current
+                            .value
+                            .display
+                            .keepScreenOnWhileOutputting,
+                  })
+                  .catchError((Object _) {}),
+            );
             final state = _drawerConversationState.value;
             _drawerConversationState.value = DrawerConversationState(
               histories: state.histories,

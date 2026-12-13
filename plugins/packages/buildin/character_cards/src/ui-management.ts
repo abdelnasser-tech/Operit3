@@ -2,12 +2,12 @@ import type { ComposeDslContext, ComposeNode } from "../../../../types/v201/comp
 import type { BindableChat, Snapshot } from "./model";
 import { renderManagedEntityScreen, type ManagedEntityRequest, type NativeEntityInput } from "./ui-entity-native";
 import { initializationRecoveryUi } from "./ui-initialization-recovery";
-import { nativeUi, readUiJson, uiRequest, uiState } from "./ui-controls";
+import { nativeUi, readUiJson, readUiTavernPng, uiRequest, uiState } from "./ui-controls";
 import { groupPortrait, renderGroupAvatar } from "./group-avatar";
 import { requireChatSelection } from "./chat-bindings";
 
 interface BindingDraft { selection: string; query: string; unbound: boolean; chats: BindableChat[]; selected: string[]; failures: Record<string, string>; completed: number; total: number }
-type ManagementPanel = { type: "import"; entity: "card" | "group"; format: "operit" | "tavern" }
+type ManagementPanel = { type: "import"; entity: "card" | "group"; format: "operit" | "tavern" | "tavern_png" }
   | { type: "binding"; draft: BindingDraft };
 interface ManagementState { snapshot: Snapshot | null; busy: boolean; error: string; notice: string; panel: ManagementPanel | null; defaultAvatar: string | null }
 
@@ -87,9 +87,9 @@ export function renderManagement(ctx: ComposeDslContext): ComposeNode {
   /** Renders draft controls without mounting an HTML page behind them. */
   function panelBody(panel: ManagementPanel): ComposeNode[] {
     switch (panel.type) {
-      case "import": return [...(panel.entity === "card" ? [ui.choose("import-format", "Character format", panel.format, [{ id: "operit", label: "Operit JSON" }, { id: "tavern", label: "Tavern JSON" }], format => update({ panel: { ...panel, format: format as "operit" | "tavern" } }))] : []),
-        ui.text(panel.entity === "card" ? "Select a character card JSON file. Operit and Tavern formats are supported." : "Select an Operit JSON file exported from a group."),
-        ui.primary("import-submit", "Select a JSON file and import", () => act(async () => { const current = live.current.panel; if (current?.type !== "import") return; const content = await readUiJson(ctx); if (content === null) return; update({ snapshot: await uiRequest(current.entity === "card" ? { action: "importCharacter", format: current.format, content } : { action: "importGroup", content }), panel: null, notice: "Import complete" }); }))];
+      case "import": return [...(panel.entity === "card" ? [ui.choose("import-format", "Character format", panel.format, [{ id: "operit", label: "Operit JSON" }, { id: "tavern", label: "Tavern JSON" }, { id: "tavern_png", label: "Tavern PNG" }], format => update({ panel: { ...panel, format: format as "operit" | "tavern" | "tavern_png" } }))] : []),
+        ui.text(panel.entity === "card" ? "Select a character card file. Operit JSON, Tavern JSON, and Tavern PNG (card JSON embedded in the image) are supported." : "Select an Operit JSON file exported from a group."),
+        ui.primary("import-submit", panel.format === "tavern_png" ? "Select a Tavern PNG file and import" : "Select a JSON file and import", () => act(async () => { const current = live.current.panel; if (current?.type !== "import") return; const content = current.format === "tavern_png" ? await readUiTavernPng(ctx) : await readUiJson(ctx); if (content === null) return; update({ snapshot: await uiRequest(current.entity === "card" ? { action: "importCharacter", format: current.format === "tavern_png" ? "tavern" : current.format, content } : { action: "importGroup", content }), panel: null, notice: "Import complete" }); }))];
       case "binding": {
         const draft = panel.draft, snapshot = state.snapshot!;
         const query = draft.query.trim().toLocaleLowerCase();

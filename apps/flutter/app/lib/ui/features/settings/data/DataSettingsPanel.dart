@@ -25,6 +25,7 @@ import '../../../common/ChatBackupRestorePanel.dart';
 import '../../../common/components/M3LoadingIndicator.dart';
 import '../../../theme/OperitGlassSurface.dart';
 import '../components/SettingsControlStyles.dart';
+import '../system/EncryptedBackupCard.dart';
 
 const XTypeGroup _rawSnapshotFileTypeGroup = XTypeGroup(
   label: 'Operit snapshot',
@@ -782,6 +783,7 @@ class _DataSettingsPanelState extends State<DataSettingsPanel> {
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
       children: [
         _buildBackupCard(l10n),
+        const EncryptedBackupCard(),
         _SectionCard(
           title: l10n.settingsDataRecoverySection,
           children: [

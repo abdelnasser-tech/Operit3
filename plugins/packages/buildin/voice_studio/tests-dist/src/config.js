@@ -26,6 +26,9 @@
  *   check, download, delete; license key in the X-License-Key header.
  * - Ultimate Vocal Remover / MVSEP / BandLab Splitter: no public API, so
  *   they are documented as limits, not implemented as calls.
+ * - Suno: no public self-serve API (partner beta only, Dec 2026), so song
+ *   generation uses ElevenLabs Music (POST /v1/music) with the same key.
+ *   See music.ts for the exact shape and its sources.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.VOICE_STUDIO_CONFIG_FILE = void 0;
@@ -70,6 +73,10 @@ function defaultVoiceStudioConfig() {
         localSeparationUrl: "",
         separationStems: "vocals,drum,bass",
         sttProvider: "host",
+        musicModel: "music_v2",
+        musicLengthMs: 0,
+        musicForceInstrumental: false,
+        musicOutputFormat: "auto",
     };
 }
 function clampNumber(value, min, max, fallback) {
@@ -129,6 +136,15 @@ function normalizeVoiceStudioConfig(input) {
         localSeparationUrl: cleanString(c.localSeparationUrl, "").replace(/\/+$/, ""),
         separationStems: cleanString(c.separationStems, base.separationStems) || base.separationStems,
         sttProvider: sttProvider === "fish" ? "fish" : "host",
+        musicModel: c.musicModel === "music_v1" || c.musicModel === "music_v2_5" ? c.musicModel : "music_v2",
+        musicLengthMs: typeof c.musicLengthMs === "number" && Number.isFinite(c.musicLengthMs) && c.musicLengthMs > 0
+            ? clampInt(c.musicLengthMs, 3000, 600000, 0)
+            : 0,
+        musicForceInstrumental: c.musicForceInstrumental === true,
+        musicOutputFormat: typeof c.musicOutputFormat === "string" &&
+            (c.musicOutputFormat.trim() === "auto" || /^(mp3|pcm|opus)_\d+(_\d+)?$/.test(c.musicOutputFormat.trim()))
+            ? c.musicOutputFormat.trim()
+            : "auto",
     };
 }
 function publicVoiceStudioConfig(config) {

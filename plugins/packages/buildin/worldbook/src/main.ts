@@ -671,6 +671,23 @@ export function registerToolPkg() {
     order: 210
   });
 
+  // The manager (entries, groups, and book-level settings) was reachable
+  // only from the toolbox, with no Settings category and no sidebar entry,
+  // unlike Coding Suite and Web Search which register both surfaces. The
+  // ToolPkg bridge has no settings surface, so the main sidebar is the
+  // discoverable entry point a package can register itself.
+  ToolPkg.registerNavigationEntry({
+    id: "worldbook_manager_sidebar",
+    route: WORLDBOOK_ROUTE,
+    surface: "main_sidebar_plugins",
+    title: {
+      zh: "世界书管理",
+      en: "World Book Manager"
+    },
+    icon: Icons.Book,
+    order: 210
+  });
+
   ToolPkg.registerSystemPromptComposeHook({
     id: "worldbook_always_active",
     function: systemPromptHook

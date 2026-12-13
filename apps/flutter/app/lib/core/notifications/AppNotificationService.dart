@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../l10n/generated/app_localizations.dart';
+import '../../data/preferences/SystemSettingsStore.dart';
 import '../../data/preferences/UserPreferencesManager.dart';
 import '../bridge/ProxyCoreRuntimeBridge.dart';
 import '../logging/ClientLogger.dart';
@@ -111,7 +112,12 @@ class AppNotificationService with WidgetsBindingObserver {
       final title = payload.notificationType == 'ai_message_completed'
           ? '${payload.title} · ${_localizations().completed}'
           : payload.title;
-      await _sendWhenBackground(title, payload.message, chatId: payload.chatId);
+      await _sendWhenBackground(
+        title,
+        payload.message,
+        chatId: payload.chatId,
+        notificationType: payload.notificationType,
+      );
     } catch (error, stackTrace) {
       ClientLogger.e(
         'application notification delivery failed requestId=${request.requestId}',
@@ -148,8 +154,25 @@ class AppNotificationService with WidgetsBindingObserver {
     String title,
     String message, {
     required String? chatId,
+    String notificationType = 'ai_message_completed',
   }) async {
-    if (await _isApplicationForeground()) {
+    final display = SystemSettingsStore.current.value.display;
+    // Run result and run error channels are separate switches.
+    final isResult = notificationType == 'ai_message_completed';
+    if ((isResult && !display.runResultNotifications) ||
+        (!isResult && !display.runErrorNotifications)) {
+      return;
+    }
+    if (!display.enableReplyNotification) {
+      ClientLogger.v(
+        'notification suppressed replyNotification=false',
+        tag: _logTag,
+        verboseLevel: VerboseLevel.level5,
+      );
+      return;
+    }
+    if (display.notifyOnlyWhenBackground &&
+        await _isApplicationForeground()) {
       ClientLogger.v(
         'notification suppressed applicationForeground=true',
         tag: _logTag,
@@ -173,6 +196,12 @@ class AppNotificationService with WidgetsBindingObserver {
         );
         return;
       }
+    }
+    if (display.enableReplyNotificationSound) {
+      await SystemSound.play(SystemSoundType.alert);
+    }
+    if (display.enableReplyNotificationVibration) {
+      await HapticFeedback.vibrate();
     }
     await _clients.servicesRuntimeHostInteractionService.sendSystemNotification(
       title: title,

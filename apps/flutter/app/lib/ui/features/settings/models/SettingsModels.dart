@@ -40,6 +40,8 @@ List<(String, List<SettingsCategory>)> settingsListGroups(
         SettingsCategory.tools,
         SettingsCategory.toolPermissions,
         SettingsCategory.workspace,
+        SettingsCategory.browser,
+        SettingsCategory.scheduler,
       ],
     ),
     (
@@ -47,12 +49,18 @@ List<(String, List<SettingsCategory>)> settingsListGroups(
       const <SettingsCategory>[
         SettingsCategory.globalBehavior,
         SettingsCategory.appearance,
+        SettingsCategory.notifications,
+        SettingsCategory.accessibility,
+        SettingsCategory.floating,
+        SettingsCategory.prompt,
+        SettingsCategory.chatHistory,
       ],
     ),
     (
       l10n.settingsCategoryGroupSystem,
       const <SettingsCategory>[
         SettingsCategory.data,
+        SettingsCategory.device,
         SettingsCategory.about,
       ],
     ),
@@ -100,6 +108,14 @@ enum SettingsCategory {
   data,
   accessLinks,
   about,
+  browser,
+  notifications,
+  accessibility,
+  floating,
+  scheduler,
+  device,
+  prompt,
+  chatHistory,
 }
 
 class SettingsCategorySpec {
@@ -211,6 +227,62 @@ class SettingsCategorySpec {
         subtitle: l10n.settingsCategoryAccessLinksSubtitle,
         description: l10n.settingsCategoryAccessLinksDescription,
         icon: Icons.devices_outlined,
+      ),
+      SettingsCategory.browser => const SettingsCategorySpec(
+        title: 'Browser',
+        subtitle: 'Homepage, search engine, JavaScript, cookies, user agent, downloads',
+        description:
+            'Browser preferences: homepage and new tab URL, address bar search engine, JavaScript, cookie policy, user agent, desktop mode, pinch zoom, download location, clear on tab close, and visit-web wait time.',
+        icon: Icons.public_outlined,
+      ),
+      SettingsCategory.notifications => const SettingsCategorySpec(
+        title: 'Notifications',
+        subtitle: 'Reply notification, sound, vibration, display, screenshots',
+        description:
+            'Reply notification with sound and vibration, run error and result notifications, FPS counter, navigation animation, start with new chat, keep screen on, background keep-alive, virtual display, tool collapse mode, status indicator, and screenshot format, quality, and scale.',
+        icon: Icons.notifications_outlined,
+      ),
+      SettingsCategory.accessibility => const SettingsCategorySpec(
+        title: 'Accessibility',
+        subtitle: 'UI accessibility mode, TalkBack automation, cautious auto-click',
+        description:
+            'UI accessibility mode for TalkBack users, readable operation steps, cautious auto-click, large touch targets, and accessibility service setup.',
+        icon: Icons.accessibility_new_outlined,
+      ),
+      SettingsCategory.floating => const SettingsCategorySpec(
+        title: 'Floating',
+        subtitle: 'Floating ball, voice ball, window, fullscreen, screen OCR, widget',
+        description:
+            'Floating modes: default mode, ball size, snap to edge, save window state, startup timeout, keep existing service, and home screen widget title, subtitle, and mode.',
+        icon: Icons.picture_in_picture_alt_outlined,
+      ),
+      SettingsCategory.scheduler => const SettingsCategorySpec(
+        title: 'Scheduler',
+        subtitle: 'Scheduled automations, once, daily, hourly, manual, reminders',
+        description:
+            'Scheduled automations and reminders: once, daily, hourly, and manual schedules with pause, resume, and cancel, and no double-send for a slot.',
+        icon: Icons.schedule_outlined,
+      ),
+      SettingsCategory.device => const SettingsCategorySpec(
+        title: 'Device',
+        subtitle: 'Root, Shizuku, access mode, su command, wireless debugging',
+        description:
+            'Device access: Auto, Normal, Shizuku, Root, or Both with automatic fallback, root execution mode, custom su command, root scope limit, and Shizuku and accessibility setup.',
+        icon: Icons.phone_android_outlined,
+      ),
+      SettingsCategory.prompt => const SettingsCategorySpec(
+        title: 'Prompt and summary',
+        subtitle: 'Custom system prompt, chat instructions, context summary rules',
+        description:
+            'Custom system prompt template, active prompt, personalization, chat instructions, summary by message count and threshold, custom summary rules, dialogue review, and image and media history retention.',
+        icon: Icons.psychology_outlined,
+      ),
+      SettingsCategory.chatHistory => const SettingsCategorySpec(
+        title: 'Chat history',
+        subtitle: 'Per-group stats, batch delete, empty chat cleanup',
+        description:
+            'Chat history settings: total and per-group chat and message counts, search, batch select and delete, and cleanup of empty unlocked chats. Locked chats are never deleted.',
+        icon: Icons.history_outlined,
       ),
       SettingsCategory.about => SettingsCategorySpec(
         title: l10n.settingsCategoryAboutTitle,

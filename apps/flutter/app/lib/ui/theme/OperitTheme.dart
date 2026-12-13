@@ -24,6 +24,7 @@ import '../common/layout/ApplicationZoom.dart';
 import '../common/layout/ApplicationZoomPreferences.dart';
 import '../features/chat/tts/TtsFloatingPanel.dart';
 import '../features/startup/RuntimeActivityOverlay.dart';
+import '../main/SystemSettingsOverlay.dart';
 import '../../core/host/browser/RuntimeBrowserOwnerHost.dart';
 import '../window/DesktopWindowChrome.dart';
 import 'OperitThemeAssets.dart';
@@ -509,10 +510,12 @@ class _OperitMaterialApp extends StatelessWidget {
           zoom: zoom,
           shortcutsEnabled: zoomShortcutsEnabled,
           onZoomChanged: onZoomChanged,
-          child: AppToastHost(
-            child: ThemeAssetNoticeHost(
-              diagnostics: assetDiagnostics,
-              child: MacNoticeScaffoldMessenger(child: appContent),
+          child: SystemSettingsOverlay(
+            child: AppToastHost(
+              child: ThemeAssetNoticeHost(
+                diagnostics: assetDiagnostics,
+                child: MacNoticeScaffoldMessenger(child: appContent),
+              ),
             ),
           ),
         );

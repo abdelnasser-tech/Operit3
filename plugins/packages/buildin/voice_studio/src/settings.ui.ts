@@ -45,6 +45,10 @@ export default function Settings(ctx: ComposeDslContext): ComposeNode {
   const [localSeparationUrl, setLocalSeparationUrl] = ctx.useState("local-separation-url", "");
   const [separationStems, setSeparationStems] = ctx.useState("separation-stems", "vocals,drum,bass");
   const [sttProvider, setSttProvider] = ctx.useState("stt-provider", "host");
+  const [musicModel, setMusicModel] = ctx.useState("music-model", "music_v2");
+  const [musicLengthMs, setMusicLengthMs] = ctx.useState("music-length-ms", "0");
+  const [musicForceInstrumental, setMusicForceInstrumental] = ctx.useState("music-force-instrumental", false);
+  const [musicOutputFormat, setMusicOutputFormat] = ctx.useState("music-output-format", "auto");
   const [snapshot, setSnapshot] = ctx.useState<VoiceStudioConfig | null>("snapshot", null);
   const [activeAction, setActiveAction] = ctx.useState<SettingsAction | null>("active-action", null);
   const [notice, setNotice] = ctx.useState("notice", "");
@@ -96,6 +100,10 @@ export default function Settings(ctx: ComposeDslContext): ComposeNode {
         localSeparationUrl,
         separationStems,
         sttProvider: sttProvider as SttProvider,
+        musicModel,
+        musicLengthMs: parseInt(musicLengthMs, 10),
+        musicForceInstrumental,
+        musicOutputFormat,
       }, { targetRuntime: "main" });
       if (action === "read") {
         setDefaultProvider(result.defaultProvider);
@@ -131,6 +139,10 @@ export default function Settings(ctx: ComposeDslContext): ComposeNode {
         setLocalSeparationUrl(result.localSeparationUrl);
         setSeparationStems(result.separationStems);
         setSttProvider(result.sttProvider);
+        setMusicModel(result.musicModel);
+        setMusicLengthMs(String(result.musicLengthMs));
+        setMusicForceInstrumental(result.musicForceInstrumental);
+        setMusicOutputFormat(result.musicOutputFormat);
       }
       setSnapshot(result);
       if (action === "save") setNotice("Settings saved. Keys are stored in this package's config dir only and are never returned by any tool.");
@@ -248,6 +260,12 @@ export default function Settings(ctx: ComposeDslContext): ComposeNode {
         textRow("local-separation-url", "Local separation server URL", "e.g. http://192.168.1.10:8080. Only used for local_server.", localSeparationUrl, setLocalSeparationUrl),
         textRow("separation-stems", "Stems to extract", "Comma-separated, e.g. vocals,drums,bass.", separationStems, setSeparationStems),
         textRow("stt-provider", "Transcription provider", "host (host STT config) or fish (Fish Audio ASR).", sttProvider, setSttProvider),
+      ]),
+      section([
+        textRow("music-model", "ElevenLabs Music model", "music_v1, music_v2, or music_v2_5. Song generation uses the ElevenLabs key above; Suno has no public API. Paid ElevenLabs plans only, about $0.15 per minute.", musicModel, setMusicModel),
+        textRow("music-length-ms", "Music length in ms (0, or 3000-600000)", "0 lets the model decide. Prompt calls only; a composition plan sets its own section durations.", musicLengthMs, setMusicLengthMs),
+        switchRow("music-force-instrumental", "Music instrumental by default", "No vocals. Prompt calls only.", musicForceInstrumental, setMusicForceInstrumental),
+        textRow("music-output-format", "Music output format", "auto, or an mp3_*, pcm_*, or opus_* format such as mp3_44100_128.", musicOutputFormat, setMusicOutputFormat),
       ]),
       UI.Button({
         modifier: M.fillMaxWidth(),

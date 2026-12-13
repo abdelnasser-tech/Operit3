@@ -20,6 +20,8 @@ object AndroidPrivilegeAuthorization {
     private const val ROOT_AUTHORIZED_KEY = "root_authorized"
     private const val ROOT_EXECUTION_MODE_KEY = "root_execution_mode"
     private const val ROOT_SU_COMMAND_KEY = "root_su_command"
+    private const val DEVICE_ACCESS_MODE_KEY = "device_access_mode"
+    private const val DEVICE_AUTO_FALLBACK_KEY = "device_auto_fallback"
 
     /** Returns the current Shizuku availability and authorization state. */
     fun shizukuAuthorizationStatus(): ShizukuAuthorizationStatus {
@@ -71,6 +73,27 @@ object AndroidPrivilegeAuthorization {
             .putString(ROOT_EXECUTION_MODE_KEY, settings.mode.name)
             .putString(ROOT_SU_COMMAND_KEY, settings.suCommand.trim().ifEmpty { "su" })
             .putBoolean(ROOT_AUTHORIZED_KEY, false)
+            .apply()
+    }
+
+    /** Device settings access mode: auto, normal, shizuku, root, or both. */
+    fun deviceAccessMode(context: Context): String =
+        context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+            .getString(DEVICE_ACCESS_MODE_KEY, "auto") ?: "auto"
+
+    /** Whether an unavailable chosen route may fall back to another authorized route. */
+    fun deviceAutoFallback(context: Context): Boolean =
+        context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+            .getBoolean(DEVICE_AUTO_FALLBACK_KEY, true)
+
+    /** Records the Device settings access mode for native privileged consumers. */
+    fun configureDeviceAccess(context: Context, mode: String, autoFallback: Boolean) {
+        require(mode in setOf("auto", "normal", "shizuku", "root", "both")) {
+            "unsupported device access mode: $mode"
+        }
+        context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE).edit()
+            .putString(DEVICE_ACCESS_MODE_KEY, mode)
+            .putBoolean(DEVICE_AUTO_FALLBACK_KEY, autoFallback)
             .apply()
     }
 

@@ -521,6 +521,14 @@ pub const DATABASE_BACKUP_SETTINGS_PREFERENCES_PATH: &str =
     "runtime/config/preferences/database_backup_settings.preferences.json";
 pub const PERSONA_CARD_CHAT_HISTORY_PREFERENCES_PATH: &str =
     "runtime/config/preferences/persona_card_chat_history.preferences.json";
+/// Owns the external HTTP chat and A2A server config on this device only.
+/// The bearer token inside must never sync to a device space.
+pub const EXTERNAL_HTTP_API_PREFERENCES: RuntimeStoragePathDefinition =
+    RuntimeStoragePathDefinition::exact(
+        "runtime/config/preferences/external_http_api.preferences.json",
+        RuntimeStorageOwnership::CoreNode,
+    );
+pub const EXTERNAL_HTTP_API_PREFERENCES_PATH: &str = EXTERNAL_HTTP_API_PREFERENCES.path;
 pub const CURRENT_CHAT_ID_PREFERENCES_PATH: &str = "runtime/state/current_chat_id.preferences.json";
 pub const SQLITE_DATABASE_PATH: &str = "runtime/data/database/operit2.sqlite";
 pub const MCP_CONFIG_PATH: &str = "runtime/extensions/device/mcp/mcp_config.json";
@@ -571,6 +579,7 @@ pub const RUNTIME_STORAGE_PATH_DEFINITIONS: &[RuntimeStoragePathDefinition] = &[
     CLIENT_RUNTIME_BOOTSTRAP,
     RUNTIME_APPLICATION_ZOOM,
     APP_LANGUAGE_PREFERENCES,
+    EXTERNAL_HTTP_API_PREFERENCES,
     RUNTIME_MODEL_CONNECTION_TESTS,
     // Model weights, native runtimes and installation inventories belong to this node.
     RuntimeStoragePathDefinition::tree(RUNTIME_LOCAL_MODELS_DIR_PATH, RuntimeStorageOwnership::CoreNode),

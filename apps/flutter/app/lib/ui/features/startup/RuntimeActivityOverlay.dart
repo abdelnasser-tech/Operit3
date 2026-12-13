@@ -9,6 +9,7 @@ import '../../../core/bridge/ProxyCoreRuntimeBridge.dart';
 import '../../../core/logging/ClientLogger.dart';
 import '../../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../../core/proxy/generated/CoreProxyModels.g.dart' as core;
+import '../../../data/preferences/SystemSettingsStore.dart';
 import '../../../l10n/generated/app_localizations.dart';
 
 /// Global progress for loading extension packages.
@@ -105,7 +106,12 @@ class _RuntimeActivityOverlayState extends State<RuntimeActivityOverlay> {
   /// Shows background package loading in its draggable surface.
   @override
   Widget build(BuildContext context) {
-    if (!widget.enabled || !_loadingPackages) {
+    // Display settings: hide runtime task view, and the automation
+    // status indicator style, top bar or fullscreen rainbow border.
+    final display = SystemSettingsStore.current.value.display;
+    if (!widget.enabled ||
+        !_loadingPackages ||
+        display.hideRuntimeTaskView) {
       return const SizedBox.shrink();
     }
     final l10n = AppLocalizations.of(context)!;

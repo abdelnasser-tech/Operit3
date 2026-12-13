@@ -19,6 +19,8 @@ import '../profile/UserProfileSettingsPanel.dart';
 import '../tools/ToolPermissionSettingsPanel.dart';
 import '../tools/ToolSettingsPanel.dart';
 import '../workspace/WorkspaceSettingsPanel.dart';
+import '../system/ChatHistorySettingsPanel.dart';
+import '../system/SystemSettingsPanels.dart';
 
 class SettingsDetailView extends StatelessWidget {
   const SettingsDetailView({
@@ -59,6 +61,14 @@ class SettingsDetailView extends StatelessWidget {
         SettingsCategory.accessLinks => AccessLinksSettingsPanel(
           onOpenProfile: onOpenProfile,
         ),
+        SettingsCategory.browser => const BrowserSettingsPanel(),
+        SettingsCategory.notifications => const NotificationsSettingsPanel(),
+        SettingsCategory.accessibility => const AccessibilitySettingsPanel(),
+        SettingsCategory.floating => const FloatingSettingsPanel(),
+        SettingsCategory.scheduler => const SchedulerSettingsPanel(),
+        SettingsCategory.device => const DeviceSettingsPanel(),
+        SettingsCategory.prompt => const PromptSettingsPanel(),
+        SettingsCategory.chatHistory => const ChatHistorySettingsPanel(),
         SettingsCategory.about => const AboutOperitScreen(),
       },
     );

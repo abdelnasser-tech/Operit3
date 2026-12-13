@@ -9,6 +9,7 @@ import '../logging/ClientLogger.dart';
 import '../proxy/generated/CoreProxyModels.g.dart';
 import 'WebVisitModels.dart';
 import 'RuntimeWebVisitTask.dart';
+import '../../data/preferences/SystemSettingsStore.dart';
 
 /// Executes visit_web through the same owner sessions as browser automation.
 /// Widgets observe this task; mounting or disposing them does not drive it.
@@ -16,7 +17,9 @@ class RuntimeWebVisitSession extends RuntimeWebVisitTask {
   RuntimeWebVisitSession({required this.request, BrowserSessions? sessions})
     : _sessions = sessions ?? BrowserSessions();
 
-  static const int _visitWebWaitSeconds = 0;
+  // Operit 1 visit_web_wait_seconds, Browser settings, 0 to 10.
+  static int get _visitWebWaitSeconds =>
+      SystemSettingsStore.current.value.browser.visitWebWaitSeconds;
   static const int _captchaWaitSeconds = 10;
   static const Duration _loadTimeout = Duration(seconds: 10);
   static const Duration _extractDelay = Duration(milliseconds: 800);

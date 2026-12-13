@@ -81,6 +81,29 @@ class AndroidPlatformChannel(
             "readClipboardImages" -> readClipboardImages(result)
             "hostOnboardingPermissionSnapshot" -> hostOnboardingPermissionSnapshot(call, result)
             "hostOnboardingRequestPermission" -> hostOnboardingRequestPermission(call, result)
+            "setKeepScreenOn" -> {
+                val enabled = call.argument<Boolean>("enabled") ?: false
+                activity.runOnUiThread {
+                    if (enabled) {
+                        activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    } else {
+                        activity.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                }
+                result.success(null)
+            }
+            "setDeviceAccessMode" -> {
+                try {
+                    AndroidPrivilegeAuthorization.configureDeviceAccess(
+                        activity,
+                        call.argument<String>("accessMode") ?: "auto",
+                        call.argument<Boolean>("autoFallback") ?: true,
+                    )
+                    result.success(null)
+                } catch (error: Exception) {
+                    result.error("DEVICE_ACCESS_MODE_ERROR", error.message, null)
+                }
+            }
             else -> return false
         }
         return true

@@ -16,6 +16,9 @@ operit-edge-contract = { path = "../../../../edge/sdk/contract" }
 async-trait.workspace = true
 aes = "0.8"
 base64.workspace = true
+bytes = "1"
+http = "1"
+http-body-util = "0.1"
 chrono.workspace = true
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 futures-util.workspace = true

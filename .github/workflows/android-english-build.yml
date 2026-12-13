@@ -383,6 +383,15 @@ jobs:
       - name: Memory Base space migration node tests
         working-directory: plugins/packages/buildin/memory_base
         run: node --test tests/migrate-space.test.mjs
+      # character_cards tests load TypeScript through esbuild and the
+      # TypeScript compiler (tests/runtime.mjs). Install only those two
+      # devDependencies into a prefix and expose them via NODE_PATH, so CI
+      # does not need the package's full pnpm install (playwright included).
+      - name: Character Cards Tavern PNG and character_book node tests
+        working-directory: plugins/packages/buildin/character_cards
+        run: |
+          npm install --prefix "$GITHUB_WORKSPACE/.ci-tools/character-cards" --no-audit --no-fund esbuild@0.25.10 typescript@5.9.2
+          NODE_PATH="$GITHUB_WORKSPACE/.ci-tools/character-cards/node_modules" node --test tests/tavern-card.test.mjs tests/import-source.test.mjs
       - name: Rust smoke test
         working-directory: core
         run: cargo test -p operit-util --lib

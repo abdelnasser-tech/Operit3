@@ -1,3 +1,4 @@
+import { tavernCardJsonFromPngText } from "./tavern-png";
 import { readCharacter } from "./drafts";
 import type { Card, Group, Tag, TagChanges, TagValues } from "./model";
 import { createCharacterDraft } from "./drafts";
@@ -93,12 +94,19 @@ function stageWorldBook(data: TavernData, tags: Tag[], changes: TagChanges): str
   if (data.character_book === null) return null;
   const book: Record<string, unknown> = { entries: [], ...data.character_book };
   if (!Array.isArray(book.entries)) throw new Error("Lorebook entries must be an array");
+  // Our own Tavern export writes attached tags both in the Operit extension
+  // and as character_book entries for external apps. On reimport the
+  // extension already restored those tags exactly, so entries whose content
+  // matches an existing or staged tag are skipped instead of duplicated.
+  const known = new Set<string>();
+  for (const tag of tags) known.add(tag.promptContent.trim());
+  for (const draft of changes.created) known.add(draft.values.promptContent.trim());
   const parts: string[] = [];
   for (const value of book.entries) {
     assertObject(value, "Lorebook entry");
     const entry = { name: "", content: "", ...value };
     assertString(entry.name, "Lorebook entry name"); assertString(entry.content, "Lorebook entry content");
-    if (entry.content.trim() !== "") parts.push(`[${entry.name}]\n${entry.content}`);
+    if (entry.content.trim() !== "" && !known.has(entry.content.trim())) parts.push(`[${entry.name}]\n${entry.content}`);
   }
   const content = parts.join("\n\n").trim();
   if (content === "") return null;
@@ -146,7 +154,12 @@ function convertStandardTavern(data: TavernData, spec: string, version: string):
 /** Parses the explicitly selected interchange format without switching transport or input interpretation on error. */
 export function decodeCharacterImport(content: string, format: "operit" | "tavern", tags: Tag[]): CharacterImportPlan {
   assertString(content, "Character card import content");
-  const document: unknown = JSON.parse(content);
+  // Tavern cards most often travel as PNG files with the JSON embedded in a
+  // chara/ccv3 text chunk. Accept that payload as a data URL or raw base64
+  // here so every import entry point (UI file picker, tool, API) handles it,
+  // not only the file picker.
+  const json = format === "tavern" ? tavernCardJsonFromPngText(content) ?? content : content;
+  const document: unknown = JSON.parse(json);
   const tagChanges: TagChanges = { created: [], updated: [], deleted: [] };
   if (format === "operit") {
     const card = readCharacter(document);
@@ -179,13 +192,46 @@ export function encodeCharacterExport(card: Card, format: "operit" | "tavern", t
     tagNames.push(tag.name);
   }
   const avatar = card.avatarUri === null ? "" : card.avatarUri;
+  // Attached tags are this card's lorebook. Exporting character_book: null
+  // (the old behavior) silently dropped them for every external Tavern app,
+  // which cannot read the Operit extension. Tags are always injected in
+  // Operit, so entries are constant; the tag name is also the keyword, so
+  // turning constant off in another app still gives keyword activation.
+  // Null remains correct only when the card has no tag content at all.
+  const bookEntries = attachedTags
+    .filter(tag => tag.promptContent.trim() !== "")
+    .map((tag, index) => ({
+      id: index,
+      keys: [tag.name],
+      secondary_keys: [] as string[],
+      comment: tag.name,
+      content: tag.promptContent,
+      constant: true,
+      selective: false,
+      insertion_order: index,
+      enabled: true,
+      position: "after_char",
+      use_regex: false,
+      extensions: {
+        operit_tag_id: tag.id,
+        operit_tag_type: tag.tagType,
+        operit_tag_description: tag.description,
+      },
+    }));
+  const characterBook = bookEntries.length === 0 ? null : {
+    name: `${card.name} lorebook`,
+    description: `Lorebook exported from Operit character card '${card.name}'.`,
+    recursive_scanning: false,
+    extensions: {},
+    entries: bookEntries,
+  };
   const document = {
     spec: "chara_card_v2", spec_version: "2.0",
     data: {
       name: card.name, description: card.description, personality: "", first_mes: card.openingStatement,
       avatar, mes_example: card.otherContentChat, scenario: "", creator_notes: card.marks,
       system_prompt: card.characterSetting, post_history_instructions: card.advancedCustomPrompt,
-      alternate_greetings: [], tags: tagNames, creator: "", character_version: "", character_book: null,
+      alternate_greetings: [], tags: tagNames, creator: "", character_version: "", character_book: characterBook,
       extensions: {
         chub: null, depth_prompt: null,
         operit: {

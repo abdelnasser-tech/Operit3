@@ -6,7 +6,7 @@
         "en": "Voice Studio Tools"
     },
     "description": {
-        "en": "Voice, text-to-speech, audiobooks, and stem separation. Cloud TTS: ElevenLabs, Cartesia Sonic, Fish Audio, plus Kokoro through the host TTS config or a local kokoro-fastapi server. Voice cloning from a short sample where the API supports it. Audiobooks: EPUB, Markdown, and text to audio chapter by chapter. Stem separation via LALAL.AI cloud or a local Demucs/UVR server; on-phone separation is not possible and MVSEP/BandLab have no public API. Keys come only from Voice Studio settings, never from code, and no tool ever returns a key."
+        "en": "Voice, text-to-speech, song generation (ElevenLabs Music; Suno has no public API), audiobooks, and stem separation. Cloud TTS: ElevenLabs, Cartesia Sonic, Fish Audio, plus Kokoro through the host TTS config or a local kokoro-fastapi server. Voice cloning from a short sample where the API supports it. Audiobooks: EPUB, Markdown, and text to audio chapter by chapter. Stem separation via LALAL.AI cloud or a local Demucs/UVR server; on-phone separation is not possible and MVSEP/BandLab have no public API. Keys come only from Voice Studio settings, never from code, and no tool ever returns a key."
     },
     "category": "Voice",
     "tools": [
@@ -108,6 +108,28 @@
             "parameters": []
         },
         {
+            "name": "music_generate",
+            "description": { "en": "Generate a song with ElevenLabs Music (the public-API alternative to Suno, which has no self-serve developer API). Uses the ElevenLabs key from Voice Studio settings; paid ElevenLabs plans only, about $0.15 per minute of audio. Send a prompt (lyrics can be in the prompt) or a composition_plan from music_composition_plan, not both. Writes the audio file and returns its path and media link." },
+            "parameters": [
+                { "name": "prompt", "description": { "en": "Song description and/or lyrics. Mutually exclusive with composition_plan." }, "type": "string", "required": false },
+                { "name": "composition_plan", "description": { "en": "Composition plan JSON object from music_composition_plan (chunks for music_v2/v2_5, sections for music_v1). Mutually exclusive with prompt." }, "type": "string", "required": false },
+                { "name": "model", "description": { "en": "music_v1, music_v2, or music_v2_5. Default is the configured music model." }, "type": "string", "required": false },
+                { "name": "length_ms", "description": { "en": "Exact length in milliseconds, 3000-600000, prompt calls only. 0 or omitted uses the configured default, which may let the model decide." }, "type": "number", "required": false },
+                { "name": "force_instrumental", "description": { "en": "No vocals. Prompt calls only. Default is the configured setting." }, "type": "boolean", "required": false },
+                { "name": "output_format", "description": { "en": "auto, or an mp3, pcm, or opus format such as mp3_44100_128. Default is the configured music output format." }, "type": "string", "required": false },
+                { "name": "seed", "description": { "en": "Optional integer seed for reproducible generation (music_v2)." }, "type": "number", "required": false },
+                { "name": "output_path", "description": { "en": "Where to write the audio file. Default is voice_studio/music_<timestamp>.mp3 (extension follows output_format)." }, "type": "string", "required": false }
+            ]
+        },
+        {
+            "name": "music_composition_plan",
+            "description": { "en": "Draft an ElevenLabs Music composition plan from a prompt (POST /v1/music/plan, no credit cost). Returns the plan JSON; pass it to music_generate as composition_plan to fix section lengths and styles." },
+            "parameters": [
+                { "name": "prompt", "description": { "en": "Song description to plan from." }, "type": "string", "required": true },
+                { "name": "length_ms", "description": { "en": "Target length in milliseconds, 3000-600000. Optional." }, "type": "number", "required": false }
+            ]
+        },
+        {
             "name": "get_voice_studio_settings",
             "description": { "en": "Show the Voice Studio settings: providers, voices, models, speed, pitch, emotion, output format, audiobook and separation options. API keys are reported only as configured yes/no, never returned." },
             "parameters": []
@@ -148,7 +170,11 @@
                 { "name": "separation_mode", "description": { "en": "Stem separation route: lalal or local_server." }, "type": "string", "required": false },
                 { "name": "local_separation_url", "description": { "en": "Local Demucs/UVR server base URL." }, "type": "string", "required": false },
                 { "name": "separation_stems", "description": { "en": "Comma-separated stems to extract, e.g. vocals,drums,bass." }, "type": "string", "required": false },
-                { "name": "stt_provider", "description": { "en": "Transcription provider: host or fish." }, "type": "string", "required": false }
+                { "name": "stt_provider", "description": { "en": "Transcription provider: host or fish." }, "type": "string", "required": false },
+                { "name": "music_model", "description": { "en": "ElevenLabs Music model: music_v1, music_v2, or music_v2_5." }, "type": "string", "required": false },
+                { "name": "music_length_ms", "description": { "en": "Default music length in ms, 3000-600000, or 0 to let the model decide." }, "type": "number", "required": false },
+                { "name": "music_force_instrumental", "description": { "en": "Default music to instrumental (no vocals)." }, "type": "boolean", "required": false },
+                { "name": "music_output_format", "description": { "en": "Music output format: auto, or an mp3, pcm, or opus format such as mp3_44100_128." }, "type": "string", "required": false }
             ]
         }
     ]
@@ -170,6 +196,7 @@ import {
   parseStems, separationOptionsReport, separationReadiness, sleep, SEPARATION_LIMITS, type LalalJob, type LalalStem,
 } from "../separation";
 import { contentTypeForPath, findKokoroConfig, synthesizeViaHost, transcribeViaHost, type HostVoiceRuntime } from "../voice";
+import { elevenlabsMusicPlanRequest, elevenlabsMusicRequest, musicFileExtension, parseCompositionPlan, parseMusicModel, parseMusicOutputFormat } from "../music";
 
 function deps() {
   return { configDir: ToolPkg.getConfigDir(), files: Tools.Files };
@@ -709,6 +736,61 @@ async function separationOptionsTool(): Promise<unknown> {
   return { success: true, results: separationOptionsReport(cfg), ...separationReadiness(cfg) };
 }
 
+async function musicGenerateTool(params: {
+  prompt?: string; composition_plan?: string; model?: string; length_ms?: number;
+  force_instrumental?: boolean; output_format?: string; seed?: number; output_path?: string;
+}): Promise<unknown> {
+  const cfg = await config();
+  if (cfg.elevenlabsApiKey === "") throw new Error("No ElevenLabs key is configured. Add one in Voice Studio settings first; music generation uses the same key as ElevenLabs TTS and needs a paid ElevenLabs plan.");
+  const plan = parseCompositionPlan(params.composition_plan);
+  const request = elevenlabsMusicRequest({
+    prompt: params.prompt,
+    compositionPlan: plan,
+    model: params.model,
+    lengthMs: params.length_ms,
+    forceInstrumental: params.force_instrumental,
+    outputFormat: params.output_format,
+    seed: params.seed,
+  }, cfg);
+  const response = await defaultRuntime().http(request);
+  if (!response.ok) {
+    throw new Error(`ElevenLabs Music failed (${errorMessage(response)}). Music needs a paid ElevenLabs plan; check the key in Voice Studio settings.`);
+  }
+  const base64 = audioBase64FromResponse(response);
+  if (base64 === null || base64 === "") throw new Error("ElevenLabs Music returned no audio.");
+  const model = parseMusicModel(params.model, cfg.musicModel);
+  const outputFormat = parseMusicOutputFormat(params.output_format, cfg.musicOutputFormat);
+  const ext = musicFileExtension(outputFormat);
+  const outputPath = params.output_path && params.output_path.trim() !== ""
+    ? params.output_path.trim()
+    : joinPath(cfg.outputDir, `music_${Date.now()}.${ext}`);
+  await Tools.Files.writeBinary(outputPath, base64);
+  const link = await registerAudio(outputPath);
+  const lines = [
+    `Generated music with ElevenLabs ${model} (${outputFormat}) and wrote ${outputPath}. Suno has no public API, so this is the callable song route.`,
+  ];
+  if (link !== "") lines.push(`Audio link: ${link}`);
+  return { success: true, results: lines.join("\n"), output_path: outputPath, audio_link: link, provider: "elevenlabs_music", model, output_format: outputFormat };
+}
+
+async function musicPlanTool(params: { prompt: string; length_ms?: number }): Promise<unknown> {
+  const cfg = await config();
+  if (cfg.elevenlabsApiKey === "") throw new Error("No ElevenLabs key is configured. Add one in Voice Studio settings first.");
+  const response = await defaultRuntime().http(elevenlabsMusicPlanRequest(params.prompt, params.length_ms, cfg));
+  if (!response.ok) throw new Error(`ElevenLabs Music plan failed (${errorMessage(response)}).`);
+  let plan: unknown;
+  try {
+    plan = JSON.parse(response.body);
+  } catch {
+    throw new Error("ElevenLabs Music plan returned non-JSON: " + response.body.slice(0, 200));
+  }
+  return {
+    success: true,
+    results: "Composition plan drafted at no credit cost. Pass it to music_generate as composition_plan.\n" + JSON.stringify(plan, null, 2),
+    composition_plan: plan,
+  };
+}
+
 async function getSettingsTool(): Promise<unknown> {
   const cfg = await config();
   const pub = publicVoiceStudioConfig(cfg);
@@ -753,6 +835,10 @@ async function updateSettingsTool(params: Record<string, unknown>): Promise<unkn
     ["local_separation_url", "localSeparationUrl"],
     ["separation_stems", "separationStems"],
     ["stt_provider", "sttProvider"],
+    ["music_model", "musicModel"],
+    ["music_length_ms", "musicLengthMs"],
+    ["music_force_instrumental", "musicForceInstrumental"],
+    ["music_output_format", "musicOutputFormat"],
   ];
   for (const [param, key] of map) {
     if (params[param] !== undefined) overrides[key] = params[param];
@@ -773,5 +859,7 @@ exports.audiobook_list_chapters = (params: { path: string }) => wrap(listChapter
 exports.audiobook_convert = (params: { path: string; provider?: string; voice?: string; output_dir?: string; max_chapters?: number; combine?: boolean }) => wrap(convertAudiobookTool, params);
 exports.separate_stems = (params: { path: string; mode?: string; stems?: string; job?: string; noise_cancelling?: number; poll_attempts?: number; poll_interval_ms?: number }) => wrap(separateStemsTool, params);
 exports.separation_options = () => wrap(separationOptionsTool, undefined as never);
+exports.music_generate = (params: { prompt?: string; composition_plan?: string; model?: string; length_ms?: number; force_instrumental?: boolean; output_format?: string; seed?: number; output_path?: string }) => wrap(musicGenerateTool, params);
+exports.music_composition_plan = (params: { prompt: string; length_ms?: number }) => wrap(musicPlanTool, params);
 exports.get_voice_studio_settings = () => wrap(getSettingsTool, undefined as never);
 exports.update_voice_studio_settings = (params: Record<string, unknown>) => wrap(updateSettingsTool, params);

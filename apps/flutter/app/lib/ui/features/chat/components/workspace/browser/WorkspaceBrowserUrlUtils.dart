@@ -1,5 +1,7 @@
 // ignore_for_file: file_names
 
+import '../../../../../../data/preferences/SystemSettingsStore.dart';
+
 String normalizeWorkspaceBrowserUrl(String raw) {
   final value = raw.trim();
   if (value.startsWith('/')) {
@@ -13,9 +15,9 @@ String normalizeWorkspaceBrowserUrl(String raw) {
   if (hostLikePattern.hasMatch(value)) {
     return 'https://$value';
   }
-  return Uri.https('www.bing.com', '/search', <String, String>{
-    'q': value,
-  }).toString();
+  // Address bar search uses the Browser settings search engine.
+  // Bing remains the default, matching the previous built-in behavior.
+  return SystemSettingsStore.current.value.browser.searchUrl(value);
 }
 
 bool isWorkspaceHtmlPreviewUrl(String url) {

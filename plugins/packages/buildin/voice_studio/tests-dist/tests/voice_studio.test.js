@@ -417,3 +417,92 @@ function buildTestEpub() {
     strict_1.default.match(report, /not possible/);
     strict_1.default.match(report, /LALAL.AI cloud: no key configured/);
 });
+/* ---------- ElevenLabs Music (Suno alternative) ---------- */
+const music_js_1 = require("../src/music.js");
+(0, node_test_1.test)("music prompt request carries every documented option", () => {
+    const cfg = testConfig();
+    const req = (0, music_js_1.elevenlabsMusicRequest)({
+        prompt: "  a synthwave song about rain  ",
+        model: "music_v2_5",
+        lengthMs: 90000,
+        forceInstrumental: true,
+        outputFormat: "mp3_44100_192",
+        seed: 42,
+    }, cfg);
+    strict_1.default.equal(req.url, "https://api.elevenlabs.io/v1/music");
+    strict_1.default.equal(req.method, "POST");
+    strict_1.default.equal(req.headers?.["xi-api-key"], "el-key");
+    strict_1.default.equal(req.responseType, "arraybuffer");
+    strict_1.default.deepEqual(JSON.parse(req.body ?? "{}"), {
+        model_id: "music_v2_5",
+        prompt: "a synthwave song about rain",
+        music_length_ms: 90000,
+        force_instrumental: true,
+        output_format: "mp3_44100_192",
+        seed: 42,
+    });
+});
+(0, node_test_1.test)("music defaults come from settings, auto format is omitted, length 0 means model decides", () => {
+    const cfg = { ...testConfig(), musicModel: "music_v1", musicLengthMs: 60000, musicForceInstrumental: true };
+    const req = (0, music_js_1.elevenlabsMusicRequest)({ prompt: "lofi" }, cfg);
+    strict_1.default.deepEqual(JSON.parse(req.body ?? "{}"), {
+        model_id: "music_v1",
+        prompt: "lofi",
+        music_length_ms: 60000,
+        force_instrumental: true,
+    });
+    const decided = (0, music_js_1.elevenlabsMusicRequest)({ prompt: "lofi" }, testConfig());
+    strict_1.default.deepEqual(JSON.parse(decided.body ?? "{}"), { model_id: "music_v2", prompt: "lofi" });
+});
+(0, node_test_1.test)("music composition plan request and mutual exclusion rules", () => {
+    const cfg = testConfig();
+    const plan = (0, music_js_1.parseCompositionPlan)(JSON.stringify({ chunks: [{ text: "[Intro]", duration_ms: 10000 }] }));
+    const req = (0, music_js_1.elevenlabsMusicRequest)({ compositionPlan: plan }, cfg);
+    strict_1.default.deepEqual(JSON.parse(req.body ?? "{}"), { model_id: "music_v2", composition_plan: plan });
+    strict_1.default.throws(() => (0, music_js_1.elevenlabsMusicRequest)({ prompt: "x", compositionPlan: plan }, cfg), /mutually exclusive/);
+    strict_1.default.throws(() => (0, music_js_1.elevenlabsMusicRequest)({}, cfg), /needs a prompt or a composition_plan/);
+    strict_1.default.throws(() => (0, music_js_1.elevenlabsMusicRequest)({ compositionPlan: plan, lengthMs: 60000 }, cfg), /prompt calls only/);
+    strict_1.default.throws(() => (0, music_js_1.elevenlabsMusicRequest)({ compositionPlan: plan, forceInstrumental: true }, cfg), /prompt calls only/);
+    strict_1.default.throws(() => (0, music_js_1.parseCompositionPlan)("not json"), /not valid JSON/);
+    strict_1.default.throws(() => (0, music_js_1.parseCompositionPlan)("{}"), /chunks array/);
+    strict_1.default.equal((0, music_js_1.parseCompositionPlan)(""), undefined);
+});
+(0, node_test_1.test)("music plan request drafts at no credit cost", () => {
+    const req = (0, music_js_1.elevenlabsMusicPlanRequest)("  jazz trio  ", 120000, testConfig());
+    strict_1.default.equal(req.url, "https://api.elevenlabs.io/v1/music/plan");
+    strict_1.default.deepEqual(JSON.parse(req.body ?? "{}"), { prompt: "jazz trio", music_length_ms: 120000 });
+    strict_1.default.throws(() => (0, music_js_1.elevenlabsMusicPlanRequest)(" ", undefined, testConfig()), /prompt is required/);
+});
+(0, node_test_1.test)("music option validation: model, length range, output format, extension", () => {
+    strict_1.default.equal((0, music_js_1.parseMusicModel)("music_v2_5", "music_v2"), "music_v2_5");
+    strict_1.default.equal((0, music_js_1.parseMusicModel)("bogus", "music_v1"), "music_v1");
+    strict_1.default.equal((0, music_js_1.parseMusicModel)(undefined, "bogus"), "music_v2");
+    strict_1.default.equal((0, music_js_1.parseMusicLengthMs)(0), undefined);
+    strict_1.default.equal((0, music_js_1.parseMusicLengthMs)(3000), 3000);
+    strict_1.default.equal((0, music_js_1.parseMusicLengthMs)(600000), 600000);
+    strict_1.default.throws(() => (0, music_js_1.parseMusicLengthMs)(2999), /out of range/);
+    strict_1.default.throws(() => (0, music_js_1.parseMusicLengthMs)(600001), /out of range/);
+    strict_1.default.equal((0, music_js_1.parseMusicOutputFormat)("opus_48000_128", "auto"), "opus_48000_128");
+    strict_1.default.throws(() => (0, music_js_1.parseMusicOutputFormat)("wav", "auto"), /Invalid music output_format/);
+    strict_1.default.equal((0, music_js_1.musicFileExtension)("auto"), "mp3");
+    strict_1.default.equal((0, music_js_1.musicFileExtension)("pcm_44100"), "pcm");
+    strict_1.default.equal((0, music_js_1.musicFileExtension)("opus_48000_64"), "opus");
+});
+(0, node_test_1.test)("music config normalize clamps and defaults every music option", () => {
+    const cfg = (0, config_js_1.normalizeVoiceStudioConfig)({
+        musicModel: "bogus", musicLengthMs: 9999999, musicForceInstrumental: "yes", musicOutputFormat: "wav",
+    });
+    strict_1.default.equal(cfg.musicModel, "music_v2");
+    strict_1.default.equal(cfg.musicLengthMs, 600000);
+    strict_1.default.equal(cfg.musicForceInstrumental, false);
+    strict_1.default.equal(cfg.musicOutputFormat, "auto");
+    const kept = (0, config_js_1.normalizeVoiceStudioConfig)({
+        musicModel: "music_v2_5", musicLengthMs: 45000, musicForceInstrumental: true, musicOutputFormat: "mp3_44100_128",
+    });
+    strict_1.default.equal(kept.musicModel, "music_v2_5");
+    strict_1.default.equal(kept.musicLengthMs, 45000);
+    strict_1.default.equal(kept.musicForceInstrumental, true);
+    strict_1.default.equal(kept.musicOutputFormat, "mp3_44100_128");
+    strict_1.default.equal((0, config_js_1.normalizeVoiceStudioConfig)({ musicLengthMs: 0 }).musicLengthMs, 0);
+    strict_1.default.equal((0, config_js_1.defaultVoiceStudioConfig)().musicModel, "music_v2");
+});
