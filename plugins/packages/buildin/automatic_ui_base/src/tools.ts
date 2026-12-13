@@ -415,6 +415,82 @@
                 },
                 "icon": "swipe"
             }
+        },
+        {
+            "name": "shower_status",
+            "description": {
+                "zh": "Report Shower virtual display capability, authorization, overlay permission and live sessions. Never starts the native service. Launch only when supported and authorized are both true.",
+                "en": "Report Shower virtual display capability, authorization, overlay permission and live sessions. Never starts the native service. Launch only when supported and authorized are both true."
+            },
+            "parameters": [],
+            "display": {
+                "label": {
+                    "zh": "Shower status",
+                    "en": "Shower status"
+                },
+                "icon": "screen"
+            }
+        },
+        {
+            "name": "shower_launch",
+            "description": {
+                "zh": "Launch an app on a new Shower virtual display without taking over the main screen. Returns the session windowId and displayId; then focus_window that window for trees, screenshots and input. Android requires authorized Shizuku or Root and overlay permission.",
+                "en": "Launch an app on a new Shower virtual display without taking over the main screen. Returns the session windowId and displayId; then focus_window that window for trees, screenshots and input. Android requires authorized Shizuku or Root and overlay permission."
+            },
+            "parameters": [
+                {
+                    "name": "package_name",
+                    "description": {
+                        "zh": "Application package name to launch.",
+                        "en": "Application package name to launch."
+                    },
+                    "type": "string",
+                    "required": true
+                },
+                {
+                    "name": "component",
+                    "description": {
+                        "zh": "Optional flattened component name; defaults to the launcher activity.",
+                        "en": "Optional flattened component name; defaults to the launcher activity."
+                    },
+                    "type": "string",
+                    "required": false
+                }
+            ],
+            "display": {
+                "label": {
+                    "zh": "Launch on virtual display",
+                    "en": "Launch on virtual display"
+                },
+                "icon": "screen",
+                "targetParameter": "package_name"
+            }
+        },
+        {
+            "name": "shower_close",
+            "description": {
+                "zh": "Close one Shower virtual display session by session_id, or every Shower session when session_id is omitted. Returns how many sessions closed.",
+                "en": "Close one Shower virtual display session by session_id, or every Shower session when session_id is omitted. Returns how many sessions closed."
+            },
+            "parameters": [
+                {
+                    "name": "session_id",
+                    "description": {
+                        "zh": "Optional Shower session ID; omit to close all Shower sessions.",
+                        "en": "Optional Shower session ID; omit to close all Shower sessions."
+                    },
+                    "type": "string",
+                    "required": false
+                }
+            ],
+            "display": {
+                "label": {
+                    "zh": "Close virtual display",
+                    "en": "Close virtual display"
+                },
+                "icon": "screen",
+                "targetParameter": "session_id"
+            }
         }
     ]
 }
@@ -531,6 +607,29 @@ const UIAutomationTools = (() => {
         return { success: true, message: 'Swipe succeeded', data: result };
     }
 
+    /** Reports Shower capability and sessions without starting the native service. */
+    async function shower_status(): Promise<ToolResponse> {
+        const status = await Tools.UI.showerStatus();
+        return { success: true, message: status.detail, data: { status } };
+    }
+
+    /** Launches an app on a Shower virtual display and returns its session identity. */
+    async function shower_launch(params: { package_name: string; component?: string }): Promise<ToolResponse> {
+        if (!params.package_name?.trim()) throw new Error('The package_name parameter is required');
+        const session = await Tools.UI.showerLaunch(params.package_name.trim(), params.component?.trim() || undefined);
+        return {
+            success: true,
+            message: `Launched ${session.packageName} on Shower virtual display ${session.displayId}; focus window ${session.windowId} to inspect and control it`,
+            data: { session },
+        };
+    }
+
+    /** Closes one Shower session, or all of them when no session ID is given. */
+    async function shower_close(params: { session_id?: string }): Promise<ToolResponse> {
+        const result = await Tools.UI.showerClose(params.session_id?.trim() || undefined);
+        return { success: true, message: `Closed ${result.closed} Shower session(s)`, data: result };
+    }
+
     /** Launches exactly the requested app and preserves the platform operation outcome. */
     async function app_launch(params: { package_name: string }): Promise<ToolResponse> {
         if (!params.package_name?.trim()) throw new Error('The package_name parameter is required');
@@ -592,6 +691,9 @@ const UIAutomationTools = (() => {
         set_input_text: asTool(set_input_text),
         press_key: asTool(press_key),
         swipe: asTool(swipe),
+        shower_status: asTool(shower_status, false),
+        shower_launch: asTool(shower_launch),
+        shower_close: asTool(shower_close),
         main,
     };
 })();
@@ -609,4 +711,7 @@ exports.click_element = UIAutomationTools.click_element;
 exports.set_input_text = UIAutomationTools.set_input_text;
 exports.press_key = UIAutomationTools.press_key;
 exports.swipe = UIAutomationTools.swipe;
+exports.shower_status = UIAutomationTools.shower_status;
+exports.shower_launch = UIAutomationTools.shower_launch;
+exports.shower_close = UIAutomationTools.shower_close;
 exports.main = UIAutomationTools.main;

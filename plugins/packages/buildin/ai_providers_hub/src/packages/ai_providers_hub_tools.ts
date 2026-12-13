@@ -4,7 +4,7 @@
     "name": "ai_providers_hub_tools",
     "display_name": { "en": "AI Providers Hub Tools" },
     "description": {
-        "en": "Poolside coding models (OpenAI-compatible, hosted, self-managed, or OpenRouter), Querit AI web search, Hugging Face Hub model/dataset/space search, and an A2A agent client (discover agent cards, send message/send, poll tasks/get) plus an agent card builder and validator. API keys are allowed and live only in this package settings; no tool ever returns a key. Operit now serves itself as an A2A agent natively: enable it in External HTTP Chat settings, and the host serves /.well-known/agent-card.json plus JSON-RPC message/send and tasks/get at /a2a. build_agent_card remains for building or validating a card for another agent or a proxy; it does not start or configure the native server."
+        "en": "GLM coding models via Z.ai or BigModel (the provider surface behind ZCode; Coding Plan OpenAI or Anthropic protocol, or a custom base URL), Poolside coding models (OpenAI-compatible, hosted, self-managed, or OpenRouter), Querit AI web search, official Mage and Suno remote MCP presets (account sign-in, no API key), Hugging Face Hub model/dataset/space search, and an A2A agent client (discover agent cards, send message/send, poll tasks/get) plus an agent card builder and validator. API keys are allowed and live only in this package settings; no tool ever returns a key. Operit now serves itself as an A2A agent natively: enable it in External HTTP Chat settings, and the host serves /.well-known/agent-card.json plus JSON-RPC message/send and tasks/get at /a2a. build_agent_card remains for building or validating a card for another agent or a proxy; it does not start or configure the native server."
     },
     "category": "AI",
     "tools": [
@@ -61,6 +61,18 @@
             { "name": "streaming", "description": { "en": "Advertise streaming. Only true if the serving host really streams." }, "type": "boolean", "required": false },
             { "name": "push_notifications", "description": { "en": "Advertise push notifications. Only true if really supported." }, "type": "boolean", "required": false }
         ] },
+        { "name": "glm_list_models", "description": { "en": "List GLM models from the configured Z.ai or BigModel access method. Coding Plan, Team, and pay-as-you-go keys are not interchangeable; the key must match glm_access." }, "parameters": [] },
+        { "name": "glm_chat", "description": { "en": "Chat with a GLM model (default glm-5.4) through the configured Z.ai or BigModel endpoint, OpenAI or Anthropic protocol per glm_access. extra_body_json passes any extra fields through verbatim, e.g. thinking controls." }, "parameters": [
+            { "name": "prompt", "description": { "en": "User prompt." }, "type": "string", "required": true },
+            { "name": "model", "description": { "en": "Model id, e.g. glm-5.4, glm-5.3, glm-5.3-flash. Default is the configured model." }, "type": "string", "required": false },
+            { "name": "system", "description": { "en": "Optional system prompt." }, "type": "string", "required": false },
+            { "name": "temperature", "description": { "en": "0 or more, no upper limit. Default is the configured value (0.7)." }, "type": "number", "required": false },
+            { "name": "max_tokens", "description": { "en": "Max output tokens, 1 or more, no upper limit. Default is the configured value (4096)." }, "type": "number", "required": false },
+            { "name": "extra_body_json", "description": { "en": "Extra request fields as a JSON object string, merged into the request body." }, "type": "string", "required": false }
+        ] },
+        { "name": "mcp_preset", "description": { "en": "Return import-ready remote MCP config for an official connector: mage (image, video, audio generation paid in Gems) or suno (music generation on Suno plan credits). Both use account sign-in, no API key. Suno has no public self-serve API key; this preset is the official route." }, "parameters": [
+            { "name": "preset", "description": { "en": "mage or suno." }, "type": "string", "required": true }
+        ] },
         { "name": "get_ai_providers_settings", "description": { "en": "Show AI Providers Hub settings. Keys are shown only as configured yes/no, never the key itself." }, "parameters": [] },
         { "name": "update_ai_providers_settings", "description": { "en": "Change AI Providers Hub settings, including API keys. Only the fields given are changed; pass an empty string to clear a key." }, "parameters": [
             { "name": "poolside_access", "description": { "en": "hosted, self_managed, or openrouter." }, "type": "string", "required": false },
@@ -74,6 +86,13 @@
             { "name": "huggingface_token", "description": { "en": "Hugging Face token. Optional." }, "type": "string", "required": false },
             { "name": "hf_limit", "description": { "en": "Default Hugging Face limit, 1 or more; the API caps one page at 1000." }, "type": "number", "required": false },
             { "name": "hf_sort", "description": { "en": "downloads, likes, lastModified, trendingScore, or createdAt." }, "type": "string", "required": false },
+            { "name": "glm_access", "description": { "en": "zai_coding, zai_anthropic, bigmodel_coding, bigmodel_anthropic, or custom." }, "type": "string", "required": false },
+            { "name": "glm_protocol", "description": { "en": "openai or anthropic. Used only for custom access; presets imply their protocol." }, "type": "string", "required": false },
+            { "name": "glm_base_url", "description": { "en": "Custom GLM base URL. Used only for custom access." }, "type": "string", "required": false },
+            { "name": "glm_api_key", "description": { "en": "GLM API key matching glm_access (Coding Plan, Team, or pay-as-you-go; not interchangeable)." }, "type": "string", "required": false },
+            { "name": "glm_model", "description": { "en": "Default GLM model id, e.g. glm-5.4." }, "type": "string", "required": false },
+            { "name": "glm_temperature", "description": { "en": "Default GLM temperature, 0 or more, no upper limit." }, "type": "number", "required": false },
+            { "name": "glm_max_tokens", "description": { "en": "Default GLM max output tokens, 1 or more, no upper limit." }, "type": "number", "required": false },
             { "name": "a2a_bearer_token", "description": { "en": "Default bearer token for remote A2A agents." }, "type": "string", "required": false },
             { "name": "timeout_seconds", "description": { "en": "HTTP timeout in seconds, 1 or more, no upper limit." }, "type": "number", "required": false }
         ] }
@@ -81,7 +100,8 @@
 }*/
 
 import {
-  A2A_SERVER_LIMIT, a2aGetTaskRequest, a2aSendRequest, agentCardUrl, buildAgentCard,
+  A2A_SERVER_LIMIT, a2aGetTaskRequest, a2aSendRequest, agentCardUrl, buildAgentCard, glmChatRequest,
+  glmModelsRequest, glmProtocol, mcpPreset, parseGlmChat, requireGlmKey,
   hfHeaders, hfSearchUrl, loadConfig, normalizeProvidersConfig, parseA2aResponse,
   parseAgentCard, parseHfRows, parseModelList, parsePoolsideChat, parseQueritResults,
   poolsideBaseUrl, poolsideChatRequest, poolsideHeaders, queritSearchRequest, redactedConfig,
@@ -288,6 +308,45 @@ async function buildCard(params: Record<string, unknown>): Promise<unknown> {
   };
 }
 
+async function glmListModels(): Promise<unknown> {
+  const cfg = await loadConfig(deps());
+  requireGlmKey(cfg);
+  const call = await httpCaller(cfg.timeoutSeconds);
+  const response = await call(glmModelsRequest(cfg));
+  requireOk(response, "GLM");
+  const models = parseModelList(response.body, "GLM");
+  return { success: true, results: models.length ? models.join("\n") : "No models returned.", models, access: cfg.glmAccess, protocol: glmProtocol(cfg) };
+}
+
+async function glmChat(params: Record<string, unknown>): Promise<unknown> {
+  const cfg = await loadConfig(deps());
+  requireGlmKey(cfg);
+  const prompt = requireText(params.prompt, "prompt");
+  const call = await httpCaller(cfg.timeoutSeconds);
+  const response = await call(glmChatRequest(cfg, prompt, {
+    model: optText(params.model) || undefined,
+    system: optText(params.system) || undefined,
+    temperature: optNum(params.temperature),
+    maxTokens: optNum(params.max_tokens),
+    extraBody: extraBody(params.extra_body_json),
+  }));
+  requireOk(response, "GLM");
+  const parsed = parseGlmChat(response.body);
+  return { success: true, results: parsed.content, ...parsed, access: cfg.glmAccess, protocol: glmProtocol(cfg) };
+}
+
+async function mcpPresetTool(params: Record<string, unknown>): Promise<unknown> {
+  const preset = mcpPreset(requireText(params.preset, "preset"));
+  const lines = [
+    preset.name + " MCP: " + preset.url + " (" + preset.transport + ")",
+    preset.auth,
+    preset.notes,
+    "Import this config in MCP settings:",
+    JSON.stringify(preset.config, null, 2),
+  ];
+  return { success: true, results: lines.join("\n\n"), preset };
+}
+
 async function getSettings(): Promise<unknown> {
   const cfg = await loadConfig(deps());
   const view = redactedConfig(cfg);
@@ -308,6 +367,13 @@ async function updateSettings(params: Record<string, unknown>): Promise<unknown>
     huggingface_token: "huggingFaceToken",
     hf_limit: "hfLimit",
     hf_sort: "hfSort",
+    glm_access: "glmAccess",
+    glm_protocol: "glmProtocol",
+    glm_base_url: "glmBaseUrl",
+    glm_api_key: "glmApiKey",
+    glm_model: "glmModel",
+    glm_temperature: "glmTemperature",
+    glm_max_tokens: "glmMaxTokens",
     a2a_bearer_token: "a2aBearerToken",
     timeout_seconds: "timeoutSeconds",
   };
@@ -329,5 +395,8 @@ exports.a2a_discover = (params: Record<string, unknown>) => wrap(a2aDiscover, pa
 exports.a2a_send = (params: Record<string, unknown>) => wrap(a2aSend, params);
 exports.a2a_get_task = (params: Record<string, unknown>) => wrap(a2aGetTask, params);
 exports.build_agent_card = (params: Record<string, unknown>) => wrap(buildCard, params);
+exports.glm_list_models = () => wrap(glmListModels, undefined as never);
+exports.glm_chat = (params: Record<string, unknown>) => wrap(glmChat, params);
+exports.mcp_preset = (params: Record<string, unknown>) => wrap(mcpPresetTool, params);
 exports.get_ai_providers_settings = () => wrap(getSettings, undefined as never);
 exports.update_ai_providers_settings = (params: Record<string, unknown>) => wrap(updateSettings, params);

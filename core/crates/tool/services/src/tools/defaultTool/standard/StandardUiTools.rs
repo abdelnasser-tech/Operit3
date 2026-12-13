@@ -38,6 +38,54 @@ impl UiToolExecutor {
                 value: serde_json::json!({"windows": windows}),
             }));
         }
+        if tool.name == "shower_status" {
+            if !tool.parameters.is_empty() {
+                return Err("shower_status accepts no parameters".into());
+            }
+            let status = host.shower_status().await.map_err(|error| error.message)?;
+            return Ok(ToolResultData::JsonResultData(JsonResultData {
+                value: serde_json::to_value(status).map_err(|error| error.to_string())?,
+            }));
+        }
+        if tool.name == "shower_launch" {
+            let mut package_name = None;
+            let mut component = None;
+            for parameter in &tool.parameters {
+                match parameter.name.as_str() {
+                    "package_name" => package_name = Some(parameter.value.trim().to_string()),
+                    "component" => component = Some(parameter.value.trim().to_string()),
+                    other => return Err(format!("Unexpected shower_launch parameter: {other}")),
+                }
+            }
+            let package_name = package_name
+                .filter(|value| !value.is_empty())
+                .ok_or("package_name is required")?;
+            let component = component.filter(|value| !value.is_empty());
+            let session = host
+                .shower_launch(&package_name, component.as_deref())
+                .await
+                .map_err(|error| error.message)?;
+            return Ok(ToolResultData::JsonResultData(JsonResultData {
+                value: serde_json::to_value(session).map_err(|error| error.to_string())?,
+            }));
+        }
+        if tool.name == "shower_close" {
+            let mut session_id = None;
+            for parameter in &tool.parameters {
+                match parameter.name.as_str() {
+                    "session_id" => session_id = Some(parameter.value.trim().to_string()),
+                    other => return Err(format!("Unexpected shower_close parameter: {other}")),
+                }
+            }
+            let session_id = session_id.filter(|value| !value.is_empty());
+            let closed = host
+                .shower_close(session_id.as_deref())
+                .await
+                .map_err(|error| error.message)?;
+            return Ok(ToolResultData::JsonResultData(JsonResultData {
+                value: serde_json::json!({ "closed": closed }),
+            }));
+        }
         if tool.name == "get_page_info" {
             if tool.parameters.len() > 1 || tool.parameters.iter().any(|p| p.name != "window_id" || p.value.trim().is_empty()) {
                 return Err("get_page_info accepts only an optional nonempty window_id".into());
@@ -194,7 +242,7 @@ impl AsyncToolExecutor for UiToolExecutor {
     /// Marks inspection as read access and every input action as write access.
     fn accessSpec(&self, tool: &AITool) -> Result<ToolAccessSpec, String> {
         Ok(ToolAccessSpec {
-            effect: if matches!(tool.name.as_str(), "get_page_info" | "list_windows") {
+            effect: if matches!(tool.name.as_str(), "get_page_info" | "list_windows" | "shower_status") {
                 ToolEffect::READ
             } else {
                 ToolEffect::WRITE
@@ -438,6 +486,36 @@ mod tests {
                 truncated: false,
             })
         }
+        /// Reports a supported, authorized Shower host with no sessions.
+        async fn shower_status(&self) -> HostResult<operit_host_api::UiAutomation::ShowerStatus> {
+            Ok(operit_host_api::UiAutomation::ShowerStatus {
+                supported: true,
+                authorized: true,
+                overlay_permission: true,
+                sdk_int: Some(35),
+                sessions: Vec::new(),
+                detail: "ready".into(),
+            })
+        }
+        /// Returns the session the native owner would have created.
+        async fn shower_launch(
+            &self,
+            package_name: &str,
+            component: Option<&str>,
+        ) -> HostResult<operit_host_api::UiAutomation::ShowerSession> {
+            Ok(operit_host_api::UiAutomation::ShowerSession {
+                session_id: "shower:1".into(),
+                window_id: "window:1".into(),
+                package_name: package_name.into(),
+                component: component.map(str::to_owned),
+                display_id: Some(7),
+                state: "running".into(),
+            })
+        }
+        /// Closes one named session, or two when closing all.
+        async fn shower_close(&self, session_id: Option<&str>) -> HostResult<u32> {
+            Ok(if session_id.is_some() { 1 } else { 2 })
+        }
         /// Records input without touching the user's desktop.
         async fn perform_action(&self, action: &UiAction) -> HostResult<()> {
             let envelope = serde_json::to_value(action).unwrap();
@@ -477,6 +555,9 @@ mod tests {
             "click_element",
             "set_input_text",
             "press_key",
+            "shower_status",
+            "shower_launch",
+            "shower_close",
         ] {
             assert_eq!(
                 executor.execute(&call(name, &[])).await.err().as_deref(),
@@ -528,6 +609,34 @@ mod tests {
         assert_eq!(host.actions.lock().unwrap().last().unwrap(), &("focus_window".into(), serde_json::json!({"close_windows": true})));
         assert!(executor.execute(&call("focus_window", &[("window_id", "editor:1"), ("close_windows", "true")])).await.is_err());
         assert!(executor.execute(&call("focus_window", &[("close_windows", "invalid")])).await.is_err());
+    }
+
+    /// Shower status is read-only; launch requires a package; close counts sessions.
+    #[tokio::test]
+    async fn shower_tools_dispatch_and_validate() {
+        let host = Arc::new(FakeHost { actions: Mutex::new(vec![]) });
+        let executor = UiToolExecutor { host: Some(host) };
+        assert_eq!(executor.accessSpec(&call("shower_status", &[])).unwrap().effect, ToolEffect::READ);
+        assert_eq!(executor.accessSpec(&call("shower_launch", &[])).unwrap().effect, ToolEffect::WRITE);
+        let ToolResultData::JsonResultData(status) =
+            executor.execute(&call("shower_status", &[])).await.unwrap()
+        else { panic!("status result") };
+        assert_eq!(status.value["supported"], true);
+        assert_eq!(status.value["sessions"], serde_json::json!([]));
+        assert!(executor.execute(&call("shower_status", &[("x", "1")])).await.is_err());
+        assert!(executor.execute(&call("shower_launch", &[])).await.is_err());
+        assert!(executor.execute(&call("shower_launch", &[("package_name", "  ")])).await.is_err());
+        let ToolResultData::JsonResultData(session) = executor
+            .execute(&call("shower_launch", &[("package_name", "com.example.app")]))
+            .await
+            .unwrap()
+        else { panic!("session result") };
+        assert_eq!(session.value["sessionId"], "shower:1");
+        assert_eq!(session.value["displayId"], 7);
+        let ToolResultData::JsonResultData(closed) =
+            executor.execute(&call("shower_close", &[])).await.unwrap()
+        else { panic!("close result") };
+        assert_eq!(closed.value["closed"], 2);
     }
 
     /// Exercises exact selection, partial matching, indexes and negative monitor coordinates.

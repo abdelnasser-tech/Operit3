@@ -102,3 +102,56 @@ const core_js_1 = require("../src/core.js");
     strict_1.default.ok(core_js_1.A2A_SERVER_LIMIT.includes("/a2a"));
     strict_1.default.equal(core_js_1.A2A_SERVER_LIMIT.includes("cannot listen"), false);
 });
+(0, node_test_1.test)("glm access methods map to documented Z.ai and BigModel endpoints", () => {
+    const base = (0, core_js_1.defaultProvidersConfig)();
+    strict_1.default.equal((0, core_js_1.glmBaseUrl)(base), "https://api.z.ai/api/coding/paas/v4");
+    strict_1.default.equal((0, core_js_1.glmProtocol)(base), "openai");
+    strict_1.default.equal((0, core_js_1.glmBaseUrl)({ ...base, glmAccess: "zai_anthropic" }), "https://api.z.ai/api/anthropic");
+    strict_1.default.equal((0, core_js_1.glmProtocol)({ ...base, glmAccess: "zai_anthropic" }), "anthropic");
+    strict_1.default.equal((0, core_js_1.glmBaseUrl)({ ...base, glmAccess: "bigmodel_coding" }), "https://open.bigmodel.cn/api/coding/paas/v4");
+    strict_1.default.equal((0, core_js_1.glmBaseUrl)({ ...base, glmAccess: "bigmodel_anthropic" }), "https://open.bigmodel.cn/api/anthropic");
+    strict_1.default.equal((0, core_js_1.glmBaseUrl)({ ...base, glmAccess: "custom", glmBaseUrl: "https://proxy.example/v1/" }), "https://proxy.example/v1");
+    strict_1.default.throws(() => (0, core_js_1.glmBaseUrl)({ ...base, glmAccess: "custom" }), /no base URL/);
+    strict_1.default.equal((0, core_js_1.normalizeProvidersConfig)({ glmAccess: "bogus" }).glmAccess, "zai_coding");
+});
+(0, node_test_1.test)("glm chat requests per protocol and response parsing", () => {
+    const cfg = { ...(0, core_js_1.defaultProvidersConfig)(), glmApiKey: "k" };
+    const openai = (0, core_js_1.glmChatRequest)(cfg, "Fix it", { system: "Be terse", extraBody: { seed: 3 } });
+    strict_1.default.equal(openai.url, "https://api.z.ai/api/coding/paas/v4/chat/completions");
+    strict_1.default.equal(openai.headers.Authorization, "Bearer " + "k");
+    const openaiBody = JSON.parse(openai.body ?? "{}");
+    strict_1.default.equal(openaiBody.model, "glm-5.4");
+    strict_1.default.equal(openaiBody.messages[0].role, "system");
+    strict_1.default.equal(openaiBody.seed, 3);
+    const anthropic = (0, core_js_1.glmChatRequest)({ ...cfg, glmAccess: "zai_anthropic" }, "Fix it", { system: "Be terse" });
+    strict_1.default.equal(anthropic.url, "https://api.z.ai/api/anthropic/v1/messages");
+    strict_1.default.equal(anthropic.headers["x-api-key"], "k");
+    strict_1.default.equal(anthropic.headers["anthropic-version"], "2023-06-01");
+    const anthropicBody = JSON.parse(anthropic.body ?? "{}");
+    strict_1.default.equal(anthropicBody.system, "Be terse");
+    strict_1.default.equal(anthropicBody.messages[0].content, "Fix it");
+    strict_1.default.equal((0, core_js_1.glmModelsRequest)(cfg).url, "https://api.z.ai/api/coding/paas/v4/models");
+    strict_1.default.equal((0, core_js_1.glmModelsRequest)({ ...cfg, glmAccess: "bigmodel_anthropic" }).url, "https://open.bigmodel.cn/api/anthropic/v1/models");
+    const parsed = (0, core_js_1.parseGlmChat)(JSON.stringify({
+        model: "glm-5.4",
+        content: [{ type: "thinking", thinking: "plan" }, { type: "text", text: "Done" }],
+        usage: { input_tokens: 5 },
+    }));
+    strict_1.default.equal(parsed.content, "Done");
+    strict_1.default.equal(parsed.reasoning, "plan");
+    strict_1.default.throws(() => (0, core_js_1.requireGlmKey)((0, core_js_1.defaultProvidersConfig)()), /not interchangeable/);
+    const view = (0, core_js_1.redactedConfig)(cfg);
+    strict_1.default.equal(view.glmKeyConfigured, true);
+    strict_1.default.equal(JSON.stringify(view).includes("\"k\""), false);
+});
+(0, node_test_1.test)("mage and suno mcp presets are official, keyless, and state their limits", () => {
+    const mage = (0, core_js_1.mcpPreset)("mage");
+    strict_1.default.equal(mage.url, "https://mcp.mage.space/mcp");
+    strict_1.default.deepEqual(mage.config, { mcpServers: { mage: { url: "https://mcp.mage.space/mcp", type: "streamable-http" } } });
+    strict_1.default.ok(mage.notes.includes("30 days"));
+    const suno = (0, core_js_1.mcpPreset)("SUNO");
+    strict_1.default.equal(suno.url, "https://api.suno.com/mcp");
+    strict_1.default.ok(suno.notes.includes("no public self-serve API key"));
+    strict_1.default.ok(suno.auth.includes("No API key"));
+    strict_1.default.throws(() => (0, core_js_1.mcpPreset)("bing"), /Unknown MCP preset/);
+});

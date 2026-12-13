@@ -445,6 +445,31 @@ pub(super) fn snapshot(tools: &AIToolHandler) -> Result<ExtensionCatalogSnapshot
     }
     diagnostics.sort_by_cached_key(|entry| (entry.display_name.to_lowercase(), entry.source_path.clone()));
 
+    // One auditable summary line: the Extensions screen counts catalog
+    // entries, not device records, so a screenshot total can only be
+    // reconciled when counts by kind and scope are in the log.
+    let mut by_kind_scope = BTreeMap::<String, usize>::new();
+    for entry in &installed {
+        *by_kind_scope
+            .entry(format!("{}/{}", entry.kind, entry.scope))
+            .or_default() += 1;
+    }
+    let enabled = installed
+        .iter()
+        .filter(|entry| entry.activation_state == "enabled")
+        .count();
+    operit_util::AppLogger::AppLogger::i(
+        "ExtensionCatalog",
+        &format!(
+            "catalog snapshot: {} installed, {} enabled, {} bundled available, {} diagnostics, by kind/scope {:?}",
+            installed.len(),
+            enabled,
+            bundled_available.len(),
+            diagnostics.len(),
+            by_kind_scope,
+        ),
+    );
+
     Ok(ExtensionCatalogSnapshot {
         revision: ExtensionStore::catalogRevisionFlow().value(),
         installed,

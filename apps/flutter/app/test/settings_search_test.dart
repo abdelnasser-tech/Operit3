@@ -7,7 +7,7 @@ import 'package:operit2/ui/theme/OperitTheme.dart';
 
 /// Verifies the Settings search field filters entries and opens them.
 void main() {
-  testWidgets('typing token finds Token Usage Report only', (tester) async {
+  testWidgets('typing token finds Token Usage Report once', (tester) async {
     SettingsCategory? selected;
     await _pumpList(
       tester,
@@ -21,9 +21,15 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    // The category tile appears exactly once; control rows under it
+    // do not repeat its title. Controls in other categories that
+    // genuinely contain the word still match, with their category
+    // named once as the subtitle.
     expect(find.text('Token Usage Report'), findsOneWidget);
     expect(find.text('Models & AI'), findsNothing);
-    expect(find.text('Appearance & Interaction'), findsNothing);
+    expect(find.text('Show message token speed'), findsOneWidget);
+    expect(find.text('Appearance & Interaction'), findsOneWidget);
+    expect(find.text('Generate new token'), findsOneWidget);
     expect(
       find.byKey(const ValueKey<String>('settings-search-no-results')),
       findsNothing,

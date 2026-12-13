@@ -85,10 +85,52 @@ pub struct UIWindow {
 pub struct UIWindowList {
     pub windows: Vec<UIWindow>,
 }
+/// One application hosted on a Shower virtual display.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UIShowerSession {
+    /// Stable session identity for shower_close.
+    pub session_id: String,
+    /// Native window identity for focus_window and get_page_info.
+    pub window_id: String,
+    /// Hosted application package name.
+    pub package_name: String,
+    /// Launched component, when the owner reports it.
+    pub component: Option<String>,
+    /// Virtual display ID, when the owner reports it.
+    pub display_id: Option<f64>,
+    /// Session state reported by the native owner.
+    pub state: String,
+}
+
+/// Shower virtual display capability and live sessions.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UIShowerStatus {
+    /// Whether this host has a Shower native service at all.
+    pub supported: bool,
+    /// Whether the privileged route Shower needs is authorized.
+    pub authorized: bool,
+    /// Whether the overlay permission Shower windows need is granted.
+    pub overlay_permission: bool,
+    /// Android SDK level, when the owner reports it.
+    pub sdk_int: Option<f64>,
+    /// Live Shower sessions.
+    pub sessions: Vec<UIShowerSession>,
+    /// Plain detail, including why launch would fail.
+    pub detail: String,
+}
+
 /// Inspects the active accessible surface and performs element or coordinate interactions.
 pub trait UIHost: Send + Sync {
     /// Lists native windows with stable IDs, titles, bounds and focus state.
     fn listWindows(&self) -> JsFuture<UIWindowList>;
+    /// Reports Shower virtual display capability and sessions without starting the native service.
+    fn showerStatus(&self) -> JsFuture<UIShowerStatus>;
+    /// Launches an app on a new Shower virtual display and returns its session.
+    fn showerLaunch(&self, package_name: String, component: Option<String>) -> JsFuture<UIShowerSession>;
+    /// Closes one Shower session, or every Shower session when the ID is omitted.
+    fn showerClose(&self, session_id: Option<String>) -> JsFuture<serde_json::Value>;
     /// Selects a native window; omit the ID to clear selection, and pass close_windows to release hosted screens.
     fn focusWindow(&self, window_id: Option<String>, close_windows: Option<bool>) -> JsFuture<UIActionResultData>;
     ///

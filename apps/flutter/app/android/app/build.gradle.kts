@@ -141,6 +141,11 @@ val operitRustTargets = listOf(
 )
 val selectedOperitRustTargets = selectedOperitRustTargets(operitRustTargets)
 val operitRuntime = providers.gradleProperty("operitRuntime").getOrElse("app")
+// Optional FCM high priority wake. Default off: no Firebase dependency,
+// no google-services.json, no fake token. Build with
+// -PoperitFcm=true and enter the user's own Firebase project values in
+// Background triggers settings.
+val operitFcm = providers.gradleProperty("operitFcm").orNull == "true"
 require(operitRuntime in setOf("app", "module")) { "Unsupported operitRuntime=$operitRuntime" }
 val operitExternalRuntime = operitRuntime == "module"
 val operitModuleAndroid = layout.projectDirectory.dir("../../../../android-module/android")
@@ -181,6 +186,8 @@ android {
         buildConfigField("boolean", "OPERIT_EXTERNAL_RUNTIME", operitExternalRuntime.toString())
         buildConfigField("int", "OPERIT_ACCESSIBILITY_VERSION_CODE", accessibilityProviderVersion.getProperty("versionCode"))
         manifestPlaceholders["operitAppCoreEnabled"] = (!operitExternalRuntime).toString()
+        manifestPlaceholders["operitFcmEnabled"] = operitFcm.toString()
+        buildConfigField("boolean", "OPERIT_FCM_ENABLED", operitFcm.toString())
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -200,6 +207,9 @@ android {
     if (operitExternalRuntime) {
         sourceSets.getByName("main").java.srcDir(operitModuleAndroid.dir("src/main/kotlin"))
         sourceSets.getByName("main").res.srcDir(operitModuleAndroid.dir("src/main/res"))
+    }
+    if (operitFcm) {
+        sourceSets.getByName("main").java.srcDir("src/fcm/kotlin")
     }
 
     buildTypes {
@@ -318,6 +328,9 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.0")
     // Unique periodic and one-time backstop for background triggers.
     implementation("androidx.work:work-runtime-ktx:2.10.0")
+    if (operitFcm) {
+        implementation("com.google.firebase:firebase-messaging:26.0.2")
+    }
     implementation("com.github.topjohnwu.libsu:core:6.0.0")
     implementation(project(":embeddedShizuku"))
     testImplementation("junit:junit:4.13.2")

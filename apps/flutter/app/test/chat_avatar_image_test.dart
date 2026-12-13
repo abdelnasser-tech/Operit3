@@ -101,15 +101,21 @@ void main() {
     await tester.pump();
     final firstFrame = tester.widget<RawImage>(find.byType(RawImage)).image;
     expect(firstFrame, isNotNull);
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 50)),
-    );
-    await tester.pump(const Duration(milliseconds: 120));
-    await tester.pump();
-    expect(
-      tester.widget<RawImage>(find.byType(RawImage)).image,
-      isNot(same(firstFrame)),
-    );
+    // Frame scheduling mixes the real decoder clock with the fake
+    // test clock, so poll in steps instead of betting on one pump
+    // landing past the 100 ms frame delay.
+    var advanced = false;
+    for (var step = 0; step < 40 && !advanced; step++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 25)),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      advanced = !identical(
+        tester.widget<RawImage>(find.byType(RawImage)).image,
+        firstFrame,
+      );
+    }
+    expect(advanced, isTrue, reason: 'animated avatar never left frame one');
     expect(bridge.paths, ['/operitapp/config/avatars/animated.image']);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());

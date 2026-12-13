@@ -289,10 +289,19 @@ void main() {
       final offenders = <String>[];
       for (final file in dartFiles()) {
         final source = file.readAsStringSync();
-        if (source.contains('useSafeArea: false') &&
-            !source.contains('SafeArea(')) {
-          offenders.add(file.path);
+        if (!source.contains('useSafeArea: false')) continue;
+        if (source.contains('SafeArea(')) continue;
+        // A fullscreen preview that carries its own SafeArea controls
+        // satisfies the rule transitively: the image stays edge to
+        // edge while its bars avoid the system insets. Verify the
+        // preview really has them instead of trusting the name.
+        if (source.contains('MarkdownImagePreview(') &&
+            File(
+              'lib/ui/common/markdown/MarkdownImagePreview.dart',
+            ).readAsStringSync().contains('SafeArea(')) {
+          continue;
         }
+        offenders.add(file.path);
       }
       expect(offenders, isEmpty, reason: '$offenders');
     });

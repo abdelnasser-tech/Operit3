@@ -6,6 +6,9 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
@@ -23,6 +26,7 @@ import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.URL
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -71,8 +75,18 @@ object TriggerEngine {
     @Volatile private var server: WebhookServer? = null
     @Volatile private var ntfyThreads: List<Thread> = emptyList()
     @Volatile private var generation = 0L
+    @Volatile private var watchdogArmedAtMillis = 0L
+    @Volatile private var networkValidated = false
+    @Volatile private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
+    private val pollsInFlight = ConcurrentHashMap.newKeySet<String>()
 
     fun isRunning(): Boolean = running.get()
+
+    fun isServerListening(): Boolean = server?.isListening() == true
+
+    fun isWatchdogArmed(): Boolean = watchdogArmedAtMillis > 0
+
+    fun isNetworkValidated(): Boolean = networkValidated
 
     /**
      * Starts everything enabled. Safe from boot, package replaced, worker,
@@ -80,41 +94,44 @@ object TriggerEngine {
      */
     fun ensureStarted(context: Context, source: String): Boolean {
         val appContext = context.applicationContext
+        if (!TriggerStore.isUserUnlocked(appContext)) {
+            // Direct Boot: credential storage is still locked. The boot
+            // receiver arms alarms from the device-protected mirror and
+            // USER_UNLOCKED runs the full start.
+            Log.i(TAG, "not starting source=$source reason=locked_boot")
+            return false
+        }
         TriggerStore.importDefinitions(appContext)
         TriggerStore.importAcks(appContext)
         val config = TriggerStore.load(appContext)
-        if (config.exited) {
-            Log.i(TAG, "not starting source=$source reason=exited")
+        if (config.isHeldOff()) {
+            Log.i(TAG, "not starting source=$source reason=" +
+                if (config.exited) "exited" else "stopped_by_user")
             return false
         }
-        val hasWork = config.enabled || config.schedules.any { it.enabled } ||
-            config.polls.any { it.enabled && it.intervalSeconds > 0 } ||
-            config.ntfy.any { it.enabled && it.topic.isNotBlank() }
-        if (!hasWork) {
+        if (!config.hasWork()) {
             Log.i(TAG, "not starting source=$source reason=nothing_enabled")
+            cancelWatchdog(appContext)
             return false
         }
-        // Schedules and polls must fire with the process dead, so alarms and
-        // unique work are armed even before the foreground service starts.
+        // Schedules and polls must fire with the process dead, so alarms,
+        // the watchdog and unique work are armed even before the
+        // foreground service starts.
         armAll(appContext, config)
+        armWatchdog(appContext)
         TriggerWorker.enqueueUnique(appContext)
+        registerConnectivity(appContext)
+        FcmWakeBridge.initIfCompiled(appContext)
         if (!running.compareAndSet(false, true)) {
             Log.i(TAG, "already running source=$source single_instance=true")
+            ensureServer(appContext, config)
             replayPending(appContext)
             return true
         }
         generation++
         val gen = generation
         Log.i(TAG, "starting source=$source generation=$gen")
-        if (config.enabled) {
-            runCatching {
-                server = WebhookServer(appContext).also { it.start(config) }
-            }.onFailure {
-                Log.e(TAG, "webhook server failed to start port=${config.port}", it)
-                TriggerStore.log(appContext, "-", "webhook", "server", "-", "failed",
-                    it.message ?: it.javaClass.simpleName)
-            }
-        }
+        ensureServer(appContext, config)
         ntfyThreads = config.ntfy.filter { it.enabled && it.topic.isNotBlank() }.map { sub ->
             Thread({ ntfyLoop(appContext, sub, gen) }, "operit-ntfy-${sub.id}")
                 .apply { isDaemon = true; start() }
@@ -127,9 +144,116 @@ object TriggerEngine {
         return true
     }
 
+    /**
+     * Starts or rebinds the webhook server when it should be listening.
+     * Covers the boot case where the Tailscale or LAN address did not
+     * exist yet when the engine first started: the connectivity callback
+     * and the watchdog call this again once the address appears.
+     */
+    fun ensureServer(context: Context, config: TriggerConfig = TriggerStore.load(context)) {
+        if (!config.enabled || config.isHeldOff()) return
+        val wantedBind = TriggerNetwork.bindAddress(config.bindMode)
+        val current = server
+        if (current != null && current.isListening() &&
+            current.boundAddress() == wantedBind && current.boundPort() == config.port
+        ) return
+        if (config.bindMode != BindMode.ALL && config.bindMode != BindMode.LOOPBACK &&
+            wantedBind == null
+        ) {
+            Log.w(TAG, "webhook bind address unavailable mode=${config.bindMode}, " +
+                "will retry on connectivity change or watchdog")
+            TriggerStore.log(context, "-", "webhook", "server", "-",
+                "bind_unavailable", "mode=${config.bindMode}")
+            return
+        }
+        runCatching {
+            current?.stop()
+            server = WebhookServer(context.applicationContext).also { it.start(config) }
+        }.onFailure {
+            Log.e(TAG, "webhook server failed to start port=${config.port}", it)
+            TriggerStore.log(context, "-", "webhook", "server", "-", "failed",
+                it.message ?: it.javaClass.simpleName)
+        }
+    }
+
+    /**
+     * Default network callback. When a validated network appears, due
+     * polls run at once, the webhook server rebinds if its address
+     * changed, and pending deliveries replay. ntfy streams notice the
+     * dead socket through their read timeout and reconnect with since.
+     */
+    private fun registerConnectivity(context: Context) {
+        if (connectivityCallback != null) return
+        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = onNetwork(context, manager, network)
+
+            override fun onCapabilitiesChanged(
+                network: Network,
+                capabilities: NetworkCapabilities,
+            ) {
+                val validated = capabilities.hasCapability(
+                    NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                if (validated && !networkValidated) onNetwork(context, manager, network)
+                networkValidated = validated
+            }
+
+            override fun onLost(network: Network) {
+                networkValidated = false
+                Log.i(TAG, "default network lost")
+            }
+        }
+        runCatching {
+            manager.registerDefaultNetworkCallback(callback)
+            connectivityCallback = callback
+            val active = manager.activeNetwork
+            val caps = active?.let { manager.getNetworkCapabilities(it) }
+            networkValidated = caps?.hasCapability(
+                NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        }.onFailure { Log.w(TAG, "connectivity callback registration failed", it) }
+    }
+
+    private fun onNetwork(
+        context: Context,
+        manager: ConnectivityManager,
+        network: Network,
+    ) {
+        val caps = manager.getNetworkCapabilities(network)
+        val validated = caps?.hasCapability(
+            NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        Log.i(TAG, "network available validated=$validated")
+        if (!running.get()) return
+        executor.execute {
+            val config = TriggerStore.load(context)
+            if (config.isHeldOff()) return@execute
+            ensureServer(context, config)
+            val now = System.currentTimeMillis()
+            for (poll in config.polls) {
+                if (poll.enabled && poll.intervalSeconds > 0 &&
+                    poll.nextPollAtMillis <= now
+                ) {
+                    pollOnce(context, poll.id, force = true)
+                }
+            }
+            replayPending(context)
+            TriggerStore.writeStatus(context)
+        }
+    }
+
+    private fun unregisterConnectivity(context: Context) {
+        val callback = connectivityCallback ?: return
+        connectivityCallback = null
+        runCatching {
+            context.getSystemService(ConnectivityManager::class.java)
+                ?.unregisterNetworkCallback(callback)
+        }
+    }
+
     fun stop(context: Context, reason: String) {
         generation++
         running.set(false)
+        unregisterConnectivity(context.applicationContext)
         runCatching { server?.stop() }
         server = null
         ntfyThreads.forEach { it.interrupt() }
@@ -144,10 +268,38 @@ object TriggerEngine {
         val config = TriggerStore.load(appContext)
         for (schedule in config.schedules) cancelScheduleAlarm(appContext, schedule.id)
         for (poll in config.polls) cancelPollAlarm(appContext, poll.id)
+        cancelWatchdog(appContext)
         TriggerWorker.cancel(appContext)
         TriggerStore.update(appContext) { it.copy(exited = true) }
         stop(appContext, "exit")
         runCatching { appContext.stopService(Intent(appContext, TriggerService::class.java)) }
+    }
+
+    /**
+     * Settings Off switch. Cancels every wake layer and latches
+     * stoppedByUser so boot, watchdog, worker and scheduler sync do not
+     * resurrect anything. Definitions are kept; turning back on re-arms.
+     */
+    fun turnOff(context: Context) {
+        val appContext = context.applicationContext
+        val config = TriggerStore.load(appContext)
+        for (schedule in config.schedules) cancelScheduleAlarm(appContext, schedule.id)
+        for (poll in config.polls) cancelPollAlarm(appContext, poll.id)
+        cancelWatchdog(appContext)
+        TriggerWorker.cancel(appContext)
+        TriggerStore.update(appContext) {
+            it.copy(enabled = false, stoppedByUser = true)
+        }
+        stop(appContext, "turned_off")
+        runCatching { appContext.stopService(Intent(appContext, TriggerService::class.java)) }
+        TriggerStore.log(appContext, "-", "engine", "off", "-", "stopped_by_user")
+    }
+
+    /** Clears the Off latch. Called only from an explicit enable action. */
+    fun clearStopped(context: Context) {
+        if (TriggerStore.load(context).stoppedByUser) {
+            TriggerStore.update(context) { it.copy(stoppedByUser = false) }
+        }
     }
 
     /** Clears the Exit latch. Called only from an explicit user open or enable. */
@@ -159,8 +311,15 @@ object TriggerEngine {
 
     fun restart(context: Context, source: String) {
         stop(context, "restart:$source")
-        ensureStarted(context, source)
-        TriggerService.start(context)
+        if (ensureStarted(context, source)) {
+            TriggerService.start(context)
+        } else {
+            runCatching {
+                context.applicationContext.stopService(
+                    Intent(context.applicationContext, TriggerService::class.java),
+                )
+            }
+        }
     }
 
     /**
@@ -171,9 +330,11 @@ object TriggerEngine {
      */
     fun dispatch(context: Context, event: TriggerEvent): Boolean {
         val appContext = context.applicationContext
-        if (TriggerStore.load(appContext).exited) {
+        val config = TriggerStore.load(appContext)
+        if (config.isHeldOff()) {
             TriggerStore.log(appContext, event.routeId, event.kind, event.event,
-                event.deliveryId, "dropped_exited")
+                event.deliveryId,
+                if (config.exited) "dropped_exited" else "dropped_stopped")
             return false
         }
         if (!TriggerStore.enqueue(appContext, event)) {
@@ -210,6 +371,98 @@ object TriggerEngine {
             prompt = TriggerCrypto.renderPrompt(template, routeId, kind, event, deliveryId, capped, now),
             payload = capped, wake = wake, occurredAtMillis = now,
         )
+    }
+
+    /**
+     * Push wake entry point for UnifiedPush, FCM and the unifiedpush
+     * webhook route. With a configured fetch URL the push body is an
+     * opaque signal and the payload is fetched; otherwise the body is
+     * dispatched directly. Runs the fetch on the engine executor so a
+     * broadcast or FCM callback returns inside its short window, after
+     * starting the foreground service, which high priority FCM and an
+     * exact alarm are exempt to do from the background.
+     */
+    fun dispatchWake(
+        context: Context,
+        route: TriggerRoute,
+        kind: String,
+        wakePayload: String,
+        fallbackDeliveryId: String,
+    ) {
+        val appContext = context.applicationContext
+        TriggerService.start(appContext)
+        ensureStarted(appContext, kind)
+        val deliveryId = TriggerWakeFetch.deliveryId(kind, wakePayload, fallbackDeliveryId)
+        when (val plan = TriggerWakeFetch.plan(route, wakePayload)) {
+            is WakePlan.Direct -> dispatch(appContext, makeEvent(
+                routeId = route.id, kind = kind, event = "message",
+                chatId = route.chatId, template = route.promptTemplate,
+                payload = plan.payload, wake = route.wake,
+                deliveryId = deliveryId,
+            ))
+            is WakePlan.Fetch -> executor.execute {
+                val fetched = runCatching { fetchWakePayload(route, plan.url) }
+                fetched.onSuccess { body ->
+                    val payload = JSONObject()
+                        .put("wake", runCatching { JSONObject(plan.wakePayload) }
+                            .getOrElse { plan.wakePayload })
+                        .put("fetched", runCatching { JSONObject(body) }
+                            .getOrElse { body })
+                        .toString()
+                    dispatch(appContext, makeEvent(
+                        routeId = route.id, kind = kind, event = "wake_fetch",
+                        chatId = route.chatId, template = route.promptTemplate,
+                        payload = payload, wake = route.wake,
+                        deliveryId = deliveryId,
+                    ))
+                }.onFailure { error ->
+                    // The wake still counts: dispatch the signal itself so
+                    // the agent can retry the fetch with its own tools.
+                    Log.w(TAG, "wake fetch failed route=${route.id}", error)
+                    TriggerStore.log(appContext, route.id, kind, "wake_fetch",
+                        deliveryId, "fetch_failed",
+                        error.message ?: error.javaClass.simpleName)
+                    dispatch(appContext, makeEvent(
+                        routeId = route.id, kind = kind, event = "wake_fetch_failed",
+                        chatId = route.chatId, template = route.promptTemplate,
+                        payload = plan.wakePayload, wake = route.wake,
+                        deliveryId = deliveryId,
+                    ))
+                }
+            }
+        }
+    }
+
+    private fun fetchWakePayload(route: TriggerRoute, url: String): String {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        connection.connectTimeout = 15_000
+        connection.readTimeout = 30_000
+        connection.instanceFollowRedirects = true
+        connection.setRequestProperty("User-Agent", "Operit3-BackgroundTriggers")
+        connection.setRequestProperty("Accept", "application/json, text/plain, */*")
+        if (route.fetchAuthHeader.isNotBlank()) {
+            connection.setRequestProperty("Authorization", route.fetchAuthHeader)
+        }
+        val status = connection.responseCode
+        val body = if (status in 200..299) {
+            readCapped(connection, MAX_FETCH_BYTES)
+        } else ""
+        connection.disconnect()
+        check(status in 200..299) { "wake fetch HTTP $status" }
+        return body
+    }
+
+    private fun readCapped(connection: HttpURLConnection, maxBytes: Int): String {
+        val out = java.io.ByteArrayOutputStream()
+        connection.inputStream.use { input ->
+            val buffer = ByteArray(8192)
+            while (out.size() < maxBytes) {
+                val read = input.read(buffer, 0, minOf(buffer.size, maxBytes - out.size()))
+                if (read == -1) break
+                out.write(buffer, 0, read)
+            }
+        }
+        return out.toString(Charsets.UTF_8.name())
     }
 
     private fun deliver(context: Context, event: TriggerEvent) {
@@ -252,6 +505,7 @@ object TriggerEngine {
     // ---- schedules -------------------------------------------------------
 
     fun armAll(context: Context, config: TriggerConfig) {
+        if (config.isHeldOff()) return
         for (schedule in config.schedules) armSchedule(context, schedule)
         for (poll in config.polls) armPoll(context, poll)
         // Host event interval and timer alarms also die at reboot. Re-arm them
@@ -308,7 +562,7 @@ object TriggerEngine {
     fun fireSchedule(context: Context, scheduleId: String, missedCount: Long = 0, force: Boolean = false) {
         val appContext = context.applicationContext
         val config = TriggerStore.load(appContext)
-        if (config.exited) return
+        if (config.isHeldOff()) return
         val schedule = config.schedules.firstOrNull { it.id == scheduleId } ?: return
         if (!schedule.enabled) return
         val now = System.currentTimeMillis()
@@ -388,6 +642,7 @@ object TriggerEngine {
 
     /** After reboot or force-stop, fire or skip missed slots per policy. */
     fun catchUpMissed(context: Context, config: TriggerConfig) {
+        if (config.isHeldOff()) return
         val now = System.currentTimeMillis()
         for (schedule in config.schedules) {
             if (!schedule.enabled) continue
@@ -432,13 +687,28 @@ object TriggerEngine {
 
     /**
      * One conditional request. ETag and Last-Modified make an unchanged
-     * target a 304 with no body and no agent wake. Failures back off
-     * exponentially. Auth headers are sent, never logged.
+     * target a 304 with no body and no agent wake. x-poll-interval,
+     * retry-after and x-ratelimit headers set the next delay through
+     * TriggerPollPolicy. Single flight per poll id. Auth headers are
+     * sent, never logged.
      */
     fun pollOnce(context: Context, pollId: String, force: Boolean = false): Boolean {
         val appContext = context.applicationContext
+        if (!pollsInFlight.add(pollId)) {
+            Log.i(TAG, "poll already in flight id=$pollId single_instance=true")
+            return false
+        }
+        try {
+            return pollOnceLocked(appContext, pollId, force)
+        } finally {
+            pollsInFlight.remove(pollId)
+        }
+    }
+
+    private fun pollOnceLocked(context: Context, pollId: String, force: Boolean): Boolean {
+        val appContext = context.applicationContext
         val config = TriggerStore.load(appContext)
-        if (config.exited) return false
+        if (config.isHeldOff()) return false
         val poll = config.polls.firstOrNull { it.id == pollId } ?: return false
         if (!poll.enabled || poll.intervalSeconds <= 0) return false
         if (!force && poll.nextPollAtMillis > System.currentTimeMillis() + 2000) {
@@ -447,15 +717,19 @@ object TriggerEngine {
         var status = 0
         var changed = false
         var body = ""
-        var newEtag = poll.etag
-        var newLastModified = poll.lastModified
+        var headers: Map<String, String> = emptyMap()
         try {
             val connection = URL(poll.url).openConnection() as HttpURLConnection
             connection.connectTimeout = 15_000
             connection.readTimeout = 30_000
             connection.instanceFollowRedirects = true
             connection.setRequestProperty("User-Agent", "Operit3-BackgroundTriggers")
-            connection.setRequestProperty("Accept", "application/json, text/plain, */*")
+            if (TriggerPollPolicy.isGitHubApi(poll.url)) {
+                connection.setRequestProperty("Accept", "application/vnd.github+json")
+                connection.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+            } else {
+                connection.setRequestProperty("Accept", "application/json, text/plain, */*")
+            }
             if (poll.etag.isNotBlank()) connection.setRequestProperty("If-None-Match", poll.etag)
             if (poll.lastModified.isNotBlank()) {
                 connection.setRequestProperty("If-Modified-Since", poll.lastModified)
@@ -464,18 +738,21 @@ object TriggerEngine {
                 connection.setRequestProperty("Authorization", poll.authHeader)
             }
             runCatching {
-                val headers = JSONObject(poll.headersJson)
-                for (key in headers.keys()) {
-                    connection.setRequestProperty(key, headers.optString(key))
+                val extra = JSONObject(poll.headersJson)
+                for (key in extra.keys()) {
+                    connection.setRequestProperty(key, extra.optString(key))
                 }
             }
             status = connection.responseCode
-            newEtag = connection.getHeaderField("ETag") ?: poll.etag
-            newLastModified = connection.getHeaderField("Last-Modified") ?: poll.lastModified
+            headers = connection.headerFields.entries
+                .filter { it.key != null && it.value.isNotEmpty() }
+                .associate { it.key.lowercase() to it.value.first() }
+            val newEtag = headers["etag"] ?: poll.etag
+            val newLastModified = headers["last-modified"] ?: poll.lastModified
             if (status == HttpURLConnection.HTTP_NOT_MODIFIED) {
                 changed = false
             } else if (status in 200..299) {
-                body = connection.inputStream.bufferedReader().use { it.readText() }
+                body = readCapped(connection, MAX_FETCH_BYTES)
                 val probe = if (poll.jsonPath.isNotBlank()) jsonPath(body, poll.jsonPath) else body
                 val hash = TriggerCrypto.sha256Hex(probe.toByteArray(Charsets.UTF_8))
                 changed = poll.bodyHash.isNotEmpty() && hash != poll.bodyHash
@@ -488,31 +765,64 @@ object TriggerEngine {
                         "baseline", "status=$status")
                 }
             } else {
-                throw IllegalStateException("HTTP $status")
+                // Drain a little so the connection can close cleanly.
+                runCatching { connection.errorStream?.readBytes() }
+                throw PollHttpException(status, headers)
             }
             connection.disconnect()
-            val next = System.currentTimeMillis() + poll.intervalSeconds.coerceAtLeast(5) * 1000
+            val delay = TriggerPollPolicy.nextDelaySeconds(
+                PollResponseMeta(status, headers), poll.intervalSeconds,
+                poll.backoffBaseSeconds, poll.backoffMaxSeconds,
+                failures = 0, nowEpochSeconds = System.currentTimeMillis() / 1000,
+            )
+            val next = System.currentTimeMillis() + delay * 1000
             updatePoll(appContext, pollId) {
-                it.copy(failures = 0, lastStatus = status, nextPollAtMillis = next)
+                it.copy(
+                    failures = 0, lastStatus = status, nextPollAtMillis = next,
+                    rateRemaining = headers["x-ratelimit-remaining"]
+                        ?.toLongOrNull() ?: it.rateRemaining,
+                    rateResetEpochSeconds = headers["x-ratelimit-reset"]
+                        ?.toLongOrNull() ?: it.rateResetEpochSeconds,
+                    serverPollIntervalSeconds = headers["x-poll-interval"]
+                        ?.toLongOrNull() ?: 0,
+                )
             }
             armPoll(appContext, TriggerStore.load(appContext).polls.first { it.id == pollId })
             TriggerStore.log(appContext, poll.id, "poll", "check", "-",
-                if (changed) "changed" else "unchanged", "status=$status")
+                if (changed) "changed" else "unchanged",
+                "status=$status nextDelaySeconds=$delay " +
+                    "rateRemaining=${headers["x-ratelimit-remaining"] ?: "-"}")
         } catch (error: Exception) {
             val failures = poll.failures + 1
-            val backoff = TriggerCrypto.backoffSeconds(
-                poll.backoffBaseSeconds, poll.backoffMaxSeconds, failures,
+            val meta = if (error is PollHttpException) {
+                PollResponseMeta(error.status, error.headers)
+            } else {
+                PollResponseMeta(status, headers)
+            }
+            val delay = TriggerPollPolicy.nextDelaySeconds(
+                meta, poll.intervalSeconds,
+                poll.backoffBaseSeconds, poll.backoffMaxSeconds,
+                failures = failures, nowEpochSeconds = System.currentTimeMillis() / 1000,
             )
-            val next = System.currentTimeMillis() +
-                maxOf(poll.intervalSeconds, backoff).coerceAtLeast(5) * 1000
+            val next = System.currentTimeMillis() + delay * 1000
             updatePoll(appContext, pollId) {
-                it.copy(failures = failures, lastStatus = status, nextPollAtMillis = next)
+                it.copy(
+                    failures = failures, lastStatus = status, nextPollAtMillis = next,
+                    rateRemaining = meta.headers["x-ratelimit-remaining"]
+                        ?.toLongOrNull() ?: it.rateRemaining,
+                    rateResetEpochSeconds = meta.headers["x-ratelimit-reset"]
+                        ?.toLongOrNull() ?: it.rateResetEpochSeconds,
+                    serverPollIntervalSeconds = meta.headers["x-poll-interval"]
+                        ?.toLongOrNull() ?: it.serverPollIntervalSeconds,
+                )
             }
             armPoll(appContext, TriggerStore.load(appContext).polls.first { it.id == pollId })
             // Host only. The URL may carry a query token and is never logged.
             val host = runCatching { URL(poll.url).host }.getOrDefault("unknown")
             TriggerStore.log(appContext, poll.id, "poll", "check", "-", "failed",
-                "host=$host status=$status failures=$failures backoffSeconds=$backoff")
+                "host=$host status=$status failures=$failures nextDelaySeconds=$delay " +
+                    "retryAfter=${meta.headers["retry-after"] ?: "-"} " +
+                    "rateRemaining=${meta.headers["x-ratelimit-remaining"] ?: "-"}")
             return false
         }
         if (changed) {
@@ -524,6 +834,11 @@ object TriggerEngine {
         }
         return changed
     }
+
+    private class PollHttpException(
+        val status: Int,
+        val headers: Map<String, String>,
+    ) : Exception("HTTP $status")
 
     private fun jsonPath(body: String, path: String): String {
         var current: Any = runCatching { JSONObject(body) }.getOrElse {
@@ -566,12 +881,25 @@ object TriggerEngine {
 
     private fun ntfyLoop(context: Context, sub: NtfySubscription, gen: Long) {
         var failures = 0
+        var lastMessageId = sub.lastMessageId
         while (running.get() && gen == generation && !Thread.currentThread().isInterrupted) {
             try {
+                if (TriggerStore.load(context).isHeldOff()) return
                 val base = sub.server.trimEnd('/')
-                val connection = URL("$base/${sub.topic}/json").openConnection() as HttpURLConnection
+                // since=<id> replays only messages missed while the
+                // stream was down. The first ever connect has no cursor
+                // and receives the server cache; delivery dedup drops
+                // anything already accepted.
+                val since = if (lastMessageId.isNotBlank()) {
+                    "?since=${Uri.encode(lastMessageId)}"
+                } else ""
+                val connection = URL("$base/${Uri.encode(sub.topic)}/json$since")
+                    .openConnection() as HttpURLConnection
                 connection.connectTimeout = 15_000
-                connection.readTimeout = 0
+                // ntfy sends keepalive events about every 45 seconds.
+                // A 90 second read timeout turns a silently dead socket
+                // after a network switch into a reconnect.
+                connection.readTimeout = 90_000
                 if (sub.token.isNotBlank()) {
                     connection.setRequestProperty("Authorization", "Bearer ${sub.token}")
                 }
@@ -579,18 +907,30 @@ object TriggerEngine {
                 if (status !in 200..299) throw IllegalStateException("HTTP $status")
                 failures = 0
                 TriggerStore.log(context, sub.id, "ntfy", "subscribe", "-", "connected",
-                    "topic=${sub.topic}")
+                    "topic=${sub.topic} since=${lastMessageId.ifBlank { "cache" }}")
                 connection.inputStream.bufferedReader().useLines { lines ->
                     for (line in lines) {
                         if (!running.get() || gen != generation) break
                         if (line.isBlank()) continue
                         val message = runCatching { JSONObject(line) }.getOrNull() ?: continue
                         if (message.optString("event") != "message") continue
+                        val messageId = message.optString("id")
+                        if (messageId.isNotBlank() && messageId != lastMessageId) {
+                            lastMessageId = messageId
+                            TriggerStore.update(context) { config ->
+                                config.copy(ntfy = config.ntfy.map {
+                                    if (it.id == sub.id) {
+                                        it.copy(lastMessageId = messageId)
+                                    } else it
+                                })
+                            }
+                        }
                         dispatch(context, makeEvent(
                             routeId = sub.id, kind = "ntfy", event = "message",
                             chatId = sub.chatId, template = sub.promptTemplate,
                             payload = line, wake = sub.wake,
-                            deliveryId = "ntfy:${sub.id}:${message.optString("id", UUID.randomUUID().toString())}",
+                            deliveryId = "ntfy:${sub.id}:${messageId.ifBlank {
+                                UUID.randomUUID().toString() }}",
                         ))
                     }
                 }
@@ -665,6 +1005,85 @@ object TriggerEngine {
         alarmManager.cancel(pollPendingIntent(context, id))
     }
 
+    /**
+     * Watchdog alarm, the process-dead safety net under the foreground
+     * service. START_STICKY restart can be delayed or dropped by OEM
+     * battery managers; this exact allow-while-idle alarm wakes the
+     * process, re-arms every layer and reschedules itself. Fifteen
+     * minutes stays inside the Doze exact alarm quota. Exact alarm
+     * delivery is also an exemption that may start a foreground
+     * service from the background.
+     */
+    fun armWatchdog(context: Context, delayMillis: Long = WATCHDOG_INTERVAL_MS) {
+        val appContext = context.applicationContext
+        val config = TriggerStore.load(appContext)
+        if (config.isHeldOff() || !config.hasWork()) {
+            cancelWatchdog(appContext)
+            return
+        }
+        val at = System.currentTimeMillis() + delayMillis.coerceAtLeast(30_000)
+        setAlarm(appContext, at, exact = true, watchdogPendingIntent(appContext))
+        watchdogArmedAtMillis = at
+        Log.i(TAG, "watchdog armed at=$at exactAllowed=${canExact(appContext)}")
+    }
+
+    /**
+     * Direct Boot variants. They must not read credential storage, so
+     * they take their facts from the device-protected mirror and only
+     * touch AlarmManager. The same PendingIntent identities are reused,
+     * so the post-unlock re-arm replaces these alarms in place.
+     */
+    fun armLockedBootAlarm(context: Context, scheduleId: String, atMillis: Long, exact: Boolean) {
+        val at = maxOf(atMillis, System.currentTimeMillis() + 30_000)
+        setAlarm(context.applicationContext, at, exact,
+            schedulePendingIntent(context.applicationContext, scheduleId))
+        Log.i(TAG, "locked boot schedule alarm armed id=$scheduleId at=$at")
+    }
+
+    fun armLockedBootWatchdog(context: Context) {
+        val at = System.currentTimeMillis() + 5 * 60_000L
+        setAlarm(context.applicationContext, at, exact = true,
+            watchdogPendingIntent(context.applicationContext))
+        watchdogArmedAtMillis = at
+        Log.i(TAG, "locked boot watchdog armed at=$at")
+    }
+
+    fun cancelWatchdog(context: Context) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        alarmManager.cancel(watchdogPendingIntent(context.applicationContext))
+        watchdogArmedAtMillis = 0
+    }
+
+    /** Watchdog fired: converge every layer back to running, then re-arm. */
+    fun onWatchdog(context: Context) {
+        val appContext = context.applicationContext
+        watchdogArmedAtMillis = 0
+        val config = TriggerStore.load(appContext)
+        if (config.isHeldOff() || !config.hasWork()) {
+            Log.i(TAG, "watchdog skipped heldOff=${config.isHeldOff()}")
+            return
+        }
+        Log.i(TAG, "watchdog fired running=${running.get()}")
+        armAll(appContext, config)
+        armWatchdog(appContext)
+        TriggerWorker.enqueueUnique(appContext)
+        TriggerService.start(appContext)
+        ensureStarted(appContext, "watchdog")
+        catchUpMissed(appContext, TriggerStore.load(appContext))
+        replayPending(appContext)
+        TriggerStore.log(appContext, "-", "watchdog", "fire", "-", "rearmed")
+    }
+
+    private fun watchdogPendingIntent(context: Context): PendingIntent {
+        val intent = Intent(context, TriggerAlarmReceiver::class.java)
+            .setAction(TriggerAlarmReceiver.ACTION_WATCHDOG)
+            .setData(Uri.parse("operit-trigger://watchdog"))
+        return PendingIntent.getBroadcast(
+            context, WATCHDOG_REQUEST_CODE, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
     private fun notify(context: Context, event: TriggerEvent) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -693,6 +1112,9 @@ object TriggerEngine {
 
     private const val CHANNEL_ID = "operit_background_triggers"
     private const val MAX_PAYLOAD_CHARS = 64 * 1024
+    private const val MAX_FETCH_BYTES = 1024 * 1024
     private const val POLL_TICK_MS = 5_000L
     private const val REPLAY_INTERVAL_MS = 60_000L
+    const val WATCHDOG_INTERVAL_MS = 15 * 60_000L
+    private const val WATCHDOG_REQUEST_CODE = 0x77617463
 }

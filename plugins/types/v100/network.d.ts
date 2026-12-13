@@ -74,6 +74,41 @@ export namespace Net {
     function browserNavigateBack(options?: Record<string, unknown>): Promise<string>;
 
     /**
+     * Go forward in browser history.
+     */
+    function browserNavigateForward(options?: Record<string, unknown>): Promise<string>;
+
+    /**
+     * Reload the current browser page.
+     */
+    function browserReload(options?: Record<string, unknown>): Promise<string>;
+
+    /**
+     * Stop loading the current browser page.
+     */
+    function browserStop(options?: Record<string, unknown>): Promise<string>;
+
+    /**
+     * Scroll the current browser page by a pixel offset.
+     */
+    function browserScroll(options?: { x?: number; y?: number }): Promise<string>;
+
+    /**
+     * Read the current browser page status.
+     */
+    function browserStatus(options?: Record<string, unknown>): Promise<string>;
+
+    /**
+     * Extract readable text and links from the current browser page.
+     */
+    function browserExtract(options?: { maxChars?: number }): Promise<string>;
+
+    /**
+     * List browser downloads for the current session.
+     */
+    function browserDownloads(options?: Record<string, unknown>): Promise<string>;
+
+    /**
      * Click an element by snapshot ref or selector.
      * Only accepts one options object.
      */

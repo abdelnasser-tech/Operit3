@@ -181,6 +181,16 @@ class ClientLogger {
       stackTrace: stackTrace,
     );
     final writeToConsole = _shouldWriteToConsole(level, verboseLevel);
+    // Logging must never crash the caller. Before initialize() runs
+    // (early startup, lifecycle callbacks, widget tests) there is no
+    // sink yet, so the entry goes to the console only instead of
+    // throwing StateError out of an unrelated code path.
+    if (!platform.isInitialized()) {
+      if (writeToConsole) {
+        _writeConsoleText(text);
+      }
+      return;
+    }
     platform.write(level, text, writeToConsole: writeToConsole);
     if (!platform.writesToConsole() && writeToConsole) {
       _writeConsoleText(text);

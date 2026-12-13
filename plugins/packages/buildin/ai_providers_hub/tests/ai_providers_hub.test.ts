@@ -5,7 +5,8 @@ import {
   A2A_SERVER_LIMIT, a2aGetTaskRequest, a2aSendRequest, agentCardUrl, buildAgentCard, defaultProvidersConfig,
   hfSearchUrl, normalizeProvidersConfig, parseA2aResponse, parseAgentCard, parseHfRows,
   parsePoolsideChat, parseQueritResults, poolsideBaseUrl, poolsideChatRequest,
-  queritSearchRequest, redactedConfig, requireOk, validateAgentCard,
+  glmBaseUrl, glmChatRequest, glmModelsRequest, glmProtocol, mcpPreset, parseGlmChat,
+  queritSearchRequest, redactedConfig, requireGlmKey, requireOk, validateAgentCard,
 } from "../src/core.js";
 
 test("config redaction never returns keys", () => {
@@ -117,4 +118,60 @@ test("a2a server wording points at the native server, not a ToolPkg limit", () =
   assert.ok(A2A_SERVER_LIMIT.includes("External HTTP Chat settings"));
   assert.ok(A2A_SERVER_LIMIT.includes("/a2a"));
   assert.equal(A2A_SERVER_LIMIT.includes("cannot listen"), false);
+});
+
+test("glm access methods map to documented Z.ai and BigModel endpoints", () => {
+  const base = defaultProvidersConfig();
+  assert.equal(glmBaseUrl(base), "https://api.z.ai/api/coding/paas/v4");
+  assert.equal(glmProtocol(base), "openai");
+  assert.equal(glmBaseUrl({ ...base, glmAccess: "zai_anthropic" }), "https://api.z.ai/api/anthropic");
+  assert.equal(glmProtocol({ ...base, glmAccess: "zai_anthropic" }), "anthropic");
+  assert.equal(glmBaseUrl({ ...base, glmAccess: "bigmodel_coding" }), "https://open.bigmodel.cn/api/coding/paas/v4");
+  assert.equal(glmBaseUrl({ ...base, glmAccess: "bigmodel_anthropic" }), "https://open.bigmodel.cn/api/anthropic");
+  assert.equal(glmBaseUrl({ ...base, glmAccess: "custom", glmBaseUrl: "https://proxy.example/v1/" }), "https://proxy.example/v1");
+  assert.throws(() => glmBaseUrl({ ...base, glmAccess: "custom" }), /no base URL/);
+  assert.equal(normalizeProvidersConfig({ glmAccess: "bogus" }).glmAccess, "zai_coding");
+});
+
+test("glm chat requests per protocol and response parsing", () => {
+  const cfg = { ...defaultProvidersConfig(), glmApiKey: "k" };
+  const openai = glmChatRequest(cfg, "Fix it", { system: "Be terse", extraBody: { seed: 3 } });
+  assert.equal(openai.url, "https://api.z.ai/api/coding/paas/v4/chat/completions");
+  assert.equal(openai.headers.Authorization, "Bearer " + "k");
+  const openaiBody = JSON.parse(openai.body ?? "{}");
+  assert.equal(openaiBody.model, "glm-5.4");
+  assert.equal(openaiBody.messages[0].role, "system");
+  assert.equal(openaiBody.seed, 3);
+  const anthropic = glmChatRequest({ ...cfg, glmAccess: "zai_anthropic" }, "Fix it", { system: "Be terse" });
+  assert.equal(anthropic.url, "https://api.z.ai/api/anthropic/v1/messages");
+  assert.equal(anthropic.headers["x-api-key"], "k");
+  assert.equal(anthropic.headers["anthropic-version"], "2023-06-01");
+  const anthropicBody = JSON.parse(anthropic.body ?? "{}");
+  assert.equal(anthropicBody.system, "Be terse");
+  assert.equal(anthropicBody.messages[0].content, "Fix it");
+  assert.equal(glmModelsRequest(cfg).url, "https://api.z.ai/api/coding/paas/v4/models");
+  assert.equal(glmModelsRequest({ ...cfg, glmAccess: "bigmodel_anthropic" }).url, "https://open.bigmodel.cn/api/anthropic/v1/models");
+  const parsed = parseGlmChat(JSON.stringify({
+    model: "glm-5.4",
+    content: [{ type: "thinking", thinking: "plan" }, { type: "text", text: "Done" }],
+    usage: { input_tokens: 5 },
+  }));
+  assert.equal(parsed.content, "Done");
+  assert.equal(parsed.reasoning, "plan");
+  assert.throws(() => requireGlmKey(defaultProvidersConfig()), /not interchangeable/);
+  const view = redactedConfig(cfg);
+  assert.equal(view.glmKeyConfigured, true);
+  assert.equal(JSON.stringify(view).includes("\"k\""), false);
+});
+
+test("mage and suno mcp presets are official, keyless, and state their limits", () => {
+  const mage = mcpPreset("mage");
+  assert.equal(mage.url, "https://mcp.mage.space/mcp");
+  assert.deepEqual(mage.config, { mcpServers: { mage: { url: "https://mcp.mage.space/mcp", type: "streamable-http" } } });
+  assert.ok(mage.notes.includes("30 days"));
+  const suno = mcpPreset("SUNO");
+  assert.equal(suno.url, "https://api.suno.com/mcp");
+  assert.ok(suno.notes.includes("no public self-serve API key"));
+  assert.ok(suno.auth.includes("No API key"));
+  assert.throws(() => mcpPreset("bing"), /Unknown MCP preset/);
 });

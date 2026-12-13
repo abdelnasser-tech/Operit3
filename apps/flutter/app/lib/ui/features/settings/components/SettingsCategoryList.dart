@@ -169,6 +169,13 @@ class _SettingsCategoryListState extends State<SettingsCategoryList> {
     // when the section changes.
     final widgets = <Widget>[];
     var lastGroup = Object();
+    // Categories whose own tile is in the results. Their control rows
+    // sit under that tile, so repeating the category title as every
+    // control subtitle only duplicates the tile text.
+    final titledCategories = <SettingsCategory>{
+      for (final match in matches)
+        if (match.controlTitle == null) match.category,
+    };
     for (final match in matches) {
       if (match.groupTitle.isNotEmpty && match.groupTitle != lastGroup) {
         widgets.add(
@@ -195,7 +202,9 @@ class _SettingsCategoryListState extends State<SettingsCategoryList> {
               dense: true,
               leading: const Icon(Icons.tune_outlined, size: 18),
               title: Text(match.controlTitle!),
-              subtitle: Text(categorySpec.title),
+              subtitle: titledCategories.contains(match.category)
+                  ? null
+                  : Text(categorySpec.title),
               onTap: () => widget.onCategorySelected(match.category),
             ),
           ),

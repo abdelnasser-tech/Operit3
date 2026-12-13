@@ -51,7 +51,7 @@ test('the ToolPkg preserves the existing namespace, default disabled state and t
   assert.throws(() => readFileSync(new URL('../automatic_ui_base.ts', root)), { code: 'ENOENT' });
   assert.equal(metadata.name, 'Automatic_ui_base');
   assert.equal(metadata.enabledByDefault, true);
-  assert.equal(metadata.tools.length, 14);
+  assert.equal(metadata.tools.length, 17);
   const { tools } = runtime();
   for (const tool of metadata.tools) {
     assert.ok(tool.display.label.zh.trim(), tool.name);
@@ -144,6 +144,37 @@ test('app launch reports failure without listing or launching other apps', async
   await tools.app_launch({ package_name: 'missing.app' });
   assert.deepEqual(calls, ['missing.app']);
   assert.deepEqual(plain(results[0]), { success: false, message: operation.details, data: { operation } });
+});
+
+test('shower tools forward status, launch and close to the UI host', async () => {
+  const calls = [];
+  const { tools, results } = runtime({ UI: {
+    async showerStatus() {
+      calls.push(['status']);
+      return { supported: true, authorized: true, overlayPermission: true, sessions: [], detail: 'ready' };
+    },
+    async showerLaunch(packageName, component) {
+      calls.push(['launch', packageName, component]);
+      return { sessionId: 'shower:1', windowId: 'window:1', packageName, displayId: 7, state: 'running' };
+    },
+    async showerClose(sessionId) {
+      calls.push(['close', sessionId]);
+      return { closed: 1 };
+    },
+  } });
+  await tools.shower_status({});
+  await tools.shower_launch({ package_name: 'com.example.app' });
+  await tools.shower_close({ session_id: 'shower:1' });
+  await tools.shower_launch({ package_name: '  ' });
+  assert.deepEqual(calls, [
+    ['status'],
+    ['launch', 'com.example.app', undefined],
+    ['close', 'shower:1'],
+  ]);
+  assert.equal(results[0].data.status.detail, 'ready');
+  assert.match(results[1].message, /virtual display 7/);
+  assert.equal(results[2].data.closed, 1);
+  assert.equal(results[3].success, false);
 });
 
 test('provider failures remain errors and package main performs no input', async () => {

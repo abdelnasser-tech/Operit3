@@ -465,6 +465,7 @@ class _PhoneLayoutState extends State<PhoneLayout>
                             ],
                           ),
                           child: ThemeDesktopSidebarSurface(
+                            key: const ValueKey<String>('phoneDrawerSurface'),
                             color: appearance.containerColor,
                             snapshot: OperitTheme.of(
                               context,

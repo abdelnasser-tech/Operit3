@@ -16,6 +16,21 @@ export namespace UI {
     function getPageInfo(): Promise<UIPageResultData>;
 
     /**
+     * Report Shower virtual display capability and sessions.
+     */
+    function showerStatus(): Promise<Record<string, unknown>>;
+
+    /**
+     * Launch an app on a new Shower virtual display.
+     */
+    function showerLaunch(package_name: string, component?: string): Promise<Record<string, unknown>>;
+
+    /**
+     * Close one Shower session, or all when the ID is omitted.
+     */
+    function showerClose(session_id?: string): Promise<Record<string, unknown>>;
+
+    /**
      * Capture the current screen and return the saved file path.
      */
     function captureScreenshot(): Promise<string>;

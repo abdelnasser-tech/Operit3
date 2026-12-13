@@ -9,7 +9,6 @@ import 'package:operit2/ui/main/components/DrawerConversationState.dart';
 import 'package:operit2/ui/main/layout/PhoneLayout.dart';
 import 'package:operit2/ui/main/navigation/AppNavigationModels.dart';
 import 'package:operit2/ui/theme/OperitTheme.dart';
-import 'package:operit2/ui/theme/OperitGlassSurface.dart';
 
 /// Verifies edge-to-edge drawer backgrounds with safely inset controls.
 void main() {
@@ -54,14 +53,14 @@ void main() {
                       entryId: 'main.package_manager',
                       routeId: 'package_manager',
                       surface: NavigationSurface.mainSidebarSystem,
-                      title: '包管理',
+                      title: 'Package management',
                       icon: Icons.inventory_2_outlined,
                     ),
                     NavigationEntrySpec(
                       entryId: 'main.settings',
                       routeId: 'settings',
                       surface: NavigationSurface.mainSidebarSystem,
-                      title: '设置',
+                      title: 'Settings',
                       icon: Icons.settings_outlined,
                     ),
                   ],
@@ -88,7 +87,9 @@ void main() {
           void expectActionsAboveNavigationBar(double inset, double topInset) {
             final surface = find.descendant(
               of: find.byKey(const ValueKey<String>('phoneDrawerLayer')),
-              matching: find.byType(OperitGlassSurface),
+              matching: find.byKey(
+                const ValueKey<String>('phoneDrawerSurface'),
+              ),
             );
             // The spring can settle with a subpixel horizontal translation.
             expect(tester.getSize(surface), const Size(300, 800));
@@ -113,8 +114,8 @@ void main() {
           }
 
           expectActionsAboveNavigationBar(bottomInset, 24);
-          await tester.tap(find.text('包管理'));
-          await tester.tap(find.text('设置'));
+          await tester.tap(find.text('Package management'));
+          await tester.tap(find.text('Settings'));
           await tester.pumpAndSettle();
           expect(selectedEntries, <String>[
             'main.package_manager',

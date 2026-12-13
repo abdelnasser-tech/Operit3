@@ -724,7 +724,13 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Browser diagnostics'), findsOneWidget);
-    expect(find.textContaining('active browser provider'), findsOneWidget);
+    // The report is SelectableText so it can be copied by hand;
+    // read its data instead of searching for a Text widget.
+    final report = tester
+        .widget<SelectableText>(find.byType(SelectableText))
+        .data;
+    expect(report, contains('active browser provider:'));
+    expect(report, contains('active tab url: https://example.com/'));
     expect(find.text('Share diagnostics file'), findsOneWidget);
     expect(find.text('Copy'), findsOneWidget);
   });
@@ -732,7 +738,15 @@ void main() {
   test('snapshot script uses stable refs and hides passwords', () {
     expect(browserSnapshotScript, contains('__operitSnapshotRefs'));
     expect(browserSnapshotScript, contains('WeakMap'));
-    expect(browserSnapshotScript, contains("type !== 'password'"));
+    // Password and other sensitive values are withheld in both the
+    // main document and shadow DOM collectors.
+    expect(browserSnapshotScript, contains("type === 'password'"));
+    expect(
+      "if (!sensitive(el, type) && 'value' in el && el.value)"
+          .allMatches(browserSnapshotScript)
+          .length,
+      2,
+    );
     expect(browserSnapshotScript, contains('captcha_or_bot_check'));
     expect(browserSnapshotScript, contains('login_required'));
     expect(browserSnapshotScript, contains('truncated'));
@@ -906,7 +920,7 @@ void main() {
     expect(exit, contains('event=exit_ignored_already_exiting'));
     expect(exit, contains('event=process_exit'));
     final presenter = File(
-      '../../thirdparty/operit_keep_alive/android/src/main/java/app/operit/keep_alive/WorkNotificationPresenter.java',
+      '../thirdparty/operit_keep_alive/android/src/main/java/app/operit/keep_alive/WorkNotificationPresenter.java',
     ).readAsStringSync();
     expect(presenter, contains('"NotificationExit"'));
     expect(presenter, contains('event=exit_action_built'));
@@ -927,11 +941,11 @@ void main() {
     expect(owner, contains('Chrome/131'));
     expect(owner.contains('Chrome/124'), isFalse);
     final android = File(
-      '../../thirdparty/webview_flutter_android/lib/src/android_webview_controller.dart',
+      '../thirdparty/webview_flutter_android/lib/src/android_webview_controller.dart',
     ).readAsStringSync();
     expect(android, contains('captureScreenshot'));
     final native = File(
-      '../../thirdparty/webview_flutter_android/android/src/main/java/io/flutter/plugins/webviewflutter/WebViewUserScripts.java',
+      '../thirdparty/webview_flutter_android/android/src/main/java/io/flutter/plugins/webviewflutter/WebViewUserScripts.java',
     ).readAsStringSync();
     expect(native, contains('captureScreenshot'));
     expect(native, contains('Bitmap.CompressFormat.PNG'));

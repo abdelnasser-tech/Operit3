@@ -15,10 +15,25 @@ class SkillImportResult {
   final String message;
 }
 
+/// Denylist check run before an import. Exactly one of [zipPath]
+/// and [skillId] is set. Throws to block the import.
+typedef SkillImportDenylistCheck =
+    Future<void> Function({String zipPath, String skillId});
+
 class SkillImportDialog extends StatefulWidget {
-  const SkillImportDialog({super.key, required this.clients});
+  const SkillImportDialog({
+    super.key,
+    required this.clients,
+    this.denylistCheck,
+  });
 
   final GeneratedCoreProxyClients clients;
+
+  /// Overrides the MarketGate denylist check. Production leaves this
+  /// null; tests inject a recording check because the real one reads
+  /// the picked file and the settings store, real IO that never
+  /// completes inside a widget test fake-async zone.
+  final SkillImportDenylistCheck? denylistCheck;
 
   @override
   State<SkillImportDialog> createState() => _SkillImportDialogState();
@@ -372,7 +387,15 @@ class _SkillImportDialogState extends State<SkillImportDialog> {
       _busy = true;
     });
     try {
-      if (_mode == _SkillImportMode.zip && _zipFile != null) {
+      final denylistCheck = widget.denylistCheck;
+      if (denylistCheck != null) {
+        await denylistCheck(
+          zipPath: _mode == _SkillImportMode.zip ? (_zipFile?.path ?? '') : '',
+          skillId: _mode == _SkillImportMode.zip
+              ? ''
+              : _skillIdController.text.trim(),
+        );
+      } else if (_mode == _SkillImportMode.zip && _zipFile != null) {
         await MarketGate.checkImportFile(_zipFile!.path);
       } else if (_skillIdController.text.trim().isNotEmpty) {
         await MarketGate.checkImport(

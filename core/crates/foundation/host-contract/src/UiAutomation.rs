@@ -111,6 +111,34 @@ pub enum UiAction {
     },
 }
 
+/// One application hosted on a Shower virtual display, as reported by the native owner.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ShowerSession {
+    pub session_id: String,
+    pub window_id: String,
+    pub package_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub component: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_id: Option<i64>,
+    pub state: String,
+}
+
+/// Honest Shower capability report: supported and authorized are separate,
+/// so a host without the native service never looks ready to launch.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ShowerStatus {
+    pub supported: bool,
+    pub authorized: bool,
+    pub overlay_permission: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sdk_int: Option<u32>,
+    pub sessions: Vec<ShowerSession>,
+    pub detail: String,
+}
+
 /// Owns accessibility collection and input within the platform boundary.
 #[crate::async_trait]
 pub trait UiAutomationHost: Send + Sync {
@@ -165,6 +193,26 @@ pub trait UiAutomationHost: Send + Sync {
     /// Reports native capture and input limits without viewer-side platform detection.
     async fn surface_capabilities(&self) -> HostResult<UiSurfaceCapabilities> {
         Err(crate::HostError::new("This host does not provide remote device surfaces"))
+    }
+    /// Reports Shower virtual display capability without starting any native service.
+    async fn shower_status(&self) -> HostResult<ShowerStatus> {
+        Ok(ShowerStatus {
+            supported: false,
+            authorized: false,
+            overlay_permission: false,
+            sdk_int: None,
+            sessions: Vec::new(),
+            detail: "This host does not provide Shower virtual displays".into(),
+        })
+    }
+    /// Launches an application on a new Shower virtual display.
+    async fn shower_launch(&self, _package_name: &str, _component: Option<&str>) -> HostResult<ShowerSession> {
+        Err(crate::HostError::new("This host does not provide Shower virtual displays"))
+    }
+    /// Closes one Shower session, or every Shower session when no ID is given.
+    /// Returns how many sessions were closed.
+    async fn shower_close(&self, _session_id: Option<&str>) -> HostResult<u32> {
+        Err(crate::HostError::new("This host does not provide Shower virtual displays"))
     }
 }
 
@@ -349,6 +397,24 @@ impl UiAutomationHost for OwnerUiAutomationHost {
     /// Uses the same native provider as automation with an explicit input target.
     async fn interact_surface(&self, control_id: &str, window_id: Option<&str>, inputs: &[UiSurfaceInput]) -> HostResult<()> {
         (self.invoke)("interact_surface", serde_json::json!({"control_id": control_id, "target_window_id": window_id, "inputs": inputs})).await.map(|_| ())
+    }
+    /// Reads Shower capability and sessions from the application owner.
+    async fn shower_status(&self) -> HostResult<ShowerStatus> {
+        serde_json::from_value((self.invoke)("shower_status", serde_json::json!({})).await?)
+            .map_err(|error| crate::HostError::new(format!("Invalid Shower status: {error}")))
+    }
+    /// Launches an application on an owner-hosted Shower virtual display.
+    async fn shower_launch(&self, package_name: &str, component: Option<&str>) -> HostResult<ShowerSession> {
+        serde_json::from_value((self.invoke)("shower_launch", serde_json::json!({
+            "package_name": package_name, "component": component,
+        })).await?)
+            .map_err(|error| crate::HostError::new(format!("Invalid Shower session: {error}")))
+    }
+    /// Closes one or all owner-hosted Shower sessions.
+    async fn shower_close(&self, session_id: Option<&str>) -> HostResult<u32> {
+        let value = (self.invoke)("shower_close", serde_json::json!({ "session_id": session_id })).await?;
+        value["closed"].as_u64().map(|closed| closed as u32)
+            .ok_or_else(|| crate::HostError::new("Shower close returned no closed count"))
     }
     /// Decodes attached displays exposed by the application owner.
     async fn list_displays(&self) -> HostResult<Vec<UiDisplay>> {

@@ -72,6 +72,16 @@ export interface ToolResultMap {
     'browser_hover': string;
     'browser_navigate': string;
     'browser_navigate_back': string;
+    'browser_navigate_forward': string;
+    'browser_reload': string;
+    'browser_stop': string;
+    'browser_scroll': string;
+    'browser_status': string;
+    'browser_extract': string;
+    'browser_downloads': string;
+    'shower_status': string;
+    'shower_launch': string;
+    'shower_close': string;
     'browser_network_requests': string;
     'browser_press_key': string;
     'browser_resize': string;

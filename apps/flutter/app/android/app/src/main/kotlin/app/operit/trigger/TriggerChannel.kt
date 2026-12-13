@@ -43,6 +43,7 @@ class TriggerChannel(
                     }
                     "ensureStarted" -> {
                         TriggerEngine.clearExited(context)
+                        TriggerEngine.clearStopped(context)
                         val started = TriggerEngine.ensureStarted(context, "dart")
                         TriggerService.start(context)
                         result.success(started)
@@ -68,7 +69,15 @@ class TriggerChannel(
             return JSONObject()
                 .put("enabled", config.enabled)
                 .put("exited", config.exited)
+                .put("stoppedByUser", config.stoppedByUser)
+                .put("hasWork", config.hasWork())
                 .put("running", TriggerEngine.isRunning())
+                .put("serverListening", TriggerEngine.isServerListening())
+                .put("watchdogArmed", TriggerEngine.isWatchdogArmed())
+                .put("networkValidated", TriggerEngine.isNetworkValidated())
+                .put("fcmCompiledIn", FcmWakeBridge.isCompiledIn())
+                .put("fcmConfigured", FcmWakeBridge.isConfigured(context))
+                .put("fcmTokenPresent", config.fcmToken.isNotBlank())
                 .put("port", config.port)
                 .put("bindMode", config.bindMode.name)
                 .put("exactAlarmsAllowed", TriggerEngine.canExact(context))
@@ -88,6 +97,7 @@ class TriggerChannel(
             val config = TriggerStore.load(context)
             val route = config.route(routeId) ?: return false
             TriggerEngine.clearExited(context)
+            TriggerEngine.clearStopped(context)
             TriggerService.start(context)
             TriggerEngine.ensureStarted(context, "test")
             return TriggerEngine.dispatch(context, TriggerEngine.makeEvent(
@@ -185,10 +195,16 @@ class TriggerChannel(
                 )
             }
             TriggerStore.update(context) { it.copy(schedules = kept + merged) }
-            for (target in merged) TriggerEngine.armSchedule(context, target)
-            if (merged.any { it.enabled }) {
-                TriggerWorker.enqueueUnique(context)
-                TriggerService.start(context)
+            val heldOff = TriggerStore.load(context).isHeldOff()
+            if (!heldOff) {
+                for (target in merged) TriggerEngine.armSchedule(context, target)
+                if (merged.any { it.enabled }) {
+                    TriggerEngine.armWatchdog(context)
+                    TriggerWorker.enqueueUnique(context)
+                    TriggerService.start(context)
+                }
+            } else {
+                Log.i(TAG, "scheduler synced while held off, alarms not armed")
             }
             Log.i(TAG, "scheduler synced count=${merged.size} armed=${merged.count { it.enabled }}")
             return merged.size

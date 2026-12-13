@@ -463,6 +463,21 @@ export namespace Net {
   }
 
   /**
+   * Scrolls the active browser page by a pixel offset.
+   */
+  export interface HostBrowserScrollOptions {
+    x?: number;
+    y?: number;
+  }
+
+  /**
+   * Bounds readable page text extraction from the active browser page.
+   */
+  export interface HostBrowserExtractOptions {
+    maxChars?: number;
+  }
+
+  /**
    * Selects a duration or text condition to await in the browser session.
    */
   export interface HostBrowserWaitForOptions {
@@ -780,6 +795,34 @@ export namespace Net {
    * Go back in browser history.
    */
   function browserNavigateBack(options?: Record<string, never>): Promise<string>;
+  /**
+   * Go forward in browser history.
+   */
+  function browserNavigateForward(options?: Record<string, never>): Promise<string>;
+  /**
+   * Reload the current browser page.
+   */
+  function browserReload(options?: Record<string, never>): Promise<string>;
+  /**
+   * Stop loading the current browser page.
+   */
+  function browserStop(options?: Record<string, never>): Promise<string>;
+  /**
+   * Scroll the current browser page by a pixel offset.
+   */
+  function browserScroll(options?: HostBrowserScrollOptions): Promise<string>;
+  /**
+   * Read the current browser page status.
+   */
+  function browserStatus(options?: Record<string, never>): Promise<string>;
+  /**
+   * Extract readable text and links from the current browser page.
+   */
+  function browserExtract(options?: HostBrowserExtractOptions): Promise<string>;
+  /**
+   * List browser downloads for the current session.
+   */
+  function browserDownloads(options?: Record<string, never>): Promise<string>;
   /**
    * Read network requests from the browser session.
    */

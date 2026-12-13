@@ -18,6 +18,23 @@
  *   cannot provide, so build_agent_card only produces and validates the card
  *   JSON for a host or proxy to serve. That limit is stated in every result.
  * Keys live only in this package config file and are never returned.
+ *
+ * FMHY unvisited pass, Dec 13, 2026:
+ * - ZCode is Z.ai's desktop coding agent. The useful provider surface is the
+ *   GLM Coding Plan and API key endpoints it connects to: Z.ai global
+ *   https://api.z.ai/api/coding/paas/v4 (OpenAI protocol) and
+ *   https://api.z.ai/api/anthropic (Anthropic protocol), BigModel China
+ *   https://open.bigmodel.cn/api/coding/paas/v4 and
+ *   https://open.bigmodel.cn/api/anthropic (code.z.ai Connect Models and FAQ).
+ *   Coding Plan keys, Team keys, and pay-as-you-go keys are not interchangeable,
+ *   so access method and protocol are explicit settings and a custom base URL
+ *   covers every other channel. Model glm-5.4 is the Coding Plan default.
+ * - Mage and Suno have no raw HTTP path confirmed in this pass. Both offer an
+ *   official remote MCP connector with account sign-in and no API key: Mage
+ *   https://mcp.mage.space/mcp and Suno https://api.suno.com/mcp. The
+ *   mcp_preset tool returns import-ready config for those, with the limits
+ *   stated. Suno has no public self-serve API key; third-party Suno keys are
+ *   not Suno keys and are not integrated.
  */
 
 export interface ProvidersConfig {
@@ -43,6 +60,20 @@ export interface ProvidersConfig {
   hfLimit: number;
   /** Default Hugging Face sort: downloads, likes, lastModified, trendingScore, createdAt. */
   hfSort: string;
+  /** GLM access method: zai_coding, zai_anthropic, bigmodel_coding, bigmodel_anthropic, or custom. */
+  glmAccess: "zai_coding" | "zai_anthropic" | "bigmodel_coding" | "bigmodel_anthropic" | "custom";
+  /** GLM protocol for custom access: openai or anthropic. Presets imply their protocol. */
+  glmProtocol: "openai" | "anthropic";
+  /** Custom GLM base URL. Used only for custom access. */
+  glmBaseUrl: string;
+  /** GLM API key: Coding Plan, Team, or pay-as-you-go key matching the access method. */
+  glmApiKey: string;
+  /** Default GLM model id, e.g. glm-5.4, glm-5.3, glm-5.3-flash. */
+  glmModel: string;
+  /** Default GLM temperature, 0 or more, no upper limit. */
+  glmTemperature: number;
+  /** Default GLM max output tokens, 1 or more, no upper limit. */
+  glmMaxTokens: number;
   /** A2A bearer token sent to remote agents when a call does not name one. */
   a2aBearerToken: string;
   /** HTTP timeout in seconds for provider calls, 1 or more, no upper limit. */
@@ -62,6 +93,13 @@ export function defaultProvidersConfig(): ProvidersConfig {
     huggingFaceToken: "",
     hfLimit: 20,
     hfSort: "downloads",
+    glmAccess: "zai_coding",
+    glmProtocol: "openai",
+    glmBaseUrl: "",
+    glmApiKey: "",
+    glmModel: "glm-5.4",
+    glmTemperature: 0.7,
+    glmMaxTokens: 4096,
     a2aBearerToken: "",
     timeoutSeconds: 60,
   };
@@ -80,6 +118,7 @@ function cleanString(v: unknown, fallback: string): string {
 }
 
 export const HF_SORTS = ["downloads", "likes", "lastModified", "trendingScore", "createdAt"];
+export const GLM_ACCESSES = ["zai_coding", "zai_anthropic", "bigmodel_coding", "bigmodel_anthropic", "custom"];
 
 export function normalizeProvidersConfig(input: unknown): ProvidersConfig {
   const base = defaultProvidersConfig();
@@ -97,6 +136,13 @@ export function normalizeProvidersConfig(input: unknown): ProvidersConfig {
     huggingFaceToken: cleanString(c.huggingFaceToken, ""),
     hfLimit: clampInt(c.hfLimit, 1, Number.MAX_SAFE_INTEGER, base.hfLimit),
     hfSort: HF_SORTS.includes(c.hfSort as string) ? (c.hfSort as string) : base.hfSort,
+    glmAccess: GLM_ACCESSES.includes(c.glmAccess as string) ? (c.glmAccess as ProvidersConfig["glmAccess"]) : base.glmAccess,
+    glmProtocol: c.glmProtocol === "anthropic" ? "anthropic" : "openai",
+    glmBaseUrl: cleanString(c.glmBaseUrl, ""),
+    glmApiKey: cleanString(c.glmApiKey, ""),
+    glmModel: cleanString(c.glmModel, base.glmModel) || base.glmModel,
+    glmTemperature: clampNum(c.glmTemperature, 0, Number.MAX_SAFE_INTEGER, base.glmTemperature),
+    glmMaxTokens: clampInt(c.glmMaxTokens, 1, Number.MAX_SAFE_INTEGER, base.glmMaxTokens),
     a2aBearerToken: cleanString(c.a2aBearerToken, ""),
     timeoutSeconds: clampInt(c.timeoutSeconds, 1, Number.MAX_SAFE_INTEGER, base.timeoutSeconds),
   };
@@ -104,12 +150,13 @@ export function normalizeProvidersConfig(input: unknown): ProvidersConfig {
 
 /** Config view with keys replaced by configured yes/no. Keys are never returned. */
 export function redactedConfig(cfg: ProvidersConfig): Record<string, unknown> {
-  const { poolsideApiKey, queritApiKey, huggingFaceToken, a2aBearerToken, ...rest } = cfg;
+  const { poolsideApiKey, queritApiKey, huggingFaceToken, glmApiKey, a2aBearerToken, ...rest } = cfg;
   return {
     ...rest,
     poolsideKeyConfigured: poolsideApiKey !== "",
     queritKeyConfigured: queritApiKey !== "",
     huggingFaceTokenConfigured: huggingFaceToken !== "",
+    glmKeyConfigured: glmApiKey !== "",
     a2aTokenConfigured: a2aBearerToken !== "",
   };
 }
@@ -343,6 +390,149 @@ export function parseHfRows(body: string): HfRow[] {
       tags: Array.isArray(row.tags) ? row.tags.filter((t): t is string => typeof t === "string").slice(0, 12) : [],
     };
   });
+}
+
+/* GLM via Z.ai / BigModel (the provider surface behind ZCode) */
+
+export function glmProtocol(cfg: ProvidersConfig): "openai" | "anthropic" {
+  if (cfg.glmAccess === "zai_anthropic" || cfg.glmAccess === "bigmodel_anthropic") return "anthropic";
+  if (cfg.glmAccess === "custom") return cfg.glmProtocol;
+  return "openai";
+}
+
+export function glmBaseUrl(cfg: ProvidersConfig): string {
+  switch (cfg.glmAccess) {
+    case "zai_coding": return "https://api.z.ai/api/coding/paas/v4";
+    case "zai_anthropic": return "https://api.z.ai/api/anthropic";
+    case "bigmodel_coding": return "https://open.bigmodel.cn/api/coding/paas/v4";
+    case "bigmodel_anthropic": return "https://open.bigmodel.cn/api/anthropic";
+    case "custom":
+      if (cfg.glmBaseUrl === "") throw new Error("GLM access is custom but no base URL is configured. Set glm_base_url to the provider base, e.g. https://api.z.ai/api/coding/paas/v4.");
+      return cfg.glmBaseUrl.replace(/\/+$/, "");
+  }
+}
+
+export function glmHeaders(cfg: ProvidersConfig): Record<string, string> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (cfg.glmApiKey !== "") {
+    if (glmProtocol(cfg) === "anthropic") {
+      headers["x-api-key"] = cfg.glmApiKey;
+      headers.Authorization = "Bearer " + cfg.glmApiKey;
+      headers["anthropic-version"] = "2023-06-01";
+    } else {
+      headers.Authorization = "Bearer " + cfg.glmApiKey;
+    }
+  }
+  return headers;
+}
+
+export function requireGlmKey(cfg: ProvidersConfig): void {
+  if (cfg.glmApiKey === "") {
+    throw new Error("No GLM API key configured. Set glm_api_key in AI Providers Hub settings. Use the key type that matches glm_access: Coding Plan, Team, and pay-as-you-go keys are not interchangeable. Z.ai keys: z.ai/manage-apikey/apikey-list. BigModel keys come from the BigModel console.");
+  }
+}
+
+export interface GlmChatOptions {
+  model?: string;
+  system?: string;
+  temperature?: number;
+  maxTokens?: number;
+  extraBody?: Record<string, unknown>;
+}
+
+export function glmChatRequest(cfg: ProvidersConfig, prompt: string, options: GlmChatOptions): HttpRequest {
+  const model = options.model || cfg.glmModel;
+  const temperature = options.temperature ?? cfg.glmTemperature;
+  const maxTokens = options.maxTokens ?? cfg.glmMaxTokens;
+  if (glmProtocol(cfg) === "anthropic") {
+    const body: Record<string, unknown> = {
+      model,
+      max_tokens: maxTokens,
+      temperature,
+      messages: [{ role: "user", content: prompt }],
+      ...(options.system ? { system: options.system } : {}),
+      ...(options.extraBody ?? {}),
+    };
+    return { url: glmBaseUrl(cfg) + "/v1/messages", method: "POST", headers: glmHeaders(cfg), body: JSON.stringify(body) };
+  }
+  const messages: { role: string; content: string }[] = [];
+  if (options.system) messages.push({ role: "system", content: options.system });
+  messages.push({ role: "user", content: prompt });
+  const body: Record<string, unknown> = {
+    model,
+    messages,
+    temperature,
+    max_tokens: maxTokens,
+    ...(options.extraBody ?? {}),
+  };
+  return { url: glmBaseUrl(cfg) + "/chat/completions", method: "POST", headers: glmHeaders(cfg), body: JSON.stringify(body) };
+}
+
+export function glmModelsRequest(cfg: ProvidersConfig): HttpRequest {
+  const suffix = glmProtocol(cfg) === "anthropic" ? "/v1/models" : "/models";
+  return { url: glmBaseUrl(cfg) + suffix, method: "GET", headers: glmHeaders(cfg) };
+}
+
+export function parseGlmChat(body: string): { content: string; reasoning: string | null; model: string | null; usage: unknown } {
+  const data = parseJsonBody(body, "GLM") as Record<string, unknown>;
+  if (Array.isArray(data.content)) {
+    const blocks = data.content as Record<string, unknown>[];
+    const text = blocks.filter((b) => b.type === "text").map((b) => String(b.text ?? "")).join("");
+    const thinking = blocks.filter((b) => b.type === "thinking").map((b) => String(b.thinking ?? "")).join("");
+    return {
+      content: text,
+      reasoning: thinking === "" ? null : thinking,
+      model: typeof data.model === "string" ? data.model : null,
+      usage: data.usage ?? null,
+    };
+  }
+  return parsePoolsideChat(body);
+}
+
+/* Official remote MCP presets (account sign-in, no API key) */
+
+export interface McpPreset {
+  id: string;
+  name: string;
+  url: string;
+  transport: "streamable-http";
+  auth: string;
+  notes: string;
+  config: Record<string, unknown>;
+}
+
+export const MCP_PRESETS: Record<string, Omit<McpPreset, "config">> = {
+  mage: {
+    id: "mage",
+    name: "Mage",
+    url: "https://mcp.mage.space/mcp",
+    transport: "streamable-http",
+    auth: "Sign in with your Mage account when the MCP client connects. No API key in the config.",
+    notes: "Image, video, and audio generation paid in Gems from the connected Mage account. Results are kept 30 days, so download what you want to keep. A separate Mage API key exists for server code, but its raw HTTP paths were not confirmed in this pass, so no direct HTTP provider is shipped for it.",
+  },
+  suno: {
+    id: "suno",
+    name: "Suno",
+    url: "https://api.suno.com/mcp",
+    transport: "streamable-http",
+    auth: "Sign in with your Suno account when the MCP client connects. No API key in the config. Early-access sign-up may be required.",
+    notes: "Songs use the connected Suno plan credits and land in that Suno library. Suno has no public self-serve API key as of Dec 2026; its developer API is a partner beta. Third-party Suno API keys are not Suno keys and are not integrated.",
+  },
+};
+
+export function mcpPreset(id: string): McpPreset {
+  const preset = MCP_PRESETS[id.trim().toLowerCase()];
+  if (!preset) {
+    throw new Error("Unknown MCP preset: " + id + ". Available: " + Object.keys(MCP_PRESETS).join(", ") + ".");
+  }
+  return {
+    ...preset,
+    config: {
+      mcpServers: {
+        [preset.id]: { url: preset.url, type: preset.transport },
+      },
+    },
+  };
 }
 
 /* A2A client and agent card */

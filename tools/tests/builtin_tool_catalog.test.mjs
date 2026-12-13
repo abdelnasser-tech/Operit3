@@ -21,11 +21,11 @@ function toolNames(source) {
 
 for (const [language, suffix] of [['En', 'en'], ['Cn', 'cn']]) {
   /** Keeps pagination in the model read schema and the legacy part API internal. */
-  test(`${language} read_file exposes path and pagination only`, () => {
+  test(`${language} read_file exposes path, pagination and media intent only`, () => {
     const files = declaration(publicPrompts, `file_system_tools_${suffix}`);
     const read = files.match(/tool\("read_file",[\s\S]*?\n\s*\]\)/)?.[0];
     assert.ok(read);
-    assert.deepEqual(Array.from(read.matchAll(/param\("([a-z_]+)"/g), match => match[1]), ['path', 'offset', 'limit']);
+    assert.deepEqual(Array.from(read.matchAll(/param\("([a-z_]+)"/g), match => match[1]), ['path', 'offset', 'limit', 'intent', 'direct_image', 'direct_audio', 'direct_video']);
     assert.ok(!toolNames(files).includes('read_file_part'));
     const internal = toolNames(declaration(internalPrompts, `internalToolCategories${language}Source`));
     assert.ok(internal.includes('read_file_part'));
@@ -59,3 +59,96 @@ for (const [language, suffix] of [['En', 'en'], ['Cn', 'cn']]) {
     assert.ok(internalNames.includes('write_file_binary'));
   });
 }
+
+/** Reads one repo file relative to the repository root. */
+function repoFile(path) {
+  return readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+}
+
+const browserTools = [
+  'browser_navigate_forward',
+  'browser_reload',
+  'browser_stop',
+  'browser_scroll',
+  'browser_status',
+  'browser_extract',
+  'browser_downloads',
+];
+const showerTools = ['shower_status', 'shower_launch', 'shower_close'];
+
+/** Browser page controls must be wired through catalog, registration,
+ * SDK types and both browser hosts, not only implemented in one host. */
+test('browser forward reload stop scroll status extract downloads are catalog wired', () => {
+  const toolTypes = repoFile('core/crates/plugin/sdk/src/js_sdk/tool_types.rs');
+  const registration = repoFile('core/crates/tool/services/src/tools/ToolRegistration.rs');
+  const bindings = repoFile('core/crates/plugin/sdk/src/js_sdk/runtime_bindings.rs');
+  const flutterHost = repoFile('apps/flutter/app/lib/core/host/browser/RuntimeBrowserOwnerHost.dart');
+  const chromiumHost = repoFile('hosts/common/chromium_browser.rs');
+  for (const suffix of ['En', 'Cn']) {
+    const internal = toolNames(declaration(internalPrompts, `internalToolCategories${suffix}Source`));
+    for (const name of browserTools) {
+      assert.ok(internal.includes(name), `${suffix} catalog missing ${name}`);
+    }
+  }
+  for (const name of browserTools) {
+    assert.ok(toolTypes.includes(`pub ${name}: String`), `tool_types missing ${name}`);
+    assert.ok(flutterHost.includes(`case '${name}':`), `Flutter host missing ${name}`);
+    assert.ok(chromiumHost.includes(`"${name}" =>`), `Chromium host missing ${name}`);
+  }
+  for (const variant of [
+    'BrowserNavigateForward', 'BrowserReload', 'BrowserStop', 'BrowserScroll',
+    'BrowserStatus', 'BrowserExtract', 'BrowserDownloads',
+  ]) {
+    assert.ok(registration.includes(`BuiltinToolName::${variant}`), `registration missing ${variant}`);
+    assert.ok(bindings.includes(`BuiltinToolName::${variant}`), `SDK binding missing ${variant}`);
+  }
+});
+
+/** Shower tools must reach the Android virtual display service through
+ * the host contract, and unsupported hosts must say so honestly. */
+test('shower virtual display tools are wired to the Android service', () => {
+  const toolTypes = repoFile('core/crates/plugin/sdk/src/js_sdk/tool_types.rs');
+  const registration = repoFile('core/crates/tool/services/src/tools/ToolRegistration.rs');
+  const contract = repoFile('core/crates/foundation/host-contract/src/UiAutomation.rs');
+  const androidService = repoFile(
+    'apps/flutter/app/android/app/src/main/kotlin/app/operit/ShowerVirtualDisplayService.kt',
+  );
+  const androidAutomation = repoFile(
+    'apps/flutter/app/android/app/src/main/kotlin/app/operit/AndroidUiAutomation.kt',
+  );
+  const plugin = repoFile('plugins/packages/buildin/automatic_ui_base/src/tools.ts');
+  for (const suffix of ['En', 'Cn']) {
+    const internal = toolNames(declaration(internalPrompts, `internalToolCategories${suffix}Source`));
+    for (const name of showerTools) {
+      assert.ok(internal.includes(name), `${suffix} catalog missing ${name}`);
+    }
+  }
+  for (const name of showerTools) {
+    assert.ok(toolTypes.includes(`pub ${name}: JsonResultData`), `tool_types missing ${name}`);
+    assert.ok(androidService.includes(`"${name}"`), `Android service missing ${name}`);
+    assert.ok(plugin.includes(`"name": "${name}"`), `plugin metadata missing ${name}`);
+    assert.ok(plugin.includes(`exports.${name}`), `plugin export missing ${name}`);
+  }
+  for (const variant of ['ShowerStatus', 'ShowerLaunch', 'ShowerClose']) {
+    assert.ok(registration.includes(`BuiltinToolName::${variant}`), `registration missing ${variant}`);
+  }
+  assert.ok(contract.includes('This host does not provide Shower virtual displays'));
+  assert.ok(androidAutomation.includes('ShowerVirtualDisplayService'));
+  assert.ok(androidService.includes('.createVirtualDisplay(') === false,
+    'Shower service must reuse the UI server virtual display, not create its own');
+});
+
+/** DragonBones and glTF avatars render through the Dart software
+ * renderer; the poster-only path must not come back. */
+test('avatar model renderer is wired into ChatAvatarImage', () => {
+  const renderer = repoFile('apps/flutter/app/lib/ui/common/AvatarModelRenderer.dart');
+  const chatAvatar = repoFile('apps/flutter/app/lib/ui/common/ChatAvatarImage.dart');
+  const avatarRenderer = repoFile('apps/flutter/app/lib/ui/common/AvatarRenderer.dart');
+  assert.ok(renderer.includes('class GltfAvatarModel'));
+  assert.ok(renderer.includes('class DragonBonesAvatarModel'));
+  assert.ok(renderer.includes('class AvatarModelView'));
+  assert.ok(chatAvatar.includes('AvatarModelView('));
+  assert.ok(chatAvatar.includes('GltfAvatarModel.parse'));
+  assert.ok(chatAvatar.includes('DragonBonesAvatarModel.parse'));
+  assert.ok(avatarRenderer.includes('kind != ChatAvatarKind.unknown'));
+});

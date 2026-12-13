@@ -32,8 +32,10 @@ class TriggerService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
-                TriggerStore.update(applicationContext) { it.copy(enabled = false) }
-                TriggerEngine.stop(applicationContext, "notification_stop")
+                // Stop is the user turning triggers off. Latch it so the
+                // watchdog, worker and boot do not resurrect the service
+                // until triggers are turned back on in settings.
+                TriggerEngine.turnOff(applicationContext)
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return START_NOT_STICKY
@@ -52,12 +54,38 @@ class TriggerService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // Swipe-away must not kill background triggers. stopWithTask is
+        // false in the manifest; this re-arms the watchdog and unique
+        // work in case an OEM kills the service with the task anyway.
+        Log.i(TAG, "task removed, triggers stay armed")
+        recover("task_removed")
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
-        // Process death and task removal land here. Alarms, unique work and
-        // the boot receiver re-arm everything. The engine itself keeps its
-        // single-instance state for the next start in this process.
-        Log.i(TAG, "trigger service destroyed, alarms and work stay armed")
+        // Unexpected destroy (OEM kill, system reclaim) recovers through
+        // a near watchdog alarm plus expedited unique work. Exit and
+        // Stop set their latches before stopSelf, so recovery checks
+        // them and stays off in those cases. START_STICKY also asks the
+        // system to recreate this service with a null intent.
+        Log.i(TAG, "trigger service destroyed")
+        recover("destroyed")
         super.onDestroy()
+    }
+
+    private fun recover(reason: String) {
+        runCatching {
+            val config = TriggerStore.load(applicationContext)
+            if (config.isHeldOff() || !config.hasWork()) {
+                Log.i(TAG, "no recovery reason=$reason heldOff=${config.isHeldOff()}")
+                return
+            }
+            TriggerEngine.armWatchdog(applicationContext, RECOVERY_DELAY_MS)
+            TriggerWorker.enqueueUnique(applicationContext)
+            TriggerStore.log(applicationContext, "-", "service", reason, "-",
+                "recovery_armed")
+        }.onFailure { Log.w(TAG, "service recovery failed reason=$reason", it) }
     }
 
     private fun startForegroundWithNotification() {
@@ -91,6 +119,7 @@ class TriggerService : Service() {
                     "${config.polls.count { it.enabled }} polls",
             )
             .setContentIntent(pending(1, openIntent))
+            .addAction(0, "Open", pending(1, openIntent))
             .addAction(0, "Settings", pending(2, settingsIntent))
             .addAction(0, "Stop", pending(3, stopIntent, service = true))
             .setOngoing(true)
@@ -110,14 +139,14 @@ class TriggerService : Service() {
         private const val NOTIFICATION_ID = 2402
         const val ACTION_STOP = "app.operit3.trigger.STOP"
         const val ACTION_RESTART = "app.operit3.trigger.RESTART"
+        private const val RECOVERY_DELAY_MS = 60_000L
 
         fun start(context: Context) {
             val appContext = context.applicationContext
+            if (!TriggerStore.isUserUnlocked(appContext)) return
             val config = TriggerStore.load(appContext)
-            if (config.exited) return
-            val hasWork = config.enabled || config.schedules.any { it.enabled } ||
-                config.polls.any { it.enabled } || config.ntfy.any { it.enabled }
-            if (!hasWork) return
+            if (config.isHeldOff()) return
+            if (!config.hasWork()) return
             val intent = Intent(appContext, TriggerService::class.java)
             runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -60,7 +60,15 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Test Provider'));
       await tester.pumpAndSettle();
-      expect(find.text('Free'), findsOneWidget);
+      // Scoped to the model badge: the filter row also has a Free chip.
+      final freeBadge = find.byKey(
+        const ValueKey<String>('model-free-test-model'),
+      );
+      expect(freeBadge, findsOneWidget);
+      expect(
+        find.descendant(of: freeBadge, matching: find.text('Free')),
+        findsOneWidget,
+      );
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
@@ -85,8 +93,18 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Test Provider'));
       await tester.pumpAndSettle();
-      expect(find.text('Free'), findsNothing);
-      expect(find.text('0.03×'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('model-free-test-model')),
+        findsNothing,
+      );
+      final rateBadge = find.byKey(
+        const ValueKey<String>('model-rate-test-model'),
+      );
+      expect(rateBadge, findsOneWidget);
+      expect(
+        find.descendant(of: rateBadge, matching: find.text('0.03×')),
+        findsOneWidget,
+      );
     },
   );
 
@@ -98,10 +116,13 @@ void main() {
     final bridge = _ProviderLimitBridge()
       ..providerTypeId = 'toolpkg:com.operit.workbuddy:workbuddy'
       ..pluginPackageName = 'com.operit.workbuddy'
+      // Inline logo bytes: the test must not read a file from one
+      // developer machine, which does not exist in CI.
       ..logoBytes = Uint8List.fromList(
-        File(
-          'C:/Users/Administrator/Desktop/workbuddy-plugin/source/resources/logo.svg',
-        ).readAsBytesSync(),
+        utf8.encode(
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">'
+          '<rect width="10" height="10" fill="#336699"/></svg>',
+        ),
       );
     await tester.pumpWidget(
       OperitTheme(
@@ -362,9 +383,8 @@ class _ProviderLimitBridge extends OperitRuntimeBridge {
     final Object? result;
     if (request.methodName == 'readToolPkgLogoBytes') {
       logoReads.add((request.args as Map)['packageName'] as String);
-      return encodeCoreLink(<Object?>[
-        0,
-        <String, Object?>{
+      return encodeCoreLink(<String, Object?>{
+        'Ok': <String, Object?>{
           'resourceKey': 'package_logo',
           'mimeType': 'image/svg+xml',
           'fileName': 'logo.svg',
@@ -376,7 +396,7 @@ class _ProviderLimitBridge extends OperitRuntimeBridge {
                     .codeUnits,
               ),
         },
-      ]);
+      });
     }
     switch (request.methodName) {
       case 'test_provider_api_key':

@@ -587,25 +587,31 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
           ),
           if (requestConfirm != null) ...<Widget>[
             const SizedBox(height: 12),
-            SettingsSegmentedSelector<String>(
-              value: entry.scope,
-              onChanged: (scope) {
-                if (scope != entry.scope && !busy) {
-                  requestConfirm();
-                }
-              },
-              segments: <ButtonSegment<String>>[
-                ButtonSegment<String>(
-                  value: 'device',
-                  icon: Icon(storeScopeIcon('device'), size: 16),
-                  label: Text(storeScopeLabel('device')),
-                ),
-                ButtonSegment<String>(
-                  value: 'space',
-                  icon: Icon(storeScopeIcon('space'), size: 16),
-                  label: Text(storeScopeLabel('space')),
-                ),
-              ],
+            // English scope labels outgrow a phone card; shrink to fit
+            // so both choices stay visible and tappable.
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: SettingsSegmentedSelector<String>(
+                value: entry.scope,
+                onChanged: (scope) {
+                  if (scope != entry.scope && !busy) {
+                    requestConfirm();
+                  }
+                },
+                segments: <ButtonSegment<String>>[
+                  ButtonSegment<String>(
+                    value: 'device',
+                    icon: Icon(storeScopeIcon('device'), size: 16),
+                    label: Text(storeScopeLabel('device')),
+                  ),
+                  ButtonSegment<String>(
+                    value: 'space',
+                    icon: Icon(storeScopeIcon('space'), size: 16),
+                    label: Text(storeScopeLabel('space')),
+                  ),
+                ],
+              ),
             ),
           ],
         ],

@@ -481,6 +481,30 @@ export namespace Net {
   }
 
   /**
+   * Scrolls the active browser page by a pixel offset.
+   */
+  export interface HostBrowserScrollOptions {
+    /**
+     * Horizontal scroll offset in CSS pixels.
+     */
+    x?: number;
+    /**
+     * Vertical scroll offset in CSS pixels; defaults to one viewport step down.
+     */
+    y?: number;
+  }
+
+  /**
+   * Bounds readable page text extraction from the active browser page.
+   */
+  export interface HostBrowserExtractOptions {
+    /**
+     * Maximum extracted text characters; hosts clamp to their supported range.
+     */
+    maxChars?: number;
+  }
+
+  /**
    * Configures which installed browser userscripts are listed.
    */
   export interface HostBrowserUserscriptListOptions {
@@ -752,6 +776,10 @@ export namespace Net {
    */
   function browserDialog(options: HostBrowserDialogOptions): Promise<string>;
   /**
+   * List browser downloads for the current session.
+   */
+  function browserDownloads(options?: Record<string, never>): Promise<string>;
+  /**
    * Drag between two elements by snapshot refs.
    */
   function browserDrag(options: HostBrowserDragOptions): Promise<string>;
@@ -759,6 +787,10 @@ export namespace Net {
    * Evaluate JavaScript in the browser session.
    */
   function browserEvaluate(options: HostBrowserEvaluateOptions): Promise<string>;
+  /**
+   * Extract readable text and links from the current browser page.
+   */
+  function browserExtract(options?: HostBrowserExtractOptions): Promise<string>;
   /**
    * Resolve an active file chooser in the browser session.
    * If `paths` is omitted, the file chooser is cancelled.
@@ -781,6 +813,10 @@ export namespace Net {
    */
   function browserNavigateBack(options?: Record<string, never>): Promise<string>;
   /**
+   * Go forward in browser history.
+   */
+  function browserNavigateForward(options?: Record<string, never>): Promise<string>;
+  /**
    * Read network requests from the browser session.
    */
   function browserNetworkRequests(options?: HostBrowserNetworkRequestsOptions): Promise<string>;
@@ -788,6 +824,10 @@ export namespace Net {
    * Press a keyboard key in the browser session.
    */
   function browserPressKey(keyOrOptions: HostBrowserPressKeyKeyOrOptions): Promise<string>;
+  /**
+   * Reload the current browser page.
+   */
+  function browserReload(options?: Record<string, never>): Promise<string>;
   /**
    * Resize the browser viewport.
    */
@@ -797,6 +837,10 @@ export namespace Net {
    */
   function browserRunCode(options: HostBrowserRunCodeOptions): Promise<string>;
   /**
+   * Scroll the current browser page by a pixel offset.
+   */
+  function browserScroll(options?: HostBrowserScrollOptions): Promise<string>;
+  /**
    * Select options in a dropdown by snapshot ref.
    */
   function browserSelectOption(options: HostBrowserSelectOptionOptions): Promise<string>;
@@ -804,6 +848,14 @@ export namespace Net {
    * Capture a text snapshot of current page.
    */
   function browserSnapshot(options?: HostBrowserSnapshotOptions): Promise<string>;
+  /**
+   * Read the current browser page status.
+   */
+  function browserStatus(options?: Record<string, never>): Promise<string>;
+  /**
+   * Stop loading the current browser page.
+   */
+  function browserStop(options?: Record<string, never>): Promise<string>;
   /**
    * Manage browser tabs.
    */

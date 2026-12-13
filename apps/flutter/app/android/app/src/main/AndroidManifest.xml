@@ -210,13 +210,20 @@
             android:exported="true"
             android:label="Background triggers"
             android:theme="@style/AppTheme" />
+        <!-- Direct Boot aware so locked boot can re-arm alarms from the
+             device-protected mirror before first unlock. QUICKBOOT is
+             the HTC and OEM quick boot broadcast. -->
         <receiver
             android:name=".trigger.TriggerBootReceiver"
+            android:directBootAware="true"
             android:exported="false">
             <intent-filter>
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.USER_UNLOCKED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
+                <category android:name="android.intent.category.DEFAULT" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
@@ -224,7 +231,21 @@
         </receiver>
         <receiver
             android:name=".trigger.TriggerAlarmReceiver"
+            android:directBootAware="true"
             android:exported="false" />
+        <!-- Optional FCM high priority wake. Compiled in only with the
+             operitFcm Gradle property, which also flips this enabled
+             placeholder. In the default build the class does not exist
+             and the component stays disabled, so nothing fakes FCM. -->
+        <service
+            android:name=".trigger.OperitFcmService"
+            android:directBootAware="true"
+            android:enabled="${operitFcmEnabled}"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
         <receiver
             android:name=".trigger.UnifiedPushReceiver"
             android:exported="true">

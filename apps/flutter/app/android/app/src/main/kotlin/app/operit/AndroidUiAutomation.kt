@@ -40,6 +40,9 @@ internal class AndroidUiAutomation(
     private val videoLock = Any()
     private var videoProjection: MediaProjectionCaptureManager? = null
     private var displayVideo: AndroidDisplayVideo? = null
+    private val shower by lazy {
+        ShowerVirtualDisplayService(context, uiServer) { component -> launch(component) }
+    }
 
     /** Confirms that Android exposed the launched application on the exact hosted display. */
     fun launch(component: String) = synchronized(operationLock) {
@@ -121,6 +124,9 @@ internal class AndroidUiAutomation(
 
     /** Reads the full streamed response and preserves native provider failures. */
     fun execute(request: JSONObject): JSONObject {
+        if (request.getString("operation").startsWith("shower_")) {
+            return synchronized(operationLock) { shower.execute(request) }
+        }
         if (request.getString("operation") == "list_displays") {
             if (uiServer.isAuthorized()) return uiServer.executeAutomation(request)
             val displays = JSONArray()
@@ -339,6 +345,7 @@ internal class AndroidUiAutomation(
 
     /** Releases only the binding owned by this adapter. */
     fun release() {
+        shower.release()
         synchronized(videoLock) {
             try { displayVideo?.close() }
             finally { displayVideo = null; videoProjection?.release(); videoProjection = null }

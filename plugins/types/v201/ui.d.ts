@@ -87,6 +87,66 @@ export namespace UI {
   }
 
   /**
+   * One application hosted on a Shower virtual display.
+   */
+  export interface ShowerSession {
+    /**
+     * Stable session identity for shower_close.
+     */
+    session_id: string;
+    /**
+     * Native window identity for focus_window and get_page_info.
+     */
+    window_id: string;
+    /**
+     * Hosted application package name.
+     */
+    package_name: string;
+    /**
+     * Launched component, when the owner reports it.
+     */
+    component?: string;
+    /**
+     * Virtual display ID, when the owner reports it.
+     */
+    display_id?: number;
+    /**
+     * Session state reported by the native owner.
+     */
+    state: string;
+  }
+
+  /**
+   * Shower virtual display capability and live sessions.
+   */
+  export interface ShowerStatus {
+    /**
+     * Whether this host has a Shower native service at all.
+     */
+    supported: boolean;
+    /**
+     * Whether the privileged route Shower needs is authorized.
+     */
+    authorized: boolean;
+    /**
+     * Whether the overlay permission Shower windows need is granted.
+     */
+    overlay_permission: boolean;
+    /**
+     * Android SDK level, when the owner reports it.
+     */
+    sdk_int?: number;
+    /**
+     * Live Shower sessions.
+     */
+    sessions: ShowerSession[];
+    /**
+     * Plain detail, including why launch would fail.
+     */
+    detail: string;
+  }
+
+  /**
    * Click on an element
    * Multiple call patterns supported:
    * - clickElement(resourceId: string): Click by resource ID
@@ -169,6 +229,18 @@ export namespace UI {
    * @param text - Text to input
    */
   function setText(text: string, resourceId?: string): Promise<UIActionResultData>;
+  /**
+   * Closes one Shower session, or every Shower session when the ID is omitted.
+   */
+  function showerClose(session_id?: string): Promise<unknown>;
+  /**
+   * Launches an app on a new Shower virtual display and returns its session.
+   */
+  function showerLaunch(package_name: string, component?: string): Promise<ShowerSession>;
+  /**
+   * Reports Shower virtual display capability and sessions without starting the native service.
+   */
+  function showerStatus(): Promise<ShowerStatus>;
   /**
    * Swipe from one position to another
    * @param startX - Start X coordinate

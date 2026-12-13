@@ -32,6 +32,15 @@ import java.util.concurrent.Executors
 class WebhookServer(private val context: Context) {
     @Volatile private var socket: ServerSocket? = null
     @Volatile private var thread: Thread? = null
+    @Volatile private var bound: String? = null
+    @Volatile private var port: Int = 0
+
+    fun isListening(): Boolean = socket?.isClosed == false
+
+    /** Bind address in use, null for all interfaces. */
+    fun boundAddress(): String? = bound
+
+    fun boundPort(): Int = port
     private val pool = Executors.newFixedThreadPool(8) { runnable ->
         Thread(runnable, "operit-webhook").apply { isDaemon = true }
     }
@@ -39,12 +48,18 @@ class WebhookServer(private val context: Context) {
     fun start(config: TriggerConfig) {
         stop()
         val bind = TriggerNetwork.bindAddress(config.bindMode)
-        val serverSocket = if (bind == null) {
-            ServerSocket(config.port, 64)
+        val serverSocket = ServerSocket()
+        serverSocket.reuseAddress = true
+        if (bind == null) {
+            serverSocket.bind(java.net.InetSocketAddress(config.port), 64)
         } else {
-            ServerSocket(config.port, 64, InetAddress.getByName(bind))
+            serverSocket.bind(
+                java.net.InetSocketAddress(InetAddress.getByName(bind), config.port), 64,
+            )
         }
         socket = serverSocket
+        bound = bind
+        port = config.port
         Log.i(TAG, "webhook listening port=${config.port} bind=${bind ?: "all"} mode=${config.bindMode}")
         TriggerStore.log(context, "-", "webhook", "server", "-", "listening",
             "port=${config.port} bind=${config.bindMode}")
@@ -64,6 +79,8 @@ class WebhookServer(private val context: Context) {
         runCatching { socket?.close() }
         socket = null
         thread = null
+        bound = null
+        port = 0
     }
 
     private fun handle(client: Socket) {
@@ -182,6 +199,13 @@ class WebhookServer(private val context: Context) {
                 eventName = headers["x-github-event"] ?: "push"
                 deliveryId = headers["x-github-delivery"]
                     ?.let { "github:$it" } ?: UUID.randomUUID().toString()
+                if (TriggerGitHub.isPing(eventName)) {
+                    // Webhook creation ping: acknowledge, log, no agent wake.
+                    respond(output, 200, "{\"ok\":true,\"pong\":true}")
+                    TriggerStore.log(context, routeId, kind, eventName, deliveryId,
+                        "ping", "hook=${headers["x-github-hook-id"] ?: "-"}")
+                    return
+                }
                 val filter = route.eventFilter.split(",").map { it.trim() }
                     .filter { it.isNotEmpty() }
                 if (filter.isNotEmpty() && eventName !in filter) {
@@ -203,12 +227,22 @@ class WebhookServer(private val context: Context) {
                     ?: UUID.randomUUID().toString()
             }
 
-            val payload = body.toString(Charsets.UTF_8)
-            val accepted = TriggerEngine.dispatch(context, TriggerEngine.makeEvent(
-                routeId = route.id, kind = kind, event = eventName,
-                chatId = route.chatId, template = route.promptTemplate,
-                payload = payload, wake = route.wake, deliveryId = deliveryId,
-            ))
+            val payload = if (kind == "github") {
+                TriggerGitHub.unwrapPayload(headers["content-type"], body)
+            } else {
+                body.toString(Charsets.UTF_8)
+            }
+            val accepted = if (kind == "unifiedpush" && route.fetchUrl.isNotBlank()) {
+                // Opaque wake over HTTP: fetch the configured payload.
+                TriggerEngine.dispatchWake(context, route, kind, payload, deliveryId)
+                true
+            } else {
+                TriggerEngine.dispatch(context, TriggerEngine.makeEvent(
+                    routeId = route.id, kind = kind, event = eventName,
+                    chatId = route.chatId, template = route.promptTemplate,
+                    payload = payload, wake = route.wake, deliveryId = deliveryId,
+                ))
+            }
             respond(output, if (accepted) 202 else 200,
                 JSONObject().put("ok", true).put("accepted", accepted)
                     .put("deliveryId", deliveryId).toString())

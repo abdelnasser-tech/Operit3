@@ -5,6 +5,7 @@ import 'package:operit2/l10n/generated/app_localizations.dart';
 import 'package:operit2/ui/features/settings/components/SettingsDetailView.dart';
 import 'package:operit2/ui/features/settings/models/SettingsModels.dart';
 import 'package:operit2/ui/features/settings/workspace/WorkspaceConfigEditor.dart';
+import 'package:operit2/ui/main/TopBarController.dart';
 import 'package:operit2/ui/theme/OperitTheme.dart';
 
 /// Systematic settings smoke, Dec 13, 2026. Every settings category
@@ -25,6 +26,11 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
+      // Panels publish shell chrome (the usage panel claims top bar
+      // actions), so host them under the same TopBarScope the main
+      // screen installs in production.
+      final topBarController = TopBarController();
+      addTearDown(topBarController.dispose);
       await tester.pumpWidget(
         OperitTheme(
           initialThemePreferenceSnapshot:
@@ -32,8 +38,14 @@ void main() {
           initialThemeIsReady: false,
           unconfiguredChildEnabled: true,
           hostInteractionHostsEnabled: false,
-          child: Scaffold(
-            body: SettingsDetailView(category: category, onOpenProfile: () {}),
+          child: TopBarScope(
+            controller: topBarController,
+            child: Scaffold(
+              body: SettingsDetailView(
+                category: category,
+                onOpenProfile: () {},
+              ),
+            ),
           ),
         ),
       );

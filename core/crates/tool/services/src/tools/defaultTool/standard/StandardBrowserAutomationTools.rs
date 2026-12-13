@@ -79,6 +79,23 @@ impl AsyncToolExecutor for BrowserAutomationToolExecutor {
                     return invalid("ref or selector is required.");
                 }
             }
+            "browser_scroll" => {
+                for name in ["x", "y"] {
+                    if let Some(value) = optionalParameterValue(tool, name) {
+                        if value.trim().parse::<i64>().is_err() {
+                            return invalid(&format!("{name} must be an integer pixel offset."));
+                        }
+                    }
+                }
+            }
+            "browser_extract" => {
+                if let Some(value) = optionalParameterValue(tool, "maxChars") {
+                    match value.trim().parse::<i64>() {
+                        Ok(max_chars) if max_chars > 0 => {}
+                        _ => return invalid("maxChars must be a positive integer."),
+                    }
+                }
+            }
             "browser_wait_for" => {
                 if parameterValue(tool, "time").trim().is_empty()
                     && parameterValue(tool, "text").trim().is_empty()
@@ -117,6 +134,9 @@ fn browserToolEffect(tool: &AITool) -> ToolEffect {
         | "browser_network_requests"
         | "browser_snapshot"
         | "browser_take_screenshot"
+        | "browser_status"
+        | "browser_extract"
+        | "browser_downloads"
         | "browser_wait_for" => ToolEffect::READ,
         "browser_tabs" => match parameterValue(tool, "action").trim() {
             "list" => ToolEffect::READ,
@@ -209,6 +229,20 @@ mod tests {
     use super::*;
     use crate::ToolExecutionManager::ToolParameter;
 
+    struct UnusedBrowserHost;
+
+    impl operit_host_api::BrowserAutomationHost for UnusedBrowserHost {
+        /// Validation tests never dispatch to a browser host.
+        fn executeBrowserTool(
+            &self,
+            _request: operit_host_api::BrowserAutomationRequest,
+        ) -> operit_host_api::HostOperationFuture<'_, operit_host_api::BrowserAutomationResponse> {
+            Box::pin(async {
+                Err(operit_host_api::HostError::new("unused in validation tests"))
+            })
+        }
+    }
+
     /// Constructs an upload invocation with an explicitly optional paths parameter.
     fn upload_tool(paths: Option<&str>) -> AITool {
         AITool {
@@ -283,6 +317,48 @@ mod tests {
                 "{raw}"
             );
         }
+    }
+
+    /// Keeps read-only page inspection separate from navigation and scrolling writes.
+    #[test]
+    fn page_inspection_tools_are_read_only() {
+        let tool = |name: &str| AITool {
+            name: name.to_string(),
+            parameters: Vec::new(),
+        };
+        for name in ["browser_status", "browser_extract", "browser_downloads"] {
+            assert_eq!(browserToolEffect(&tool(name)), ToolEffect::READ, "{name}");
+        }
+        for name in [
+            "browser_navigate_forward",
+            "browser_reload",
+            "browser_stop",
+            "browser_scroll",
+        ] {
+            assert_eq!(browserToolEffect(&tool(name)), ToolEffect::WRITE, "{name}");
+        }
+    }
+
+    /// Rejects fractional scroll offsets and non-positive extraction caps before dispatch.
+    #[test]
+    fn scroll_and_extract_parameters_are_validated() {
+        let executor = BrowserAutomationToolExecutor {
+            tools: StandardBrowserAutomationTools {
+                browserAutomationHost: std::sync::Arc::new(UnusedBrowserHost),
+            },
+        };
+        let tool = |name: &str, parameter: &str, value: &str| AITool {
+            name: name.to_string(),
+            parameters: vec![ToolParameter {
+                name: parameter.to_string(),
+                value: value.to_string(),
+            }],
+        };
+        assert!(executor.validateParameters(&tool("browser_scroll", "y", "-600")).valid);
+        assert!(!executor.validateParameters(&tool("browser_scroll", "y", "1.5")).valid);
+        assert!(executor.validateParameters(&tool("browser_extract", "maxChars", "5000")).valid);
+        assert!(!executor.validateParameters(&tool("browser_extract", "maxChars", "0")).valid);
+        assert!(!executor.validateParameters(&tool("browser_extract", "maxChars", "many")).valid);
     }
 
     /// Preserves path spelling, spaces, Unicode, and caller-defined file ordering.

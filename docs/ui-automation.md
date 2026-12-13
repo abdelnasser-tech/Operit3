@@ -271,3 +271,53 @@ physical primary screen again. The automation indicator passes through input.
 The native Fullscreen action
 moves existing application tasks to the primary display and closes the old
 window identity; refresh `list_windows` before further automation.
+
+## Shower virtual displays
+
+Shower is the named virtual display service over the Android native window
+server. `shower_status` reports `supported`, `authorized`,
+`overlayPermission`, `sdkInt`, live `sessions` and a plain `detail` without
+starting the native service; supported and authorized are separate, so a
+host that cannot launch never looks ready. `shower_launch(package_name,
+component?)` launches the launcher activity, or an explicit component of
+the same package, on a new virtual display and returns the session with
+`sessionId`, `windowId`, `displayId` and `state`. Input, trees and
+screenshots then use the ordinary `list_windows`, `focus_window`,
+`get_page_info` and input tools on that window. `shower_close(session_id?)`
+closes one session, or every Shower session when omitted, and returns how
+many closed; an unknown session ID is an error. Closing a session closes
+only that package hosted window, never every native window.
+
+Android requires Android 11 or newer, authorized Shizuku or Root, and the
+overlay permission for the hosted window. Other hosts report
+`supported: false` from `shower_status` and fail launch and close with an
+explicit unsupported error. The same operations are exposed to plugins as
+`Tools.UI.showerStatus`, `Tools.UI.showerLaunch` and `Tools.UI.showerClose`,
+and as `shower_status`, `shower_launch` and `shower_close` in the
+`Automatic_ui_base` package. The standalone Operit 1 Shower app and its
+WebSocket client are not ported; the in-app service is the supported
+surface.
+
+## Browser page control tools
+
+`browser_navigate_forward`, `browser_reload`, `browser_stop`,
+`browser_scroll(x?, y?)`, `browser_status`, `browser_extract(maxChars?)`
+and `browser_downloads` are catalog tools on every browser host, alongside
+the snapshot and interaction tools. Status, extract and downloads are
+read-only; forward, reload, stop and scroll are writes. The Flutter host
+serves them from the workspace browser session registry. The desktop
+Chromium host serves them over CDP; its `browser_downloads` lists files in
+the session profile download directory and reports `tracked: false`,
+because that host does not intercept download events.
+
+## DragonBones and glTF avatars
+
+Chat avatars in DragonBones skeleton JSON and glTF or GLB form render
+through the Dart software renderer in `AvatarModelRenderer.dart`:
+DragonBones bone hierarchy, slots, image and mesh displays, texture atlas
+and animation timelines; glTF node hierarchy, mesh primitives with base
+color and vertex colors, skinning, and translation, rotation and scale
+animation channels. glTF texture images are not sampled, binary `.dbbin`
+skeletons are not parsed, and remote models are not downloaded for avatar
+rendering; those cases report `onUnsupported` and show the poster or
+default avatar.

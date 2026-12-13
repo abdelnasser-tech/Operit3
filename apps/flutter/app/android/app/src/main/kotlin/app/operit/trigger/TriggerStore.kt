@@ -1,6 +1,8 @@
 package app.operit.trigger
 
 import android.content.Context
+import android.os.Build
+import android.os.UserManager
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
@@ -18,6 +20,7 @@ object TriggerStore {
     private const val KEY_PENDING = "pending"
     private const val KEY_LOG = "delivery_log"
     private const val KEY_SEEN = "seen_delivery_ids"
+    private const val KEY_MIRROR = "direct_boot_mirror"
     const val MAX_LOG = 200
     const val MAX_PENDING = 500
     const val MAX_SEEN = 1000
@@ -46,6 +49,56 @@ object TriggerStore {
             .putString(KEY_CONFIG, config.toJson(includeSecrets = true).toString())
             .commit()
         check(committed) { "failed to persist trigger config" }
+        writeDirectBootMirror(context, config)
+    }
+
+    /**
+     * Non-secret mirror in device-protected storage for Direct Boot.
+     * Before the first unlock, credential storage is unavailable, so the
+     * locked-boot receiver can only read this: the hold-off latches,
+     * whether any layer has work, and schedule alarm identities with
+     * their next fire times. No token, secret, prompt or payload is
+     * ever written here, per Android direct boot guidance.
+     */
+    private fun writeDirectBootMirror(context: Context, config: TriggerConfig) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
+        if (!isUserUnlocked(context)) return
+        runCatching {
+            val deviceContext = context.applicationContext
+                .createDeviceProtectedStorageContext() ?: return
+            val mirror = JSONObject()
+                .put("exited", config.exited)
+                .put("stoppedByUser", config.stoppedByUser)
+                .put("hasWork", config.hasWork())
+                .put("schedules", JSONArray(config.schedules
+                    .filter { it.enabled && it.nextFireAtMillis > 0 }
+                    .map {
+                        JSONObject().put("id", it.id)
+                            .put("nextFireAtMillis", it.nextFireAtMillis)
+                            .put("exact", it.exact)
+                    }))
+            deviceContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putString(KEY_MIRROR, mirror.toString()).apply()
+        }.onFailure { Log.w(TAG, "direct boot mirror write failed", it) }
+    }
+
+    /** Mirror read for locked boot. Null when nothing was ever saved. */
+    fun directBootMirror(context: Context): JSONObject? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return null
+        return runCatching {
+            val deviceContext = context.applicationContext
+                .createDeviceProtectedStorageContext() ?: return null
+            val raw = deviceContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_MIRROR, null) ?: return null
+            JSONObject(raw)
+        }.getOrNull()
+    }
+
+    /** False only in Direct Boot, before the first unlock after reboot. */
+    fun isUserUnlocked(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return true
+        val userManager = context.getSystemService(UserManager::class.java)
+        return userManager?.isUserUnlocked ?: true
     }
 
     fun update(context: Context, change: (TriggerConfig) -> TriggerConfig): TriggerConfig =
@@ -148,7 +201,10 @@ object TriggerStore {
             // Preserve stored secrets for routes, polls and ntfy by id.
             val routes = merge(current.routes, incoming.routes) { it.id }.map { route ->
                 val old = current.routes.firstOrNull { it.id == route.id }
-                if (old == null) route else route.copy(token = old.token, secret = old.secret)
+                if (old == null) route else route.copy(
+                    token = old.token, secret = old.secret,
+                    fetchAuthHeader = old.fetchAuthHeader,
+                )
             }
             val polls = merge(current.polls, incoming.polls) { it.id }.map { poll ->
                 val old = current.polls.firstOrNull { it.id == poll.id }
@@ -157,11 +213,16 @@ object TriggerStore {
                     etag = old.etag, lastModified = old.lastModified,
                     bodyHash = old.bodyHash, failures = old.failures,
                     nextPollAtMillis = old.nextPollAtMillis,
+                    rateRemaining = old.rateRemaining,
+                    rateResetEpochSeconds = old.rateResetEpochSeconds,
+                    serverPollIntervalSeconds = old.serverPollIntervalSeconds,
                 )
             }
             val ntfy = merge(current.ntfy, incoming.ntfy) { it.id }.map { sub ->
                 val old = current.ntfy.firstOrNull { it.id == sub.id }
-                if (old == null) sub else sub.copy(token = old.token)
+                if (old == null) sub else sub.copy(
+                    token = old.token, lastMessageId = old.lastMessageId,
+                )
             }
             val merged = current.copy(
                 enabled = incoming.enabled || current.enabled,
@@ -201,6 +262,12 @@ object TriggerStore {
             val status = JSONObject()
                 .put("enabled", config.enabled)
                 .put("exited", config.exited)
+                .put("stoppedByUser", config.stoppedByUser)
+                .put("hasWork", config.hasWork())
+                .put("running", TriggerEngine.isRunning())
+                .put("serverListening", TriggerEngine.isServerListening())
+                .put("watchdogArmed", TriggerEngine.isWatchdogArmed())
+                .put("networkValidated", TriggerEngine.isNetworkValidated())
                 .put("port", config.port)
                 .put("bindMode", config.bindMode.name)
                 .put("addresses", JSONArray(TriggerNetwork.addresses().map {

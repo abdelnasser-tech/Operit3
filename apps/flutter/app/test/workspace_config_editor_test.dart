@@ -190,7 +190,12 @@ void main() {
     await tester.tap(find.text('Save config'));
     await tester.pumpAndSettle();
     expect(writes, 0);
-    expect(find.textContaining('storage root'), findsOneWidget);
+    // The helper text also mentions a bare storage root; assert the
+    // validation error itself, exactly once.
+    expect(
+      find.textContaining('is a storage root, not a workspace folder'),
+      findsOneWidget,
+    );
     expect(find.text('Use app workspace'), findsOneWidget);
     expect(find.text('Pick a writable folder'), findsOneWidget);
 

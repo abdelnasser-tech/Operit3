@@ -660,12 +660,13 @@ class _ClassicInputBody extends StatelessWidget {
         hostMissing && !showCancelAction && !showQueueAction;
     final inputContent = ThemeClassicComposerBody(
       inputExpanded: inputExpanded,
+      // Fullscreen (36) plus send (36), plus the queue menu (30) while busy.
       actionWidth:
           showQueueAction &&
               onGuideMessage != null &&
               onInterruptAndSendMessage != null
-          ? 66
-          : 36,
+          ? 102
+          : 72,
       editor: ChatInputEnterShortcuts(
         controller: controller,
         inputExpanded: inputExpanded,

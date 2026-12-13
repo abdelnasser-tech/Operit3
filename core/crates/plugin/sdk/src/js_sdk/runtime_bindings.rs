@@ -81,6 +81,9 @@ pub struct JsToolApiVariant {
 #[rustfmt::skip]
 pub const JS_TOOL_BINDINGS: &[JsToolBinding] = &[
     JsToolBinding { namespace: "UI", method: "listWindows", target: BuiltinToolName::ListWindows, strict_arguments: false, facade: JsToolFacade::Promise, fixed_parameters: &[] },
+    JsToolBinding { namespace: "UI", method: "showerStatus", target: BuiltinToolName::ShowerStatus, strict_arguments: false, facade: JsToolFacade::Promise, fixed_parameters: &[] },
+    JsToolBinding { namespace: "UI", method: "showerLaunch", target: BuiltinToolName::ShowerLaunch, strict_arguments: false, facade: JsToolFacade::Promise, fixed_parameters: &[] },
+    JsToolBinding { namespace: "UI", method: "showerClose", target: BuiltinToolName::ShowerClose, strict_arguments: false, facade: JsToolFacade::Promise, fixed_parameters: &[] },
     JsToolBinding { namespace: "UI", method: "focusWindow", target: BuiltinToolName::FocusWindow, strict_arguments: false, facade: JsToolFacade::Promise, fixed_parameters: &[] },
     JsToolBinding { namespace: "UI", method: "getPageInfo", target: BuiltinToolName::GetPageInfo, strict_arguments: false, facade: JsToolFacade::Promise, fixed_parameters: &[] },
     JsToolBinding { namespace: "UI", method: "tap", target: BuiltinToolName::Tap, strict_arguments: false, facade: JsToolFacade::Promise, fixed_parameters: &[] },
@@ -143,6 +146,13 @@ pub const JS_TOOL_BINDINGS: &[JsToolBinding] = &[
     JsToolBinding { namespace: "Net", method: "browserHover", target: BuiltinToolName::BrowserHover, strict_arguments: false, facade: JsToolFacade::Promise, fixed_parameters: &[] },
     JsToolBinding { namespace: "Net", method: "browserNavigate", target: BuiltinToolName::BrowserNavigate, strict_arguments: false, facade: JsToolFacade::Promise, fixed_parameters: &[] },
     JsToolBinding { namespace: "Net", method: "browserNavigateBack", target: BuiltinToolName::BrowserNavigateBack, strict_arguments: false, facade: JsToolFacade::Promise, fixed_parameters: &[] },
+    JsToolBinding { namespace: "Net", method: "browserNavigateForward", target: BuiltinToolName::BrowserNavigateForward, strict_arguments: false, facade: JsToolFacade::Promise, fixed_parameters: &[] },
+    JsToolBinding { namespace: "Net", method: "browserReload", target: BuiltinToolName::BrowserReload, strict_arguments: false, facade: JsToolFacade::Promise, fixed_parameters: &[] },
+    JsToolBinding { namespace: "Net", method: "browserStop", target: BuiltinToolName::BrowserStop, strict_arguments: false, facade: JsToolFacade::Promise, fixed_parameters: &[] },
+    JsToolBinding { namespace: "Net", method: "browserScroll", target: BuiltinToolName::BrowserScroll, strict_arguments: false, facade: JsToolFacade::Promise, fixed_parameters: &[] },
+    JsToolBinding { namespace: "Net", method: "browserStatus", target: BuiltinToolName::BrowserStatus, strict_arguments: false, facade: JsToolFacade::Promise, fixed_parameters: &[] },
+    JsToolBinding { namespace: "Net", method: "browserExtract", target: BuiltinToolName::BrowserExtract, strict_arguments: false, facade: JsToolFacade::Promise, fixed_parameters: &[] },
+    JsToolBinding { namespace: "Net", method: "browserDownloads", target: BuiltinToolName::BrowserDownloads, strict_arguments: false, facade: JsToolFacade::Promise, fixed_parameters: &[] },
     JsToolBinding { namespace: "Net", method: "browserNetworkRequests", target: BuiltinToolName::BrowserNetworkRequests, strict_arguments: false, facade: JsToolFacade::Promise, fixed_parameters: &[] },
     JsToolBinding { namespace: "Net", method: "browserPressKey", target: BuiltinToolName::BrowserPressKey, strict_arguments: false, facade: JsToolFacade::Promise, fixed_parameters: &[] },
     JsToolBinding { namespace: "Net", method: "browserResize", target: BuiltinToolName::BrowserResize, strict_arguments: false, facade: JsToolFacade::Promise, fixed_parameters: &[] },

@@ -119,7 +119,7 @@ void main() {
       );
       expect(dragonBones.kind, ChatAvatarKind.dragonBones);
       expect(dragonBones.animationNames, ['idle', 'happy']);
-      expect(dragonBones.rendererAvailable, isFalse);
+      expect(dragonBones.rendererAvailable, isTrue);
 
       final gltf = inspectChatAvatarBytes(
         utf8.encode(
@@ -558,7 +558,7 @@ void main() {
   });
 
   group('ChatAvatarImage model backends', () {
-    testWidgets('DragonBones is detected, emotion resolved, poster shown', (
+    testWidgets('DragonBones without atlas reports unsupported, poster shown', (
       tester,
     ) async {
       const path = '/operitapp/avatars/dragon1.image';
@@ -602,7 +602,7 @@ void main() {
       expect(unsupported, hasLength(1));
       expect(unsupported.single.kind, ChatAvatarKind.dragonBones);
       expect(unsupported.single.animationNames, ['idle', 'happy']);
-      expect(unsupported.single.rendererAvailable, isFalse);
+      expect(unsupported.single.detail, contains('could not render'));
       expect(find.byType(Image), findsOneWidget);
       expect(
         find.bySemanticsLabel(
@@ -612,7 +612,7 @@ void main() {
       );
     });
 
-    testWidgets('glTF GLB is detected and trigger animation resolved', (
+    testWidgets('glTF GLB renders and trigger animation resolved', (
       tester,
     ) async {
       const path = '/operitapp/avatars/model1.glb';
@@ -641,16 +641,15 @@ void main() {
       await tester.pump();
       await tester.pump();
       await tester.pump();
-      expect(unsupported.single.kind, ChatAvatarKind.gltf);
-      expect(unsupported.single.animationNames, ['idle', 'wave']);
+      // The GLB parses and renders through AvatarModelView, so no
+      // unsupported report and no poster or default image.
+      expect(unsupported, isEmpty);
       expect(
-        find.bySemanticsLabel(
-          'glTF avatar, animation wave, renderer not available',
-        ),
+        find.bySemanticsLabel('glTF avatar, animation wave'),
         findsOneWidget,
       );
-      // No poster means the default avatar, never a fake model render.
-      expect(find.byType(Image), findsOneWidget);
+      expect(find.byType(AvatarModelView), findsOneWidget);
+      expect(find.byType(Image), findsNothing);
     });
   });
 }

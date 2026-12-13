@@ -623,8 +623,11 @@ class _SummaryBar extends StatelessWidget {
             color: colorScheme.onSurfaceVariant,
           ),
         ),
-        Row(
-          mainAxisSize: MainAxisSize.min,
+        // Wrap, not Row: on a phone the Skills and update-check
+        // buttons together are wider than the summary line.
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          runSpacing: 8,
           children: <Widget>[
             if (subpackageTotal > 0)
               Padding(

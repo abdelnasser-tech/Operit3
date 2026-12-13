@@ -78,13 +78,12 @@ class ChatAvatarInspection {
   final List<String> animationNames;
   final String detail;
 
-  /// True when ChatAvatarImage can render this backend itself today.
-  /// DragonBones needs the Operit 1 native OpenGL module and glTF
-  /// needs a 3D engine, neither is bundled, so both report false and
-  /// the widget shows the poster or default avatar instead of
-  /// pretending to render the model.
-  bool get rendererAvailable =>
-      kind == ChatAvatarKind.image || kind == ChatAvatarKind.video;
+  /// True when ChatAvatarImage has a renderer for this backend.
+  /// DragonBones skeleton JSON and glTF render through the Dart
+  /// software renderer in AvatarModelRenderer; a specific file can
+  /// still fail to parse (binary .dbbin, missing atlas or buffer),
+  /// and then the widget reports onUnsupported and shows the poster.
+  bool get rendererAvailable => kind != ChatAvatarKind.unknown;
 
   @override
   String toString() =>

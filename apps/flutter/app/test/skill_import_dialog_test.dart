@@ -11,9 +11,38 @@ import 'package:operit2/core/link/CoreLinkCodec.dart';
 import 'package:operit2/core/link/CoreLinkProtocol.dart';
 import 'package:operit2/core/proxy/generated/CoreProxyClients.g.dart';
 import 'package:operit2/core/proxy/generated/CoreProxyModels.g.dart';
+import 'package:operit2/data/preferences/SystemSettings.dart';
+import 'package:operit2/data/preferences/SystemSettingsStore.dart';
 import 'package:operit2/ui/features/packages/dialogs/SkillImportDialog.dart';
+import 'package:operit2/ui/features/packages/market/MarketGate.dart';
 
 void main() {
+  test('the real denylist gate blocks a denied skill import', () async {
+    SystemSettingsStore.debugSetCurrent(
+      const SystemSettings(
+        market: MarketSettings(
+          denylistEntries: <PluginDenylistEntry>[
+            PluginDenylistEntry(packageName: 'evil-skill', reason: 'malware'),
+          ],
+        ),
+      ),
+    );
+    addTearDown(
+      () => SystemSettingsStore.debugSetCurrent(const SystemSettings()),
+    );
+    await expectLater(
+      MarketGate.checkImport(packageName: 'evil-skill'),
+      throwsA(
+        isA<StateError>().having(
+          (error) => error.message,
+          'message',
+          contains('evil-skill'),
+        ),
+      ),
+    );
+    await MarketGate.checkImport(packageName: 'good-skill');
+  });
+
   testWidgets('ZIP import applies the chosen scope to every new skill', (
     tester,
   ) async {
@@ -100,7 +129,8 @@ void main() {
     const mdContent =
         '---\nname: deep-research\ndescription: Deep research. Collaborative research plan.\n---\n\n# Deep Research Protocol\n\nDo research in four phases.';
     final bridge = _SkillImportBridge(['deep-research'])
-      ..message = 'Imported skill: deep-research - Deep research. Collaborative research plan.';
+      ..message =
+          'Imported skill: deep-research - Deep research. Collaborative research plan.';
     final result = await _importMarkdown(tester, bridge, mdContent);
 
     expect(result?.message, bridge.message);
@@ -137,6 +167,7 @@ Future<SkillImportResult?> _importZip(
   FileSelectorPlatform.instance = _ZipSelector();
   addTearDown(() => FileSelectorPlatform.instance = originalSelector);
   SkillImportResult? result;
+  final gateCalls = <String>[];
   await tester.pumpWidget(
     MaterialApp(
       locale: const Locale('zh'),
@@ -150,6 +181,9 @@ Future<SkillImportResult?> _importZip(
                 context: context,
                 builder: (_) => SkillImportDialog(
                   clients: GeneratedCoreProxyClients(bridge),
+                  denylistCheck: ({zipPath = '', skillId = ''}) async {
+                    gateCalls.add('zip:$zipPath skill:$skillId');
+                  },
                 ),
               );
             },
@@ -169,6 +203,7 @@ Future<SkillImportResult?> _importZip(
   await tester.pumpAndSettle();
   await tester.tap(find.text('设备空间'));
   await tester.pumpAndSettle();
+  expect(gateCalls, <String>['zip:/tmp/skills.zip skill:']);
   return result;
 }
 
@@ -196,6 +231,7 @@ Future<SkillImportResult?> _importMarkdown(
   FileSelectorPlatform.instance = _MarkdownSelector(mdContent);
   addTearDown(() => FileSelectorPlatform.instance = originalSelector);
   SkillImportResult? result;
+  final gateCalls = <String>[];
   await tester.pumpWidget(
     MaterialApp(
       locale: const Locale('zh'),
@@ -209,6 +245,9 @@ Future<SkillImportResult?> _importMarkdown(
                 context: context,
                 builder: (_) => SkillImportDialog(
                   clients: GeneratedCoreProxyClients(bridge),
+                  denylistCheck: ({zipPath = '', skillId = ''}) async {
+                    gateCalls.add('zip:$zipPath skill:$skillId');
+                  },
                 ),
               );
             },
@@ -231,6 +270,7 @@ Future<SkillImportResult?> _importMarkdown(
   await tester.pumpAndSettle();
   await tester.tap(find.text('设备空间'));
   await tester.pumpAndSettle();
+  expect(gateCalls, <String>['zip: skill:deep-research']);
   return result;
 }
 

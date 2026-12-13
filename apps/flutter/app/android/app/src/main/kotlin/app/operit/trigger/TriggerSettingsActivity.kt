@@ -104,6 +104,7 @@ class TriggerSettingsActivity : Activity() {
         TriggerStore.save(this, next)
         if (restart) {
             TriggerEngine.clearExited(this)
+            TriggerEngine.clearStopped(this)
             TriggerEngine.restart(this, "settings")
             TriggerService.start(this)
         }
@@ -121,6 +122,31 @@ class TriggerSettingsActivity : Activity() {
                 "no Shevery, no keeper script. Force-stop is the one Android " +
                 "state nothing can wake from until the app is opened once.",
         ))
+        root.addView(text(
+            "Layers: foreground service ${if (TriggerEngine.isRunning()) "running" else "stopped"}, " +
+                "webhook ${if (TriggerEngine.isServerListening()) "listening" else "not listening"}, " +
+                "watchdog alarm ${if (TriggerEngine.isWatchdogArmed()) "armed" else "not armed"}, " +
+                "network ${if (TriggerEngine.isNetworkValidated()) "validated" else "not validated"}, " +
+                "exact alarms ${TriggerEngine.canExact(this)}, " +
+                "battery exempt ${TriggerEngine.isBatteryExempt(this)}" +
+                if (config.stoppedByUser) ". Turned OFF by you." else ".",
+            14f, Color.LTGRAY,
+        ))
+        if (config.stoppedByUser) {
+            button("Turn background triggers back on") {
+                TriggerEngine.clearStopped(this)
+                TriggerEngine.clearExited(this)
+                save(TriggerStore.load(this).copy(stoppedByUser = false, exited = false))
+                toast("Background triggers on. Alarms, watchdog and work re-armed.")
+            }
+        } else {
+            button("Turn off all background triggers") {
+                TriggerEngine.turnOff(this)
+                config = TriggerStore.load(this)
+                render()
+                toast("All background triggers off. Nothing re-arms until you turn them on.")
+            }
+        }
         val enabled = Switch(this).apply {
             text = "Webhook server enabled"
             isChecked = config.enabled
@@ -204,6 +230,19 @@ class TriggerSettingsActivity : Activity() {
                 ))
             }.onFailure { toast("Battery settings unavailable: ${it.message}") }
         }
+        button("Battery optimization list") {
+            runCatching {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            }.onFailure { toast("Battery list unavailable: ${it.message}") }
+        }
+        button("App settings") {
+            runCatching {
+                startActivity(Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:$packageName"),
+                ))
+            }
+        }
         button("Notification settings") {
             runCatching {
                 startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
@@ -230,6 +269,10 @@ class TriggerSettingsActivity : Activity() {
             }
             val chat = field("Chat id for ${route.id}, empty means new chat", route.chatId)
             val prompt = field("Prompt template for ${route.id}", route.promptTemplate)
+            val fetchUrl = field(
+                "Opaque wake fetch URL for ${route.id}, blank means direct payload",
+                route.fetchUrl, "https://example.com/wake-payload",
+            )
             val notify = check("Notify on ${route.id}", route.wake.notify)
             val openApp = check("Open app on ${route.id}", route.wake.openApp)
             val floating = check("Floating window on ${route.id}", route.wake.floating)
@@ -239,6 +282,7 @@ class TriggerSettingsActivity : Activity() {
                     if (it.id != route.id) it else it.copy(
                         chatId = chat.text.toString().trim(),
                         promptTemplate = prompt.text.toString(),
+                        fetchUrl = fetchUrl.text.toString().trim(),
                         wake = WakeOptions(notify.isChecked, openApp.isChecked,
                             floating.isChecked, notifyReply.isChecked),
                     )
@@ -264,7 +308,9 @@ class TriggerSettingsActivity : Activity() {
         for (poll in config.polls) {
             root.addView(text(
                 "${poll.id} every ${poll.intervalSeconds}s ${if (poll.enabled) "on" else "off"}\n" +
-                    "${poll.url}\nLast status ${poll.lastStatus}, failures ${poll.failures}",
+                    "${poll.url}\nLast status ${poll.lastStatus}, failures ${poll.failures}, " +
+                        "rate remaining ${poll.rateRemaining}, " +
+                        "server poll interval ${poll.serverPollIntervalSeconds}s",
             ))
             button("Poll ${poll.id} now") {
                 Thread { TriggerEngine.pollOnce(this, poll.id, force = true) }.start()
@@ -380,6 +426,80 @@ class TriggerSettingsActivity : Activity() {
         button("Unregister UnifiedPush") {
             UnifiedPushReceiver.unregister(this)
             render()
+        }
+        button("Copy UnifiedPush endpoint") {
+            if (config.unifiedPushEndpoint.isBlank()) {
+                toast("No endpoint yet. Register first.")
+            } else {
+                val clipboard = getSystemService(ClipboardManager::class.java)
+                clipboard.setPrimaryClip(ClipData.newPlainText(
+                    "Operit UnifiedPush endpoint", config.unifiedPushEndpoint))
+                toast("Endpoint copied. A sender POSTs to it to wake the agent.")
+            }
+        }
+        root.addView(text(
+            "Senders POST to the endpoint through the distributor, for " +
+                "example an ntfy server acting as distributor. Set a fetch " +
+                "URL on the unifiedpush route to make the POST body an " +
+                "opaque wake signal and fetch the real payload on wake.",
+            14f, Color.LTGRAY,
+        ))
+
+        root.addView(heading("FCM high priority wake (optional)"))
+        if (!FcmWakeBridge.isCompiledIn()) {
+            root.addView(text(
+                "Not compiled into this build. Rebuild with the operitFcm " +
+                    "Gradle property to add firebase-messaging, then enter " +
+                    "your own Firebase project values here. No token is " +
+                    "faked in builds without FCM.",
+                14f, Color.LTGRAY,
+            ))
+        } else {
+            root.addView(text(
+                "Enter the values from your Firebase project " +
+                    "google-services.json. Your server sends a data-only " +
+                    "message with android priority high to the token below.",
+                14f, Color.LTGRAY,
+            ))
+        }
+        val fcmEnabled = check("FCM wake enabled", config.fcmEnabled)
+        val fcmApiKey = field("Firebase API key", config.fcmApiKey)
+        val fcmAppId = field("Firebase app id", config.fcmAppId,
+            "1:1234567890:android:abcdef")
+        val fcmProjectId = field("Firebase project id", config.fcmProjectId)
+        val fcmSenderId = field("Firebase sender id", config.fcmSenderId)
+        root.addView(text(
+            "Registration token: " +
+                config.fcmToken.ifBlank { "none yet" },
+            13f, Color.LTGRAY,
+        ))
+        button("Save FCM settings") {
+            save(config.copy(
+                fcmEnabled = fcmEnabled.isChecked,
+                fcmApiKey = fcmApiKey.text.toString().trim(),
+                fcmAppId = fcmAppId.text.toString().trim(),
+                fcmProjectId = fcmProjectId.text.toString().trim(),
+                fcmSenderId = fcmSenderId.text.toString().trim(),
+            ))
+            val initialized = FcmWakeBridge.initIfCompiled(this)
+            toast(
+                when {
+                    !FcmWakeBridge.isCompiledIn() ->
+                        "Saved. This build has no FCM compiled in."
+                    initialized -> "Saved. FCM initialized, token requested."
+                    else -> "Saved. FCM values incomplete or disabled."
+                },
+            )
+            render()
+        }
+        button("Copy FCM token") {
+            if (config.fcmToken.isBlank()) toast("No FCM token yet.")
+            else {
+                val clipboard = getSystemService(ClipboardManager::class.java)
+                clipboard.setPrimaryClip(ClipData.newPlainText(
+                    "Operit FCM token", config.fcmToken))
+                toast("FCM token copied.")
+            }
         }
 
         root.addView(heading("Delivery log"))

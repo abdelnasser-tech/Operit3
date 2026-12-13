@@ -6,6 +6,9 @@ use super::results::*;
 #[operit_plugin_sdk_macros::tool_display]
 pub struct ToolResultMap {
     pub list_windows: JsonResultData,
+    pub shower_status: JsonResultData,
+    pub shower_launch: JsonResultData,
+    pub shower_close: JsonResultData,
     pub focus_window: UIActionResultData,
     pub get_page_info: UIPageResultData,
     pub tap: UIActionResultData,
@@ -84,6 +87,13 @@ pub struct ToolResultMap {
     #[display(action = "visit", icon = "web", target = "url")]
     pub browser_navigate: String,
     pub browser_navigate_back: String,
+    pub browser_navigate_forward: String,
+    pub browser_reload: String,
+    pub browser_stop: String,
+    pub browser_scroll: String,
+    pub browser_status: String,
+    pub browser_extract: String,
+    pub browser_downloads: String,
     pub browser_network_requests: String,
     pub browser_press_key: String,
     pub browser_resize: String,

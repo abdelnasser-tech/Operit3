@@ -26,18 +26,18 @@ void main() {
       expect(const PlanningSettings().validate(), isNull);
       expect(
         const PlanningSettings(enabled: true).validate(),
-        contains('planning or execution'),
+        'Set a planning model, an execution model, or both.',
       );
       expect(
         const PlanningSettings(
           enabled: true,
           planningProviderId: 'p',
         ).validate(),
-        contains('Planning provider and model'),
+        'Planning provider and planning model must be set together.',
       );
       expect(
         const PlanningSettings(enabled: true, executionModelId: 'm').validate(),
-        contains('Execution provider and model'),
+        'Execution provider and execution model must be set together.',
       );
       expect(
         const PlanningSettings(

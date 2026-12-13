@@ -215,6 +215,30 @@ impl ChromiumBrowserAutomationHost {
                 state.navigate_back()?;
                 Ok("OK".to_string())
             }),
+            "browser_navigate_forward" => self.with_existing_state(|state| {
+                state.navigate_history(1)?;
+                state.status()
+            }),
+            "browser_reload" => self.with_existing_state(|state| {
+                state.reload()?;
+                state.status()
+            }),
+            "browser_stop" => self.with_existing_state(|state| {
+                state.stop_loading()?;
+                state.status()
+            }),
+            "browser_scroll" => self.with_existing_state(|state| {
+                state.scroll_by(
+                    params.optional_i64("x")?.unwrap_or(0),
+                    params.optional_i64("y")?.unwrap_or(600),
+                )?;
+                state.status()
+            }),
+            "browser_status" => self.with_existing_state(|state| state.status()),
+            "browser_extract" => self.with_existing_state(|state| {
+                state.extract(params.optional_i64("maxChars")?.unwrap_or(20000))
+            }),
+            "browser_downloads" => self.with_existing_state(|state| Ok(state.downloads())),
             "browser_close" => self.handle_close(),
             "browser_close_all" => self.handle_close_all(),
             "browser_tabs" => self.handle_tabs(&params),
@@ -366,6 +390,11 @@ impl BrowserState {
     }
 
     fn navigate_back(&mut self) -> HostResult<()> {
+        self.navigate_history(-1)
+    }
+
+    /// Moves one step through tab history; a missing entry is an explicit error, never a no-op.
+    fn navigate_history(&mut self, delta: i64) -> HostResult<()> {
         let tab = self.active_tab_mut()?;
         let history = tab
             .session
@@ -374,20 +403,22 @@ impl BrowserState {
             .get("currentIndex")
             .and_then(Value::as_i64)
             .ok_or_else(|| HostError::new("Browser history did not include currentIndex"))?;
-        if current_index <= 0 {
-            return Err(HostError::new("No previous browser history entry"));
-        }
         let entries = history
             .get("entries")
             .and_then(Value::as_array)
             .ok_or_else(|| HostError::new("Browser history did not include entries"))?;
-        let previous = entries
-            .get((current_index - 1) as usize)
-            .ok_or_else(|| HostError::new("Previous browser history entry was not found"))?;
-        let entry_id = previous
+        let target_index = current_index + delta;
+        if target_index < 0 || target_index as usize >= entries.len() {
+            return Err(HostError::new(if delta < 0 {
+                "No previous browser history entry"
+            } else {
+                "No next browser history entry"
+            }));
+        }
+        let entry_id = entries[target_index as usize]
             .get("id")
             .and_then(Value::as_i64)
-            .ok_or_else(|| HostError::new("Previous browser history entry did not include id"))?;
+            .ok_or_else(|| HostError::new("Browser history entry did not include id"))?;
         tab.session.command(
             "Page.navigateToHistoryEntry",
             json!({ "entryId": entry_id }),
@@ -395,6 +426,109 @@ impl BrowserState {
         wait_for_document_ready(&mut tab.session)?;
         tab.collect_events()?;
         Ok(())
+    }
+
+    /// Reloads the active tab and waits for the document to finish loading.
+    fn reload(&mut self) -> HostResult<()> {
+        let tab = self.active_tab_mut()?;
+        tab.session.command("Page.reload", json!({}))?;
+        wait_for_document_ready(&mut tab.session)?;
+        tab.collect_events()?;
+        Ok(())
+    }
+
+    /// Stops loading the active tab without discarding its current document.
+    fn stop_loading(&mut self) -> HostResult<()> {
+        let tab = self.active_tab_mut()?;
+        tab.session.command("Page.stopLoading", json!({}))?;
+        tab.collect_events()?;
+        Ok(())
+    }
+
+    /// Scrolls the active page by a CSS pixel offset.
+    fn scroll_by(&mut self, x: i64, y: i64) -> HostResult<()> {
+        let tab = self.active_tab_mut()?;
+        evaluate_value(
+            &mut tab.session,
+            &format!("window.scrollBy({x}, {y}); true"),
+        )?;
+        tab.collect_events()?;
+        Ok(())
+    }
+
+    /// Reports active tab identity, loading state, scroll position and viewport as JSON.
+    fn status(&mut self) -> HostResult<String> {
+        let active_index = self.active_index;
+        let tab_count = self.tabs.len();
+        let tab = self.active_tab_mut()?;
+        let raw = evaluate_string(
+            &mut tab.session,
+            r#"JSON.stringify({ url: location.href, title: document.title || "", readyState: document.readyState, scrollX: window.scrollX, scrollY: window.scrollY, innerWidth: window.innerWidth, innerHeight: window.innerHeight })"#,
+        )?;
+        tab.collect_events()?;
+        let mut value: Value = serde_json::from_str(&raw)
+            .map_err(|error| HostError::new(format!("Invalid browser status JSON: {error}")))?;
+        value["activeTabIndex"] = json!(active_index);
+        value["tabCount"] = json!(tab_count);
+        Ok(value.to_string())
+    }
+
+    /// Extracts readable text and links, mirroring the Flutter host extract shape.
+    fn extract(&mut self, max_chars: i64) -> HostResult<String> {
+        let cap = max_chars.clamp(1000, 100000);
+        let tab = self.active_tab_mut()?;
+        let raw = evaluate_string(
+            &mut tab.session,
+            &format!(
+                r#"JSON.stringify((function() {{
+  const text = (document.body ? document.body.innerText : "") || "";
+  const links = Array.from(document.querySelectorAll("a[href]")).slice(0, 200).map(function(a) {{
+    return {{ text: String(a.innerText || "").trim().replace(/\s+/g, " ").slice(0, 120), href: a.href }};
+  }});
+  return {{
+    url: location.href,
+    title: document.title,
+    text: text.slice(0, {cap}),
+    textChars: text.length,
+    truncated: text.length > {cap},
+    links: links
+  }};
+}})())"#
+            ),
+        )?;
+        tab.collect_events()?;
+        Ok(raw)
+    }
+
+    /// Lists files Chromium wrote into this session profile download directory.
+    /// The desktop host does not intercept download events, so in-progress
+    /// downloads appear only once Chromium creates the file, and the result
+    /// says so instead of pretending to be a live download registry.
+    fn downloads(&self) -> String {
+        let directory = self.profile_dir.join("Downloads");
+        let mut items = Vec::new();
+        if let Ok(entries) = fs::read_dir(&directory) {
+            for entry in entries.flatten() {
+                let Ok(metadata) = entry.metadata() else { continue };
+                if !metadata.is_file() {
+                    continue;
+                }
+                let name = entry.file_name().to_string_lossy().into_owned();
+                items.push(json!({
+                    "fileName": name,
+                    "path": entry.path().display().to_string(),
+                    "bytes": metadata.len(),
+                    "complete": !name.ends_with(".crdownload"),
+                }));
+            }
+        }
+        items.sort_by(|a, b| a["fileName"].as_str().cmp(&b["fileName"].as_str()));
+        json!({
+            "downloads": items,
+            "tracked": false,
+            "note": "Desktop Chromium host lists files in the session profile download directory; it does not intercept download events.",
+        })
+        .to_string()
     }
 
     fn select_tab(&mut self, index: usize) -> HostResult<()> {

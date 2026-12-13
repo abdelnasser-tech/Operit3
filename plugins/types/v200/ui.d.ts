@@ -82,6 +82,30 @@ export namespace UI {
   /**
    * Contains the native windows available for subsequent focus and tree requests.
    */
+  /**
+   * One application hosted on a Shower virtual display.
+   */
+  export interface ShowerSession {
+    sessionId: string;
+    windowId: string;
+    packageName: string;
+    component?: string;
+    displayId?: number;
+    state: string;
+  }
+
+  /**
+   * Shower virtual display capability and live sessions.
+   */
+  export interface ShowerStatus {
+    supported: boolean;
+    authorized: boolean;
+    overlayPermission: boolean;
+    sdkInt?: number;
+    sessions: ShowerSession[];
+    detail: string;
+  }
+
   export interface WindowList {
     windows: Window[];
   }
@@ -145,6 +169,18 @@ export namespace UI {
    * Lists native windows with stable IDs, titles, bounds and focus state.
    */
   function listWindows(): Promise<WindowList>;
+  /**
+   * Reports Shower virtual display capability and sessions without starting the native service.
+   */
+  function showerStatus(): Promise<ShowerStatus>;
+  /**
+   * Launches an app on a new Shower virtual display and returns its session.
+   */
+  function showerLaunch(package_name: string, component?: string): Promise<ShowerSession>;
+  /**
+   * Closes one Shower session, or every Shower session when the ID is omitted.
+   */
+  function showerClose(session_id?: string): Promise<Record<string, unknown>>;
   /**
    * Long press at coordinates
    * @param x - X coordinate

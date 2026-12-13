@@ -345,6 +345,21 @@ pub struct NetHostBrowserWaitForOptions {
     pub text_gone: Option<String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
+/// Scrolls the active browser page by a pixel offset.
+pub struct NetHostBrowserScrollOptions {
+    /// Horizontal scroll offset in CSS pixels.
+    pub x: Option<f64>,
+    /// Vertical scroll offset in CSS pixels; defaults to one viewport step down.
+    pub y: Option<f64>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+/// Bounds readable page text extraction from the active browser page.
+pub struct NetHostBrowserExtractOptions {
+    /// Maximum extracted text characters; hosts clamp to their supported range.
+    #[serde(rename = "maxChars")]
+    pub max_chars: Option<f64>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
 /// Configures which installed browser userscripts are listed.
 pub struct NetHostBrowserUserscriptListOptions {
     /// Includes installed scripts that are currently disabled.
@@ -599,6 +614,52 @@ pub trait NetHost: Send + Sync {
     ///Go back in browser history.
     ///
     fn browserNavigateBack(
+        &self,
+        options: Option<BTreeMap<String, super::JsNever>>,
+    ) -> JsFuture<String>;
+    ///
+    ///Go forward in browser history.
+    ///
+    fn browserNavigateForward(
+        &self,
+        options: Option<BTreeMap<String, super::JsNever>>,
+    ) -> JsFuture<String>;
+    ///
+    ///Reload the current browser page.
+    ///
+    fn browserReload(
+        &self,
+        options: Option<BTreeMap<String, super::JsNever>>,
+    ) -> JsFuture<String>;
+    ///
+    ///Stop loading the current browser page.
+    ///
+    fn browserStop(
+        &self,
+        options: Option<BTreeMap<String, super::JsNever>>,
+    ) -> JsFuture<String>;
+    ///
+    ///Scroll the current browser page by a pixel offset.
+    ///
+    fn browserScroll(&self, options: Option<NetHostBrowserScrollOptions>) -> JsFuture<String>;
+    ///
+    ///Read the current browser page status.
+    ///
+    fn browserStatus(
+        &self,
+        options: Option<BTreeMap<String, super::JsNever>>,
+    ) -> JsFuture<String>;
+    ///
+    ///Extract readable text and links from the current browser page.
+    ///
+    fn browserExtract(
+        &self,
+        options: Option<NetHostBrowserExtractOptions>,
+    ) -> JsFuture<String>;
+    ///
+    ///List browser downloads for the current session.
+    ///
+    fn browserDownloads(
         &self,
         options: Option<BTreeMap<String, super::JsNever>>,
     ) -> JsFuture<String>;

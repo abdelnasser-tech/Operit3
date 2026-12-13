@@ -31,10 +31,24 @@ class WorkspaceBrowserDiagnosticsSheet extends StatefulWidget {
 
 class _WorkspaceBrowserDiagnosticsSheetState
     extends State<WorkspaceBrowserDiagnosticsSheet> {
-  late final Future<String> _reportFuture = BrowserDiagnostics.buildReport(
+  // Provider and build identity are known synchronously; the async
+  // pass only fills in package name and version when they resolve.
+  late String _report = BrowserDiagnostics.buildReportSync(
     extraLines: widget.extraLines,
   );
   String _status = '';
+
+  @override
+  void initState() {
+    super.initState();
+    BrowserDiagnostics.buildReport(extraLines: widget.extraLines).then((
+      report,
+    ) {
+      if (mounted) {
+        setState(() => _report = report);
+      }
+    });
+  }
 
   Future<void> _copy(String report) async {
     await Clipboard.setData(ClipboardData(text: report));
@@ -75,10 +89,9 @@ class _WorkspaceBrowserDiagnosticsSheetState
       color: colorScheme.surface,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-        child: FutureBuilder<String>(
-          future: _reportFuture,
-          builder: (context, snapshot) {
-            final report = snapshot.data ?? 'Reading build identity...';
+        child: Builder(
+          builder: (context) {
+            final report = _report;
             return Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -147,16 +160,14 @@ class _WorkspaceBrowserDiagnosticsSheetState
                   children: <Widget>[
                     Expanded(
                       child: FilledButton.icon(
-                        onPressed: snapshot.hasData
-                            ? () => _shareFile(report)
-                            : null,
+                        onPressed: () => _shareFile(report),
                         icon: const Icon(Icons.share_outlined),
                         label: const Text('Share diagnostics file'),
                       ),
                     ),
                     const SizedBox(width: 8),
                     OutlinedButton.icon(
-                      onPressed: snapshot.hasData ? () => _copy(report) : null,
+                      onPressed: () => _copy(report),
                       icon: const Icon(Icons.copy_outlined),
                       label: const Text('Copy'),
                     ),

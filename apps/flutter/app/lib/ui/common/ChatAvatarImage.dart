@@ -1,8 +1,10 @@
 // ignore_for_file: file_names
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
@@ -11,8 +13,10 @@ import '../../core/bridge/ProxyCoreRuntimeBridge.dart';
 import '../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../features/packages/screens/ComposeDslImageSource.dart';
 import '../features/settings/model/ProviderLogo.dart';
+import 'AvatarModelRenderer.dart';
 import 'AvatarRenderer.dart';
 
+export 'AvatarModelRenderer.dart';
 export 'AvatarRenderer.dart';
 
 /// Called once per source when the avatar backend has no in-chat
@@ -33,9 +37,11 @@ typedef AvatarErrorCallback = void Function(Object error, String source);
 /// slash is an Operit 1 standard MP4 folder holding idle.mp4,
 /// happy.mp4, and the rest. DragonBones and glTF sources are
 /// detected by extension and by content, their declared animations
-/// are resolved against the emotion, and the poster or default
-/// avatar is shown with onUnsupported called, because neither the
-/// Operit 1 native DragonBones module nor a 3D engine is bundled.
+/// are resolved against the emotion, and the model renders through
+/// the Dart software renderer in AvatarModelRenderer. Files that
+/// cannot render (binary .dbbin, missing texture atlas or external
+/// buffer, remote model) show the poster or default avatar with
+/// onUnsupported called instead of pretending to render.
 /// Sources stored without a meaningful extension, character avatars
 /// are saved as .image whatever the content is, are sniffed from
 /// their bytes so an MP4 avatar still plays.
@@ -145,6 +151,9 @@ class _ChatAvatarImageState extends State<ChatAvatarImage> {
   Future<ImageProvider>? _imageProvider;
   ChatAvatarInspection? _inspection;
   String? _selectedAnimation;
+  GltfAvatarModel? _gltfModel;
+  DragonBonesAvatarModel? _dragonBonesModel;
+  ui.Image? _atlasImage;
   Object? _loadError;
   String? _errorNotifiedFor;
   String? _unsupportedNotifiedFor;
@@ -257,6 +266,9 @@ class _ChatAvatarImageState extends State<ChatAvatarImage> {
     _imageProvider = null;
     _inspection = null;
     _selectedAnimation = null;
+    _gltfModel = null;
+    _dragonBonesModel = null;
+    _atlasImage = null;
     _loadError = null;
     _videoReady = false;
     _completionHandled = false;
@@ -389,7 +401,7 @@ class _ChatAvatarImageState extends State<ChatAvatarImage> {
         case ChatAvatarKind.dragonBones:
         case ChatAvatarKind.gltf:
           _kind = inspection.kind;
-          _finishModelInspection(source, inspection);
+          await _parseModel(source, inspection, bytes, generation);
         case ChatAvatarKind.image:
         case ChatAvatarKind.unknown:
           // Unknown bytes still get the image decoder, preserving
@@ -409,16 +421,18 @@ class _ChatAvatarImageState extends State<ChatAvatarImage> {
     }
   }
 
-  /// Loads a DragonBones or glTF model header when it is local, so
-  /// emotion resolution runs against its declared animations.
+  /// Loads a DragonBones or glTF model when it is local and parses it
+  /// for the software renderer. Remote models are never downloaded
+  /// just to render a chat avatar.
   Future<void> _loadModelInspection(String source, int generation) async {
     if (_isNetworkSource(source) || source.startsWith('assets/')) {
       final inspection = ChatAvatarInspection(
         kind: _kind,
-        detail: 'Remote model, header not downloaded',
+        detail: 'Remote model, not downloaded for avatar rendering',
       );
       _inspection = inspection;
-      _finishModelInspection(source, inspection);
+      _resolveSelectedAnimation(inspection);
+      _notifyUnsupported(source, inspection);
       if (mounted && generation == _generation) setState(() {});
       return;
     }
@@ -430,7 +444,7 @@ class _ChatAvatarImageState extends State<ChatAvatarImage> {
           ? ChatAvatarInspection(kind: _kind, detail: inspection.detail)
           : inspection;
       _kind = _inspection!.kind;
-      _finishModelInspection(source, _inspection!);
+      await _parseModel(source, _inspection!, bytes, generation);
       if (mounted && generation == _generation) setState(() {});
     } catch (error) {
       if (!mounted || generation != _generation) return;
@@ -438,9 +452,94 @@ class _ChatAvatarImageState extends State<ChatAvatarImage> {
     }
   }
 
+  /// Parses the model and its sibling files. A parse failure is an
+  /// honest unsupported report with the poster shown, not a fake render
+  /// and not a load error, because the file itself loaded fine.
+  Future<void> _parseModel(
+    String source,
+    ChatAvatarInspection inspection,
+    Uint8List bytes,
+    int generation,
+  ) async {
+    _resolveSelectedAnimation(inspection);
+    try {
+      if (inspection.kind == ChatAvatarKind.gltf) {
+        final external = <String, Uint8List>{};
+        for (final uri in GltfAvatarModel.externalBufferUris(bytes)) {
+          external[uri] = await _loadBytes(_siblingSource(source, uri));
+          if (!mounted || generation != _generation) return;
+        }
+        _gltfModel = GltfAvatarModel.parse(bytes, externalBuffers: external);
+      } else if (inspection.kind == ChatAvatarKind.dragonBones) {
+        final atlasSource = _dragonBonesAtlasSource(source);
+        final atlasBytes = await _loadBytes(atlasSource);
+        if (!mounted || generation != _generation) return;
+        final model = DragonBonesAvatarModel.parse(bytes, atlasBytes);
+        final imageSource = _dragonBonesImageSource(source, atlasBytes);
+        final imageBytes = await _loadBytes(imageSource);
+        if (!mounted || generation != _generation) return;
+        final codec = await ui.instantiateImageCodec(imageBytes);
+        final frame = await codec.getNextFrame();
+        if (!mounted || generation != _generation) return;
+        _dragonBonesModel = model;
+        _atlasImage = frame.image;
+      }
+    } catch (error) {
+      _gltfModel = null;
+      _dragonBonesModel = null;
+      _atlasImage = null;
+      _notifyUnsupported(
+        source,
+        ChatAvatarInspection(
+          kind: inspection.kind,
+          animationNames: inspection.animationNames,
+          detail: 'Model could not render: $error',
+        ),
+      );
+    }
+  }
+
+  /// Joins a sibling file name or relative path onto the model folder.
+  String _siblingSource(String source, String sibling) {
+    final decoded = Uri.decodeComponent(sibling);
+    if (decoded.startsWith('/') || decoded.contains('://')) return decoded;
+    final slash = source.lastIndexOf('/');
+    if (slash < 0) return decoded;
+    return '${source.substring(0, slash + 1)}$decoded';
+  }
+
+  /// Texture atlas JSON beside a DragonBones skeleton: the standard
+  /// name_ske.json pairs with name_tex.json.
+  String _dragonBonesAtlasSource(String source) {
+    if (source.endsWith('_ske.json')) {
+      return '${source.substring(0, source.length - '_ske.json'.length)}_tex.json';
+    }
+    if (source.endsWith('.json')) {
+      return '${source.substring(0, source.length - '.json'.length)}_tex.json';
+    }
+    return '${source}_tex.json';
+  }
+
+  /// Texture atlas image named by the atlas JSON imagePath, or the
+  /// standard name_tex.png beside the skeleton.
+  String _dragonBonesImageSource(String source, Uint8List atlasBytes) {
+    try {
+      final atlas = jsonDecode(utf8.decode(atlasBytes));
+      if (atlas is Map && atlas['imagePath'] is String) {
+        return _siblingSource(source, atlas['imagePath'] as String);
+      }
+    } on FormatException {
+      // The model parse already reported the atlas problem.
+    }
+    if (source.endsWith('_ske.json')) {
+      return '${source.substring(0, source.length - '_ske.json'.length)}_tex.png';
+    }
+    return _siblingSource(source, 'texture.png');
+  }
+
   /// Resolves the requested emotion or trigger against the model
-  /// animations and reports the missing renderer once per source.
-  void _finishModelInspection(String source, ChatAvatarInspection inspection) {
+  /// animations the inspection declared.
+  void _resolveSelectedAnimation(ChatAvatarInspection inspection) {
     final mapping = <String, String>{
       for (final entry in widget.emotionSources.entries)
         if (_looksLikeAnimationName(entry.value)) entry.key.key: entry.value,
@@ -452,14 +551,17 @@ class _ChatAvatarImageState extends State<ChatAvatarImage> {
       mapping: mapping,
       available: inspection.animationNames,
     );
-    if (_unsupportedNotifiedFor != source) {
-      _unsupportedNotifiedFor = source;
-      final callback = widget.onUnsupported;
-      if (callback != null) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) callback(inspection, source);
-        });
-      }
+  }
+
+  /// Reports a model that cannot render once per source.
+  void _notifyUnsupported(String source, ChatAvatarInspection inspection) {
+    if (_unsupportedNotifiedFor == source) return;
+    _unsupportedNotifiedFor = source;
+    final callback = widget.onUnsupported;
+    if (callback != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) callback(inspection, source);
+      });
     }
   }
 
@@ -685,11 +787,11 @@ class _ChatAvatarImageState extends State<ChatAvatarImage> {
       ChatAvatarKind.dragonBones =>
         'DragonBones avatar'
             '${_selectedAnimation == null ? '' : ', animation $_selectedAnimation'}'
-            ', renderer not available',
+            '${_dragonBonesModel == null ? ', renderer not available' : ''}',
       ChatAvatarKind.gltf =>
         'glTF avatar'
             '${_selectedAnimation == null ? '' : ', animation $_selectedAnimation'}'
-            ', renderer not available',
+            '${_gltfModel == null ? ', renderer not available' : ''}',
       _ => 'Avatar',
     };
   }
@@ -735,7 +837,22 @@ class _ChatAvatarImageState extends State<ChatAvatarImage> {
       }
     } else if (_kind == ChatAvatarKind.dragonBones ||
         _kind == ChatAvatarKind.gltf) {
-      child = _posterOrDefault();
+      if (_gltfModel != null || _dragonBonesModel != null) {
+        child = AvatarModelView(
+          gltf: _gltfModel,
+          dragonBones: _dragonBonesModel,
+          atlasImage: _atlasImage,
+          animation: _selectedAnimation,
+          playing: _shouldPlay,
+          speed: _effectiveSpeed,
+          fit: widget.fit,
+          alignment: widget.alignment,
+        );
+      } else if (_inspection == null) {
+        child = _loadingPlaceholder();
+      } else {
+        child = _posterOrDefault();
+      }
     } else if (_imageProvider != null) {
       child = FutureBuilder<ImageProvider>(
         future: _imageProvider,

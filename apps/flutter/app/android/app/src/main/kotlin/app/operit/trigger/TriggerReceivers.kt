@@ -4,7 +4,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
-import org.json.JSONObject
 import java.util.UUID
 
 /**
@@ -21,12 +20,20 @@ class TriggerBootReceiver : BroadcastReceiver() {
         val pending = goAsync()
         Thread({
             try {
+                if (action == Intent.ACTION_LOCKED_BOOT_COMPLETED ||
+                    !TriggerStore.isUserUnlocked(context)
+                ) {
+                    onLockedBoot(context, action)
+                    return@Thread
+                }
                 val config = TriggerStore.importDefinitions(context)
-                if (config.exited) {
-                    Log.i(TAG, "exited latch set, staying off after $action")
+                if (config.isHeldOff()) {
+                    Log.i(TAG, "held off, staying off after $action " +
+                        "exited=${config.exited} stopped=${config.stoppedByUser}")
                     return@Thread
                 }
                 TriggerEngine.armAll(context, config)
+                TriggerEngine.armWatchdog(context)
                 TriggerEngine.catchUpMissed(context, TriggerStore.load(context))
                 TriggerWorker.enqueueUnique(context)
                 TriggerService.start(context)
@@ -40,33 +47,78 @@ class TriggerBootReceiver : BroadcastReceiver() {
         }, "operit-trigger-boot").start()
     }
 
+    /**
+     * Direct Boot, before first unlock. Credential storage and the
+     * agent runtime are unavailable, so this only re-arms alarms from
+     * the device-protected mirror: schedule alarms keep their identity
+     * and the watchdog retries until USER_UNLOCKED or BOOT_COMPLETED
+     * runs the full start and catch-up. Nothing is dispatched here.
+     */
+    private fun onLockedBoot(context: Context, action: String) {
+        val mirror = TriggerStore.directBootMirror(context)
+        if (mirror == null) {
+            Log.i(TAG, "locked boot with no mirror, waiting for unlock")
+            return
+        }
+        if (mirror.optBoolean("exited") || mirror.optBoolean("stoppedByUser")) {
+            Log.i(TAG, "locked boot held off by latch, staying off")
+            return
+        }
+        if (!mirror.optBoolean("hasWork")) return
+        val schedules = mirror.optJSONArray("schedules")
+        if (schedules != null) {
+            for (index in 0 until schedules.length()) {
+                val entry = schedules.optJSONObject(index) ?: continue
+                val id = entry.optString("id")
+                val at = entry.optLong("nextFireAtMillis")
+                if (id.isBlank() || at <= 0) continue
+                TriggerEngine.armLockedBootAlarm(
+                    context, id, at, entry.optBoolean("exact", true),
+                )
+            }
+        }
+        TriggerEngine.armLockedBootWatchdog(context)
+        Log.i(TAG, "locked boot alarms re-armed from mirror action=$action")
+    }
+
     companion object {
         private const val TAG = "TriggerBootReceiver"
+        /** HTC and some OEM quick boot broadcast. */
+        const val ACTION_QUICKBOOT_POWERON = "com.htc.intent.action.QUICKBOOT_POWERON"
     }
 }
 
 /** Exact and inexact alarm entry point. Fires with the process dead. */
 class TriggerAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val id = intent.getStringExtra(EXTRA_ID) ?: return
         val pending = goAsync()
         Thread({
             try {
-                Log.i(TAG, "alarm fired action=${intent.action} id=$id")
+                Log.i(TAG, "alarm fired action=${intent.action}")
+                if (!TriggerStore.isUserUnlocked(context)) {
+                    // Direct Boot: defer. Re-arm a short watchdog so the
+                    // full start and catch-up run right after unlock.
+                    TriggerEngine.armLockedBootWatchdog(context)
+                    Log.i(TAG, "alarm deferred until unlock action=${intent.action}")
+                    return@Thread
+                }
                 when (intent.action) {
+                    ACTION_WATCHDOG -> TriggerEngine.onWatchdog(context)
                     ACTION_SCHEDULE -> {
+                        val id = intent.getStringExtra(EXTRA_ID) ?: return@Thread
                         TriggerService.start(context)
                         TriggerEngine.ensureStarted(context, "alarm:schedule")
                         TriggerEngine.fireSchedule(context, id)
                     }
                     ACTION_POLL -> {
+                        val id = intent.getStringExtra(EXTRA_ID) ?: return@Thread
                         TriggerService.start(context)
                         TriggerEngine.ensureStarted(context, "alarm:poll")
                         TriggerEngine.pollOnce(context, id)
                     }
                 }
             } catch (error: Exception) {
-                Log.e(TAG, "alarm handling failed id=$id", error)
+                Log.e(TAG, "alarm handling failed action=${intent.action}", error)
             } finally {
                 pending.finish()
             }
@@ -77,6 +129,7 @@ class TriggerAlarmReceiver : BroadcastReceiver() {
         private const val TAG = "TriggerAlarmReceiver"
         const val ACTION_SCHEDULE = "app.operit3.trigger.SCHEDULE"
         const val ACTION_POLL = "app.operit3.trigger.POLL"
+        const val ACTION_WATCHDOG = "app.operit3.trigger.WATCHDOG"
         const val EXTRA_ID = "triggerId"
     }
 }
@@ -93,11 +146,21 @@ class UnifiedPushReceiver : BroadcastReceiver() {
         Log.i(TAG, "unifiedpush action=$action")
         when (action) {
             ACTION_NEW_ENDPOINT -> {
+                if (!tokenMatches(context, intent)) {
+                    TriggerStore.log(context, "unifiedpush", "unifiedpush",
+                        "endpoint", "-", "bad_token")
+                    return
+                }
                 val endpoint = intent.getStringExtra(EXTRA_ENDPOINT).orEmpty()
                 if (endpoint.isNotBlank()) {
                     TriggerStore.update(context) { it.copy(unifiedPushEndpoint = endpoint) }
                     TriggerStore.log(context, "unifiedpush", "unifiedpush",
                         "endpoint", "-", "registered")
+                    // A sender POSTs to this endpoint to wake the agent.
+                    // With a route fetch URL the POST body is an opaque
+                    // signal and the payload is fetched on wake.
+                    TriggerService.start(context)
+                    TriggerEngine.ensureStarted(context, "unifiedpush:endpoint")
                 }
             }
             ACTION_MESSAGE -> {
@@ -106,9 +169,20 @@ class UnifiedPushReceiver : BroadcastReceiver() {
                         "message", "-", "untrusted_sender")
                     return
                 }
-                val bytes = intent.getByteArrayExtra(EXTRA_BYTES) ?: ByteArray(0)
-                val payload = bytes.toString(Charsets.UTF_8)
+                if (!tokenMatches(context, intent)) {
+                    TriggerStore.log(context, "unifiedpush", "unifiedpush",
+                        "message", "-", "bad_token")
+                    return
+                }
+                val bytes = intent.getByteArrayExtra(EXTRA_BYTES)
+                val payload = bytes?.toString(Charsets.UTF_8)
+                    ?: intent.getStringExtra(EXTRA_MESSAGE).orEmpty()
                 val config = TriggerStore.load(context)
+                if (config.isHeldOff()) {
+                    TriggerStore.log(context, "unifiedpush", "unifiedpush",
+                        "message", "-", "held_off")
+                    return
+                }
                 val route = config.route("unifiedpush")
                     ?: config.routes.firstOrNull { it.kind == RouteKind.UNIFIED_PUSH && it.enabled }
                 if (route == null) {
@@ -116,20 +190,29 @@ class UnifiedPushReceiver : BroadcastReceiver() {
                         "message", "-", "no_route")
                     return
                 }
-                TriggerService.start(context)
-                TriggerEngine.ensureStarted(context, "unifiedpush")
-                TriggerEngine.dispatch(context, TriggerEngine.makeEvent(
-                    routeId = route.id, kind = "unifiedpush", event = "message",
-                    chatId = route.chatId, template = route.promptTemplate,
-                    payload = payload, wake = route.wake,
-                    deliveryId = "unifiedpush:${UUID.randomUUID()}",
-                ))
+                TriggerEngine.dispatchWake(
+                    context, route, "unifiedpush", payload,
+                    "unifiedpush:${UUID.randomUUID()}",
+                )
             }
             ACTION_REGISTRATION_FAILED, ACTION_UNREGISTERED -> {
                 TriggerStore.log(context, "unifiedpush", "unifiedpush",
                     action.substringAfterLast('.').lowercase(), "-", "failed")
             }
         }
+    }
+
+    /**
+     * Connection token check. Distributors echo the token from
+     * registration; when present it must match the generated token.
+     * Some distributors omit it, so absence falls back to the sender
+     * check instead of dropping real pushes.
+     */
+    private fun tokenMatches(context: Context, intent: Intent): Boolean {
+        val presented = intent.getStringExtra(EXTRA_TOKEN) ?: return true
+        val expected = TriggerStore.load(context).unifiedPushToken
+        return expected.isBlank() ||
+            TriggerCrypto.constantTimeEquals(presented, expected)
     }
 
     /** Best effort sender check where Android exposes the sending uid. */
@@ -155,7 +238,6 @@ class UnifiedPushReceiver : BroadcastReceiver() {
         const val EXTRA_ENDPOINT = "endpoint"
         const val EXTRA_BYTES = "bytesMessage"
         const val EXTRA_MESSAGE = "message"
-        const val TOKEN = "operit3-background-triggers"
 
         /** Distributor packages known to implement UnifiedPush. */
         val KNOWN_DISTRIBUTORS = listOf(
@@ -168,6 +250,19 @@ class UnifiedPushReceiver : BroadcastReceiver() {
             KNOWN_DISTRIBUTORS.filter { pkg ->
                 runCatching { context.packageManager.getPackageInfo(pkg, 0) }.isSuccess
             }
+
+        /**
+         * The unguessable connection token, generated once and kept in
+         * private preferences. The UnifiedPush spec wants enough
+         * entropy that the token cannot be guessed.
+         */
+        fun connectionToken(context: Context): String {
+            val config = TriggerStore.load(context)
+            if (config.unifiedPushToken.isNotBlank()) return config.unifiedPushToken
+            val token = UUID.randomUUID().toString()
+            TriggerStore.update(context) { it.copy(unifiedPushToken = token) }
+            return token
+        }
 
         /** Asks the configured or first installed distributor for an endpoint. */
         fun register(context: Context): String? {
@@ -182,7 +277,7 @@ class UnifiedPushReceiver : BroadcastReceiver() {
             }
             val intent = Intent(ACTION_REGISTER)
                 .setPackage(distributor)
-                .putExtra(EXTRA_TOKEN, TOKEN)
+                .putExtra(EXTRA_TOKEN, connectionToken(context))
                 .putExtra("application", context.packageName)
             context.sendBroadcast(intent)
             TriggerStore.log(context, "unifiedpush", "unifiedpush", "register", "-",
@@ -198,7 +293,7 @@ class UnifiedPushReceiver : BroadcastReceiver() {
             if (distributor.isBlank()) return
             context.sendBroadcast(
                 Intent(ACTION_UNREGISTER).setPackage(distributor)
-                    .putExtra(EXTRA_TOKEN, TOKEN),
+                    .putExtra(EXTRA_TOKEN, connectionToken(context)),
             )
             TriggerStore.update(context) { it.copy(unifiedPushEndpoint = "") }
         }

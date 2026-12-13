@@ -8262,6 +8262,7 @@ class _ModelCapabilityCapsules extends StatelessWidget {
     final capsules = <Widget>[
       if (_isFreeModel(model))
         _CapabilityCapsule(
+          key: ValueKey('model-free-${model?.id}'),
           label: l10n.settingsModelFreeBadge,
           tooltip: l10n.settingsModelFreePlan,
           tint: _CapsuleTint.free,

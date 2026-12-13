@@ -45,8 +45,15 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Function model assignment'), findsOneWidget);
-    await tester.tap(find.text('Function model assignment'));
+    // The search field itself holds the query as EditableText, so
+    // scope to the result row: exactly one result, in Models.
+    final result = find.descendant(
+      of: find.byType(ListTile),
+      matching: find.text('Function model assignment'),
+    );
+    expect(result, findsOneWidget);
+    expect(find.text('Models & AI'), findsOneWidget);
+    await tester.tap(result);
     expect(selected, SettingsCategory.model);
   });
 

@@ -15,7 +15,7 @@ import javax.crypto.spec.SecretKeySpec
  */
 enum class BindMode { LOOPBACK, LAN, TAILSCALE, ALL }
 
-enum class RouteKind { GENERIC, GITHUB, NTFY, UNIFIED_PUSH }
+enum class RouteKind { GENERIC, GITHUB, NTFY, UNIFIED_PUSH, FCM }
 
 data class WakeOptions(
     val notify: Boolean = false,
@@ -48,6 +48,15 @@ data class TriggerRoute(
     val secret: String = "",
     /** Comma separated GitHub event allowlist, empty means all events. */
     val eventFilter: String = "",
+    /**
+     * Opaque wake fetch target. When set, a push message is only a wake
+     * signal and the agent payload is fetched from this configured URL.
+     * The URL comes from settings, never from the push payload, so a push
+     * sender cannot point the phone at an arbitrary internal address.
+     */
+    val fetchUrl: String = "",
+    /** Full Authorization header value for the fetch, never logged. */
+    val fetchAuthHeader: String = "",
     val wake: WakeOptions = WakeOptions(),
 ) {
     fun toJson(includeSecrets: Boolean = true): JSONObject = JSONObject()
@@ -55,7 +64,10 @@ data class TriggerRoute(
         .put("chatId", chatId).put("promptTemplate", promptTemplate)
         .put("token", if (includeSecrets) token else "")
         .put("secret", if (includeSecrets) secret else "")
-        .put("eventFilter", eventFilter).put("wake", wake.toJson())
+        .put("eventFilter", eventFilter)
+        .put("fetchUrl", fetchUrl)
+        .put("fetchAuthHeader", if (includeSecrets) fetchAuthHeader else "")
+        .put("wake", wake.toJson())
 
     companion object {
         const val DEFAULT_PROMPT =
@@ -72,6 +84,8 @@ data class TriggerRoute(
             token = o.optString("token", ""),
             secret = o.optString("secret", ""),
             eventFilter = o.optString("eventFilter", ""),
+            fetchUrl = o.optString("fetchUrl", ""),
+            fetchAuthHeader = o.optString("fetchAuthHeader", ""),
             wake = WakeOptions.fromJson(o.optJSONObject("wake")),
         )
     }
@@ -100,6 +114,12 @@ data class PollTarget(
     val failures: Int = 0,
     val nextPollAtMillis: Long = 0,
     val lastStatus: Int = 0,
+    /** Last x-ratelimit-remaining seen, -1 when the server sent none. */
+    val rateRemaining: Long = -1,
+    /** Last x-ratelimit-reset epoch seconds seen, 0 when none. */
+    val rateResetEpochSeconds: Long = 0,
+    /** Last x-poll-interval seconds seen, 0 when none. */
+    val serverPollIntervalSeconds: Long = 0,
 ) {
     fun toJson(includeSecrets: Boolean = true): JSONObject = JSONObject()
         .put("id", id).put("url", url).put("enabled", enabled)
@@ -113,6 +133,9 @@ data class PollTarget(
         .put("etag", etag).put("lastModified", lastModified)
         .put("bodyHash", bodyHash).put("failures", failures)
         .put("nextPollAtMillis", nextPollAtMillis).put("lastStatus", lastStatus)
+        .put("rateRemaining", rateRemaining)
+        .put("rateResetEpochSeconds", rateResetEpochSeconds)
+        .put("serverPollIntervalSeconds", serverPollIntervalSeconds)
 
     companion object {
         fun fromJson(o: JSONObject): PollTarget = PollTarget(
@@ -133,6 +156,9 @@ data class PollTarget(
             failures = o.optInt("failures", 0),
             nextPollAtMillis = o.optLong("nextPollAtMillis", 0),
             lastStatus = o.optInt("lastStatus", 0),
+            rateRemaining = o.optLong("rateRemaining", -1),
+            rateResetEpochSeconds = o.optLong("rateResetEpochSeconds", 0),
+            serverPollIntervalSeconds = o.optLong("serverPollIntervalSeconds", 0),
         )
     }
 }
@@ -202,6 +228,8 @@ data class NtfySubscription(
     val promptTemplate: String = TriggerRoute.DEFAULT_PROMPT,
     val token: String = "",
     val wake: WakeOptions = WakeOptions(),
+    /** Last ntfy message id seen. Reconnects pass it as since=<id>. */
+    val lastMessageId: String = "",
 ) {
     fun toJson(includeSecrets: Boolean = true): JSONObject = JSONObject()
         .put("id", id).put("server", server).put("topic", topic)
@@ -209,6 +237,7 @@ data class NtfySubscription(
         .put("promptTemplate", promptTemplate)
         .put("token", if (includeSecrets) token else "")
         .put("wake", wake.toJson())
+        .put("lastMessageId", lastMessageId)
 
     companion object {
         fun fromJson(o: JSONObject): NtfySubscription = NtfySubscription(
@@ -220,6 +249,7 @@ data class NtfySubscription(
             promptTemplate = o.optString("promptTemplate", TriggerRoute.DEFAULT_PROMPT),
             token = o.optString("token", ""),
             wake = WakeOptions.fromJson(o.optJSONObject("wake")),
+            lastMessageId = o.optString("lastMessageId", ""),
         )
     }
 }
@@ -236,6 +266,7 @@ data class TriggerConfig(
         TriggerRoute("github", RouteKind.GITHUB),
         TriggerRoute("ntfy", RouteKind.NTFY),
         TriggerRoute("unifiedpush", RouteKind.UNIFIED_PUSH),
+        TriggerRoute("fcm", RouteKind.FCM),
     ),
     val polls: List<PollTarget> = emptyList(),
     val schedules: List<ScheduleTarget> = emptyList(),
@@ -243,10 +274,43 @@ data class TriggerConfig(
     /** UnifiedPush distributor package, empty means first installed distributor. */
     val unifiedPushDistributor: String = "",
     val unifiedPushEndpoint: String = "",
+    /** Unguessable UnifiedPush connection token, generated once. */
+    val unifiedPushToken: String = "",
     /** Set by the notification Exit action. Boot and work never resurrect past Exit. */
     val exited: Boolean = false,
+    /**
+     * Set by the settings Off switch and the service notification Stop
+     * action. Nothing re-arms or restarts until the user turns triggers
+     * back on in settings or explicitly enables them. Opening the app to
+     * chat does not clear this, unlike the Exit latch.
+     */
+    val stoppedByUser: Boolean = false,
+    /**
+     * Optional FCM high priority wake. Only compiled in with the
+     * operitFcm Gradle property. Values come from the user own Firebase
+     * project google-services.json. Empty means FCM is not configured
+     * and nothing pretends otherwise.
+     */
+    val fcmEnabled: Boolean = false,
+    val fcmApiKey: String = "",
+    val fcmAppId: String = "",
+    val fcmProjectId: String = "",
+    val fcmSenderId: String = "",
+    /** Registration token for the sender server. A capability, redacted in status. */
+    val fcmToken: String = "",
 ) {
     fun route(id: String): TriggerRoute? = routes.firstOrNull { it.id == id && it.enabled }
+
+    /** True when any layer has work worth keeping alive. */
+    fun hasWork(): Boolean = enabled || fcmEnabled ||
+        schedules.any { it.enabled } ||
+        polls.any { it.enabled && it.intervalSeconds > 0 } ||
+        ntfy.any { it.enabled && it.topic.isNotBlank() } ||
+        (unifiedPushEndpoint.isNotBlank() &&
+            routes.any { it.enabled && it.kind == RouteKind.UNIFIED_PUSH })
+
+    /** True when no layer may wake the agent right now. */
+    fun isHeldOff(): Boolean = exited || stoppedByUser
 
     fun toJson(includeSecrets: Boolean = true): JSONObject = JSONObject()
         .put("enabled", enabled).put("port", port).put("bindMode", bindMode.name)
@@ -258,7 +322,16 @@ data class TriggerConfig(
         .put("ntfy", JSONArray(ntfy.map { it.toJson(includeSecrets) }))
         .put("unifiedPushDistributor", unifiedPushDistributor)
         .put("unifiedPushEndpoint", unifiedPushEndpoint)
+        .put("unifiedPushToken", if (includeSecrets) unifiedPushToken else "")
         .put("exited", exited)
+        .put("stoppedByUser", stoppedByUser)
+        .put("fcmEnabled", fcmEnabled)
+        .put("fcmApiKey", if (includeSecrets) fcmApiKey else "")
+        .put("fcmAppId", fcmAppId)
+        .put("fcmProjectId", fcmProjectId)
+        .put("fcmSenderId", fcmSenderId)
+        .put("fcmToken", if (includeSecrets) fcmToken else "")
+        .put("fcmTokenPresent", fcmToken.isNotBlank())
 
     companion object {
         fun fromJson(o: JSONObject): TriggerConfig {
@@ -280,7 +353,15 @@ data class TriggerConfig(
                 ntfy = list("ntfy", NtfySubscription::fromJson),
                 unifiedPushDistributor = o.optString("unifiedPushDistributor", ""),
                 unifiedPushEndpoint = o.optString("unifiedPushEndpoint", ""),
+                unifiedPushToken = o.optString("unifiedPushToken", ""),
                 exited = o.optBoolean("exited", false),
+                stoppedByUser = o.optBoolean("stoppedByUser", false),
+                fcmEnabled = o.optBoolean("fcmEnabled", false),
+                fcmApiKey = o.optString("fcmApiKey", ""),
+                fcmAppId = o.optString("fcmAppId", ""),
+                fcmProjectId = o.optString("fcmProjectId", ""),
+                fcmSenderId = o.optString("fcmSenderId", ""),
+                fcmToken = o.optString("fcmToken", ""),
             )
         }
     }

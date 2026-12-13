@@ -5000,10 +5000,19 @@ impl RuntimePackageManager {
     ) -> Result<(), PreferencesDataStoreError> {
         for mut record in self.scopeRecords() {
             let members: Vec<String> = serde_json::from_value(record.settings["members"].clone())?;
+            // A stored state whose name is not a member (legacy or renamed
+            // child, e.g. character_memory under character_cards) stays on
+            // the record that already holds it. Filtering by members alone
+            // silently dropped it on the next save.
+            let stored: BTreeMap<String, bool> =
+                serde_json::from_value(record.settings["subpackageStates"].clone())?;
             record.settings["subpackageStates"] = serde_json::to_value(
                 states
                     .iter()
-                    .filter(|(name, _)| members.iter().any(|member| member == *name))
+                    .filter(|(name, _)| {
+                        members.iter().any(|member| member == *name)
+                            || stored.contains_key(*name)
+                    })
                     .map(|(name, enabled)| (name.clone(), *enabled))
                     .collect::<BTreeMap<_, _>>(),
             )?;

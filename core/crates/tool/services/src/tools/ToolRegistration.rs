@@ -157,7 +157,8 @@ fn registerPublicTools(handler: &mut AIToolHandler, context: &HostManager) {
         RegisteredToolExecutor::Shared(Arc::new(crate::PackageExecution::PackageWaitExecutor)),
         ToolRegistrationVisibility::PUBLIC);
     for name in [BuiltinToolName::ListWindows, BuiltinToolName::FocusWindow, BuiltinToolName::GetPageInfo, BuiltinToolName::Tap, BuiltinToolName::LongPress,
-        BuiltinToolName::ClickElement, BuiltinToolName::SetInputText, BuiltinToolName::PressKey, BuiltinToolName::Swipe] {
+        BuiltinToolName::ClickElement, BuiltinToolName::SetInputText, BuiltinToolName::PressKey, BuiltinToolName::Swipe,
+        BuiltinToolName::ShowerStatus, BuiltinToolName::ShowerLaunch, BuiltinToolName::ShowerClose] {
         handler.registerBuiltinTool(name, RegisteredToolExecutor::Asynchronous(Box::new(
             crate::tools::defaultTool::standard::StandardUiTools::UiToolExecutor { host: context.uiAutomationHost.clone() }
         )),  ToolRegistrationVisibility::PUBLIC);
@@ -1206,6 +1207,13 @@ fn registerBrowserAutomationTools(
         BuiltinToolName::BrowserHover,
         BuiltinToolName::BrowserNavigate,
         BuiltinToolName::BrowserNavigateBack,
+        BuiltinToolName::BrowserNavigateForward,
+        BuiltinToolName::BrowserReload,
+        BuiltinToolName::BrowserStop,
+        BuiltinToolName::BrowserScroll,
+        BuiltinToolName::BrowserStatus,
+        BuiltinToolName::BrowserExtract,
+        BuiltinToolName::BrowserDownloads,
         BuiltinToolName::BrowserNetworkRequests,
         BuiltinToolName::BrowserPressKey,
         BuiltinToolName::BrowserResize,

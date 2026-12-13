@@ -54,12 +54,31 @@ class BrowserDiagnostics {
     } catch (_) {
       info = null;
     }
+    return buildReportSync(
+      extraLines: extraLines,
+      pluginLines: pluginLines,
+      packageName: info?.packageName,
+      version: info?.version,
+      versionCode: info?.buildNumber,
+    );
+  }
+
+  /// The same report without the platform package lookup, so the
+  /// sheet can show provider and build identity immediately instead
+  /// of a loading placeholder while PackageInfo resolves.
+  static String buildReportSync({
+    List<String> extraLines = const <String>[],
+    List<String> pluginLines = const <String>[],
+    String? packageName,
+    String? version,
+    String? versionCode,
+  }) {
     final lines = <String>[
       'Operit 3 browser diagnostics',
       'generated: ${DateTime.now().toIso8601String()}',
-      'app package: ${info?.packageName ?? 'unknown'}',
-      'version: ${info?.version ?? 'unknown'}',
-      'versionCode: ${info?.buildNumber ?? 'unknown'}',
+      'app package: ${packageName ?? 'unknown'}',
+      'version: ${version ?? 'unknown'}',
+      'versionCode: ${versionCode ?? 'unknown'}',
       'build head: $buildHeadLabel',
       'signer SHA-256: ${signerSha256.trim().isEmpty ? 'not baked in this build' : signerSha256.trim()}',
       'active browser provider: $providerPackage',
