@@ -53,7 +53,7 @@ void main() {
                       entryId: 'main.package_manager',
                       routeId: 'package_manager',
                       surface: NavigationSurface.mainSidebarSystem,
-                      title: 'Package management',
+                      title: 'Package manager',
                       icon: Icons.inventory_2_outlined,
                     ),
                     NavigationEntrySpec(
@@ -114,7 +114,7 @@ void main() {
           }
 
           expectActionsAboveNavigationBar(bottomInset, 24);
-          await tester.tap(find.text('Package management'));
+          await tester.tap(find.text('Package manager'));
           await tester.tap(find.text('Settings'));
           await tester.pumpAndSettle();
           expect(selectedEntries, <String>[

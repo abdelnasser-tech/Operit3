@@ -684,7 +684,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
-    expect(find.text('Choose a UI to open'), findsOneWidget);
+    expect(find.text('Select the interface to open'), findsOneWidget);
     expect(find.text('界面 first'), findsOneWidget);
     expect(find.text('界面 second'), findsOneWidget);
     expect(find.text('界面 conversation'), findsNothing);
@@ -941,8 +941,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Demo 共享 · Satisfied · View version requirements').first);
       await tester.pumpAndSettle();
-      expect(find.text('Required by Demo 助手'), findsOneWidget);
-      expect(find.text('Required by Demo QQ'), findsOneWidget);
+      expect(find.text('Demo 助手 requires'), findsOneWidget);
+      expect(find.text('Demo QQ requires'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -1320,7 +1320,7 @@ void main() {
     expect(find.text('Demo skill'), findsOneWidget);
     expect(find.text('Demo mcp'), findsOneWidget);
     expect(_sectionHeader('Plugins'), findsOneWidget);
-    expect(_sectionHeader('Skills'), findsOneWidget);
+    expect(_sectionHeader('Skill'), findsOneWidget);
 
     await tester.tap(find.text('By status'));
     await tester.pumpAndSettle();
@@ -1391,7 +1391,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final seeAll = find.descendant(
-      of: _sectionHeader('Official Extensions'),
+      of: _sectionHeader('Official extensions'),
       matching: find.byType(StoreSeeAllButton),
     );
     expect(seeAll, findsOneWidget);
@@ -1455,8 +1455,18 @@ void main() {
     await tester.tap(find.text('3 load diagnostics'));
     await tester.pumpAndSettle();
 
-    expect(find.byTooltip('This load error has no deletable installation source'), findsOneWidget);
-    expect(find.byTooltip('Using the device space version; the local copy and data are kept'), findsOneWidget);
+    expect(
+      find.byTooltip(
+        'This load error has no install source that can be deleted',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.byTooltip(
+        'Using the device space version; local copy and data kept',
+      ),
+      findsOneWidget,
+    );
     expect(find.byIcon(Icons.warning_amber_rounded), findsOneWidget);
     expect(find.byTooltip('Delete failed source'), findsOneWidget);
     await tester.tap(find.byTooltip('Delete failed source'));
@@ -1502,14 +1512,14 @@ void main() {
     await tester.tap(find.text('2 load diagnostics'));
     await tester.pumpAndSettle();
 
-    expect(find.byTooltip('Delete failed record'), findsNWidgets(2));
-    await tester.tap(find.byTooltip('Delete failed record').last);
+    expect(find.byTooltip('Delete failure record'), findsNWidgets(2));
+    await tester.tap(find.byTooltip('Delete failure record').last);
     await tester.pumpAndSettle();
     expect(bridge.deletedDiagnostics, <String>[marketPath]);
     expect(find.text(marketPath), findsNothing);
     expect(find.text(path), findsOneWidget);
 
-    await tester.tap(find.byTooltip('Delete failed record'));
+    await tester.tap(find.byTooltip('Delete failure record'));
     await tester.pumpAndSettle();
 
     expect(bridge.deletedDiagnostics, <String>[marketPath, path]);
@@ -1529,8 +1539,8 @@ void main() {
     await tester.tap(find.text('By location'));
     await tester.pumpAndSettle();
 
-    expect(_sectionHeader('Device space'), findsOneWidget);
-    expect(_sectionHeader('This device only'), findsOneWidget);
+    expect(_sectionHeader('Device Space'), findsOneWidget);
+    expect(_sectionHeader('This device'), findsOneWidget);
     expect(find.text('Demo skill'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -1590,7 +1600,7 @@ void main() {
 
         await tester.enterText(find.byType(TextField), 'no-match');
         await tester.pumpAndSettle();
-        expect(find.text('No results in the market for "no-match"'), findsOneWidget);
+        expect(find.text('“no-match” not found in the marketplace'), findsOneWidget);
 
         tester.testTextInput.updateEditingValue(
           const TextEditingValue(

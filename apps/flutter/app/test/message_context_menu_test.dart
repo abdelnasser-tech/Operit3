@@ -31,7 +31,9 @@ void main() {
             actions.add('$timestamp:$value'),
         onRefresh: () async => actions.add('refresh'),
       );
-      await tester.tap(find.text(favorite ? '取消收藏' : '收藏消息'));
+      await tester.tap(
+        find.text(favorite ? 'Remove favorite' : 'Favorite message'),
+      );
       await tester.pumpAndSettle();
       expect(actions, ['123:${!favorite}', 'refresh']);
       expect(tester.takeException(), isNull);
@@ -50,7 +52,7 @@ void main() {
     final entry = tester.widget<PopupMenuItem<dynamic>>(
       find
           .ancestor(
-            of: find.text('重新生成'),
+            of: find.text('Regenerate'),
             matching: find.byWidgetPredicate(
               (widget) => widget is PopupMenuItem,
             ),
@@ -58,7 +60,7 @@ void main() {
           .first,
     );
     expect(entry.enabled, isFalse);
-    await tester.tap(find.text('重新生成'));
+    await tester.tap(find.text('Regenerate'));
     await tester.pumpAndSettle();
     expect(actions, isEmpty);
     expect(tester.takeException(), isNull);
@@ -74,7 +76,7 @@ void main() {
           actions.add('regenerate:$timestamp'),
       onRefresh: () async => actions.add('refresh'),
     );
-    await tester.tap(find.text('重新生成'));
+    await tester.tap(find.text('Regenerate'));
     await tester.pumpAndSettle();
     expect(actions, ['regenerate:123']);
     expect(tester.takeException(), isNull);
@@ -91,7 +93,7 @@ void main() {
       onRegenerateMessage: (_) async => throw StateError('Chat is busy'),
       onRefresh: () async => refreshed = true,
     );
-    await tester.tap(find.text('重新生成'));
+    await tester.tap(find.text('Regenerate'));
     await tester.pumpAndSettle();
     expect(find.text('Bad state: Chat is busy'), findsOneWidget);
     expect(refreshed, isFalse);
@@ -153,7 +155,7 @@ void main() {
     final message = ChatMessage(
       pluginExtensions: const {},
       sender: 'ai',
-      parts: const <MessagePart>[
+      parts: <MessagePart>[
         MessagePart(
           partId: 'status',
           sequence: 4,
@@ -188,7 +190,10 @@ void main() {
           content: '',
           toolCallId: 'call1',
           toolName: 'read_file',
-          attributes: <String, String>{'path': 'README.md'},
+          attributes: <String, String>{},
+          arguments: ToolCallArguments(
+            values: {'path': ToolArgumentValue.string(text: 'README.md')},
+          ),
         ),
         MessagePart(
           partId: 'tool-result',
@@ -304,12 +309,18 @@ void main() {
       selectedVariantIndex: 0,
       variantCount: 1,
     );
-    expect(find.text('复制消息'), findsNothing);
-    expect(find.text('编辑并重发'), findsNothing);
+    expect(find.text('Copy message'), findsNothing);
+    expect(find.text('Edit and resend'), findsNothing);
     expect(find.text('Opaque plugin action'), findsNothing);
     expect(bridge.menuRequests, 0);
     expect(find.byType(AlertDialog), findsNothing);
-    for (final action in ['收藏消息', '回滚到此处', '删除', '消息信息', '多选']) {
+    for (final action in [
+      'Favorite message',
+      'Roll back to here',
+      'Delete',
+      'Message Details',
+      'Select messages',
+    ]) {
       expect(find.text(action), findsOneWidget);
     }
     expect(tester.takeException(), isNull);
@@ -325,8 +336,11 @@ void main() {
         selectedVariantIndex: 0,
         variantCount: 1,
       );
-      expect(find.text('加入记忆队列'), findsNothing);
-      expect(find.text('修改记忆'), sender == 'ai' ? findsOneWidget : findsNothing);
+      expect(find.text('Add to memory queue'), findsNothing);
+      expect(
+        find.text('Edit memory'),
+        sender == 'ai' ? findsOneWidget : findsNothing,
+      );
     });
   }
 
@@ -340,7 +354,7 @@ void main() {
           actions.add('$timestamp:$pinned'),
       onRefresh: () async => actions.add('refresh'),
     );
-    await tester.tap(find.text('置顶消息'));
+    await tester.tap(find.text('Pin message'));
     await tester.pumpAndSettle();
     expect(actions, ['123:true', 'refresh']);
     expect(tester.takeException(), isNull);
@@ -357,7 +371,7 @@ void main() {
           actions.add('$timestamp:$pinned'),
       onRefresh: () async => actions.add('refresh'),
     );
-    await tester.tap(find.text('取消置顶'));
+    await tester.tap(find.text('Unpin message'));
     await tester.pumpAndSettle();
     expect(actions, ['123:false', 'refresh']);
     expect(tester.takeException(), isNull);
@@ -371,7 +385,7 @@ void main() {
       variantCount: 1,
       onQuoteMessage: quoted.add,
     );
-    await tester.tap(find.text('引用消息'));
+    await tester.tap(find.text('Quote message'));
     await tester.pumpAndSettle();
     expect(quoted, hasLength(1));
     expect(quoted.single.timestamp, 123);
@@ -380,7 +394,7 @@ void main() {
 
   testWidgets('pin and quote are disabled without callbacks', (tester) async {
     await _openMenu(tester, selectedVariantIndex: 0, variantCount: 1);
-    for (final label in ['置顶消息', '引用消息']) {
+    for (final label in ['Pin message', 'Quote message']) {
       final item = tester.widget<PopupMenuItem<dynamic>>(
         find
             .ancestor(
@@ -407,7 +421,7 @@ void main() {
           variantCount: 3,
           onSelectMessageToEdit: selected.add,
         );
-        await tester.tap(find.text('修改记忆'));
+        await tester.tap(find.text('Edit memory'));
         await tester.pumpAndSettle();
         expect(selected, hasLength(1));
         expect(selected.single.timestamp, 123);
@@ -457,7 +471,7 @@ void main() {
         bridge: bridge,
         selectedVariantIndex: 0,
         variantCount: 1,
-        parts: const <MessagePart>[
+        parts: <MessagePart>[
           MessagePart(
             partId: 'markdown',
             sequence: 0,
@@ -483,7 +497,10 @@ void main() {
             content: '',
             toolCallId: 'call1',
             toolName: 'read_file',
-            attributes: <String, String>{'path': 'README.md'},
+            attributes: <String, String>{},
+            arguments: ToolCallArguments(
+              values: {'path': ToolArgumentValue.string(text: 'README.md')},
+            ),
           ),
           MessagePart(
             partId: 'tool-result',
@@ -536,8 +553,8 @@ void main() {
     (tester) async {
       await _openMenu(tester, selectedVariantIndex: 0, variantCount: 1);
 
-      expect(find.text('删除当前变体'), findsNothing);
-      expect(find.text('删除'), findsOneWidget);
+      expect(find.text('Delete current variant'), findsNothing);
+      expect(find.text('Delete'), findsOneWidget);
     },
   );
 
@@ -558,8 +575,8 @@ void main() {
           },
         );
 
-        expect(find.text('删除当前变体'), findsOneWidget);
-        await tester.tap(find.text('删除当前变体'));
+        expect(find.text('Delete current variant'), findsOneWidget);
+        await tester.tap(find.text('Delete current variant'));
         await tester.pumpAndSettle();
 
         expect(actions, <String>[
@@ -621,7 +638,7 @@ Future<void> _openMenu(
   );
   await tester.pumpWidget(
     MaterialApp(
-      locale: const Locale('zh'),
+      locale: const Locale('en'),
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       home: Scaffold(
@@ -666,7 +683,7 @@ Future<void> _openMenu(
   );
   final content = find.text(
     displayMode == ChatMessageDisplayMode.hiddenPlaceholder
-        ? '自动触发'
+        ? 'AUTO'
         : 'Assistant reply',
   );
   final anchor = tester.getCenter(content);
@@ -675,10 +692,10 @@ Future<void> _openMenu(
   expect(
     find.text(
       sender == 'ai'
-          ? '重新生成'
+          ? 'Regenerate'
           : displayMode == ChatMessageDisplayMode.hiddenPlaceholder
-          ? '回滚到此处'
-          : '编辑并重发',
+          ? 'Roll back to here'
+          : 'Edit and resend',
     ),
     findsOneWidget,
   );
