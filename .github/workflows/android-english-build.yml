@@ -664,7 +664,7 @@ jobs:
         if: matrix.shard == 'node'
         working-directory: plugins/packages/external/project_maintenance
         run: |
-          "$GITHUB_WORKSPACE/.ci-tools/typescript/node_modules/.bin/tsc" -p tsconfig.json
+          node scripts/build.mjs
           node --test tests/web-host.test.mjs
       - name: Voice Call identity node tests
         if: matrix.shard == 'node'
