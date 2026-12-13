@@ -1,3 +1,4 @@
+import '../fonts/operit_font_weight.dart';
 import 'package:flutter/material.dart';
 
 import 'desktop_sidebar_surface.dart';
@@ -57,7 +58,9 @@ class ThemeBottomThemeToggleButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final shape = BorderRadius.circular(8);
     return Tooltip(
-      message: darkThemeActive ? 'Switch to light mode' : 'Switch to dark mode',
+      message: Localizations.maybeLocaleOf(context)?.languageCode == 'ru'
+          ? (darkThemeActive ? 'Включить светлую тему' : 'Включить тёмную тему')
+          : (darkThemeActive ? 'Switch to light mode' : 'Switch to dark mode'),
       child: SizedBox(
         width: 34,
         height: 34,
@@ -185,7 +188,7 @@ class ThemeSidebarInfoCard extends StatelessWidget {
               style: Theme.of(context).textTheme.titleLarge?.copyWith(
                 letterSpacing: 0,
                 color: appearance.titleColor,
-                fontWeight: FontWeight.bold,
+                fontWeight: OperitFontWeight.medium,
               ),
             ),
           ),
@@ -252,9 +255,7 @@ class ThemeBottomSidebarAction extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 12.5,
-                        fontWeight: selected
-                            ? FontWeight.w600
-                            : FontWeight.w500,
+                        fontWeight: OperitFontWeight.medium,
                         color: contentColor,
                         letterSpacing: -0.1,
                       ),
@@ -284,8 +285,8 @@ class ThemeUnifiedCreateBar extends StatelessWidget {
   final VoidCallback onCreateConversation;
   final VoidCallback onCreateGroup;
   final ThemeSurfaceStyle surfaceStyle;
-  final String conversationLabel;
-  final String groupTooltip;
+  final String? conversationLabel;
+  final String? groupTooltip;
 
   @override
   Widget build(BuildContext context) {
@@ -318,10 +319,10 @@ class ThemeUnifiedCreateBar extends StatelessWidget {
                       Icon(Icons.add_rounded, size: 17, color: contentColor),
                       const SizedBox(width: 6),
                       Text(
-                        conversationLabel,
+                        conversationLabel ?? (Localizations.maybeLocaleOf(context)?.languageCode == 'ru' ? 'Новый чат' : 'New chat'),
                         style: TextStyle(
                           fontSize: 13,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: OperitFontWeight.medium,
                           color: contentColor,
                           letterSpacing: -0.1,
                         ),
@@ -337,7 +338,7 @@ class ThemeUnifiedCreateBar extends StatelessWidget {
               color: contentColor.withValues(alpha: 0.16),
             ),
             Tooltip(
-              message: groupTooltip,
+              message: groupTooltip ?? (Localizations.maybeLocaleOf(context)?.languageCode == 'ru' ? 'Новая группа' : 'New group'),
               child: SizedBox(
                 width: 38,
                 height: 34,

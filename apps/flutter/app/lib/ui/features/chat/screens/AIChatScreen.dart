@@ -20,7 +20,8 @@ import '../../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
 import '../../../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../../../core/bridge/ProxyCoreRuntimeBridge.dart';
 import '../../../../data/preferences/UserPreferencesManager.dart';
-import '../../../../l10n/generated/app_localizations.dart';
+import '../../../../data/preferences/VoiceInputPreferences.dart';
+import 'package:operit2/l10n/AppLocalization.dart';
 import '../../../common/contributions/ChatAttachmentResult.dart';
 import '../../../common/contributions/EmbeddedContributionDialog.dart';
 import '../../../common/contributions/ContributionPresentationResult.dart';
@@ -28,8 +29,8 @@ import '../../../common/contributions/ToolPkgChatUiCatalog.dart';
 import '../../../main/navigation/ToolPkgCatalogChangeBus.dart';
 import '../../../main/MainLayoutController.dart';
 import '../../../main/TopBarController.dart';
-import '../../../main/components/TopBarTitleText.dart';
 import '../../../main/components/SidebarChatCreation.dart';
+import '../../../main/components/TopBarTitleText.dart';
 import '../PendingChatDraftHandler.dart';
 import '../components/ChatScreenContent.dart';
 import '../components/ChatMessageActions.dart';
@@ -307,6 +308,7 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
     selectedConfigId: () =>
         _viewModel.clients.preferencesSttConfigManager.getSelectedSttConfigId(),
     commit: _commitVoiceTranscript,
+    loadSettings: VoiceInputPreferences(clients: _viewModel.clients).load,
   );
   late final Map<String?, TextEditingValue> _inputDraftsByChatId;
   final List<ChatUiMessage> _messages = <ChatUiMessage>[];
@@ -529,11 +531,7 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
         stackTrace: stackTrace,
       );
       if (mounted) {
-        _showLocalToast(
-          AppLocalizations.of(
-            context,
-          )!.chatAttachmentHostError(error.toString()),
-        );
+        _showLocalToast(context.l10n.chatAttachmentHostError(error.toString()));
       }
     }
   }
@@ -554,11 +552,7 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
         stackTrace: stackTrace,
       );
       if (mounted) {
-        _showLocalToast(
-          AppLocalizations.of(
-            context,
-          )!.chatAttachmentAddError(error.toString()),
-        );
+        _showLocalToast(context.l10n.chatAttachmentAddError(error.toString()));
       }
     }
   }
@@ -884,10 +878,9 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
         ? ''
         : body.substring(firstWhitespace + 1).trim();
 
-    final useEnglish = _useEnglishSlashCommands();
     final commands = await loadSlashCommandOptions(
       _viewModel,
-      useEnglish: useEnglish,
+      useEnglish: _useEnglishSlashCommands(),
     );
     if (!mounted) {
       return true;
@@ -899,7 +892,9 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
 
     if (!option.acceptsArguments && rest.isNotEmpty) {
       _showLocalToast(
-        useEnglish ? 'Usage: ${option.usage}' : 'Usage: ${option.usage}',
+        context.l10n.uiAIChatScreenTryHandleSubmittedSlashCommand(
+          (option.usage).toString(),
+        ),
       );
       return true;
     }
@@ -925,20 +920,18 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
     SlashCommandOption option,
     List<String> args,
   ) async {
-    final useEnglish = _useEnglishSlashCommands();
     switch (option.kind) {
       case SlashCommandKind.builtin:
-        await _executeBuiltinSlashCommand(option.builtinId!, useEnglish);
+        await _executeBuiltinSlashCommand(option.builtinId!);
         return;
       case SlashCommandKind.plugin:
-        await _executePluginSlashCommand(option, args, useEnglish);
+        await _executePluginSlashCommand(option, args);
         return;
     }
   }
 
   Future<void> _executeBuiltinSlashCommand(
     BuiltinSlashCommandId commandId,
-    bool useEnglish,
   ) async {
     switch (commandId) {
       case BuiltinSlashCommandId.newChat:
@@ -948,10 +941,12 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
           // Plain requests reuse an existing empty conversation first, so
           // repeated `/new` does not stack blank conversations.
           final currentChatId = await chatCore.currentChatIdFlow().first;
-          final reusableChatId = await reusableEmptyChatId(
-            chatRuntimeHolderMain: chatCore,
-            currentChatId: currentChatId,
-          );
+          final histories = await chatCore.chatHistoryListItemsFlow().first;
+          final reusableChatId = pickReusableEmptyChat(
+            histories: histories.where(
+              (history) => history.workspaceId == null,
+            ),
+          )?.id;
           if (reusableChatId != null) {
             if (reusableChatId != currentChatId) {
               await chatCore.switchChat(chatId: reusableChatId);
@@ -981,45 +976,39 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
           );
           if (mounted) {
             _showLocalToast(
-              useEnglish
-                  ? 'Failed to create new chat: $error'
-                  : 'Failed to create conversation: $error',
+              context.l10n.uiAIChatScreenExecuteBuiltinSlashCommand(
+                (error).toString(),
+              ),
             );
           }
         }
         return;
       case BuiltinSlashCommandId.undo:
-        _undoLastUserMessage(useEnglish);
+        _undoLastUserMessage();
         return;
       case BuiltinSlashCommandId.compact:
         final chatId = _activeChatIdForMessageAction();
         if (chatId == null) {
-          _showLocalToast(
-            AppLocalizations.of(context)!.chatPleaseCreateNewChat,
-          );
+          _showLocalToast(context.l10n.chatPleaseCreateNewChat);
           return;
         }
-        await _compactCurrentChat(chatId, useEnglish);
+        await _compactCurrentChat(chatId);
         return;
       case BuiltinSlashCommandId.fork:
         final chatId = _activeChatIdForMessageAction();
         if (chatId == null) {
-          _showLocalToast(
-            AppLocalizations.of(context)!.chatPleaseCreateNewChat,
-          );
+          _showLocalToast(context.l10n.chatPleaseCreateNewChat);
           return;
         }
-        await _forkCurrentChat(useEnglish);
+        await _forkCurrentChat();
         return;
       case BuiltinSlashCommandId.exportChat:
         final chatId = _activeChatIdForMessageAction();
         if (chatId == null) {
-          _showLocalToast(
-            AppLocalizations.of(context)!.chatPleaseCreateNewChat,
-          );
+          _showLocalToast(context.l10n.chatPleaseCreateNewChat);
           return;
         }
-        await _exportCurrentChatJson(chatId, useEnglish);
+        await _exportCurrentChatJson(chatId);
         return;
       case BuiltinSlashCommandId.terminal:
         _workspaceSession.requestOpenTerminal();
@@ -1036,26 +1025,18 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
     }
   }
 
-  void _undoLastUserMessage(bool useEnglish) {
+  void _undoLastUserMessage() {
     final chatId = _activeChatIdForMessageAction();
     if (chatId == null) {
-      _showLocalToast(AppLocalizations.of(context)!.chatPleaseCreateNewChat);
+      _showLocalToast(context.l10n.chatPleaseCreateNewChat);
       return;
     }
     if (_isQueueBlocked) {
-      _showLocalToast(
-        useEnglish
-            ? 'Finish the active turn before running /undo.'
-            : 'The current conversation is still processing. Finish it before running /undo.',
-      );
+      _showLocalToast(context.l10n.uiAIChatScreenUndoLastUserMessage);
       return;
     }
     if (_hasNewerDisplayHistory) {
-      _showLocalToast(
-        useEnglish
-            ? 'Jump to the latest messages before running /undo.'
-            : 'Go back to the bottom, at the latest message, before running /undo.',
-      );
+      _showLocalToast(context.l10n.uiAIChatScreenUndoLastUserMessage2);
       return;
     }
     int? lastUserTimestamp;
@@ -1066,21 +1047,15 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
       }
     }
     if (lastUserTimestamp == null) {
-      _showLocalToast(
-        useEnglish ? 'No user message to undo.' : 'No user message to undo.',
-      );
+      _showLocalToast(context.l10n.uiAIChatScreenUndoLastUserMessage3);
       return;
     }
     _requestRollbackToMessage(lastUserTimestamp);
   }
 
-  Future<void> _compactCurrentChat(String chatId, bool useEnglish) async {
+  Future<void> _compactCurrentChat(String chatId) async {
     if (_isQueueBlocked) {
-      _showLocalToast(
-        useEnglish
-            ? 'Finish the active turn before running /compact.'
-            : 'The current conversation is still processing. Finish it before running /compact.',
-      );
+      _showLocalToast(context.l10n.uiAIChatScreenCompactCurrentChat);
       return;
     }
     try {
@@ -1090,10 +1065,8 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
       }
       _showLocalToast(
         compacted
-            ? (useEnglish ? 'Conversation compacted.' : 'Context compaction complete.')
-            : (useEnglish
-                  ? 'Not enough conversation context to compact.'
-                  : 'No compactable content in the current context.'),
+            ? context.l10n.uiAIChatScreenCompactCurrentChat2
+            : context.l10n.uiAIChatScreenCompactCurrentChat3,
       );
     } catch (error, stackTrace) {
       ClientLogger.e(
@@ -1104,25 +1077,19 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
       );
       if (mounted) {
         _showLocalToast(
-          useEnglish ? 'Compact failed: $error' : 'Failed to compact context: $error',
+          context.l10n.uiAIChatScreenCompactCurrentChat4((error).toString()),
         );
       }
     }
   }
 
-  Future<void> _forkCurrentChat(bool useEnglish) async {
+  Future<void> _forkCurrentChat() async {
     if (_hasNewerDisplayHistory) {
-      _showLocalToast(
-        useEnglish
-            ? 'Jump to the latest messages before running /fork.'
-            : 'Go back to the bottom, at the latest message, before running /fork.',
-      );
+      _showLocalToast(context.l10n.uiAIChatScreenForkCurrentChat);
       return;
     }
     if (_messages.isEmpty) {
-      _showLocalToast(
-        useEnglish ? 'No messages to fork from.' : 'No messages in the current session to fork from.',
-      );
+      _showLocalToast(context.l10n.uiAIChatScreenForkCurrentChat2);
       return;
     }
     try {
@@ -1135,12 +1102,14 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
         stackTrace: stackTrace,
       );
       if (mounted) {
-        _showLocalToast(useEnglish ? 'Fork failed: $error' : 'Failed to create fork: $error');
+        _showLocalToast(
+          context.l10n.uiAIChatScreenForkCurrentChat3((error).toString()),
+        );
       }
     }
   }
 
-  Future<void> _exportCurrentChatJson(String chatId, bool useEnglish) async {
+  Future<void> _exportCurrentChatJson(String chatId) async {
     try {
       final rawJson = await _viewModel.clients.chatRuntimeHolderMain
           .exportChatHistoriesToJson();
@@ -1160,11 +1129,7 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
       }
       if (matchedChat == null) {
         if (mounted) {
-          _showLocalToast(
-            useEnglish
-                ? 'Current chat has no exported records yet.'
-                : 'No records in the current session to export.',
-          );
+          _showLocalToast(context.l10n.uiAIChatScreenExportCurrentChatJson);
         }
         return;
       }
@@ -1203,7 +1168,7 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
         ],
       );
       if (savedPath != null && savedPath.trim().isNotEmpty && mounted) {
-        _showLocalToast(AppLocalizations.of(context)!.savedTo(savedPath));
+        _showLocalToast(context.l10n.savedTo(savedPath));
       }
     } catch (error, stackTrace) {
       ClientLogger.e(
@@ -1214,7 +1179,7 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
       );
       if (mounted) {
         _showLocalToast(
-          useEnglish ? 'Export failed: $error' : 'Failed to export conversation: $error',
+          context.l10n.uiAIChatScreenExportCurrentChatJson2((error).toString()),
         );
       }
     }
@@ -1250,7 +1215,6 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
   Future<void> _executePluginSlashCommand(
     SlashCommandOption option,
     List<String> args,
-    bool useEnglish,
   ) async {
     try {
       final result = await _viewModel.clients.application.runCoreCommand(
@@ -1267,7 +1231,9 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
       final output = stderr.isNotEmpty ? stderr : stdout;
       if (output.isEmpty) {
         _showLocalToast(
-          useEnglish ? 'Executed /${option.name}.' : 'Executed /${option.name}.',
+          context.l10n.uiAIChatScreenExecutePluginSlashCommand(
+            (option.name).toString(),
+          ),
         );
         return;
       }
@@ -1288,9 +1254,10 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
       );
       if (mounted) {
         _showLocalToast(
-          useEnglish
-              ? 'Command /${option.name} failed: $error'
-              : 'Command /${option.name} failed: $error',
+          context.l10n.uiAIChatScreenExecutePluginSlashCommand2(
+            (option.name).toString(),
+            (error).toString(),
+          ),
         );
       }
     }
@@ -1300,7 +1267,7 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
     required String title,
     required String content,
   }) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final useEnglish = _useEnglishSlashCommands();
     return showDialog<void>(
       context: context,
@@ -1322,9 +1289,9 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
           TextButton(
             onPressed: () {
               unawaited(Clipboard.setData(ClipboardData(text: content)));
-              _showLocalToast(useEnglish ? 'Copied to clipboard' : 'Copied to clipboard');
+              _showLocalToast(context.l10n.attachmentCopied);
             },
-            child: Text(useEnglish ? 'Copy' : 'Copy'),
+            child: Text(context.l10n.workspaceFileCopy),
           ),
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(),
@@ -1622,7 +1589,7 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
       if (!mounted || _currentChatId != chatId) {
         return;
       }
-      _showLocalToast(AppLocalizations.of(context)!.chatQueueAdded);
+      _showLocalToast(context.l10n.chatQueueAdded);
     } catch (error, stackTrace) {
       ClientLogger.e(
         'Failed to enqueue pending chat message',
@@ -1951,11 +1918,7 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
         stackTrace: stackTrace,
       );
       if (mounted) {
-        _showLocalToast(
-          AppLocalizations.of(
-            context,
-          )!.chatAttachmentAddError(error.toString()),
-        );
+        _showLocalToast(context.l10n.chatAttachmentAddError(error.toString()));
       }
     } finally {
       // Also release later selections if an upload fails or the screen is closed.
@@ -2028,9 +1991,7 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
         );
         if (mounted) {
           _showLocalToast(
-            AppLocalizations.of(
-              context,
-            )!.chatAttachmentFileError(file.name, error.toString()),
+            context.l10n.chatAttachmentFileError(file.name, error.toString()),
           );
         }
       }
@@ -2099,7 +2060,7 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
       stackTrace: stackTrace,
     );
     if (!mounted) return;
-    final fallback = AppLocalizations.of(context)!.attachmentCameraUnavailable;
+    final fallback = context.l10n.attachmentCameraUnavailable;
     _showLocalToast(
       error is PlatformException ? error.message ?? fallback : fallback,
     );
@@ -2217,10 +2178,7 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
       chatSelectionGeneration: _chatSelectionGeneration,
     );
     if (!_isPluginAttachmentRequestCurrent(request)) return;
-    final chinese = Localizations.localeOf(context).languageCode == 'zh';
-    final label = chinese
-        ? 'Extra info · Document selection'
-        : 'Additional information · Document selection';
+    final label = context.l10n.uiAIChatScreenAttachWorkspaceFileQuote;
     try {
       await _viewModel.attachPastedText('$label: $fileName\n\n$text');
       if (!_isPluginAttachmentRequestCurrent(request)) return;
@@ -2237,9 +2195,7 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
         stackTrace: stackTrace,
       );
       if (_isPluginAttachmentRequestCurrent(request)) {
-        _showLocalToast(
-          chinese ? 'Could not attach document selection' : 'Could not attach the selection',
-        );
+        _showLocalToast(AppLocalizationContext.current.uiAIChatScreenAttachWorkspaceFileQuote2);
       }
     }
   }
@@ -2599,7 +2555,7 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
     final routePermissionDenied =
         error is CoreLinkError && error.isRoutePermissionDenied;
     final errorMessage = routePermissionDenied
-        ? AppLocalizations.of(context)!.chatRoutePermissionDenied(
+        ? context.l10n.chatRoutePermissionDenied(
             error.targetNodeId!,
             error.requiredCapability!,
           )
@@ -2704,11 +2660,11 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
     }
     if (busyMode == _BusyDraftSendMode.guide &&
         (hasAttachments || _replyToMessage != null)) {
-      _showLocalToast(AppLocalizations.of(context)!.chatGuidanceTextOnly);
+      _showLocalToast(AppLocalizationContext.current.chatGuidanceTextOnly);
       return;
     }
     if (_currentChatId == null || _currentChatId!.trim().isEmpty) {
-      _showLocalToast(AppLocalizations.of(context)!.chatPleaseCreateNewChat);
+      _showLocalToast(AppLocalizationContext.current.chatPleaseCreateNewChat);
       return;
     }
 
@@ -2763,7 +2719,7 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
       await _viewModel.steerMessage(chatId: chatId, messageText: submittedText);
       _clearSubmittedDraft(chatId, submittedText);
       if (mounted && _currentChatId == chatId) {
-        _showLocalToast(AppLocalizations.of(context)!.chatGuidanceAccepted);
+        _showLocalToast(context.l10n.chatGuidanceAccepted);
       }
       return;
     }
@@ -3113,20 +3069,14 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
           return AlertDialog(
             title: Text(
               mode == WorkspaceChangeConfirmMode.rollback
-                  ? AppLocalizations.of(context)!.chatCannotRollback
-                  : AppLocalizations.of(context)!.chatCannotEditAndResend,
+                  ? context.l10n.chatCannotRollback
+                  : context.l10n.chatCannotEditAndResend,
             ),
-            content: Text(
-              AppLocalizations.of(context)!.chatWorkspaceSnapshotOverwritten,
-            ),
+            content: Text(context.l10n.chatWorkspaceSnapshotOverwritten),
             actions: <Widget>[
               TextButton(
                 onPressed: () => Navigator.of(context).pop(),
-                child: Text(
-                  AppLocalizations.of(
-                    context,
-                  )!.settingsRuntimePairingRevokedConfirm,
-                ),
+                child: Text(context.l10n.settingsRuntimePairingRevokedConfirm),
               ),
             ],
           );
@@ -3153,7 +3103,7 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
       return;
     }
     if (_isQueueBlocked || _regeneratingChatIds.contains(chatId)) {
-      _showLocalToast(AppLocalizations.of(context)!.chatRegenerateBusy);
+      _showLocalToast(context.l10n.chatRegenerateBusy);
       return;
     }
     _regeneratingChatIds.add(chatId);
@@ -3173,9 +3123,7 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
         debugPrint('Failed to insert summary: $error\n$stackTrace');
         if (mounted) {
           _showLocalToast(
-            AppLocalizations.of(
-              context,
-            )!.chatInsertSummaryError(error.toString()),
+            context.l10n.chatInsertSummaryError(error.toString()),
           );
         }
         return false;
@@ -3447,7 +3395,7 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
         IconButton(
           key: const ValueKey('chat-search-messages-button'),
           icon: const Icon(Icons.search),
-          tooltip: AppLocalizations.of(context)!.messageLocatorSearchMessages,
+          tooltip: context.l10n.messageLocatorSearchMessages,
           onPressed: _openMessageSearch,
         ),
         ChatContextStatsTopBarButton(
@@ -3801,8 +3749,6 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
       onReadWorkspaceFileBytes: _viewModel.readWorkspaceFileBytes,
       onWriteWorkspaceFileBytes: _viewModel.writeWorkspaceFileBytes,
       onOpenWorkspaceFile: _viewModel.openWorkspaceFile,
-      onCreateWorkspace: _createWorkspace,
-      onBindWorkspace: _bindWorkspace,
       onUnbindWorkspace: _unbindWorkspace,
       onFileQuote: _attachWorkspaceFileQuote,
       child: child,
@@ -3868,27 +3814,11 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
     );
   }
 
-  Future<void> _createWorkspace(String name) async {
-    final chatId = _currentChatId;
-    if (chatId == null) {
-      throw StateError('No current chat');
-    }
-    await _viewModel.createAndBindWorkspace(chatId, name);
-  }
-
   Future<void> _unbindWorkspace() async {
     final chatId = _currentChatId;
     if (chatId == null) {
       throw StateError('No current chat');
     }
     await _viewModel.unbindChatFromWorkspace(chatId);
-  }
-
-  Future<void> _bindWorkspace(String workspace) async {
-    final chatId = _currentChatId;
-    if (chatId == null) {
-      throw StateError('No current chat');
-    }
-    await _viewModel.bindChatToWorkspace(chatId, workspace);
   }
 }

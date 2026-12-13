@@ -1,13 +1,15 @@
 import type { ComposeDslContext, ComposeNode, ComposePickedFile } from "../../../../types/v200/compose-dsl";
 import { CHANNELS, type Channel, type Conversation, type History, type Media } from "./api.js";
 import { IPC, type ConsoleAttachment, type ConsoleDashboard, type ConsoleRequest, type Manage, type ManagementStatus } from "./service.js";
-import { consoleLayout, platforms } from "./console-layout.js";
+import { consoleLayout, platformName, platformSettings, platformShort } from "./console-layout.js";
+import { text as l10n, format, type Label } from "./lang.js";
 import qr from "./vendor/qrcode.js";
 
 type View = "overview" | "conversations" | Channel;
 const tabs: readonly View[] = ["overview", "conversations", ...CHANNELS];
-const label = (view: View) => view === "overview" ? "Overview" : view === "conversations" ? "Conversations" : platforms[view].short;
-const mediaLabel = { image: "Image", audio: "Voice", file: "File", video: "Video" };
+
+const label = (view: View) => view === "overview" ? l10n("overview") : view === "conversations" ? l10n("conversations") : platformShort(view);
+const mediaLabel = { image: "mediaImage", audio: "mediaAudio", file: "mediaFile", video: "mediaVideo" } as const satisfies Record<Media["kind"], Label>;
 const call = <T>(request: ConsoleRequest) => ToolPkg.ipc.call<ConsoleRequest, T>(IPC, request, { targetRuntime: "main" });
 function filePayload(channel: Channel, file: ComposePickedFile): Media {
   const mime = file.mimeType ?? "";
@@ -59,7 +61,7 @@ export default function consoleScreen(ctx: ComposeDslContext): ComposeNode {
     if (command.command === "logout") setConfirmLogout(false);
     if (command.command === "login_verify") setCode("");
     await refresh();
-    if (command.command === "test") setNotice("Connection verification passed");
+    if (command.command === "test") setNotice(l10n("connectionVerified"));
   }
   async function show(next: View): Promise<void> {
     if (working.current || next === view) return;
@@ -112,32 +114,32 @@ export default function consoleScreen(ctx: ComposeDslContext): ComposeNode {
     containerColor: colors.surfaceContainerLow, ...(busy ? {} : { onClick: () => openConversation(item) }) },
   ui.Column({ padding: { horizontal: 12, vertical: 10 }, fillMaxWidth: true }, row(`session-${item.key}`, [tile(item.channel, 32),
     ui.Column({ weight: 1, spacing: 4 }, [text(item.title, "titleSmall", { maxLines: 1, overflow: "ellipsis" }),
-      sub([platforms[item.channel].short, item.scene === "group" ? "Group chat" : "Direct chat", formatTime(item.lastMessageAt)].filter(Boolean).join(" · "))]),
+      sub([platformShort(item.channel), item.scene === "group" ? l10n("sceneGroup") : l10n("sceneDirect"), formatTime(item.lastMessageAt)].filter(Boolean).join(" · "))]),
     icon("ChevronRight", 18, colors.onSurfaceVariant)])));
 
   if (view === "conversations" && selected) {
     const target = selected.channel === "qq" ? reply
       : reply ?? history?.latestReplyKey ?? [...(history?.messages ?? [])].reverse().find(item => item.replyKey)?.replyKey;
     const canSend = !!target || selected.channel !== "wechat";
-    nodes.push(row("conversation-title", [ui.IconButton({ key: "back", icon: "ArrowBack", tooltip: "Back to conversation list", enabled: !busy, onClick: closeConversation }),
-      ui.Column({ weight: 1, spacing: 3 }, [text(selected.title, "titleLarge", { maxLines: 2, overflow: "ellipsis" }), sub(platforms[selected.channel].name)])]));
-    if (history?.truncated && history.messages.length < 100 && history.messages[0]) nodes.push(flow("older-actions", [button("older", "Load earlier messages", () => run(() => load(selected, history.messages[0].receivedAt)), "text", true, "History")]));
-    if (!history?.messages.length) nodes.push(empty("empty-history", "ChatBubbleOutline", "No recent messages"));
+    nodes.push(row("conversation-title", [ui.IconButton({ key: "back", icon: "ArrowBack", tooltip: l10n("backToList"), enabled: !busy, onClick: closeConversation }),
+      ui.Column({ weight: 1, spacing: 3 }, [text(selected.title, "titleLarge", { maxLines: 2, overflow: "ellipsis" }), sub(platformName(selected.channel))])]));
+    if (history?.truncated && history.messages.length < 100 && history.messages[0]) nodes.push(flow("older-actions", [button("older", l10n("loadEarlier"), () => run(() => load(selected, history.messages[0].receivedAt)), "text", true, "History")]));
+    if (!history?.messages.length) nodes.push(empty("empty-history", "ChatBubbleOutline", l10n("noRecent")));
     for (const message of history?.messages ?? []) {
       const outgoing = message.direction === "outgoing";
-      const sender = message.authorName || (outgoing ? "Bot" : "Received message");
-      const delivery = !outgoing ? null : message.delivery === "rejected" ? badge("Rejected by platform", colors.onErrorContainer, colors.errorContainer) :
-        message.delivery === "unknown" ? badge("Send result unknown") : badge("Accepted by platform");
+      const sender = message.authorName || (outgoing ? l10n("bot") : l10n("receivedMessage"));
+      const delivery = !outgoing ? null : message.delivery === "rejected" ? badge(l10n("deliveryRejected"), colors.onErrorContainer, colors.errorContainer) :
+        message.delivery === "unknown" ? badge(l10n("deliveryUnknown")) : badge(l10n("deliveryAccepted"));
       const attachments = (message.media ?? []).map((value, index) => {
-        const label = value.name || mediaLabel[value.kind];
+        const label = value.name || l10n(mediaLabel[value.kind]);
         if (message.direction === "outgoing" || !value.downloadable) return sub(label);
-        return flow(`attachment-${message.messageId}-${index}`, [sub(label), button(`save-${message.messageId}-${index}`, `Save ${mediaLabel[value.kind]}`, () => run(async () => {
+        return flow(`attachment-${message.messageId}-${index}`, [sub(label), button(`save-${message.messageId}-${index}`, `${l10n("save")}${l10n(mediaLabel[value.kind])}`, () => run(async () => {
           const { fileName, mimeType, contentBase64 } = await call<ConsoleAttachment>({ action: "attachment", channel: selected.channel,
             conversationKey: selected.key, messageId: message.messageId, index });
-          const suggestedName = fileName && fileName !== "." && fileName !== ".." ? fileName : "Attachment";
+          const suggestedName = fileName && fileName !== "." && fileName !== ".." ? fileName : l10n("attachment");
           const extension = /\.([a-z0-9]{1,12})$/i.exec(suggestedName)?.[1];
           const result = await ctx.saveFile({suggestedName, mimeType, contentBase64, extensions: extension ? [extension] : []});
-          if (!result.cancelled) setNotice("Attachment saved");
+          if (!result.cancelled) setNotice(l10n("attachmentSaved"));
         }), "text", true, "Download")]);
       });
       const quoted = !!reply && reply === message.replyKey;
@@ -146,24 +148,24 @@ export default function consoleScreen(ctx: ComposeDslContext): ComposeNode {
           background: outgoing ? colors.secondaryContainer : colors.surfaceContainerLow }, [
         flow(`metadata-${message.messageId}`, [text(sender, "labelLarge", { maxLines: 1, overflow: "ellipsis" }), sub(formatTime(message.receivedAt)), ...(delivery ? [delivery] : [])]),
         ...(message.text ? [text(message.text)] : []), ...attachments,
-        ...(message.replyKey ? [button(`reply-${message.messageId}`, quoted ? "Cancel quote" : "Quote reply", () => setReply(quoted ? null : message.replyKey!), quoted ? "tonal" : "text", true, "Reply")] : []),
+        ...(message.replyKey ? [button(`reply-${message.messageId}`, quoted ? l10n("cancelQuote") : l10n("replyWithQuote"), () => setReply(quoted ? null : message.replyKey!), quoted ? "tonal" : "text", true, "Reply")] : []),
         ...(message.delivery === "rejected" && message.text && !message.media?.length && !message.text.startsWith("[") && !draft && !media ?
-          [button(`draft-${message.messageId}`, "Restore as draft", () => setDraft(message.text))] : [])])));
+          [button(`draft-${message.messageId}`, l10n("restoreDraft"), () => setDraft(message.text))] : [])])));
     }
     if (canSend) {
       const quoted = reply ? history?.messages.find(message => message.replyKey === reply) : undefined;
       const composer: ComposeNode[] = [];
-      if (reply) composer.push(flow("quote", [icon("Reply", 16), text(quoted?.text || "Quote message selected", "bodySmall", { maxLines: 1, overflow: "ellipsis" }), button("clear-quote", "Cancel quote", () => setReply(null))]));
-      composer.push(field("draft", target ? "Reply content" : "Message content", draft, setDraft, { singleLine: false }));
-      if (media) composer.push(sub(`${mediaLabel[media.kind]}: ${media.fileName ?? "Selected"}`));
-      if (media?.kind === "video" && selected.channel === "feishu") composer.push(button("cover", media.cover ? "Change cover" : "Add cover (optional)", () => run(async () => {
+      if (reply) composer.push(flow("quote", [icon("Reply", 16), text(quoted?.text || l10n("quotedSelected"), "bodySmall", { maxLines: 1, overflow: "ellipsis" }), button("clear-quote", l10n("cancelQuote"), () => setReply(null))]));
+      composer.push(field("draft", target ? l10n("replyPlaceholder") : l10n("messagePlaceholder"), draft, setDraft, { singleLine: false }));
+      if (media) composer.push(sub(format("mediaLine", l10n(mediaLabel[media.kind]), media.fileName ?? l10n("selected"))));
+      if (media?.kind === "video" && selected.channel === "feishu") composer.push(button("cover", media.cover ? l10n("changeCover") : l10n("addCover"), () => run(async () => {
         const picked = await ctx.openFilePicker({ picker: "image" }); if (picked.files[0]) setMedia({ ...media, cover: picked.files[0].path });
       })));
-      composer.push(flow("send-actions", [button("attachment", media ? "Remove attachment" : "Add attachment", () => run(async () => {
+      composer.push(flow("send-actions", [button("attachment", media ? l10n("removeAttachment") : l10n("addAttachment"), () => run(async () => {
         if (media) { setMedia(null); return; }
         const picked = await ctx.openFilePicker({ picker: "document" });
         if (picked.files[0]) setMedia(filePayload(selected.channel, picked.files[0]));
-      }), "text", true, media ? "Close" : "AttachFile"), button("send", media ? "Send attachment" : "Send", () => run(async () => {
+      }), "text", true, media ? "Close" : "AttachFile"), button("send", media ? l10n("sendAttachment") : l10n("send"), () => run(async () => {
         const fields = media ? { media } : { text: draft.trim() };
         try {
           await call(target ? { action: "console_reply", channel: selected.channel, conversationKey: selected.key, key: target, ...fields }
@@ -173,8 +175,8 @@ export default function consoleScreen(ctx: ComposeDslContext): ComposeNode {
           throw error;
         }
         setReply(null); if (media) setMedia(null); else setDraft("");
-        setNotice("Accepted by platform");
-        try { await load(selected); } catch { setNotice("Sent, but refreshing message records failed"); }
+        setNotice(l10n("deliveryAccepted"));
+        try { await load(selected); } catch { setNotice(l10n("sentRefreshFailed")); }
       }), "primary", !!(media || draft.trim()), "Send")]));
       nodes.push(card("composer", composer));
     }
@@ -183,81 +185,82 @@ export default function consoleScreen(ctx: ComposeDslContext): ComposeNode {
     const cards = CHANNELS.map(channel => {
       const connector = connectorFor(channel);
       const count = conversations.filter(item => item.channel === channel).length;
-      const action = button(`settings-${channel}`, !connector?.available ? "View" : connector.status?.configured ? "Manage" : "Connect",
+      const action = button(`settings-${channel}`, !connector?.available ? l10n("view") : connector.status?.configured ? l10n("manage") : l10n("connect"),
         () => show(channel), connector?.available && !connector.status?.configured ? "primary" : "tonal");
       return card(`channel-${channel}`, [row(`connector-${channel}`, [tile(channel),
-        ui.Column({ weight: 1, spacing: 4 }, [text(platforms[channel].name, "titleSmall", { fontWeight: "bold" }), sub(`${count} conversations`)]),
+        ui.Column({ weight: 1, spacing: 4 }, [text(platformName(channel), "titleSmall", { fontWeight: "bold" }), sub(format("sessionsCount", count))]),
         ...(!wide ? [action] : [])]),
         flow(`status-${channel}`, [stateBadge(connector, !!data), ...(wide ? [action] : [])])]);
     });
-    nodes.push(text("Bot", "titleMedium"));
+    nodes.push(text(l10n("bots"), "titleMedium"));
     if (wide) nodes.push(row("channel-grid", cards.map((item, index) => ui.Box({ key: CHANNELS[index], weight: 1 }, item))));
     else nodes.push(...cards);
-    nodes.push(row("recent-heading", [text("Recent conversations", "titleMedium", { weight: 1 }),
-      button("all-conversations", "All conversations", () => openList(null), "text", true, "ChevronRight")]));
+    nodes.push(row("recent-heading", [text(l10n("recentConversations"), "titleMedium", { weight: 1 }),
+      button("all-conversations", l10n("allConversations"), () => openList(null), "text", true, "ChevronRight")]));
     if (conversations.length) nodes.push(...conversations.slice(0, 5).map(sessionRow));
-    else nodes.push(empty("no-recent-conversations", "Inbox", data ? "No messages received yet" : error ? "Failed to read conversations" : "Reading conversations"));
+    else nodes.push(empty("no-recent-conversations", "Inbox", data ? l10n("noMessagesYet") : error ? l10n("conversationsFailed") : l10n("loadingConversations")));
   } else if (view === "conversations") {
     const search = query.trim().toLocaleLowerCase();
     const visible = conversations.filter(item => (!filter || item.channel === filter) && item.title.toLocaleLowerCase().includes(search)).slice(0, 100);
-    nodes.push(text("Conversations", "titleLarge"), field("search", "Search conversations", query, setQuery),
+    nodes.push(text(l10n("conversations"), "titleLarge"), field("search", l10n("searchConversations"), query, setQuery),
       ui.SegmentedControl({ key: "filters", value: filter ?? "all", enabled: !busy,
-        options: [{ value: "all", label: "All" }, ...CHANNELS.map(value => ({ value, label: platforms[value].short }))],
+        options: [{ value: "all", label: l10n("all") }, ...CHANNELS.map(value => ({ value, label: platformShort(value) }))],
         onValueChange: (value: string) => setFilter(CHANNELS.find(channel => channel === value) ?? null) }));
-    if (!visible.length) nodes.push(empty("no-conversations", search ? "Search" : "Inbox", !data ? error ? "Failed to read conversations" : "Reading conversations" : search ? "No matching conversations" : "No messages received yet"));
+    if (!visible.length) nodes.push(empty("no-conversations", search ? "Search" : "Inbox", !data ? error ? l10n("conversationsFailed") : l10n("loadingConversations") : search ? l10n("noMatchingConversations") : l10n("noMessagesYet")));
     else nodes.push(...visible.map(sessionRow));
   } else {
     const channel = view;
-    const { settings: nativeSettings, name } = platforms[channel];
+    const nativeSettings = platformSettings(channel);
+    const name = platformName(channel);
     const connector = connectorFor(channel);
     const status = connector?.status;
     const panels: ComposeNode[] = [];
     nodes.push(row("bot-title", [tile(channel), ui.Column({ weight: 1, spacing: 4 }, [text(name, "titleLarge"), stateBadge(connector, !!data)])]));
-    const shortcuts: ComposeNode[] = [button(`conversations-${channel}`, "View conversations", () => openList(channel), "tonal", true, "Forum")];
-    if (nativeSettings && connector?.available) shortcuts.push(button(`native-${channel}`, "Advanced settings", () => run(async () => { await ctx.navigate(nativeSettings); }), "text", true, "Settings"));
-    if (data && !connector?.available) shortcuts.push(button("extensions", "Open package management", () => run(async () => { await ctx.navigate("native.package_manager"); }), "text", true, "Extension"));
+    const shortcuts: ComposeNode[] = [button(`conversations-${channel}`, l10n("viewConversations"), () => openList(channel), "tonal", true, "Forum")];
+    if (nativeSettings && connector?.available) shortcuts.push(button(`native-${channel}`, l10n("advancedSettings"), () => run(async () => { await ctx.navigate(nativeSettings); }), "text", true, "Settings"));
+    if (data && !connector?.available) shortcuts.push(button("extensions", l10n("openPackageManager"), () => run(async () => { await ctx.navigate("native.package_manager"); }), "text", true, "Extension"));
     nodes.push(flow("platform-shortcuts", shortcuts));
     if (connector?.issue || status?.error) nodes.push(sub(connector?.issue || status?.error || ""));
     if (status && connector?.available) {
-      const controls: ComposeNode[] = [heading("Connect")];
+      const controls: ComposeNode[] = [heading(l10n("connection"))];
       if (channel === "wechat") {
         if (!status.configured || (login && !["idle", "confirmed"].includes(login.state))) {
-          controls.push(button("qr-start", qrSvg ? "Get QR code again" : "Get login QR code", () => run(() => manage({ action: "manage", channel, command: "login_start" })), "primary", true, "QrCode"));
+          controls.push(button("qr-start", qrSvg ? l10n("newQrCode") : l10n("getLoginQrCode"), () => run(() => manage({ action: "manage", channel, command: "login_start" })), "primary", true, "QrCode"));
           if (qrSvg) controls.push(ui.Svg({ key: "qr", source: qrSvg, width: 204, height: 204 }),
-            sub(login?.state === "need_verifycode" ? "Verification code needed" : login?.state === "scaned" ? "Scanned, waiting for WeChat confirmation" : "Waiting for scan"),
-            button("qr-cancel", "Cancel scan", () => run(() => manage({ action: "manage", channel, command: "login_cancel" }))));
-          if (login?.state === "need_verifycode") controls.push(field("verify", "WeChat verification code", code, setCode, { isPassword: true }),
-            button("submit-code", "Submit verification code", () => run(() => manage({ action: "manage", channel, command: "login_verify", code })), "primary", !!code.trim()));
+            sub(login?.state === "need_verifycode" ? l10n("needVerifyCode") : login?.state === "scaned" ? l10n("scannedWaiting") : l10n("waitingForScan")),
+            button("qr-cancel", l10n("cancelQr"), () => run(() => manage({ action: "manage", channel, command: "login_cancel" }))));
+          if (login?.state === "need_verifycode") controls.push(field("verify", l10n("wechatVerifyCode"), code, setCode, { isPassword: true }),
+            button("submit-code", l10n("submitCode"), () => run(() => manage({ action: "manage", channel, command: "login_verify", code })), "primary", !!code.trim()));
           if (login?.error) controls.push(sub(login.error));
         } else {
-          controls.push(flow("wechat-account", [button("qr-renew", "Scan again", () => run(() => manage({ action: "manage", channel, command: "login_start" }))),
-            button("logout", confirmLogout ? "Confirm log out" : "Log out", () => confirmLogout ? run(() => manage({ action: "manage", channel, command: "logout" })) : setConfirmLogout(true))]));
+          controls.push(flow("wechat-account", [button("qr-renew", l10n("scanAgain"), () => run(() => manage({ action: "manage", channel, command: "login_start" }))),
+            button("logout", confirmLogout ? l10n("confirmLogout") : l10n("logout"), () => confirmLogout ? run(() => manage({ action: "manage", channel, command: "logout" })) : setConfirmLogout(true))]));
         }
       } else if (!status.configured || changingAccount) {
         controls.push(field("app-id", "App ID", appId, setAppId), field("secret", "App Secret", secret, setSecret, { isPassword: true }),
-          button("connect", "Verify and connect", () => run(() => manage({ action: "manage", channel, command: "connect", appId, appSecret: secret })), "primary", !!(appId.trim() && secret.trim()), "Link"));
-        if (changingAccount) controls.push(button("cancel-change", "Cancel", () => { setChangingAccount(false); setAppId(""); setSecret(""); }));
-      } else controls.push(button("change-account", "Change app credentials", () => setChangingAccount(true)));
+          button("connect", l10n("verifyAndConnect"), () => run(() => manage({ action: "manage", channel, command: "connect", appId, appSecret: secret })), "primary", !!(appId.trim() && secret.trim()), "Link"));
+        if (changingAccount) controls.push(button("cancel-change", l10n("cancel"), () => { setChangingAccount(false); setAppId(""); setSecret(""); }));
+      } else controls.push(button("change-account", l10n("changeCredentials"), () => setChangingAccount(true)));
       if (status.configured) controls.push(flow("controls", [
-        button("toggle", status.listenerEnabled ? "Stop listening" : "Start listening", () => run(() => manage({ action: "manage", channel, command: status.listenerEnabled ? "stop" : "start" })), "tonal"),
-        button("test", "Test connection", () => run(() => manage({ action: "manage", channel, command: "test" })))]));
+        button("toggle", status.listenerEnabled ? l10n("stopListening") : l10n("startListening"), () => run(() => manage({ action: "manage", channel, command: status.listenerEnabled ? "stop" : "start" })), "tonal"),
+        button("test", l10n("testConnection"), () => run(() => manage({ action: "manage", channel, command: "test" })))]));
       panels.push(card("connection-controls", [column(`settings-${channel}-body`, controls, 12)]));
       if (status.configured) {
-        const replies: ComposeNode[] = [heading("Auto-reply"),
-          row("auto", [text(channel === "feishu" ? "AI auto-reply (direct chats)" : "AI auto-reply", "bodyMedium", { weight: 1 }), ui.Switch({ checked: status.autoReplyEnabled === true,
+        const replies: ComposeNode[] = [heading(l10n("autoReply")),
+          row("auto", [text(channel === "feishu" ? l10n("autoReplyDirect") : l10n("autoReplyPlain"), "bodyMedium", { weight: 1 }), ui.Switch({ checked: status.autoReplyEnabled === true,
             enabled: !busy && status.listenerEnabled === true, onCheckedChange: enabled => { void run(() => manage({ action: "manage", channel, command: "start", autoReply: enabled })); } })])];
         if (channel === "qq" && status.replyActivity) {
           const activity = status.replyActivity;
           const group = {
-            mentioned: "Group replies only when @-mentioned", all: "Group replies to all messages", ai: "Group replies judged by AI", off: "Group replies off",
+            mentioned: l10n("groupReplyMentioned"), all: l10n("groupReplyAll"), ai: l10n("groupReplyAi"), off: l10n("groupReplyOff"),
           }[activity.groupMode];
-          replies.push(sub(`${activity.directEnabled ? "Direct replies on" : "Direct replies off"} - ${group}`),
-            sub(`Received ${activity.received} this run - replied to ${activity.replied}`));
-          if (status.autoReplyEnabled && !activity.running) replies.push(sub("Auto-reply is waiting for listening to recover"));
-          if (activity.failed) replies.push(sub(`${activity.failed} replies did not finish; see diagnostics in advanced settings.`));
+          replies.push(sub(`${activity.directEnabled ? l10n("directRepliesOn") : l10n("directRepliesOff")} · ${group}`),
+            sub(format("runActivity", activity.received, activity.replied)));
+          if (status.autoReplyEnabled && !activity.running) replies.push(sub(l10n("waitingForListener")));
+          if (activity.failed) replies.push(sub(format("failedReplies", activity.failed)));
         }
         if (channel === "feishu" && typeof status.groupAutoReplyEnabled === "boolean") {
-          replies.push(row("group-auto", [text("AI auto-reply (@ Bot in group)", "bodyMedium", { weight: 1 }), ui.Switch({ checked: status.groupAutoReplyEnabled,
+          replies.push(row("group-auto", [text(l10n("autoReplyGroup"), "bodyMedium", { weight: 1 }), ui.Switch({ checked: status.groupAutoReplyEnabled,
             enabled: !busy, onCheckedChange: enabled => { void run(() => manage({ action: "manage", channel, command: "group_auto_reply", enabled })); } })]));
           if (status.groupAutoReplyIssue) replies.push(sub(status.groupAutoReplyIssue));
         }
@@ -271,18 +274,18 @@ export default function consoleScreen(ctx: ComposeDslContext): ComposeNode {
       nodes.push(...panels);
     }
   }
-  const refreshControl = ui.IconButton({ key: "refresh", content: icon("Refresh", 20, "#DCE7FF"), tooltip: "Refresh", enabled: !busy,
+  const refreshControl = ui.IconButton({ key: "refresh", content: icon("Refresh", 20, "#DCE7FF"), tooltip: l10n("refresh"), enabled: !busy,
     onClick: () => run(async () => { await refresh(); if (view === "conversations" && selected) await load(selected); }) });
   const feedback = error || notice;
   const page = view === "conversations" && selected ? `thread-${selected.key}` : view;
   const inset = { horizontal: 18, vertical: 14 };
   const online = data?.connectors.filter(connector => connector.available && connector.status?.service === "ready").length ?? 0;
-  const overviewStatus = data ? `${online} online - ${conversations.length} conversations` : "Reading connection status";
+  const overviewStatus = data ? format("overviewStatus", online, conversations.length) : l10n("loadingConnection");
   return ui.Column({ fillMaxSize: true, horizontalAlignment: "center", onLoad: () => run(refresh) }, [
     ui.Box({ fillMaxWidth: true, modifier: ctx.Modifier.widthIn({ maxWidth: 1040 }), padding: { horizontal: 16, vertical: 10 } },
       ui.Column({ fillMaxWidth: true, padding: inset, background: "#17264D", backgroundShape: { cornerRadius: 18 } }, [
         row("title", [logo(44), ui.Column({ weight: 1, spacing: 4 }, [
-          text("External Connectors", "titleLarge", { color: "#F4F7FF", fontWeight: "bold" }),
+          text(l10n("title"), "titleLarge", { color: "#F4F7FF", fontWeight: "bold" }),
           text(overviewStatus, "bodySmall", { color: "#C0D0F5" }),
         ]), ...(busy ? [ui.CircularProgressIndicator({ width: 16, height: 16, strokeWidth: 2, color: "#77E7C3" })] : []), refreshControl]),
       ])),

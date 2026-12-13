@@ -45,14 +45,14 @@ const ALLOWLIST = [
     reason: "captcha page detection string, never displayed",
   },
   {
-    file: "apps/flutter/app/lib/l10n/app_fr.arb",
-    pattern: /settingsAppearanceDeviceFontPreview/,
-    reason: "font preview sample text in the French locale resource",
+    file: "plugins/packages/buildin/character_cards/src/lang.ts",
+    pattern: /cardDescription|value ===/,
+    reason: "legacy shipped Chinese card caption, mapped to English at display time",
   },
   {
-    file: "apps/flutter/app/lib/l10n/generated/app_localizations_fr.dart",
-    pattern: /字体预览/,
-    reason: "generated font preview sample text, French locale",
+    file: "apps/flutter/app/lib/ui/features/settings/about/AboutOperitScreen.dart",
+    pattern: /_qqChannelId/,
+    reason: "QQ channel identifier copied verbatim, not UI copy",
   },
   {
     file: "core/crates/provider/services/src/chat/config/SystemPromptConfig.rs",
@@ -189,6 +189,7 @@ function isExcluded(relPath) {
   if (p.includes("app_localizations_zh")) return true;
   if (/(^|\/)(zh|zh-CN|zh_CN)(\/|\.|_)/.test(p)) return true;
   if (p.includes("/test/") || p.includes("/tests/") || p.includes("/fixtures/")) return true;
+  if (/(^|\/)[A-Za-z]+Tests\//.test(p)) return true;
   if (/(Tests|Test|_tests|_test)\.(rs|dart|ts|js)$/.test(p)) return true;
   if (/\.tests\.(rs|dart|ts|js)$/.test(p) || p.endsWith("/tests.rs")) return true;
   if (p.includes("/examples/")) return true;

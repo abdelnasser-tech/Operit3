@@ -1428,28 +1428,34 @@ void main() {
     },
   );
 
-  testWidgets(
-    'disabled selected tab stays selected and never shows workspace',
-    (tester) async {
+  for (final phase in ['startup', 'catalog refresh', 'preference change']) {
+    testWidgets('disabled tab returns to workspace: $phase', (tester) async {
       final bridge = _registry();
-      await tester.pumpWidget(_host(bridge));
-      await tester.pumpAndSettle();
-      await _openFirstTab(tester);
-      final savedId = bridge.preferences[_tabPreference];
+      final savedId = chatSidebarTabIdentity('owner.first', 'history');
+      if (phase != 'startup') {
+        await tester.pumpWidget(_host(bridge));
+        await tester.pumpAndSettle();
+        await _openFirstTab(tester);
+      }
       bridge.entries.removeWhere(
         (entry) => entry.containerPackageName == 'owner.first',
       );
-      bridge.routes.removeWhere(
-        (route) => route.containerPackageName == 'owner.first',
-      );
-      ToolPkgCatalogChangeBus.notifyCatalogChanged(reloadPluginCode: false);
+      if (phase == 'startup') {
+        bridge.preferences[_tabPreference] = savedId;
+        await tester.pumpWidget(_host(bridge));
+      } else {
+        ToolPkgCatalogChangeBus.notifyCatalogChanged(reloadPluginCode: false);
+        await tester.pumpAndSettle();
+        if (phase == 'preference change') {
+          bridge.commitPreferences({_tabPreference: savedId});
+        }
+      }
       await tester.pumpAndSettle();
-      expect(bridge.preferences[_tabPreference], savedId);
-      expect(find.textContaining('not enabled or registered'), findsOneWidget);
-      expect(find.byKey(_workspaceKey), findsNothing);
-      expect(find.byType(ToolPkgUiLauncherScreen), findsNothing);
-    },
-  );
+      expect(bridge.preferences[_tabPreference], 'workspace');
+      expect(find.byKey(_workspaceKey), findsOneWidget);
+      expect(find.textContaining('Bad state:'), findsNothing);
+    });
+  }
 
   testWidgets(
     'disabled runtime discovered during activation invalidates cached content',
@@ -1466,13 +1472,9 @@ void main() {
       });
       await tester.pumpAndSettle();
       expect(activated, isEmpty);
-      expect(find.textContaining('owner is disabled'), findsWidgets);
       expect(find.byType(ToolPkgUiLauncherScreen), findsNothing);
-      expect(find.byKey(_workspaceKey), findsNothing);
-      expect(
-        bridge.preferences[_tabPreference],
-        chatSidebarTabIdentity('owner.first', 'history'),
-      );
+      expect(find.byKey(_workspaceKey), findsOneWidget);
+      expect(bridge.preferences[_tabPreference], 'workspace');
     },
   );
 
@@ -1918,7 +1920,12 @@ void main() {
               .dx,
           closeTo(tester.getCenter(folder).dx, 0.01),
         );
-        await tester.tap(find.text('收起'));
+        await tester.tap(
+          find.descendant(
+            of: preview,
+            matching: find.byIcon(Icons.expand_less),
+          ),
+        );
         await tester.pumpAndSettle();
         expect(find.text('Title preview-5'), findsNothing);
         expect(find.text('展开更多 2'), findsOneWidget);
@@ -2008,36 +2015,35 @@ void main() {
     );
   }
 
-  testWidgets(
-    'collapsed create reuses the current empty conversation instead of stacking one',
-    (tester) async {
-      final emptyChats = [
-        _chat('chat-a', workspaceId: null, messageCount: 0),
-        _chat('chat-b', workspaceId: null, messageCount: 3),
-      ];
-      final bridge = _registry(chats: emptyChats);
-      var activations = 0;
-      await tester.pumpWidget(
-        _nativeDrawer(
-          bridge,
-          expanded: false,
-          currentChatId: 'chat-a',
-          histories: emptyChats,
-          onActivated: () => activations++,
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byIcon(Icons.add_comment_outlined));
-      await tester.pumpAndSettle();
-      // The current empty conversation is kept: no new chat is created.
-      expect(
-        bridge.calls.where((call) => call.methodName == 'createNewChat'),
-        isEmpty,
-      );
-      expect(activations, 1);
-      expect(newChatIntroArmed.value, isTrue);
-    },
-  );
+  testWidgets('collapsed create delegates empty draft reuse to the core', (
+    tester,
+  ) async {
+    final emptyChats = [
+      _chat('chat-a', title: '', workspaceId: null, messageCount: 0),
+      _chat('chat-b', workspaceId: null, messageCount: 3),
+    ];
+    final bridge = _registry(chats: emptyChats);
+    var activations = 0;
+    await tester.pumpWidget(
+      _nativeDrawer(
+        bridge,
+        expanded: false,
+        currentChatId: 'chat-a',
+        histories: emptyChats,
+        onActivated: () => activations++,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.add_comment_outlined));
+    await tester.pumpAndSettle();
+    // The core owns reuse and promotion for every new-chat entry point.
+    expect(
+      bridge.calls.where((call) => call.methodName == 'createNewChat'),
+      hasLength(1),
+    );
+    expect(activations, 1);
+    expect(newChatIntroArmed.value, isTrue);
+  });
 
   testWidgets(
     'collapsed creation respects committed plugin and workspace tab changes',
@@ -2209,28 +2215,35 @@ Widget _host(
   Widget Function(BuildContext, Widget)? workspaceWithTabsBuilder,
   Widget? pluginFooter,
   Future<void> Function(core.ChatHistoryListItem)? onOpenChatInWindow,
-}) => MaterialApp(
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  home: Scaffold(
-    body: SizedBox(
-      width: 520,
-      child: ChatSidebarTabHost(
-        clients: clients ?? GeneratedCoreProxyClients(bridge),
-        chats: chats ?? [_chat('chat-a')],
-        currentChatId: currentChatId,
-        activeStreamingChatIds: streamingChatIds,
-        workspaceWithTabsBuilder: workspaceWithTabsBuilder,
-        pluginFooter: pluginFooter,
-        onOpenChatInWindow: onOpenChatInWindow,
-        workspaceBuilder: (_) =>
-            const Text('Native workspace', key: _workspaceKey),
-        onActivateChat: (chatId) async {
-          onActivate?.call(chatId);
-          if (onActivateAsync != null) {
-            await onActivateAsync(chatId);
-          }
-        },
+}) => OperitTheme(
+  initialThemePreferenceSnapshot:
+      UserPreferencesManager.defaultThemePreferenceSnapshot,
+  initialThemeIsReady: false,
+  unconfiguredChildEnabled: true,
+  hostInteractionHostsEnabled: false,
+  child: MaterialApp(
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
+    home: Scaffold(
+      body: SizedBox(
+        width: 520,
+        child: ChatSidebarTabHost(
+          clients: clients ?? GeneratedCoreProxyClients(bridge),
+          chats: chats ?? [_chat('chat-a')],
+          currentChatId: currentChatId,
+          activeStreamingChatIds: streamingChatIds,
+          workspaceWithTabsBuilder: workspaceWithTabsBuilder,
+          pluginFooter: pluginFooter,
+          onOpenChatInWindow: onOpenChatInWindow,
+          workspaceBuilder: (_) =>
+              const Text('Native workspace', key: _workspaceKey),
+          onActivateChat: (chatId) async {
+            onActivate?.call(chatId);
+            if (onActivateAsync != null) {
+              await onActivateAsync(chatId);
+            }
+          },
+        ),
       ),
     ),
   ),
@@ -2436,7 +2449,7 @@ class _SidebarRegistryBridge extends OperitRuntimeBridge {
         directoryPreferences.remove(args['key']);
         value = null;
       case 'setPreferences':
-        expect(args['fileName'], _preferenceFile);
+        expectSync(args['fileName'], _preferenceFile);
         commitPreferences({
           ...preferences,
           ...(args['values'] as Map).cast<String, String>(),
@@ -2468,7 +2481,7 @@ class _SidebarRegistryBridge extends OperitRuntimeBridge {
         }
         value = entries.map((entry) => entry.toJson()).toList();
       case 'getToolPkgUiRoutes':
-        expect(args['runtime'], 'compose_dsl');
+        expectSync(args['runtime'], 'compose_dsl');
         value = routes.map((route) => route.toJson()).toList();
       case 'getToolPkgContainerRuntime':
         final owner = args['containerPackageName'] as String;
@@ -2666,7 +2679,6 @@ core.ToolPkgContainerRuntime _runtime(String owner) =>
       toolLifecycleHooks: const [],
       toolPermissionHooks: const [],
       networkTlsProfiles: false,
-      suspends: const [],
       promptInputHooks: const [],
       promptHistoryHooks: const [],
       promptEstimateHistoryHooks: const [],

@@ -15,7 +15,8 @@ import '../../../theme/OperitGlassSurface.dart';
 import '../components/EmptyState.dart';
 import '../market/ArtifactPublishLogo.dart';
 import '../market/ArtifactMarketSupport.dart';
-import 'package:operit2/l10n/generated/app_localizations.dart';
+import 'package:operit2/l10n/AppLocalization.dart';
+import 'package:operit_ui/operit_ui.dart' show OperitFontWeight;
 
 const String _forgeRepoName = 'OperitForge';
 const List<String> _artifactMarketTypes = <String>['script', 'package'];
@@ -254,7 +255,7 @@ class _ArtifactPublishScreenState extends State<ArtifactPublishScreen> {
     final publishAssetSource = _selectedPublishAssetSource();
     if (publishAssetSource == null) {
       setState(() {
-        _errorMessage = 'Select a GitHub Release and its asset file.';
+        _errorMessage = context.l10n.uiArtifactPublishScreenPublish;
       });
       return;
     }
@@ -262,7 +263,7 @@ class _ArtifactPublishScreenState extends State<ArtifactPublishScreen> {
       _publishing = true;
       _errorMessage = null;
       _pendingMarketRegistration = null;
-      _progressMessage = 'Checking publication details';
+      _progressMessage = context.l10n.uiArtifactPublishScreenPublish2;
     });
     try {
       final result = await _publishArtifact(
@@ -297,19 +298,19 @@ class _ArtifactPublishScreenState extends State<ArtifactPublishScreen> {
         context: context,
         builder: (context) => AlertDialog(
           icon: const Icon(Icons.check_circle_outline),
-          title: const Text('Publication complete'),
+          title: Text(context.l10n.uiArtifactPublishScreenTitle),
           content: SelectableText(
-            'Published "${result.displayName}"\n'
-            'Project ID: ${result.projectId}\n'
+            '+expr+'
+            '+expr+'
             'Entry ID: ${result.entryId}\n'
             'Version ID: ${result.versionId}\n'
             'Release: ${result.releaseTag}\n\n'
-            'The public market requires scheduled publication. Please wait until scheduling is complete, then check.',
+            '+expr+',
           ),
           actions: <Widget>[
             FilledButton(
               onPressed: () => Navigator.of(context).pop(),
-              child: const Text('OK'),
+              child: Text(context.l10n.ok),
             ),
           ],
         ),
@@ -326,18 +327,21 @@ class _ArtifactPublishScreenState extends State<ArtifactPublishScreen> {
         context: context,
         builder: (context) => AlertDialog(
           icon: const Icon(Icons.store_outlined),
-          title: const Text('Initialize OperitForge'),
+          title: Text(context.l10n.uiArtifactPublishScreenTitle2),
           content: Text(
-            'A public repository $_forgeRepoName needs to be created under @${request.publisherLogin} to store the publication assets.',
+            context.l10n.uiArtifactPublishScreenContent(
+              (request.publisherLogin).toString(),
+              (_forgeRepoName).toString(),
+            ),
           ),
           actions: <Widget>[
             TextButton(
               onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
+              child: Text(context.l10n.cancel),
             ),
             FilledButton(
               onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Create and continue'),
+              child: Text(context.l10n.uiArtifactPublishScreenChild),
             ),
           ],
         ),
@@ -381,7 +385,8 @@ class _ArtifactPublishScreenState extends State<ArtifactPublishScreen> {
     setState(() {
       _retryingMarketRegistration = true;
       _errorMessage = null;
-      _progressMessage = 'Re-registering with the market';
+      _progressMessage =
+          context.l10n.uiArtifactPublishScreenRetryMarketRegistration;
     });
     try {
       final response = await _registerMarketEntry(
@@ -403,19 +408,19 @@ class _ArtifactPublishScreenState extends State<ArtifactPublishScreen> {
         context: context,
         builder: (context) => AlertDialog(
           icon: const Icon(Icons.check_circle_outline),
-          title: const Text('Publication complete'),
+          title: Text(context.l10n.uiArtifactPublishScreenTitle),
           content: SelectableText(
-            'Registered "${pending.result.displayName}"\n'
-            'Project ID: ${pending.result.projectId}\n'
+            '+expr+'
+            '+expr+'
             'Entry ID: ${response.entryId}\n'
             'Version ID: ${response.versionId}\n'
             'Release: ${pending.result.releaseTag}\n\n'
-            'The public market requires scheduled publication. Please wait until scheduling is complete, then check.',
+            '+expr+',
           ),
           actions: <Widget>[
             FilledButton(
               onPressed: () => Navigator.of(context).pop(),
-              child: const Text('OK'),
+              child: Text(context.l10n.ok),
             ),
           ],
         ),
@@ -451,12 +456,16 @@ class _ArtifactPublishScreenState extends State<ArtifactPublishScreen> {
       backgroundColor: Colors.transparent,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
-        title: Text(isContinuationMode ? 'Publish an updated version' : 'Publish Artifact'),
+        title: Text(
+          isContinuationMode
+              ? context.l10n.uiArtifactPublishScreenTitle3
+              : context.l10n.uiArtifactPublishScreenTitle4,
+        ),
         actions: <Widget>[
           IconButton(
             onPressed: _loading || _publishing ? null : _loadSources,
             icon: const Icon(Icons.refresh),
-            tooltip: 'Refresh',
+            tooltip: context.l10n.refresh,
           ),
         ],
       ),
@@ -468,12 +477,12 @@ class _ArtifactPublishScreenState extends State<ArtifactPublishScreen> {
           if (error != null && _sources.isEmpty) {
             return EmptyState(
               icon: Icons.error_outline,
-              title: 'Failed to load',
+              title: context.l10n.pluginLoadingFailed,
               message: error,
               action: TextButton.icon(
                 onPressed: _loadSources,
                 icon: const Icon(Icons.refresh),
-                label: const Text('Refresh'),
+                label: Text(context.l10n.refresh),
               ),
             );
           }
@@ -481,11 +490,11 @@ class _ArtifactPublishScreenState extends State<ArtifactPublishScreen> {
             return EmptyState(
               icon: Icons.inventory_2_outlined,
               title: isContinuationMode
-                  ? 'No matching local Artifact'
-                  : 'No local Artifact available to publish',
+                  ? context.l10n.uiArtifactPublishScreenTitle5
+                  : context.l10n.uiArtifactPublishScreenTitle6,
               message: isContinuationMode
-                  ? 'This is a version-based publication, but no matching runtime package was found locally.'
-                  : 'Install an external JS/HJSON package or ToolPkg, then publish.',
+                  ? context.l10n.uiArtifactPublishScreenMessage
+                  : context.l10n.uiArtifactPublishScreenMessage2,
               scrollable: false,
             );
           }
@@ -501,8 +510,8 @@ class _ArtifactPublishScreenState extends State<ArtifactPublishScreen> {
                 key: ValueKey<String?>(source?.packageName),
                 initialValue: source?.packageName,
                 style: OperitFormStyles.dropdownTextStyle(context),
-                decoration: const InputDecoration(
-                  labelText: 'Local Artifact',
+                decoration: InputDecoration(
+                  labelText: context.l10n.uiArtifactPublishScreenLabelText,
                   border: OutlineInputBorder(),
                 ),
                 items: _sources
@@ -528,8 +537,8 @@ class _ArtifactPublishScreenState extends State<ArtifactPublishScreen> {
               const SizedBox(height: 12),
               if (source != null) ...<Widget>[
                 InputDecorator(
-                  decoration: const InputDecoration(
-                    labelText: 'API version',
+                  decoration: InputDecoration(
+                    labelText: context.l10n.uiArtifactPublishScreenLabelText2,
                     border: OutlineInputBorder(),
                   ),
                   child: Text(source.apiVersion ?? '1.0.0'),
@@ -540,19 +549,22 @@ class _ArtifactPublishScreenState extends State<ArtifactPublishScreen> {
                 ArtifactPublishLogoPreview(read: _packageLogoRead!),
                 const SizedBox(height: 12),
               ],
-              Text('Publication asset source', style: Theme.of(context).textTheme.titleSmall),
+              Text(
+                context.l10n.uiArtifactPublishScreenChildren,
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
               const SizedBox(height: 8),
               SegmentedButton<_ArtifactPublishAssetSource>(
-                segments: const <ButtonSegment<_ArtifactPublishAssetSource>>[
+                segments: <ButtonSegment<_ArtifactPublishAssetSource>>[
                   ButtonSegment<_ArtifactPublishAssetSource>(
                     value: _ArtifactPublishAssetSource.directUpload,
                     icon: Icon(Icons.cloud_upload_outlined),
-                    label: Text('Publish the local plugin directly'),
+                    label: Text(context.l10n.uiArtifactPublishScreenLabel),
                   ),
                   ButtonSegment<_ArtifactPublishAssetSource>(
                     value: _ArtifactPublishAssetSource.githubReleaseAsset,
                     icon: Icon(Icons.link_outlined),
-                    label: Text('Reference a GitHub Release asset'),
+                    label: Text(context.l10n.uiArtifactPublishScreenLabel2),
                   ),
                 ],
                 selected: <_ArtifactPublishAssetSource>{_assetSource},
@@ -572,8 +584,8 @@ class _ArtifactPublishScreenState extends State<ArtifactPublishScreen> {
                   controller: _githubRepositoryController,
                   enabled: !_publishing,
                   keyboardType: TextInputType.url,
-                  decoration: const InputDecoration(
-                    labelText: 'GitHub repository link',
+                  decoration: InputDecoration(
+                    labelText: context.l10n.uiArtifactPublishScreenLabelText3,
                     hintText: 'https://github.com/owner/repository',
                     border: OutlineInputBorder(),
                   ),
@@ -599,8 +611,8 @@ class _ArtifactPublishScreenState extends State<ArtifactPublishScreen> {
                       : const Icon(Icons.refresh),
                   label: Text(
                     _loadingGitHubReleaseCatalog
-                        ? 'Reading Release'
-                        : 'Read Release',
+                        ? context.l10n.uiArtifactPublishScreenLabel3
+                        : context.l10n.uiArtifactPublishScreenLabel4,
                   ),
                 ),
                 if (_githubReleaseCatalogError != null) ...<Widget>[
@@ -662,8 +674,8 @@ class _ArtifactPublishScreenState extends State<ArtifactPublishScreen> {
                     initialValue: _selectedGitHubReleaseAssetName,
                     isExpanded: true,
                     style: OperitFormStyles.dropdownTextStyle(context),
-                    decoration: const InputDecoration(
-                      labelText: 'Release asset',
+                    decoration: InputDecoration(
+                      labelText: context.l10n.uiArtifactPublishScreenLabelText4,
                       border: OutlineInputBorder(),
                     ),
                     items: selectedGitHubRelease.assets
@@ -692,9 +704,11 @@ class _ArtifactPublishScreenState extends State<ArtifactPublishScreen> {
                 controller: _displayNameController,
                 enabled: !_publishing && !isDisplayNameLocked,
                 decoration: InputDecoration(
-                  labelText: 'Display name',
+                  labelText: context.l10n.uiArtifactPublishScreenLabelText5,
                   border: const OutlineInputBorder(),
-                  helperText: !isDisplayNameLocked ? null : 'For a version-based publication, the name follows the source version.',
+                  helperText: !isDisplayNameLocked
+                      ? null
+                      : context.l10n.uiArtifactPublishScreenHelperText,
                 ),
               ),
               const SizedBox(height: 12),
@@ -703,8 +717,8 @@ class _ArtifactPublishScreenState extends State<ArtifactPublishScreen> {
                 enabled: !_publishing,
                 minLines: 2,
                 maxLines: 4,
-                decoration: const InputDecoration(
-                  labelText: 'Description',
+                decoration: InputDecoration(
+                  labelText: context.l10n.uiMCPConfigDialogsLabelText,
                   border: OutlineInputBorder(),
                 ),
               ),
@@ -714,8 +728,8 @@ class _ArtifactPublishScreenState extends State<ArtifactPublishScreen> {
                 enabled: !_publishing,
                 minLines: 5,
                 maxLines: 12,
-                decoration: const InputDecoration(
-                  labelText: 'Details',
+                decoration: InputDecoration(
+                  labelText: context.l10n.uiArtifactPublishScreenLabelText6,
                   border: OutlineInputBorder(),
                 ),
               ),
@@ -724,8 +738,8 @@ class _ArtifactPublishScreenState extends State<ArtifactPublishScreen> {
                 context,
                 initialValue: _selectedCategoryId,
                 style: OperitFormStyles.dropdownTextStyle(context),
-                decoration: const InputDecoration(
-                  labelText: 'Category',
+                decoration: InputDecoration(
+                  labelText: context.l10n.category,
                   border: OutlineInputBorder(),
                 ),
                 items: _categories
@@ -733,10 +747,7 @@ class _ArtifactPublishScreenState extends State<ArtifactPublishScreen> {
                       (category) => DropdownMenuItem<String>(
                         value: category.id,
                         child: Text(
-                          marketCategoryText(
-                            category,
-                            AppLocalizations.of(context)!,
-                          ).name,
+                          marketCategoryText(category, context.l10n).name,
                         ),
                       ),
                     )
@@ -760,8 +771,8 @@ class _ArtifactPublishScreenState extends State<ArtifactPublishScreen> {
                           _allowPublicUpdates = value;
                         });
                       },
-                title: const Text('Allow anyone to publish new versions'),
-                subtitle: const Text('When enabled, signed-in users can submit new versions of this plugin.'),
+                title: Text(context.l10n.uiArtifactPublishScreenTitle7),
+                subtitle: Text(context.l10n.uiArtifactPublishScreenSubtitle),
               ),
               const SizedBox(height: 12),
               if (_assetSource ==
@@ -777,16 +788,16 @@ class _ArtifactPublishScreenState extends State<ArtifactPublishScreen> {
                             _minifyArtifact = value;
                           });
                         },
-                  title: const Text('Minify and obfuscate the plugin script'),
-                  subtitle: const Text('When enabled, the executable JavaScript will be minified, and the output can still be imported directly.'),
+                  title: Text(context.l10n.uiArtifactPublishScreenTitle8),
+                  subtitle: Text(context.l10n.uiArtifactPublishScreenSubtitle2),
                 ),
               ],
               const SizedBox(height: 12),
               TextField(
                 controller: _versionController,
                 enabled: !_publishing,
-                decoration: const InputDecoration(
-                  labelText: 'Version',
+                decoration: InputDecoration(
+                  labelText: context.l10n.version,
                   border: OutlineInputBorder(),
                 ),
               ),
@@ -806,7 +817,11 @@ class _ArtifactPublishScreenState extends State<ArtifactPublishScreen> {
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : const Icon(Icons.refresh),
-                    label: Text(_retryingMarketRegistration ? 'Retrying' : 'Retry market registration'),
+                    label: Text(
+                      _retryingMarketRegistration
+                          ? context.l10n.uiArtifactPublishScreenLabel5
+                          : context.l10n.uiArtifactPublishScreenLabel6,
+                    ),
                   ),
                 ],
               ],
@@ -829,10 +844,10 @@ class _ArtifactPublishScreenState extends State<ArtifactPublishScreen> {
                     : const Icon(Icons.cloud_upload_outlined),
                 label: Text(
                   _publishing
-                      ? 'Publishing'
+                      ? context.l10n.uiArtifactPublishScreenLabel7
                       : isContinuationMode
-                      ? 'Publish an updated version'
-                      : 'Publish to market',
+                      ? context.l10n.uiArtifactPublishScreenTitle3
+                      : context.l10n.uiArtifactPublishScreenLabel8,
                 ),
               ),
             ],
@@ -863,9 +878,9 @@ class _PublishContinuationPanel extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             Text(
-              'Publish a new version for the existing Artifact',
+              context.l10n.uiArtifactPublishScreenChildren2,
               style: textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w700,
+                fontWeight: OperitFontWeight.bold,
               ),
             ),
             const SizedBox(height: 6),
@@ -878,7 +893,9 @@ class _PublishContinuationPanel extends StatelessWidget {
             if (contextInfo.lockedDisplayName.trim().isNotEmpty) ...<Widget>[
               const SizedBox(height: 4),
               Text(
-                'The plugin name will follow ${contextInfo.lockedDisplayName.trim()}',
+                context.l10n.uiArtifactPublishScreenChildren3(
+                  (contextInfo.lockedDisplayName.trim()).toString(),
+                ),
                 style: textTheme.bodySmall?.copyWith(
                   color: colorScheme.onSurfaceVariant,
                 ),
@@ -1155,17 +1172,23 @@ _GitHubReleaseRepository _parseGitHubReleaseRepositoryUrl(
 ) {
   final uri = Uri.tryParse(repositoryUrl.trim());
   if (uri == null || uri.scheme.toLowerCase() != 'https') {
-    throw StateError('The GitHub repository link must use HTTPS.');
+    throw StateError(
+      AppLocalizationContext.current.uiArtifactPublishScreenMessage3,
+    );
   }
   if (uri.host.toLowerCase() != 'github.com' &&
       uri.host.toLowerCase() != 'www.github.com') {
-    throw StateError('The GitHub repository link must point to github.com.');
+    throw StateError(
+      AppLocalizationContext.current.uiArtifactPublishScreenMessage4,
+    );
   }
   final segments = uri.pathSegments
       .where((segment) => segment.isNotEmpty)
       .toList(growable: false);
   if (segments.length < 2) {
-    throw StateError('The GitHub repository link must include an owner and a repository.');
+    throw StateError(
+      AppLocalizationContext.current.uiArtifactPublishScreenMessage5,
+    );
   }
   final owner = segments[0];
   final repository = segments[1].endsWith('.git')
@@ -1173,7 +1196,9 @@ _GitHubReleaseRepository _parseGitHubReleaseRepositoryUrl(
       : segments[1];
   final segmentPattern = RegExp(r'^[A-Za-z0-9_.-]+$');
   if (!segmentPattern.hasMatch(owner) || !segmentPattern.hasMatch(repository)) {
-    throw StateError('The GitHub repository link contains an invalid owner or repository.');
+    throw StateError(
+      AppLocalizationContext.current.uiArtifactPublishScreenMessage6,
+    );
   }
   return _GitHubReleaseRepository(owner: owner, repository: repository);
 }
@@ -1217,7 +1242,9 @@ _GitHubReleaseAssetInfo _requireGitHubReleaseAsset({
 }) {
   final asset = _findGitHubReleaseAsset(release.assets, assetName);
   if (asset == null) {
-    throw StateError('The selected GitHub Release asset does not exist.');
+    throw StateError(
+      AppLocalizationContext.current.uiArtifactPublishScreenMessage7,
+    );
   }
   return asset;
 }
@@ -1244,21 +1271,29 @@ Future<_PublishResult> _publishArtifact({
   final trimmedDetail = detail.trim();
   final trimmedCategoryId = categoryId.trim();
   if (trimmedDisplayName.isEmpty) {
-    throw StateError('The plugin name cannot be empty');
+    throw StateError(
+      AppLocalizationContext.current.uiArtifactPublishScreenMessage8,
+    );
   }
   if (trimmedDescription.isEmpty) {
-    throw StateError('The description cannot be empty');
+    throw StateError(
+      AppLocalizationContext.current.uiArtifactPublishScreenMessage9,
+    );
   }
   if (trimmedDetail.isEmpty) {
-    throw StateError('The details cannot be empty');
+    throw StateError(
+      AppLocalizationContext.current.uiArtifactPublishScreenMessage10,
+    );
   }
   if (trimmedCategoryId.isEmpty) {
-    throw StateError('The category cannot be empty');
+    throw StateError(
+      AppLocalizationContext.current.uiArtifactPublishScreenMessage11,
+    );
   }
   final cleanVersion = _normalizeArtifactVersion(version);
   if (packageLogo != null) validatePublishLogo(packageLogo);
 
-  onProgress('Reading the GitHub account');
+  onProgress(AppLocalizationContext.current.uiArtifactPublishScreenMessage12);
   final currentUser = await clients.application
       .marketStatsApiService()
       .getCurrentGithubUser();
@@ -1267,7 +1302,7 @@ Future<_PublishResult> _publishArtifact({
   );
   if (publishContext == null) {
     _validateStandaloneArtifactRuntimePackageId(source.packageName);
-    onProgress('Checking the name and ID');
+    onProgress(AppLocalizationContext.current.uiArtifactPublishScreenMessage13);
     await _ensureFreshPublishIdentityAvailable(
       clients: clients,
       displayName: trimmedDisplayName,
@@ -1300,7 +1335,7 @@ Future<_PublishResult> _publishArtifact({
       : source.fileExtension.trim();
   late final _ResolvedReleaseAsset resolvedAsset;
   if (publishAssetSource is _DirectUploadArtifactSource) {
-    onProgress('Preparing OperitForge');
+    onProgress(AppLocalizationContext.current.uiArtifactPublishScreenMessage14);
     final forgeRepo = await _ensureForgeRepository(
       clients: clients,
       publisherLogin: currentUser.login,
@@ -1309,7 +1344,7 @@ Future<_PublishResult> _publishArtifact({
     final assetName = '$normalizedRuntimePackageId-v$cleanVersion.$extension';
     final releaseTag =
         '${_artifactReleaseTagPrefix(source.type)}-$normalizedRuntimePackageId-v$cleanVersion';
-    onProgress('Creating Release');
+    onProgress(AppLocalizationContext.current.uiArtifactPublishScreenMessage15);
     final release = await _createOrUpdateRelease(
       clients: clients,
       owner: currentUser.login,
@@ -1324,7 +1359,11 @@ Future<_PublishResult> _publishArtifact({
         version: cleanVersion,
       ),
     );
-    onProgress(publishAssetSource.minifyArtifact ? 'Minifying and processing the plugin script' : 'Processing the plugin assets');
+    onProgress(
+      publishAssetSource.minifyArtifact
+          ? AppLocalizationContext.current.uiArtifactPublishScreenMessage16
+          : AppLocalizationContext.current.uiArtifactPublishScreenMessage17,
+    );
     final Uint8List fileBytes = await clients.application
         .packageManager()
         .protectArtifactFile(
@@ -1335,7 +1374,7 @@ Future<_PublishResult> _publishArtifact({
           author: <String>[currentUser.login],
           minifyArtifact: publishAssetSource.minifyArtifact,
         );
-    onProgress('Uploading asset files');
+    onProgress(AppLocalizationContext.current.uiArtifactPublishScreenMessage18);
     final asset = await _uploadReleaseAsset(
       clients: clients,
       owner: currentUser.login,
@@ -1354,7 +1393,7 @@ Future<_PublishResult> _publishArtifact({
       sha256: crypto.sha256.convert(fileBytes).toString(),
     );
   } else if (publishAssetSource is _GitHubReleaseArtifactSource) {
-    onProgress('Verifying the GitHub Release asset');
+    onProgress(AppLocalizationContext.current.uiArtifactPublishScreenMessage19);
     final release = await _loadGitHubReleaseByTag(
       clients: clients,
       owner: publishAssetSource.owner,
@@ -1372,7 +1411,9 @@ Future<_PublishResult> _publishArtifact({
     final localBytes = await readRuntimeFileBytes(clients, source.sourcePath);
     final remoteSha256 = crypto.sha256.convert(remoteBytes).toString();
     if (remoteSha256 != crypto.sha256.convert(localBytes).toString()) {
-      throw StateError('The selected GitHub Release asset does not match the local plugin file.');
+      throw StateError(
+        AppLocalizationContext.current.uiArtifactPublishScreenMessage20,
+      );
     }
     resolvedAsset = _ResolvedReleaseAsset(
       owner: publishAssetSource.owner,
@@ -1383,11 +1424,13 @@ Future<_PublishResult> _publishArtifact({
       sha256: remoteSha256,
     );
   } else {
-    throw StateError('Unknown publication asset source.');
+    throw StateError(
+      AppLocalizationContext.current.uiArtifactPublishScreenMessage21,
+    );
   }
 
   if (packageLogo != null) {
-    onProgress('Uploading asset files');
+    onProgress(AppLocalizationContext.current.uiArtifactPublishScreenMessage18);
     await _uploadReleaseAsset(
       clients: clients,
       owner: resolvedAsset.owner,
@@ -1422,7 +1465,7 @@ Future<_PublishResult> _publishArtifact({
     'apiVersion': source.apiVersion,
   };
 
-  onProgress('Registering with the market');
+  onProgress(AppLocalizationContext.current.uiArtifactPublishScreenMessage22);
   final result = _PublishResult(
     displayName: resolvedDisplayName,
     projectId: projectId,
@@ -1745,7 +1788,11 @@ Future<void> _ensureFreshPublishIdentityAvailable({
       (entry) => _normalizePublishTitle(entry.title) == normalizedTitle,
     );
     if (titleConflict) {
-      throw StateError('The name "$displayName"already exists.');
+      throw StateError(
+        AppLocalizationContext.current.uiArtifactPublishScreenMessage23(
+          (displayName).toString(),
+        ),
+      );
     }
     final runtimeConflict = entries.any((entry) {
       final existingRuntimePackageId = entry.artifact?.runtimePackageId ?? '';
@@ -1758,7 +1805,11 @@ Future<void> _ensureFreshPublishIdentityAvailable({
               normalizedRuntimePackageId;
     });
     if (runtimeConflict) {
-      throw StateError('ID "$runtimePackageId"already exists.');
+      throw StateError(
+        AppLocalizationContext.current.uiArtifactPublishScreenMessage24(
+          (runtimePackageId).toString(),
+        ),
+      );
     }
   }
 }
@@ -1900,7 +1951,11 @@ void _validateStandaloneArtifactRuntimePackageId(String runtimePackageId) {
   if (trimmed.isNotEmpty &&
       _normalizeMarketArtifactId(trimmed) == 'artifact' &&
       trimmed.toLowerCase() != 'artifact') {
-    throw StateError('The current package ID "$runtimePackageId"cannot generate a stable market project ID.');
+    throw StateError(
+      AppLocalizationContext.current.uiArtifactPublishScreenMessage25(
+        (runtimePackageId).toString(),
+      ),
+    );
   }
 }
 

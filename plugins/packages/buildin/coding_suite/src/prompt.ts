@@ -110,7 +110,7 @@ export async function onCodingPrompt(event: ToolPkg.SystemPromptComposeHookEvent
     };
 }
 
-/** Records the memory destination and adds the send time to the current model input. */
+/** Records the memory destination without changing the persisted model input. */
 export async function onCodingBinding(event: ToolPkg.PromptFinalizeHookEvent): Promise<ToolPkg.PromptHookObjectResult | null> {
     const payload = event.eventPayload;
     if (payload.stage !== "before_send_to_model" || payload.promptFunctionType !== "CHAT" || !payload.chatId) return null;

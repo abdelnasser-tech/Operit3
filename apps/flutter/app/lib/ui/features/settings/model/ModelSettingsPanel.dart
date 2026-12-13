@@ -5,21 +5,22 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:operit_ui/operit_ui.dart' show OperitFontWeight;
 
 import '../../../../core/bridge/ProxyCoreRuntimeBridge.dart';
 import '../../../../core/link/CoreLinkProtocol.dart';
 import '../../../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
-import '../../../../l10n/generated/app_localizations.dart';
+import 'package:operit2/l10n/AppLocalization.dart';
 import '../../../common/components/CommonNetworkErrorView.dart';
 import '../../../common/ApiErrorText.dart';
 import '../../../common/ThinkingLevelText.dart';
 import '../../../common/ModelDisplayName.dart';
 import '../../../common/components/M3LoadingIndicator.dart';
 import '../../../main/components/SidebarMoreMenu.dart';
-import '../../../theme/OperitGlassSurface.dart';
 import '../components/ApiKeyTextField.dart';
 import '../components/SettingsControlStyles.dart';
+import '../components/SettingsSatinControls.dart';
 import 'CodexLoginDialog.dart';
 import 'ApiKeyPoolEditor.dart';
 import 'ModelConnectionTestCapabilities.dart';
@@ -96,7 +97,7 @@ class ModelSettingsPanelState extends State<ModelSettingsPanel>
     core_proxy.FunctionType functionType,
     ModelSettingsData data,
   ) async {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final selected = await _FunctionModelSelectorDialog.show(
       context: context,
       clients: widget.clients,
@@ -157,27 +158,9 @@ class ModelSettingsPanelState extends State<ModelSettingsPanel>
         configuredProviderTypeIds: providers
             .map((provider) => provider.providerTypeId)
             .toSet(),
-        configuredProfiles: <String, core_proxy.ProviderProfile>{
-          for (final provider in providers)
-            _providerCatalogKey(provider.providerTypeId): provider,
-        },
         clients: widget.clients,
       );
       if (!mounted || result is! _ProviderEditSaveResult) {
-        if (result is _ProviderEditOpenResult) {
-          await _editProvider(
-            providers.firstWhere(
-              (provider) => provider.id == result.providerId,
-            ),
-            providers,
-          );
-        } else if (result is _ProviderEditAddAccountResult) {
-          await widget.clients.preferencesModelConfigManager.addProviderAccount(
-            providerId: result.providerId,
-            apiKey: result.apiKey,
-          );
-          _reload();
-        }
         return;
       }
       final provider = await widget.clients.application.createProviderProfile(
@@ -209,7 +192,7 @@ class ModelSettingsPanelState extends State<ModelSettingsPanel>
         return;
       }
       await _showProviderConfigError(
-        title: AppLocalizations.of(context)!.settingsModelCreateProvider,
+        title: context.l10n.settingsModelCreateProvider,
         error: error,
       );
     }
@@ -231,7 +214,7 @@ class ModelSettingsPanelState extends State<ModelSettingsPanel>
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     return FutureBuilder<ModelSettingsData>(
       future: _future,
       builder: (context, snapshot) {
@@ -260,10 +243,14 @@ class ModelSettingsPanelState extends State<ModelSettingsPanel>
               ),
               const SizedBox(height: 12),
             ],
-            _SectionCard(
+            SatinCollapsibleSectionCard(
               title: l10n.settingsModelProvidersSection,
-              icon: Icons.dns_outlined,
               initiallyExpanded: true,
+              leadingBuilder: (context, expanded, hovered) => SatinAiGlyph(
+                kind: SatinAiGlyphKind.llmCore,
+                active: expanded,
+                hovered: hovered,
+              ),
               action: SettingsSectionAddButton(
                 tooltip: l10n.settingsModelAddProvider,
                 onPressed: _createProvider,
@@ -286,10 +273,14 @@ class ModelSettingsPanelState extends State<ModelSettingsPanel>
               clients: widget.clients,
               initiallyExpanded: false,
             ),
-            _SectionCard(
+            SatinCollapsibleSectionCard(
               title: l10n.settingsModelFunctionMappingsSection,
-              icon: Icons.tune_outlined,
               initiallyExpanded: false,
+              leadingBuilder: (context, expanded, hovered) => SatinAiGlyph(
+                kind: SatinAiGlyphKind.modelRouting,
+                active: expanded,
+                hovered: hovered,
+              ),
               children: <Widget>[
                 _FunctionMappingGroups(
                   data: data,
@@ -379,7 +370,7 @@ mixin _ModelSettingsActions<T extends StatefulWidget> on State<T> {
 
   /// Selects the global chat model from the active settings surface.
   Future<void> _selectChatModel(String providerId, String modelId) async {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     if (modelId.toLowerCase().contains('autoglm')) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(l10n.settingsModelChatAutoGlmWarning)),
@@ -407,7 +398,7 @@ mixin _ModelSettingsActions<T extends StatefulWidget> on State<T> {
       }
       if (_findProviderCatalogEntry(catalogEntries, provider.providerTypeId) ==
           null) {
-        final l10n = AppLocalizations.of(context)!;
+        final l10n = context.l10n;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -462,7 +453,7 @@ mixin _ModelSettingsActions<T extends StatefulWidget> on State<T> {
         return;
       }
       await _showProviderConfigError(
-        title: AppLocalizations.of(context)!.settingsModelEditProvider,
+        title: context.l10n.settingsModelEditProvider,
         error: error,
       );
     }
@@ -525,9 +516,10 @@ mixin _ModelSettingsActions<T extends StatefulWidget> on State<T> {
       if (!mounted) {
         return;
       }
-      await _DeleteProviderBlockedDialog.show(
-        context: context,
-        functionTypes: boundFunctions,
+      await _showDeleteBlocked(
+        context,
+        boundFunctions,
+        context.l10n.settingsModelDeleteProviderBlocked,
       );
       return;
     }
@@ -618,7 +610,7 @@ mixin _ModelSettingsActions<T extends StatefulWidget> on State<T> {
       if (!mounted) {
         return null;
       }
-      final l10n = AppLocalizations.of(context)!;
+      final l10n = context.l10n;
       final action = await _AddProviderModelErrorDialog.show(
         context: context,
         title: l10n.settingsModelSyncModels,
@@ -637,7 +629,7 @@ mixin _ModelSettingsActions<T extends StatefulWidget> on State<T> {
   Future<void> _createCustomProviderModel(
     core_proxy.ProviderProfile provider,
   ) async {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final modelId = await _TextInputDialog.show(
       context: context,
       title: l10n.settingsModelAddManual,
@@ -669,36 +661,6 @@ mixin _ModelSettingsActions<T extends StatefulWidget> on State<T> {
         providerName: provider.name,
       );
     }
-  }
-
-  /// Deletes an unbound model and refreshes the active settings surface.
-  Future<void> _deleteModel(
-    core_proxy.ProviderProfile provider,
-    core_proxy.ModelProfile model,
-  ) async {
-    final bindings = await clients.preferencesFunctionalConfigManager
-        .functionModelBindingFlow()
-        .first;
-    final boundFunctions = _boundFunctionTypesForModel(
-      bindings,
-      provider.id,
-      model.id,
-    );
-    if (boundFunctions.isNotEmpty) {
-      if (!mounted) {
-        return;
-      }
-      await _DeleteModelBlockedDialog.show(
-        context: context,
-        functionTypes: boundFunctions,
-      );
-      return;
-    }
-    await clients.preferencesModelConfigManager.deleteModel(
-      providerId: provider.id,
-      modelId: model.id,
-    );
-    _reload();
   }
 }
 
@@ -794,31 +756,12 @@ class _ProviderEditDeleteResult extends _ProviderEditResult {
   const _ProviderEditDeleteResult();
 }
 
-/// Opens the profile that already serves the selected provider type.
-class _ProviderEditOpenResult extends _ProviderEditResult {
-  const _ProviderEditOpenResult(this.providerId);
-
-  final String providerId;
-}
-
-/// Joins a new key to an existing profile's key pool.
-class _ProviderEditAddAccountResult extends _ProviderEditResult {
-  const _ProviderEditAddAccountResult({
-    required this.providerId,
-    required this.apiKey,
-  });
-
-  final String providerId;
-  final String apiKey;
-}
-
 class _ProviderEditorDialog extends StatefulWidget {
   const _ProviderEditorDialog({
     required this.catalogEntries,
     required this.occupiedProviderNames,
     required this.configuredProviderTypeIds,
     required this.clients,
-    this.configuredProfiles = const <String, core_proxy.ProviderProfile>{},
     this.provider,
   });
 
@@ -826,8 +769,6 @@ class _ProviderEditorDialog extends StatefulWidget {
   final Set<String> occupiedProviderNames;
   final Set<String> configuredProviderTypeIds;
 
-  /// Saved profiles keyed by lowercase provider type id, for types added already.
-  final Map<String, core_proxy.ProviderProfile> configuredProfiles;
   final GeneratedCoreProxyClients clients;
   final core_proxy.ProviderProfile? provider;
 
@@ -837,8 +778,6 @@ class _ProviderEditorDialog extends StatefulWidget {
     required Set<String> occupiedProviderNames,
     required Set<String> configuredProviderTypeIds,
     required GeneratedCoreProxyClients clients,
-    Map<String, core_proxy.ProviderProfile> configuredProfiles =
-        const <String, core_proxy.ProviderProfile>{},
     core_proxy.ProviderProfile? provider,
   }) {
     return showDialog<_ProviderEditResult>(
@@ -847,7 +786,6 @@ class _ProviderEditorDialog extends StatefulWidget {
         catalogEntries: catalogEntries,
         occupiedProviderNames: occupiedProviderNames,
         configuredProviderTypeIds: configuredProviderTypeIds,
-        configuredProfiles: configuredProfiles,
         clients: clients,
         provider: provider,
       ),
@@ -880,9 +818,6 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
   /// Every account of the draft provider, one key each; the first is the primary key.
   late List<core_proxy.ApiKeyInfo> _keyPool;
   bool _keyTesting = false;
-
-  /// The saved profile a new key joins instead of creating another profile.
-  core_proxy.ProviderProfile? _accountTarget;
 
   @override
   void initState() {
@@ -990,55 +925,6 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
   /// The first account's key, which stays in the profile's single-key field.
   String get _primaryKey => _keyPool.firstOrNull?.key.trim() ?? '';
 
-  /// Asks how to use a provider type added already, as the Magpie add sheet does.
-  Future<_ExistingAccountChoice?> _chooseExistingAccount(
-    core_proxy.ProviderCatalogEntry entry,
-    core_proxy.ProviderProfile existing,
-  ) async {
-    final l10n = AppLocalizations.of(context)!;
-    final name = providerCatalogDisplayName(context, entry);
-    final keyMethod =
-        entry.pluginPackageName == null ||
-        entry.authMethods.any(
-          (method) =>
-              method.id == existing.authMethodId && method.kind == 'api_key',
-        );
-    final poolsKeys =
-        keyMethod &&
-        entry.providerTypeId != 'OPENAI_CODEX' &&
-        entry.providerTypeId != 'LOCAL_MODEL';
-    if (!poolsKeys) {
-      return _ExistingAccountChoice.openExisting;
-    }
-    return showDialog<_ExistingAccountChoice>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.settingsModelProviderAlreadyAddedTitle(name)),
-        content: Text(l10n.settingsModelProviderAddAnotherAccountHint(name)),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: Text(l10n.cancel),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(
-              dialogContext,
-            ).pop(_ExistingAccountChoice.openExisting),
-            child: Text(l10n.settingsModelProviderOpenExisting),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(
-              dialogContext,
-            ).pop(_ExistingAccountChoice.addAccount),
-            child: Text(l10n.settingsModelProviderAddAnotherAccount),
-          ),
-        ],
-      ),
-    );
-  }
-
-  bool get _addingAccount => _accountTarget != null;
-
   /// Chooses an unused profile name for the selected provider.
   String _availableProviderName(String baseName) {
     var name = baseName;
@@ -1051,25 +937,7 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
   }
 
   /// Applies the selected definition while retaining the draft for the current type.
-  Future<void> _onProviderTypeChanged(
-    core_proxy.ProviderCatalogEntry entry,
-  ) async {
-    if (widget.provider == null) {
-      final existing =
-          widget.configuredProfiles[_providerCatalogKey(entry.providerTypeId)];
-      if (existing != null) {
-        final choice = await _chooseExistingAccount(entry, existing);
-        if (!mounted || choice == null) {
-          return;
-        }
-        if (choice == _ExistingAccountChoice.openExisting) {
-          Navigator.of(context).pop(_ProviderEditOpenResult(existing.id));
-          return;
-        }
-        _accountTarget = existing;
-      }
-    }
-    final accountTarget = _accountTarget;
+  void _onProviderTypeChanged(core_proxy.ProviderCatalogEntry entry) {
     final typeChanged = _selectedProviderTypeId != entry.providerTypeId;
     setState(() {
       if (typeChanged) {
@@ -1079,10 +947,7 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
       }
       _selectedProviderTypeId = entry.providerTypeId;
       _selectingProvider = false;
-      if (accountTarget != null) {
-        _endpointController.text = accountTarget.endpoint;
-        _authMethodId = accountTarget.authMethodId;
-      } else if (widget.provider == null && !_providerNameEdited) {
+      if (widget.provider == null && !_providerNameEdited) {
         _nameController.text = _availableProviderName(
           providerCatalogDisplayName(context, entry),
         );
@@ -1282,7 +1147,7 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
     await showDialog<void>(
       context: context,
       builder: (dialogContext) {
-        final l10n = AppLocalizations.of(dialogContext)!;
+        final l10n = dialogContext.l10n;
         return AlertDialog(
           title: Text(l10n.settingsModelApiEndpoint),
           content: ConstrainedBox(
@@ -1331,9 +1196,7 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
   /// Probes a draft credential using the current endpoint, headers, and first model.
   Future<core_proxy.ApiKeyInfo> _testPoolEntry(core_proxy.ApiKeyInfo entry) {
     if (!_validateProviderForm()) {
-      return Future.error(
-        FormatException(AppLocalizations.of(context)!.settingsAdvanced),
-      );
+      return Future.error(FormatException(context.l10n.settingsAdvanced));
     }
     final provider = widget.provider!;
     final requestLimit = int.tryParse(_requestLimitController.text, radix: 10);
@@ -1342,9 +1205,7 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
       radix: 10,
     );
     if (requestLimit == null || maxConcurrent == null) {
-      throw FormatException(
-        AppLocalizations.of(context)!.settingsModelProviderInvalidNumber,
-      );
+      throw FormatException(context.l10n.settingsModelProviderInvalidNumber);
     }
     return widget.clients.application.testProviderApiKey(
       provider: core_proxy.ProviderProfile(
@@ -1394,21 +1255,9 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
     if (catalog.pluginPackageName != null && _selectedAuthMethod == null) {
       return;
     }
-    final accountTarget = _accountTarget;
-    if (accountTarget != null && _draftEndpoint == accountTarget.endpoint) {
-      Navigator.of(context).pop(
-        _ProviderEditAddAccountResult(
-          providerId: accountTarget.id,
-          apiKey: _apiKeyController.text.trim(),
-        ),
-      );
-      return;
-    }
     Navigator.of(context).pop(
       _ProviderEditSaveResult(
-        name: accountTarget == null
-            ? _nameController.text.trim()
-            : _availableProviderName(accountTarget.name),
+        name: _nameController.text.trim(),
         providerTypeId: catalog.providerTypeId,
         authMethodId: _authMethodId,
         signInAfterSave: authorize ? _interactiveAuthKind : null,
@@ -1417,8 +1266,6 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
             : _draftEndpoint,
         apiKey: !_usesApiKey
             ? ''
-            : _addingAccount
-            ? _apiKeyController.text.trim()
             : _isLocalProvider
             ? _apiKeyController.text
             : _primaryKey,
@@ -1443,7 +1290,7 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
   /// Builds editable provider settings for both new and existing profiles.
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final editing = widget.provider != null;
     if (_selectingProvider) {
       final configuredKeys = widget.configuredProviderTypeIds
@@ -1505,7 +1352,6 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
                   ? null
                   : () => setState(() {
                       _selectingProvider = true;
-                      _accountTarget = null;
                     }),
               icon: const Icon(Icons.arrow_back_rounded),
             ),
@@ -1513,8 +1359,6 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
             child: Text(
               editing
                   ? l10n.settingsModelEditProvider
-                  : _addingAccount
-                  ? l10n.settingsModelProviderAddAnotherAccount
                   : l10n.settingsModelCreateProvider,
             ),
           ),
@@ -1530,28 +1374,27 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                if (!_addingAccount)
-                  _DialogTextField(
-                    controller: _nameController,
-                    label: l10n.settingsModelProfileName,
-                    requiredField: true,
-                    onChanged: (_) => _providerNameEdited = true,
-                    validator: (value) {
-                      final isDuplicate = widget.occupiedProviderNames.contains(
-                        value!.trim(),
-                      );
-                      return isDuplicate
-                          ? l10n.settingsModelDuplicateProviderName
-                          : null;
-                    },
-                  ),
+                _DialogTextField(
+                  controller: _nameController,
+                  label: l10n.settingsModelProfileName,
+                  requiredField: true,
+                  onChanged: (_) => _providerNameEdited = true,
+                  validator: (value) {
+                    final isDuplicate = widget.occupiedProviderNames.contains(
+                      value!.trim(),
+                    );
+                    return isDuplicate
+                        ? l10n.settingsModelDuplicateProviderName
+                        : null;
+                  },
+                ),
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: Semantics(
                     button: true,
                     child: InkWell(
                       borderRadius: BorderRadius.circular(12),
-                      onTap: _keyTesting || _pluginAuthBusy || _addingAccount
+                      onTap: _keyTesting || _pluginAuthBusy
                           ? null
                           : () => setState(() => _selectingProvider = true),
                       child: InputDecorator(
@@ -1623,8 +1466,7 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
                                     : _showEndpointOptionsDialog,
                               )),
                 ),
-                if (!_addingAccount &&
-                    selectedCatalog.pluginPackageName != null &&
+                if (selectedCatalog.pluginPackageName != null &&
                     (selectedCatalog.authMethods.length > 1 ||
                         requiresAuthSelection))
                   Padding(
@@ -1685,7 +1527,7 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
                       ],
                     ),
                   )
-                else if (_usesApiKey && (_isLocalProvider || _addingAccount))
+                else if (_usesApiKey && _isLocalProvider)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),
                     child: ApiKeyTextField(
@@ -1720,54 +1562,54 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
                         ? _testPoolEntry
                         : null,
                   ),
-                if (!_addingAccount)
-                  Theme(
-                    data: Theme.of(context).copyWith(
-                      dividerColor: Colors.transparent,
-                      dividerTheme: const DividerThemeData(
-                        color: Colors.transparent,
-                      ),
-                    ),
-                    child: ExpansionTile(
-                      controller: _advancedController,
-                      maintainState: true,
-                      tilePadding: EdgeInsets.zero,
-                      childrenPadding: const EdgeInsets.only(top: 8),
-                      shape: const Border(),
-                      collapsedShape: const Border(),
-                      title: Text(
-                        l10n.settingsAdvanced,
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w700),
-                      ),
-                      children: <Widget>[
-                        _DialogTextField(
-                          controller: _customHeadersController,
-                          label: l10n.settingsModelCustomHeaders,
-                          maxLines: 4,
-                        ),
-                        Row(
-                          children: <Widget>[
-                            Expanded(
-                              child: _DialogTextField(
-                                controller: _requestLimitController,
-                                label: l10n.settingsModelRequestLimit,
-                                numberOnly: true,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: _DialogTextField(
-                                controller: _maxConcurrentController,
-                                label: l10n.settingsModelMaxConcurrent,
-                                numberOnly: true,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
+                Theme(
+                  data: Theme.of(context).copyWith(
+                    dividerColor: Colors.transparent,
+                    dividerTheme: const DividerThemeData(
+                      color: Colors.transparent,
                     ),
                   ),
+                  child: ExpansionTile(
+                    controller: _advancedController,
+                    maintainState: true,
+                    tilePadding: EdgeInsets.zero,
+                    childrenPadding: const EdgeInsets.only(top: 8),
+                    shape: const Border(),
+                    collapsedShape: const Border(),
+                    title: Text(
+                      l10n.settingsAdvanced,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: OperitFontWeight.bold,
+                      ),
+                    ),
+                    children: <Widget>[
+                      _DialogTextField(
+                        controller: _customHeadersController,
+                        label: l10n.settingsModelCustomHeaders,
+                        maxLines: 4,
+                      ),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: _DialogTextField(
+                              controller: _requestLimitController,
+                              label: l10n.settingsModelRequestLimit,
+                              numberOnly: true,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: _DialogTextField(
+                              controller: _maxConcurrentController,
+                              label: l10n.settingsModelMaxConcurrent,
+                              numberOnly: true,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
@@ -1794,18 +1636,12 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
           ),
         FilledButton(
           onPressed: _keyTesting || _pluginAuthBusy ? null : _save,
-          child: Text(
-            _addingAccount
-                ? l10n.settingsModelProviderAddAnotherAccount
-                : l10n.save,
-          ),
+          child: Text(l10n.save),
         ),
       ],
     );
   }
 }
-
-enum _ExistingAccountChoice { openExisting, addAccount }
 
 sealed class _AvailableModelSelection {
   const _AvailableModelSelection();
@@ -1952,7 +1788,7 @@ class _ModernCheckbox extends StatelessWidget {
 
   /// Whether only some of what the box stands for is checked; the box shows a dash.
   final bool partial;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -2113,7 +1949,9 @@ class _SliderOptionItem extends StatelessWidget {
             duration: const Duration(milliseconds: 220),
             curve: Curves.easeInOut,
             style: textTheme.labelMedium!.copyWith(
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+              fontWeight: selected
+                  ? OperitFontWeight.bold
+                  : OperitFontWeight.medium,
               color: selected
                   ? colorScheme.onPrimaryContainer
                   : colorScheme.onSurfaceVariant,
@@ -2306,7 +2144,7 @@ class _AvailableModelDialogState extends State<_AvailableModelDialog> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final textTheme = theme.textTheme;
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final query = _searchController.text.trim();
     final filteredModels = _filteredModels(l10n);
     final includeSource = _scope == _AvailableModelListScope.all;
@@ -2355,7 +2193,7 @@ class _AvailableModelDialogState extends State<_AvailableModelDialog> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
+                        fontWeight: OperitFontWeight.bold,
                       ),
                     ),
                   ),
@@ -2508,7 +2346,7 @@ class _AvailableModelDialogState extends State<_AvailableModelDialog> {
                                       color: allFilteredSelected
                                           ? colorScheme.error
                                           : colorScheme.primary,
-                                      fontWeight: FontWeight.w600,
+                                      fontWeight: OperitFontWeight.bold,
                                     ),
                                   ),
                                 ],
@@ -2588,7 +2426,7 @@ class _AvailableModelDialogState extends State<_AvailableModelDialog> {
                       overflow: TextOverflow.ellipsis,
                       style: textTheme.bodySmall?.copyWith(
                         color: colorScheme.onSurfaceVariant,
-                        fontWeight: FontWeight.w500,
+                        fontWeight: OperitFontWeight.medium,
                       ),
                     ),
                   ),
@@ -2656,7 +2494,7 @@ class _AvailableModelItemCard extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final textTheme = theme.textTheme;
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final contextLengthText = _formatContextLength(
       model.context?.maxContextTokens,
     );
@@ -2695,7 +2533,7 @@ class _AvailableModelItemCard extends StatelessWidget {
                           listedName: model.listed?.name,
                         ),
                         style: textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
+                          fontWeight: OperitFontWeight.bold,
                           color: selected
                               ? colorScheme.primary
                               : colorScheme.onSurface,
@@ -2725,7 +2563,7 @@ class _AvailableModelItemCard extends StatelessWidget {
                                 contextLengthText,
                                 style: textTheme.labelSmall?.copyWith(
                                   color: colorScheme.primary,
-                                  fontWeight: FontWeight.w600,
+                                  fontWeight: OperitFontWeight.bold,
                                   fontSize: 11,
                                 ),
                               ),
@@ -2826,7 +2664,7 @@ class _CatalogStatusLine extends StatelessWidget {
   /// Builds the model selection controls with the current dialog state.
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final error = retryError;
@@ -2938,7 +2776,7 @@ class _TextInputDialogState extends State<_TextInputDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     return AlertDialog(
       title: Text(widget.title),
       content: Form(
@@ -3022,7 +2860,7 @@ class _ProviderCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final colorScheme = Theme.of(context).colorScheme;
     final chatProvider = provider.id == chatBinding.providerId;
     final displayedModel = _displayedModelForProvider(provider, chatBinding);
@@ -3074,7 +2912,7 @@ class _ProviderCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
+                        fontWeight: OperitFontWeight.bold,
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -3144,7 +2982,7 @@ class _ProviderInfoBadge extends StatelessWidget {
         label,
         style: Theme.of(context).textTheme.labelSmall?.copyWith(
           color: colorScheme.onSurfaceVariant,
-          fontWeight: FontWeight.w600,
+          fontWeight: OperitFontWeight.bold,
         ),
       ),
     );
@@ -3198,7 +3036,7 @@ class _ProviderHeaderCapsule extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.labelMedium?.copyWith(
                 color: colorScheme.onSurface,
-                fontWeight: FontWeight.w600,
+                fontWeight: OperitFontWeight.bold,
               ),
             ),
           ),
@@ -3294,7 +3132,7 @@ class _CapsuleActionButton extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.labelMedium?.copyWith(
                     color: foregroundColor,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: OperitFontWeight.bold,
                   ),
                 ),
               ),
@@ -3431,6 +3269,8 @@ class _ModelTestResult {
   final String? note;
 }
 
+enum _ModelDeletion { preparing, deleting }
+
 class _ProviderDetailScreenState extends State<_ProviderDetailScreen>
     with _ModelSettingsActions<_ProviderDetailScreen> {
   /// Uses the runtime clients retained by the detail route.
@@ -3460,6 +3300,7 @@ class _ProviderDetailScreenState extends State<_ProviderDetailScreen>
   bool _selecting = false;
   bool _addingModels = false;
   bool _syncingModels = false;
+  _ModelDeletion? _modelDeletion;
   bool _batchRunning = false;
   bool _batchStopping = false;
   int _batchDone = 0;
@@ -3903,7 +3744,7 @@ class _ProviderDetailScreenState extends State<_ProviderDetailScreen>
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 28),
         child: Text(
-          AppLocalizations.of(context)!.settingsModelNoModels,
+          context.l10n.settingsModelNoModels,
           textAlign: TextAlign.center,
           style: TextStyle(color: colorScheme.onSurfaceVariant),
         ),
@@ -4061,13 +3902,16 @@ class _ProviderDetailScreenState extends State<_ProviderDetailScreen>
     if (!mounted) {
       return;
     }
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     _notify(l10n.settingsModelSaveFailed(_errorMessage(error)), error: true);
   }
 
   /// Keeps model list actions disabled until the current operation is reflected in the list.
-  bool get _modelActionsBusy =>
-      _addingModels || _syncingModels || _batchRunning;
+  bool get _modelActionsBusy => _providerActionsBusy || _batchRunning;
+
+  /// Keeps provider edits out of pending model list mutations.
+  bool get _providerActionsBusy =>
+      _addingModels || _syncingModels || _modelDeletion != null;
 
   /// Adds selected or manually entered models and refreshes the provider's list.
   Future<void> _addModels(
@@ -4130,7 +3974,7 @@ class _ProviderDetailScreenState extends State<_ProviderDetailScreen>
   }
 
   void _notifySyncResult(core_proxy.ProviderModelSyncResult result) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     for (final adjustment in result.bindingAdjustments) {
       if (adjustment.newModelId == null) {
         _notify(
@@ -4194,7 +4038,11 @@ class _ProviderDetailScreenState extends State<_ProviderDetailScreen>
     });
   }
 
+  /// Toggles a model while the selection is editable.
   void _toggleChecked(String modelId) {
+    if (_modelDeletion != null) {
+      return;
+    }
     setState(() {
       if (!_checkedModelIds.remove(modelId)) {
         _checkedModelIds.add(modelId);
@@ -4241,9 +4089,7 @@ class _ProviderDetailScreenState extends State<_ProviderDetailScreen>
       // A test of this model is already running, or a batch has it queued.
       return null;
     }
-    final appliedNote = AppLocalizations.of(
-      context,
-    )!.settingsModelCapabilitiesApplied;
+    final appliedNote = context.l10n.settingsModelCapabilitiesApplied;
     final manager = widget.clients.preferencesModelConfigManager;
     setState(() {
       _tests[key] = const _ModelTestResult.testing();
@@ -4324,7 +4170,7 @@ class _ProviderDetailScreenState extends State<_ProviderDetailScreen>
     if (!mounted || _batchRunning || models.isEmpty) {
       return;
     }
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     setState(() {
       _batchRunning = true;
       _batchStopping = false;
@@ -4420,77 +4266,68 @@ class _ProviderDetailScreenState extends State<_ProviderDetailScreen>
     unawaited(_testModels(provider, models));
   }
 
-  /// Deletes the checked models once the user confirms; models a function uses are kept.
-  Future<void> _deleteChecked(core_proxy.ProviderProfile provider) async {
-    final l10n = AppLocalizations.of(context)!;
-    final chosen = _checkedModels(provider);
-    if (chosen.isEmpty) {
+  /// Deletes an individual model or confirms and deletes the checked models in one request.
+  Future<void> _deleteModels(
+    core_proxy.ProviderProfile provider, {
+    String? modelId,
+  }) async {
+    final selected = modelId == null ? _checkedModelIds.toSet() : {modelId};
+    if (selected.isEmpty || _providerActionsBusy) {
       return;
     }
-    final bindings = await widget.clients.preferencesFunctionalConfigManager
-        .functionModelBindingFlow()
-        .first;
-    if (!mounted) {
-      return;
-    }
-    final kept = <core_proxy.ModelProfile>[];
-    final keptFunctions = <core_proxy.FunctionType>{};
-    final deletable = <core_proxy.ModelProfile>[];
-    for (final model in chosen) {
-      final functions = _boundFunctionTypesForModel(
-        bindings,
-        provider.id,
-        model.id,
-      );
-      if (functions.isEmpty) {
-        deletable.add(model);
-      } else {
-        kept.add(model);
-        keptFunctions.addAll(functions);
-      }
-    }
-    if (deletable.isEmpty) {
-      await _DeleteModelBlockedDialog.show(
-        context: context,
-        functionTypes: keptFunctions.toList(growable: false),
-        several: true,
-      );
-      return;
-    }
-    final confirmed = await _DeleteModelsConfirmDialog.show(
-      context: context,
-      count: deletable.length,
-      keptModelIds: kept.map((model) => model.id).toList(growable: false),
-    );
-    if (confirmed != true || !mounted) {
-      return;
-    }
-    var deleted = 0;
-    Object? failure;
-    for (final model in deletable) {
-      try {
-        await widget.clients.preferencesModelConfigManager.deleteModel(
-          providerId: provider.id,
-          modelId: model.id,
-        );
-        deleted += 1;
-      } catch (error) {
-        failure = error;
-        break;
-      }
-    }
-    if (!mounted) {
-      return;
-    }
+    final l10n = context.l10n;
     setState(() {
-      _selecting = false;
-      _checkedModelIds.clear();
+      _modelDeletion = _ModelDeletion.preparing;
+      _expandedModelId = null;
     });
-    await _refresh();
-    if (failure != null) {
-      _notify('${l10n.failed}: ${_errorMessage(failure)}', error: true);
-    } else {
-      _notify(l10n.settingsModelDeletedCount(deleted));
+    try {
+      final bindings = await clients.preferencesFunctionalConfigManager
+          .functionModelBindingFlow()
+          .first;
+      if (!mounted) {
+        return;
+      }
+      final bound = bindings.entries.where(
+        (entry) =>
+            entry.value.providerId == provider.id &&
+            selected.contains(entry.value.modelId),
+      );
+      final kept = bound.map((entry) => entry.value.modelId).toSet();
+      final deletable = selected.difference(kept).toList();
+      if (deletable.isEmpty) {
+        await _showDeleteBlocked(
+          context,
+          bound.map((entry) => entry.key),
+          modelId == null
+              ? l10n.settingsModelDeleteModelsBlocked
+              : l10n.settingsModelDeleteBlocked,
+        );
+        return;
+      }
+      if (modelId == null &&
+          await _confirmDeleteModels(context, deletable.length, kept) != true) {
+        return;
+      }
+      if (!mounted) {
+        return;
+      }
+      setState(() => _modelDeletion = _ModelDeletion.deleting);
+      final deleted = await clients.preferencesModelConfigManager.deleteModels(
+        providerId: provider.id,
+        modelIds: deletable,
+      );
+      await _refresh();
+      if (mounted && modelId == null) {
+        _stopSelecting();
+        _notify(l10n.settingsModelDeletedCount(deleted));
+      }
+    } catch (error) {
+      await _refresh();
+      _notifySaveFailure(error);
+    } finally {
+      if (mounted) {
+        setState(() => _modelDeletion = null);
+      }
     }
   }
 
@@ -4499,7 +4336,7 @@ class _ProviderDetailScreenState extends State<_ProviderDetailScreen>
     BuildContext buttonContext,
     core_proxy.ProviderProfile provider,
   ) async {
-    final l10n = AppLocalizations.of(buttonContext)!;
+    final l10n = buttonContext.l10n;
     final button = buttonContext.findRenderObject()! as RenderBox;
     final startEdge = Directionality.of(buttonContext) == TextDirection.ltr
         ? button.size.bottomLeft(Offset.zero)
@@ -4547,7 +4384,7 @@ class _ProviderDetailScreenState extends State<_ProviderDetailScreen>
   /// Builds the provider details and the actions that populate its model list.
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final colorScheme = Theme.of(context).colorScheme;
     final provider = _provider;
     if (provider == null) {
@@ -4626,7 +4463,7 @@ class _ProviderDetailScreenState extends State<_ProviderDetailScreen>
                       _CapsuleActionButton(
                         label: l10n.edit,
                         tooltip: l10n.settingsModelEditProvider,
-                        onTap: _addingModels || _syncingModels
+                        onTap: _providerActionsBusy
                             ? null
                             : () => _editOpenedProvider(provider),
                       ),
@@ -4634,7 +4471,7 @@ class _ProviderDetailScreenState extends State<_ProviderDetailScreen>
                       _CapsuleActionButton(
                         label: l10n.delete,
                         tooltip: l10n.settingsModelDeleteProviderConfirmAction,
-                        onTap: _addingModels || _syncingModels
+                        onTap: _providerActionsBusy
                             ? null
                             : () => _deleteProvider(provider),
                       ),
@@ -4672,6 +4509,7 @@ class _ProviderDetailScreenState extends State<_ProviderDetailScreen>
                   _ModelListToolbar(
                     addAction: addAction,
                     actionsEnabled: !_modelActionsBusy,
+                    deleting: _modelDeletion == _ModelDeletion.deleting,
                     selecting: _selecting,
                     checkedCount: _checkedModelIds.length,
                     modelCount: provider.models.length,
@@ -4686,7 +4524,7 @@ class _ProviderDetailScreenState extends State<_ProviderDetailScreen>
                     onToggleCheckAll: () =>
                         _toggleCheckAll(_visibleModelEntries(provider)),
                     onTestChecked: () => _testChecked(provider),
-                    onDeleteChecked: () => unawaited(_deleteChecked(provider)),
+                    onDeleteChecked: () => unawaited(_deleteModels(provider)),
                     onStopSelecting: _stopSelecting,
                     onSaveCheckedList: () => unawaited(_saveCheckedList()),
                   ),
@@ -4748,6 +4586,7 @@ class _ModelListToolbar extends StatelessWidget {
   const _ModelListToolbar({
     required this.addAction,
     required this.actionsEnabled,
+    required this.deleting,
     required this.selecting,
     required this.checkedCount,
     required this.modelCount,
@@ -4767,6 +4606,7 @@ class _ModelListToolbar extends StatelessWidget {
 
   final Widget? addAction;
   final bool actionsEnabled;
+  final bool deleting;
   final bool selecting;
   final int checkedCount;
   final int modelCount;
@@ -4786,11 +4626,11 @@ class _ModelListToolbar extends StatelessWidget {
   /// Builds the controls for the current toolbar mode.
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final labelStyle = theme.textTheme.labelLarge?.copyWith(
-      fontWeight: FontWeight.w600,
+      fontWeight: OperitFontWeight.bold,
       fontSize: 12.5,
       color: colorScheme.onSurfaceVariant,
     );
@@ -4803,7 +4643,7 @@ class _ModelListToolbar extends StatelessWidget {
           _ModernCheckbox(
             checked: checkedCount == modelCount,
             partial: anyChecked && checkedCount < modelCount,
-            onTap: onToggleCheckAll,
+            onTap: actionsEnabled ? onToggleCheckAll : null,
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -4820,7 +4660,7 @@ class _ModelListToolbar extends StatelessWidget {
             child: _CapsuleActionButton(
               label: l10n.settingsModelTestModel,
               icon: Icons.speed_rounded,
-              onTap: anyChecked && !batchRunning ? onTestChecked : null,
+              onTap: anyChecked && actionsEnabled ? onTestChecked : null,
             ),
           ),
           const SizedBox(width: 6),
@@ -4838,14 +4678,15 @@ class _ModelListToolbar extends StatelessWidget {
               label: l10n.delete,
               icon: Icons.delete_outline_rounded,
               destructive: true,
-              onTap: anyChecked ? onDeleteChecked : null,
+              loading: deleting,
+              onTap: anyChecked && actionsEnabled ? onDeleteChecked : null,
             ),
           ),
           const SizedBox(width: 6),
           Flexible(
             child: _CapsuleActionButton(
               label: l10n.cancel,
-              onTap: onStopSelecting,
+              onTap: actionsEnabled ? onStopSelecting : null,
             ),
           ),
         ],
@@ -5035,7 +4876,7 @@ class _DialogToastState extends State<_DialogToast> {
                             style: theme.textTheme.bodyMedium?.copyWith(
                               color: colorScheme.onInverseSurface,
                               fontSize: 12.5,
-                              fontWeight: FontWeight.w500,
+                              fontWeight: OperitFontWeight.medium,
                             ),
                           ),
                         ),
@@ -5052,65 +4893,51 @@ class _DialogToastState extends State<_DialogToast> {
   }
 }
 
-/// Asks before deleting several models, naming the ones a function keeps.
-class _DeleteModelsConfirmDialog extends StatelessWidget {
-  const _DeleteModelsConfirmDialog({
-    required this.count,
-    required this.keptModelIds,
-  });
-
-  final int count;
-  final List<String> keptModelIds;
-
-  static Future<bool?> show({
-    required BuildContext context,
-    required int count,
-    required List<String> keptModelIds,
-  }) {
-    return showDialog<bool>(
-      context: context,
-      builder: (context) =>
-          _DeleteModelsConfirmDialog(count: count, keptModelIds: keptModelIds),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    final theme = Theme.of(context);
-    return AlertDialog(
-      title: Text(l10n.settingsModelDeleteModelsTitle(count)),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Text(l10n.settingsModelDeleteModelsMessage),
-          if (keptModelIds.isNotEmpty) ...<Widget>[
-            const SizedBox(height: 10),
-            Text(
-              l10n.settingsModelDeleteModelsKept(
-                keptModelIds.length,
-                keptModelIds.join(' · '),
+/// Confirms bulk deletion and lists the models still used by functions.
+Future<bool?> _confirmDeleteModels(
+  BuildContext context,
+  int count,
+  Set<String> kept,
+) {
+  return showDialog<bool>(
+    context: context,
+    builder: (context) {
+      final l10n = context.l10n;
+      final theme = Theme.of(context);
+      return AlertDialog(
+        title: Text(l10n.settingsModelDeleteModelsTitle(count)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(l10n.settingsModelDeleteModelsMessage),
+            if (kept.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text(
+                l10n.settingsModelDeleteModelsKept(
+                  kept.length,
+                  kept.join(' · '),
+                ),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ),
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
+            ],
           ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(l10n.delete),
+          ),
         ],
-      ),
-      actions: <Widget>[
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
-          child: Text(l10n.cancel),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(true),
-          child: Text(l10n.delete),
-        ),
-      ],
-    );
-  }
+      );
+    },
+  );
 }
 
 /// Asks for a name for a filter or model list being saved.
@@ -5606,7 +5433,7 @@ class _ProviderModelTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
@@ -5661,7 +5488,7 @@ class _ProviderModelTile extends StatelessWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.bodyMedium?.copyWith(
-                                fontWeight: FontWeight.w600,
+                                fontWeight: OperitFontWeight.bold,
                                 color: colorScheme.onSurface,
                               ),
                             ),
@@ -5866,7 +5693,7 @@ class _TestStatusDotState extends State<_TestStatusDot>
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final result = widget.result;
@@ -6073,7 +5900,7 @@ class _TestResultBubbleState extends State<_TestResultBubble> {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
@@ -6158,7 +5985,7 @@ class _TestResultBubbleState extends State<_TestResultBubble> {
                         title,
                         style: theme.textTheme.labelLarge?.copyWith(
                           fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
+                          fontWeight: OperitFontWeight.bold,
                           color: colorScheme.onSurface,
                         ),
                       ),
@@ -6368,7 +6195,7 @@ class _ModelInlineSettingsViewState extends State<_ModelInlineSettingsView> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
       decoration: BoxDecoration(
@@ -6872,7 +6699,7 @@ class _ModelInlineSettingsFormState extends State<_ModelInlineSettingsForm> {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -7170,7 +6997,7 @@ class _SettingsRowLabel extends StatelessWidget {
       style: theme.textTheme.labelMedium?.copyWith(
         fontSize: 12,
         height: 16 / 12,
-        fontWeight: FontWeight.w600,
+        fontWeight: OperitFontWeight.bold,
         color: theme.colorScheme.onSurfaceVariant,
       ),
     );
@@ -7191,7 +7018,7 @@ class _ModelCardMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     PopupMenuItem<_ModelCardAction> item(
@@ -7334,7 +7161,7 @@ class _ModelThinkingControl extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final theme = Theme.of(context);
     if (settings.levels.isEmpty) {
       return ConstrainedBox(
@@ -7361,7 +7188,7 @@ class _ModelThinkingControl extends StatelessWidget {
                   minimumSize: const Size(0, 28),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   textStyle: theme.textTheme.labelSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
+                    fontWeight: OperitFontWeight.bold,
                   ),
                 ),
                 child: Text(l10n.settingsModelThinkingDescribe),
@@ -7524,7 +7351,9 @@ class _ThinkingSegment extends StatelessWidget {
                     overflow: TextOverflow.fade,
                     style: theme.textTheme.labelMedium?.copyWith(
                       fontSize: 11.5,
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      fontWeight: selected
+                          ? OperitFontWeight.bold
+                          : OperitFontWeight.medium,
                       color: color,
                     ),
                   ),
@@ -7608,7 +7437,9 @@ class _ThinkingLevelPill extends StatelessWidget {
                 label,
                 style: theme.textTheme.bodyMedium?.copyWith(
                   fontSize: 11.5,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  fontWeight: selected
+                      ? OperitFontWeight.bold
+                      : OperitFontWeight.medium,
                   color: textColor,
                 ),
               ),
@@ -7768,7 +7599,7 @@ class _ThinkingDescribeDialogState extends State<_ThinkingDescribeDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     return AlertDialog(
@@ -7928,7 +7759,9 @@ class _ThinkingKindOption extends StatelessWidget {
               child: Text(
                 label,
                 style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                  fontWeight: selected
+                      ? OperitFontWeight.bold
+                      : OperitFontWeight.regular,
                 ),
               ),
             ),
@@ -8057,7 +7890,9 @@ class _CapabilityToggleChip extends StatelessWidget {
                       title,
                       style: theme.textTheme.bodyMedium?.copyWith(
                         fontSize: 12,
-                        fontWeight: checked ? FontWeight.w600 : FontWeight.w500,
+                        fontWeight: checked
+                            ? OperitFontWeight.bold
+                            : OperitFontWeight.medium,
                         color: checked
                             ? colorScheme.onSurface
                             : colorScheme.onSurfaceVariant,
@@ -8119,7 +7954,7 @@ class _ModernNumberField extends StatelessWidget {
       controller: controller,
       focusNode: focusNode,
       style: theme.textTheme.bodyMedium?.copyWith(
-        fontWeight: FontWeight.w600,
+        fontWeight: OperitFontWeight.bold,
         fontSize: 12.5,
         height: 18 / 12.5,
         color: colorScheme.onSurface,
@@ -8140,7 +7975,7 @@ class _ModernNumberField extends StatelessWidget {
         suffixText: suffix,
         suffixStyle: theme.textTheme.labelSmall?.copyWith(
           color: colorScheme.onSurfaceVariant,
-          fontWeight: FontWeight.w600,
+          fontWeight: OperitFontWeight.bold,
           fontSize: 10.5,
         ),
         enabledBorder: idle,
@@ -8201,7 +8036,7 @@ class _TestModelPillButton extends StatelessWidget {
               Text(
                 label,
                 style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  fontWeight: FontWeight.w600,
+                  fontWeight: OperitFontWeight.bold,
                   color: colorScheme.primary,
                   fontSize: 11,
                 ),
@@ -8256,7 +8091,7 @@ class _ModelCapabilityCapsules extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
 
     final creditRate = _creditRateOf(model);
     final capsules = <Widget>[
@@ -8378,7 +8213,7 @@ class _CapabilityCapsule extends StatelessWidget {
           label,
           style: theme.textTheme.labelSmall?.copyWith(
             fontSize: 10,
-            fontWeight: FontWeight.w600,
+            fontWeight: OperitFontWeight.bold,
             color: textColor,
             height: 1.2,
           ),
@@ -8424,7 +8259,7 @@ class _FunctionMappingGroupsState extends State<_FunctionMappingGroups> {
   Future<void> _testFunction(core_proxy.FunctionType function) async {
     setState(() => _tests[function] = const _FunctionTestState.testing());
     try {
-      final l10n = AppLocalizations.of(context)!;
+      final l10n = context.l10n;
       final report = await widget.clients.application
           .testFunctionModelConnection(functionType: function);
       final failed = report.items
@@ -8546,7 +8381,7 @@ class _FunctionMappingGroupsState extends State<_FunctionMappingGroups> {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final colorScheme = Theme.of(context).colorScheme;
     final followingCount = widget.data.functionBindings.entries
         .where(
@@ -8582,7 +8417,7 @@ class _FunctionMappingGroupsState extends State<_FunctionMappingGroups> {
                   ),
                   style: Theme.of(context).textTheme.labelSmall?.copyWith(
                     color: colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: OperitFontWeight.bold,
                   ),
                 ),
               ),
@@ -8628,7 +8463,7 @@ class _FunctionMappingGroupsState extends State<_FunctionMappingGroups> {
                     ),
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: colorScheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: OperitFontWeight.bold,
                     ),
                   ),
                   if (customAdvancedCount > 0) ...<Widget>[
@@ -8651,7 +8486,7 @@ class _FunctionMappingGroupsState extends State<_FunctionMappingGroups> {
                         style: Theme.of(context).textTheme.labelSmall?.copyWith(
                           color: colorScheme.primary,
                           fontSize: 10,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: OperitFontWeight.bold,
                         ),
                       ),
                     ),
@@ -8723,7 +8558,7 @@ class _FunctionMappingRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final colorScheme = Theme.of(context).colorScheme;
     final warning = summary == null
         ? l10n.settingsModelFunctionMappingsMissing(
@@ -8762,7 +8597,7 @@ class _FunctionMappingRow extends StatelessWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: Theme.of(context).textTheme.bodyMedium
-                                  ?.copyWith(fontWeight: FontWeight.w600),
+                                  ?.copyWith(fontWeight: OperitFontWeight.bold),
                             ),
                           ),
                           if (followsChat) ...<Widget>[
@@ -8871,7 +8706,7 @@ class _FollowChatBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final colorScheme = Theme.of(context).colorScheme;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
@@ -8889,7 +8724,7 @@ class _FollowChatBadge extends StatelessWidget {
             style: Theme.of(context).textTheme.labelSmall?.copyWith(
               color: colorScheme.primary,
               fontSize: 10,
-              fontWeight: FontWeight.w700,
+              fontWeight: OperitFontWeight.bold,
             ),
           ),
         ],
@@ -9030,7 +8865,7 @@ class _FunctionModelSelectorDialogState
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     if (widget.summaries.isEmpty) {
       return AlertDialog(
         title: Text(
@@ -9134,7 +8969,7 @@ class _FollowChatQuickOption extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final colorScheme = Theme.of(context).colorScheme;
     return Material(
       color: selected
@@ -9157,7 +8992,7 @@ class _FollowChatQuickOption extends StatelessWidget {
                     Text(
                       l10n.settingsModelFunctionFollowChat,
                       style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
+                        fontWeight: OperitFontWeight.bold,
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -9216,9 +9051,9 @@ class _FunctionModelGroupHeader extends StatelessWidget {
               providerName,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: Theme.of(
-                context,
-              ).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                fontWeight: OperitFontWeight.bold,
+              ),
             ),
           ),
           Text(
@@ -9351,7 +9186,7 @@ class _ProviderConfigErrorDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     return AlertDialog(
       title: Text(title),
       content: Text(message),
@@ -9423,7 +9258,7 @@ class _AddProviderModelErrorDialog extends StatelessWidget {
   /// Builds the model import error dialog.
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     return AlertDialog(
       title: Text(title ?? l10n.settingsModelAddModel),
       content: SizedBox(
@@ -9455,87 +9290,29 @@ class _AddProviderModelErrorDialog extends StatelessWidget {
   }
 }
 
-class _DeleteModelBlockedDialog extends StatelessWidget {
-  const _DeleteModelBlockedDialog({
-    required this.functionTypes,
-    required this.several,
-  });
-
-  final List<core_proxy.FunctionType> functionTypes;
-
-  /// Whether the user tried to delete several models rather than one.
-  final bool several;
-
-  static Future<void> show({
-    required BuildContext context,
-    required List<core_proxy.FunctionType> functionTypes,
-    bool several = false,
-  }) {
-    return showDialog<void>(
-      context: context,
-      builder: (context) => _DeleteModelBlockedDialog(
-        functionTypes: functionTypes,
-        several: several,
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    final names = functionTypes
-        .map((functionType) => _functionTypeTitle(l10n, functionType))
-        .join(' · ');
-    return AlertDialog(
+/// Explains which function bindings prevent a deletion.
+Future<void> _showDeleteBlocked(
+  BuildContext context,
+  Iterable<core_proxy.FunctionType> functions,
+  String Function(String) message,
+) {
+  final l10n = context.l10n;
+  final names = functions
+      .map((type) => _functionTypeTitle(l10n, type))
+      .join(' · ');
+  return showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
       title: Text(l10n.delete),
-      content: Text(
-        several
-            ? l10n.settingsModelDeleteModelsBlocked(names)
-            : l10n.settingsModelDeleteBlocked(names),
-      ),
-      actions: <Widget>[
+      content: Text(message(names)),
+      actions: [
         FilledButton(
           onPressed: () => Navigator.of(context).pop(),
           child: Text(l10n.ok),
         ),
       ],
-    );
-  }
-}
-
-class _DeleteProviderBlockedDialog extends StatelessWidget {
-  const _DeleteProviderBlockedDialog({required this.functionTypes});
-
-  final List<core_proxy.FunctionType> functionTypes;
-
-  static Future<void> show({
-    required BuildContext context,
-    required List<core_proxy.FunctionType> functionTypes,
-  }) {
-    return showDialog<void>(
-      context: context,
-      builder: (context) =>
-          _DeleteProviderBlockedDialog(functionTypes: functionTypes),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    final names = functionTypes
-        .map((functionType) => _functionTypeTitle(l10n, functionType))
-        .join(' · ');
-    return AlertDialog(
-      title: Text(l10n.delete),
-      content: Text(l10n.settingsModelDeleteProviderBlocked(names)),
-      actions: <Widget>[
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(l10n.ok),
-        ),
-      ],
-    );
-  }
+    ),
+  );
 }
 
 class _DeleteProviderConfirmDialog extends StatelessWidget {
@@ -9563,7 +9340,7 @@ class _DeleteProviderConfirmDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     return AlertDialog(
       title: Text(l10n.delete),
       content: Text(
@@ -9579,73 +9356,6 @@ class _DeleteProviderConfirmDialog extends StatelessWidget {
           child: Text(l10n.settingsModelDeleteProviderConfirmAction),
         ),
       ],
-    );
-  }
-}
-
-class _SectionCard extends StatelessWidget {
-  const _SectionCard({
-    required this.title,
-    required this.children,
-    this.icon,
-    this.action,
-    this.initiallyExpanded = true,
-  });
-
-  final String title;
-  final List<Widget> children;
-  final IconData? icon;
-  final Widget? action;
-  final bool initiallyExpanded;
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final radius = BorderRadius.circular(12);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Material(
-        color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.36),
-        shape: RoundedRectangleBorder(
-          borderRadius: radius,
-          side: BorderSide(
-            color: colorScheme.outlineVariant.withValues(alpha: 0.18),
-          ),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: OperitGlassSurface(
-          color: Colors.transparent,
-          borderRadius: radius,
-          material: true,
-          clip: false,
-          child: ExpansionTile(
-            initiallyExpanded: initiallyExpanded,
-            tilePadding: const EdgeInsets.symmetric(horizontal: 14),
-            childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-            shape: RoundedRectangleBorder(borderRadius: radius),
-            collapsedShape: RoundedRectangleBorder(borderRadius: radius),
-            title: Row(
-              children: <Widget>[
-                if (icon != null) ...<Widget>[
-                  Icon(icon, size: 18, color: colorScheme.onSurfaceVariant),
-                  const SizedBox(width: 8),
-                ],
-                Expanded(
-                  child: Text(
-                    title,
-                    style: SettingsControlStyles.sectionTitleTextStyle(context),
-                  ),
-                ),
-                if (action != null) ...<Widget>[
-                  action!,
-                  const SizedBox(width: 4),
-                ],
-              ],
-            ),
-            children: children,
-          ),
-        ),
-      ),
     );
   }
 }
@@ -9671,7 +9381,7 @@ class _ProviderPluginAuthField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final language = Localizations.localeOf(context).languageCode;
     final label = method.labels[language] ?? method.label;
     final signedIn = status?.signedIn == true;
@@ -9736,7 +9446,7 @@ class _CodexLoginField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final signedIn = status?.signedIn == true;
     final account = status == null
         ? ''
@@ -9822,30 +9532,13 @@ class _DialogTextField extends StatelessWidget {
             return label;
           }
           if (numberOnly && int.tryParse(text, radix: 10) == null) {
-            return AppLocalizations.of(
-              context,
-            )!.settingsModelProviderInvalidNumber;
+            return context.l10n.settingsModelProviderInvalidNumber;
           }
           return validator?.call(value);
         },
       ),
     );
   }
-}
-
-List<core_proxy.FunctionType> _boundFunctionTypesForModel(
-  Map<core_proxy.FunctionType, core_proxy.FunctionModelBinding> bindings,
-  String providerId,
-  String modelId,
-) {
-  final result = <core_proxy.FunctionType>[];
-  for (final entry in bindings.entries) {
-    final binding = entry.value;
-    if (binding.providerId == providerId && binding.modelId == modelId) {
-      result.add(entry.key);
-    }
-  }
-  return result;
 }
 
 List<core_proxy.FunctionType> _boundFunctionTypesForProvider(

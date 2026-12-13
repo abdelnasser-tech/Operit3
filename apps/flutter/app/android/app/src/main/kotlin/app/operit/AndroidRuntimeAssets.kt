@@ -8,6 +8,7 @@ import android.system.Os
 import android.system.OsConstants
 import android.util.Log
 import java.io.File
+import java.util.UUID
 
 data class AndroidRuntimePaths(
     val abi: String,
@@ -64,27 +65,16 @@ object AndroidRuntimeAssets {
         createExecutableLink(nativeProot, proot)
         createExecutableLink(nativeLoader, loader)
 
-        val packagedSha = readAssetText(
-            context,
-            "$runtimeAssetsDirectory/$abi/rootfs.tar.gz.bin.sha256",
-        ).trim().substringBefore(' ')
-
         val installedShaFile = File(runtimeDir, "rootfs.installed.sha256")
-        val installedSha = when {
-            installedShaFile.isFile -> installedShaFile.readText().trim()
-            else -> ""
-        }
-
-        if (!rootfsDir.isDirectory || installedSha != packagedSha) {
+        if (!rootfsDir.isDirectory) {
+            val packagedSha = readAssetText(
+                context,
+                "$runtimeAssetsDirectory/$abi/rootfs.tar.gz.bin.sha256",
+            ).trim().substringBefore(' ')
             Log.i(TAG, "runtime rootfs install start")
             copyAsset(context, "$runtimeAssetsDirectory/$abi/rootfs.tar.gz.bin", rootfsArchive)
             Log.i(TAG, "runtime rootfs copy done elapsedMs=" + (System.currentTimeMillis() - startedAtMillis))
-            rootfsDir.deleteRecursively()
-            rootfsDir.mkdirs()
-            runBusybox(
-                busybox,
-                listOf("tar", "-xzf", rootfsArchive.absolutePath, "-C", rootfsDir.absolutePath),
-            )
+            installRootfs(busybox, rootfsArchive, rootfsDir, installedShaFile)
             Log.i(TAG, "runtime rootfs extract done elapsedMs=" + (System.currentTimeMillis() - startedAtMillis))
             installedShaFile.writeText(packagedSha)
         } else {
@@ -175,6 +165,29 @@ object AndroidRuntimeAssets {
         File(rootfsDir, absolutePath.trimStart('/')).mkdirs()
     }
 
+    /** Publishes a fresh environment without replacing any existing guest files. */
+    internal fun installRootfs(busybox: File, archive: File, rootfs: File, installedShaFile: File) {
+        check(lstatIfPresent(rootfs.absolutePath) == null && !installedShaFile.exists()) {
+            "Android runtime installation already exists; inspect it before installing: $rootfs"
+        }
+        val staging = File(rootfs.parentFile, "rootfs-installing-${UUID.randomUUID()}")
+        check(staging.mkdir()) { "Could not create the Android runtime staging directory at $staging" }
+        runBusybox(busybox, listOf("tar", "-xzf", archive.absolutePath, "-C", staging.absolutePath))
+        check(File(staging, "bin/bash").isFile) {
+            "Android runtime archive does not contain /bin/bash: $staging"
+        }
+        Os.rename(staging.absolutePath, rootfs.absolutePath)
+    }
+
+    /** Returns metadata for an existing entry or link, including a dangling link. */
+    private fun lstatIfPresent(path: String) = try {
+        Os.lstat(path)
+    } catch (error: ErrnoException) {
+        if (error.errno != OsConstants.ENOENT) throw error
+        null
+    }
+
+    /** Runs a bundled runtime operation and preserves its filesystem diagnostics. */
     private fun runBusybox(busybox: File, args: List<String>) {
         val command = mutableListOf(busybox.absolutePath)
         command.addAll(args)
@@ -197,12 +210,7 @@ object AndroidRuntimeAssets {
             "Android runtime executable link parent is unavailable: link=$linkPath target=$targetPath"
         }
         try {
-            val existing = try {
-                Os.lstat(linkPath)
-            } catch (error: ErrnoException) {
-                if (error.errno != OsConstants.ENOENT) throw error
-                null
-            }
+            val existing = lstatIfPresent(linkPath)
             if (existing != null) {
                 if (OsConstants.S_ISLNK(existing.st_mode) && Os.readlink(linkPath) == targetPath) {
                     return

@@ -4,7 +4,7 @@ import 'dart:async';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:operit2/l10n/generated/app_localizations.dart';
+import 'package:operit2/l10n/AppLocalization.dart';
 
 import '../../../../../data/preferences/UserPreferencesManager.dart';
 import '../../../../common/ChatMessageIdentity.dart';
@@ -24,7 +24,7 @@ String cursorAiPrimaryTitle(
   if (snapshot.showRoleName && message.roleName.isNotEmpty) {
     return message.roleName;
   }
-  return l10n?.chatMessageResponse ?? 'Response';
+  return (l10n ?? AppLocalizationContext.current).chatMessageResponse;
 }
 
 /// Returns the participant name or the actual model identity for bubble messages.
@@ -114,8 +114,8 @@ String formatCompactTokenStats(
   final cachedCount = formatCompactTokenCount(message.cachedInputTokens);
   final cacheRate = formatCacheHitRate(message);
   final cachedSummary = '$cachedCount $cacheRate';
-  final cachedLabel =
-      l10n?.chatMessageCacheShort(cachedSummary) ?? 'cache $cachedSummary';
+  final cachedLabel = (l10n ?? AppLocalizationContext.current)
+      .chatMessageCacheShort(cachedSummary);
   final outputText = formatCompactTokenCount(message.outputTokens);
   final speedText = showSpeed ? formatTokenSpeed(message) : '';
   if (speedText.isEmpty) {
@@ -264,9 +264,8 @@ String formatMessageMetadataTooltip(
     final speedText = snapshot.showMessageTokenSpeed
         ? formatTokenSpeed(message)
         : '';
-    final baseTokenLine =
-        l10n?.chatMessageTokensCachedTooltip(inputStr, cachedStr, outputStr) ??
-        'Tokens: ↑$inputStr (cached: $cachedStr) · ↓$outputStr';
+    final baseTokenLine = (l10n ?? AppLocalizationContext.current)
+        .chatMessageTokensCachedTooltip(inputStr, cachedStr, outputStr);
     lines.add(
       speedText.isNotEmpty ? '$baseTokenLine · $speedText' : baseTokenLine,
     );
@@ -276,8 +275,10 @@ String formatMessageMetadataTooltip(
     final waitSec = '${(message.waitDurationMs / 1000).toStringAsFixed(2)}s';
     final outSec = '${(message.outputDurationMs / 1000).toStringAsFixed(2)}s';
     lines.add(
-      l10n?.chatMessageTimingTooltip(waitSec, outSec) ??
-          'Timing: $waitSec wait · $outSec output',
+      (l10n ?? AppLocalizationContext.current).chatMessageTimingTooltip(
+        waitSec,
+        outSec,
+      ),
     );
   }
   if (snapshot.showMessageTimestamp) {
@@ -288,7 +289,11 @@ String formatMessageMetadataTooltip(
       final timeStr =
           '${dateTime.year}-${twoDigits(dateTime.month)}-${twoDigits(dateTime.day)} '
           '${twoDigits(dateTime.hour)}:${twoDigits(dateTime.minute)}:${twoDigits(dateTime.second)}';
-      lines.add(l10n?.chatMessageTimeTooltip(timeStr) ?? 'Time: $timeStr');
+      lines.add(
+        (l10n ?? AppLocalizationContext.current).chatMessageTimeTooltip(
+          timeStr,
+        ),
+      );
     }
   }
   return lines.join('\n');

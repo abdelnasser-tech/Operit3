@@ -3,7 +3,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
-import '../../../l10n/generated/app_localizations.dart';
+import 'package:operit2/l10n/AppLocalization.dart';
 import '../../common/components/OperitDialog.dart';
 
 enum ConversationAction {
@@ -45,7 +45,7 @@ class _RenameConversationDialogState extends State<RenameConversationDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     return AlertDialog(
       title: Text(l10n.renameConversationTitle),
       content: TextField(
@@ -76,7 +76,7 @@ class DeleteConversationDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     return AlertDialog(
       title: Text(l10n.deleteConversationTitle),
       content: Text(l10n.deleteConversationMessage(history.title)),
@@ -109,13 +109,13 @@ class DeleteWorkspaceDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     return AlertDialog(
-      title: const Text('Delete workspace'),
+      title: Text(context.l10n.uiDrawerContentLabel2),
       content: Text(
         recordMissing
             ? 'The project record for this workspace is missing. Are you sure you want to remove the binding of all conversations to this workspace and remove it from the sidebar?\n\nConversations and files will be kept.'
-            : 'Are you sure you want to delete workspace "$name"?\n\nThe shared default area and the files in it will be deleted, and all conversation bindings to this workspace and directory mounts will be removed. The original files in conversations and mounted directories will be kept.',
+            : 'Are you sure you want to delete workspace "$name"?\n\nThe internal shared workspace and files in non-shared workspaces that no other workspace uses will be deleted, and all conversation bindings and directory mounts will be removed. Files in conversations and external mounted directories will be kept.',
       ),
       actions: <Widget>[
         TextButton(
@@ -153,7 +153,7 @@ class ConversationActionDialog extends StatelessWidget {
   /// Offers chat actions and explicit detachment for existing workspace bindings.
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     return OperitDialogScaffold(
       title: l10n.chatHistory,
       maxWidth: 420,
@@ -201,7 +201,7 @@ class ConversationActionDialog extends StatelessWidget {
             if (canOpenInWindow)
               _ConversationActionTile(
                 icon: Icons.open_in_new,
-                label: 'Open in new window',
+                label: context.l10n.uiDrawerContentDialogsLabel,
                 onTap: () =>
                     Navigator.of(context).pop(ConversationAction.openInWindow),
               ),
@@ -226,14 +226,14 @@ class ConversationActionDialog extends StatelessWidget {
             ),
             _ConversationActionTile(
               icon: Icons.folder_open_outlined,
-              label: 'Project binding',
+              label: context.l10n.uiCollapsedDrawerContentLabel,
               onTap: () =>
                   Navigator.of(context).pop(ConversationAction.bindWorkspace),
             ),
             if (canMoveToWorkspace)
               _ConversationActionTile(
                 icon: Icons.drive_file_move_outlined,
-                label: 'Move to project',
+                label: context.l10n.uiDrawerContentDialogsLabel2,
                 onTap: () => Navigator.of(
                   context,
                 ).pop(ConversationAction.moveToWorkspace),
@@ -262,9 +262,8 @@ class ConversationActionDialog extends StatelessWidget {
               _ConversationActionTile(
                 icon: Icons.vertical_align_top,
                 label: l10n.chatPromoteToRoot,
-                onTap: () => Navigator.of(
-                  context,
-                ).pop(ConversationAction.promoteToRoot),
+                onTap: () =>
+                    Navigator.of(context).pop(ConversationAction.promoteToRoot),
               ),
             _ConversationActionTile(
               icon: Icons.delete_outline,
@@ -324,14 +323,17 @@ class _ConversationActionTile extends StatelessWidget {
 }
 
 class WorkspacePickerDialog extends StatelessWidget {
+  /// Creates a compact picker for registered workspaces.
   const WorkspacePickerDialog({
     super.key,
     required this.workspaces,
     this.currentWorkspaceId,
+    this.title = 'Move to project',
   });
 
   final List<core_proxy.Workspace> workspaces;
   final String? currentWorkspaceId;
+  final String title;
 
   @override
   Widget build(BuildContext context) {
@@ -339,41 +341,59 @@ class WorkspacePickerDialog extends StatelessWidget {
         .where((workspace) => workspace.id != currentWorkspaceId)
         .toList(growable: false);
     return AlertDialog(
-      title: const Text('Move to project'),
+      title: Text(title),
+      titleTextStyle: Theme.of(context).textTheme.titleMedium,
+      titlePadding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+      contentPadding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+      actionsPadding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
       content: SizedBox(
-        width: 360,
+        width: 320,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 360),
-          child: ListView.separated(
-            itemCount: choices.length,
-            separatorBuilder: (_, _) => const Divider(height: 1),
-            itemBuilder: (context, index) {
-              final workspace = choices[index];
-              final folderSummary = workspace.folders
-                  .map((folder) => folder.path)
-                  .join('\n');
-              return ListTile(
-                leading: const Icon(Icons.folder_special_outlined),
-                title: Text(
-                  workspace.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+          constraints: const BoxConstraints(maxHeight: 320),
+          child: choices.isEmpty
+              ? const Padding(
+                  padding: EdgeInsets.all(8),
+                  child: Text('No workspace available'),
+                )
+              : ListView.separated(
+                  shrinkWrap: true,
+                  padding: EdgeInsets.zero,
+                  itemCount: choices.length,
+                  separatorBuilder: (_, _) => const Divider(height: 1),
+                  itemBuilder: (context, index) {
+                    final workspace = choices[index];
+                    final folderSummary = workspace.folders
+                        .map((folder) => folder.path)
+                        .join(' · ');
+                    return ListTile(
+                      dense: true,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                      minLeadingWidth: 20,
+                      horizontalTitleGap: 10,
+                      leading: const Icon(
+                        Icons.folder_special_outlined,
+                        size: 20,
+                      ),
+                      title: Text(
+                        workspace.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(
+                        folderSummary,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      onTap: () => Navigator.of(context).pop(workspace.id),
+                    );
+                  },
                 ),
-                subtitle: Text(
-                  folderSummary,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                onTap: () => Navigator.of(context).pop(workspace.id),
-              );
-            },
-          ),
         ),
       ),
       actions: <Widget>[
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: Text(context.l10n.cancel),
         ),
       ],
     );

@@ -45,3 +45,4 @@ export default function screen(ctx: ComposeDslContext): ComposeNode {
     onInterceptRequest: r => r.url === URL ? { action: "respond", response: { mimeType: "text/html", encoding: "utf-8", statusCode: 200, reasonPhrase: "OK", filePath: path } } : { action: "block" },
   }) : ctx.UI.Text({ text: error || "Loading Music Studio..." }));
 }
+

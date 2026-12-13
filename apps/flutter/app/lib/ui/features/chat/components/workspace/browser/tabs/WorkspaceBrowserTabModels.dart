@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:webview_all/webview_all.dart';
 
 import '../../../../../../../../data/preferences/SystemSettingsStore.dart';
-import '../../../../../../../l10n/generated/app_localizations.dart';
+import 'package:operit2/l10n/AppLocalization.dart';
 import '../../WorkspaceArtifactOwner.dart';
 
 class WorkspaceBrowserTabState extends ChangeNotifier {

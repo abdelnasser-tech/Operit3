@@ -95,7 +95,7 @@ internal class AndroidUiAutomation(
             connection = null
             val intent = Intent().setComponent(ComponentName(BuildConfig.OPERIT_ACCESSIBILITY_PACKAGE, "app.operit.accessibility.UiAutomationBinderService"))
             check(context.bindService(intent, pending, Context.BIND_AUTO_CREATE)) {
-                "In app permission settings, tap the UI automation grant button, install and enable Operit 3 Accessibility."
+                context.getString(app.operit.R.string.operit_enable_accessibility_in_settings)
             }
             connection = pending
             pending

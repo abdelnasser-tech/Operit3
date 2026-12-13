@@ -102,4 +102,3 @@ export const nodeIcons: Record<WorkflowNode["type"], React.ReactNode> = {
   extract: <FunctionsOutlinedIcon />,
 };
 
-

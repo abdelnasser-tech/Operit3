@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>ESP32 Task Cat</title>
+<style>
+:root{color-scheme:dark;font:15px/1.6 system-ui,'Microsoft YaHei',sans-serif;color:#edf3f5;background:#131b25}body{max-width:760px;margin:auto;padding:36px 24px}h1{font-size:30px;margin-bottom:8px}p{color:#aebfce}section{background:#1d2937;border:1px solid #344758;border-radius:18px;padding:24px;margin:20px 0}button{border:0;border-radius:10px;padding:10px 18px;margin:6px 8px 6px 0;background:#acdccc;color:#132b24;cursor:pointer;font:inherit}button:disabled{opacity:.5}#state{color:#b4e5d5}#issues{white-space:pre-wrap;color:#f6beaa}.device{padding:12px 0;border-bottom:1px solid #344758}.detail{font-size:12px;overflow-wrap:anywhere;color:#aebfce}
+</style>
+<h1>ESP32 Task Cat</h1><p>Tasks run on this device while the cat keeps you company on the ESP32. Task state keeps syncing after you close this page.</p>
+<section><strong id="state">Identifying devices…</strong><div id="devices"></div><p id="issues"></p><button id="refresh">Refresh devices</button><button id="disconnect">Stop showing</button></section>
+<section><strong>Working · Thinking · Awaiting approval · Done · Idle · Error</strong><p>First pair the ESP32 in Device Space on this device and join the same space. With one online device it connects automatically; with several, tap to choose.</p><p>This preview uses the task status cat in a simplified pixel animation with two frames per state. The first connection uploads assets, so wait for the device to confirm.</p></section>
+<script>
+const $=id=>document.getElementById(id);
+async function request(action,nodeId){const raw=await Esp32Studio.request({action,nodeId});const result=typeof raw==='string'?JSON.parse(raw):raw;if(!result.ok)throw Error(result.error);return result.data;}
+async function run(work){document.querySelectorAll('button').forEach(b=>b.disabled=true);$('issues').textContent='';try{await work();}catch(e){$('state').textContent='Not connected yet';$('issues').textContent=String(e.message||e);}finally{document.querySelectorAll('button').forEach(b=>b.disabled=false);}}
+async function refresh(){const data=await request('discover');$('devices').replaceChildren();$('state').textContent=data.connected?'Connected · '+data.connected.target.label:'Waiting for an online ESP32 to be selected';for(const device of data.devices){const row=document.createElement('div');row.className='device';const title=document.createElement('div');title.textContent=device.target.label+' · '+device.model;const detail=document.createElement('div');detail.className='detail';detail.textContent=device.target.nodeId;const button=document.createElement('button');button.textContent='Show on this device';button.onclick=()=>run(async()=>{await request('connect',device.target.nodeId);$('state').textContent='Connected · '+device.target.label;});row.append(title,detail,button);$('devices').append(row);}$('issues').textContent=data.issues.map(i=>i.label+': '+i.message).join('\n');}
+$('refresh').onclick=()=>run(refresh);$('disconnect').onclick=()=>run(async()=>{await request('disconnect');$('state').textContent='Stopped showing';});if(window.Esp32Studio)run(refresh);else window.addEventListener("operitComposeDslInterfacesReady",()=>run(refresh),{once:true});
+</script></html>

@@ -208,8 +208,7 @@ async fn catalog_base64_audio_responses_use_shared_pipeline() {
                         contentType: Some("application/json".to_string()),
                     },
                     &config.responsePipeline
-                )
-                .await
+                ).await
                 .is_err(),
                 "{provider}"
             );
@@ -236,8 +235,7 @@ async fn catalog_binary_audio_responses_preserve_bytes() {
                 contentType: Some("audio/mpeg".to_string()),
             },
             &config.responsePipeline,
-        )
-        .await
+        ).await
         .unwrap();
         assert_eq!(audio.bytes, b"ID3binary-audio", "{provider}");
         assert_eq!(

@@ -1,6 +1,7 @@
 import type { ComposeDslContext, ComposeNode } from "../../../../../types/v200/compose-dsl.js";
 import { Agents } from "../client.js";
 import { MAX_ACTIVE_AGENTS, errorText, type AgentSettings, type Capacity } from "../model.js";
+import { text } from "../lang.js";
 
 /** Presents all space-wide subagent preferences on one themed settings page. */
 export default function Settings(ctx: ComposeDslContext): ComposeNode {
@@ -49,31 +50,31 @@ export default function Settings(ctx: ComposeDslContext): ComposeNode {
   }
   ctx.useEffect("load", () => { void refresh(); return () => {}; }, []);
   return ctx.UI.ScrollArea({ fillMaxSize: true }, ctx.UI.Column({ fillMaxWidth: true, padding: 20, spacing: 16 }, [
-    ctx.UI.Text({ text: "Subagents", style: "headlineSmall" }),
-    description("Settings apply to all chats in the current space."),
-    card("AccountTree", "Concurrent execution", [
-      ctx.UI.Text({ text: "Subagents running at the same time", style: "titleSmall" }),
-      description("All chats and nested tasks share slots. Lowering the limit does not interrupt running tasks."),
+    ctx.UI.Text({ text: text("title"), style: "headlineSmall" }),
+    description(text("settingsScope")),
+    card("AccountTree", text("concurrency"), [
+      ctx.UI.Text({ text: text("concurrencyLabel"), style: "titleSmall" }),
+      description(text("concurrencyHint")),
       ctx.UI.Row({ fillMaxWidth: true, spacing: 12, verticalAlignment: "center" }, [
         ctx.UI.Button({ text: "−", enabled: !busy && capacity !== null && capacity.limit > 1, onClick: () => { if (capacity !== null) void setLimit(capacity.limit - 1); } }),
         ctx.UI.Text({ text: capacity === null ? "…" : `${capacity.limit} / ${MAX_ACTIVE_AGENTS}`, style: "titleMedium" }),
         ctx.UI.Button({ text: "+", enabled: !busy && capacity !== null && capacity.limit < MAX_ACTIVE_AGENTS, onClick: () => { if (capacity !== null) void setLimit(capacity.limit + 1); } }),
       ]),
-      description(capacity === null ? "Reading running status..." : `${capacity.active} running or starting - ${capacity.available} available`),
-      ctx.UI.TextButton({ text: "Refresh running status", enabled: !busy, onClick: refresh }),
+      description(capacity === null ? text("readStatus") : `${text("runningSummary")} ${capacity.active} · ${text("available")} ${capacity.available}`),
+      ctx.UI.TextButton({ text: text("refreshStatus"), enabled: !busy, onClick: refresh }),
     ]),
-    card("Settings", "Task behavior", [
-      toggle("Allow subagents to delegate further", "When off, existing subagents cannot create next-level tasks.", settings?.allowNested ?? true, value => { void update({ allowNested: value }); }),
-      ctx.UI.Text({ text: "Default wait time", style: "titleSmall" }),
-      description("Used when the main agent specifies no wait time; a timeout does not stop the subagent."),
+    card("Settings", text("taskBehavior"), [
+      toggle(text("allowNested"), text("allowNestedHint"), settings?.allowNested ?? true, value => { void update({ allowNested: value }); }),
+      ctx.UI.Text({ text: text("defaultWait"), style: "titleSmall" }),
+      description(text("defaultWaitHint")),
       ctx.UI.Row({ spacing: 12, verticalAlignment: "center" }, [
         ctx.UI.Button({ text: "−", enabled: !busy && settings !== null && settings.defaultWaitMs > 5000, onClick: () => { if (settings !== null) void update({ defaultWaitMs: Math.max(5000, settings.defaultWaitMs - 5000) }); } }),
-        ctx.UI.Text({ text: settings === null ? "…" : `${settings.defaultWaitMs / 1000} seconds`, style: "titleMedium" }),
+        ctx.UI.Text({ text: settings === null ? "…" : `${settings.defaultWaitMs / 1000} ${text("seconds")}`, style: "titleMedium" }),
         ctx.UI.Button({ text: "+", enabled: !busy && settings !== null && settings.defaultWaitMs < 30000, onClick: () => { if (settings !== null) void update({ defaultWaitMs: Math.min(30000, settings.defaultWaitMs + 5000) }); } }),
       ]),
     ]),
-    card("ViewList", "Chat display", [
-      toggle("Expand task list by default", "When tasks are running, show task details above the chat input box.", settings?.expandPanel ?? false, value => { void update({ expandPanel: value }); }),
+    card("ViewList", text("chatDisplay"), [
+      toggle(text("expandPanel"), text("expandPanelHint"), settings?.expandPanel ?? false, value => { void update({ expandPanel: value }); }),
     ]),
     ...(error ? [ctx.UI.Text({ text: error, color: colors.error })] : []),
   ]));

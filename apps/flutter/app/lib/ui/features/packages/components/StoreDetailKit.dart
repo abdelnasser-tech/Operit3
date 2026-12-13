@@ -1,9 +1,11 @@
+import 'package:operit2/l10n/AppLocalization.dart';
 // ignore_for_file: file_names
 
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:operit2/ui/common/markdown/MarkdownCodeTypeface.dart';
+import 'package:operit_ui/operit_ui.dart' show OperitFontWeight;
 
 import '../../../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
@@ -101,14 +103,14 @@ class StoreDetailHeader extends StatelessWidget {
             clients: clients!,
             original: title,
             style: theme.textTheme.titleLarge?.copyWith(
-              fontWeight: FontWeight.w700,
+              fontWeight: OperitFontWeight.bold,
             ),
           )
         else
           Text(
             title,
             style: theme.textTheme.titleLarge?.copyWith(
-              fontWeight: FontWeight.w700,
+              fontWeight: OperitFontWeight.bold,
             ),
           ),
         if (subtitle.trim().isNotEmpty) ...<Widget>[
@@ -334,7 +336,7 @@ class _StatCell extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
                 style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
+                  fontWeight: OperitFontWeight.bold,
                 ),
               ),
             ),
@@ -503,7 +505,11 @@ class _StoreExpandableTextState extends State<StoreExpandableText> {
             TextButton(
               onPressed: () => setState(() => _expanded = !_expanded),
               style: SettingsControlStyles.sectionTextButton(),
-              child: Text(_expanded ? 'Collapse' : 'Expand full text'),
+              child: Text(
+                _expanded
+                    ? context.l10n.noticeCollapse
+                    : context.l10n.noticeExpand,
+              ),
             ),
           ],
         );
@@ -623,7 +629,7 @@ class StoreListRow extends StatelessWidget {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
+                      fontWeight: OperitFontWeight.bold,
                       fontFamily: monospaceTitle
                           ? operitCodeFontFamilyOf(context)
                           : null,
@@ -760,7 +766,7 @@ class _StoreInlineConfirmState extends State<StoreInlineConfirm> {
                                     : () => setState(() => _open = false),
                                 style:
                                     SettingsControlStyles.sectionTextButton(),
-                                child: const Text('Cancel'),
+                                child: Text(context.l10n.cancel),
                               ),
                               const SizedBox(width: 6),
                               FilledButton(
@@ -910,7 +916,7 @@ class StoreNoticeCard extends StatelessWidget {
                     title,
                     style: theme.textTheme.titleSmall?.copyWith(
                       color: foreground,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: OperitFontWeight.bold,
                     ),
                   ),
                   if (message != null && message.trim().isNotEmpty) ...<Widget>[
@@ -960,7 +966,10 @@ class StoreAvatar extends StatelessWidget {
       foregroundColor: colorScheme.onPrimaryContainer,
       child: Text(
         trimmed.isEmpty ? '?' : trimmed.characters.first.toUpperCase(),
-        style: TextStyle(fontSize: radius * 0.9, fontWeight: FontWeight.w700),
+        style: TextStyle(
+          fontSize: radius * 0.9,
+          fontWeight: OperitFontWeight.bold,
+        ),
       ),
     );
   }
@@ -1088,7 +1097,7 @@ class _StoreCommentTileState extends State<StoreCommentTile> {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
               child: Text(
-                'Original comment deleted or unavailable',
+                context.l10n.uiStoreDetailKitChild,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: colors.onSurfaceVariant,
                 ),
@@ -1148,12 +1157,12 @@ class _StoreCommentTileState extends State<StoreCommentTile> {
                               Text(
                                 comment.author.login,
                                 style: theme.textTheme.labelLarge?.copyWith(
-                                  fontWeight: FontWeight.w600,
+                                  fontWeight: OperitFontWeight.bold,
                                 ),
                               ),
                               if (hasParent) ...[
                                 Text(
-                                  'Reply',
+                                  context.l10n.chatMessageResponse,
                                   style: theme.textTheme.bodySmall?.copyWith(
                                     color: colors.onSurfaceVariant,
                                   ),
@@ -1172,7 +1181,7 @@ class _StoreCommentTileState extends State<StoreCommentTile> {
                           SizedBox.square(
                             dimension: 24,
                             child: PopupMenuButton<String>(
-                              tooltip: 'Comment actions',
+                              tooltip: context.l10n.uiStoreDetailKitTooltip,
                               padding: EdgeInsets.zero,
                               iconSize: 18,
                               icon: Icon(
@@ -1185,14 +1194,18 @@ class _StoreCommentTileState extends State<StoreCommentTile> {
                               },
                               itemBuilder: (_) => [
                                 if (widget.onEdit != null)
-                                  const PopupMenuItem(
+                                  PopupMenuItem(
                                     value: 'edit',
-                                    child: Text('Edit comment'),
+                                    child: Text(
+                                      context.l10n.uiStoreDetailKitChild2,
+                                    ),
                                   ),
                                 if (widget.onDelete != null)
-                                  const PopupMenuItem(
+                                  PopupMenuItem(
                                     value: 'delete',
-                                    child: Text('Delete comment'),
+                                    child: Text(
+                                      context.l10n.uiStoreDetailKitChild3,
+                                    ),
                                   ),
                               ],
                             ),
@@ -1221,7 +1234,7 @@ class _StoreCommentTileState extends State<StoreCommentTile> {
                             key: ValueKey('comment-reply-${comment.id}'),
                             onPressed: widget.onReply,
                             style: actionStyle,
-                            child: const Text('Reply'),
+                            child: Text(context.l10n.chatMessageResponse),
                           ),
                         if (hasParent && widget.loadConversation != null)
                           TextButton(
@@ -1234,10 +1247,10 @@ class _StoreCommentTileState extends State<StoreCommentTile> {
                             ),
                             child: Text(
                               _open
-                                  ? 'Collapse conversation'
+                                  ? context.l10n.uiStoreDetailKitChild4
                                   : _failed
-                                  ? 'Retry'
-                                  : 'View conversation',
+                                  ? context.l10n.retry
+                                  : context.l10n.uiStoreDetailKitChild5,
                             ),
                           ),
                         if (_loading)

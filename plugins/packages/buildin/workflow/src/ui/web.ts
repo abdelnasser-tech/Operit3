@@ -8,6 +8,7 @@ import type { Run, Snapshot } from "../model";
 
 /** Embeds the bundled editor and exposes durable workflow operations through the shared host. */
 export default function screen(ctx: ComposeDslContext): ComposeNode {
+  const pageUrl = "https://workflow.operit.local/";
   const controller = ctx.createWebViewController("workflow-web");
   const [path, setPath] = ctx.useState("workflow-html-path", "");
   const [error, setError] = ctx.useState("workflow-html-error", "");
@@ -63,17 +64,17 @@ export default function screen(ctx: ComposeDslContext): ComposeNode {
           key: "workflow-web",
           controller,
           fillMaxSize: true,
-          url: "https://workflow.operit.local/",
+          url: pageUrl,
           javaScriptEnabled: true,
           domStorageEnabled: true,
           supportZoom: false,
           useWideViewPort: true,
           onShouldOverrideUrlLoading: (request) =>
-            request.url === "https://workflow.operit.local/"
+            request.url === pageUrl
               ? { action: "allow" }
               : { action: "cancel" },
           onInterceptRequest: (request) =>
-            request.url === "https://workflow.operit.local/"
+            request.url === pageUrl
               ? {
                   action: "respond",
                   response: {
@@ -88,3 +89,4 @@ export default function screen(ctx: ComposeDslContext): ComposeNode {
         }),
   );
 }
+

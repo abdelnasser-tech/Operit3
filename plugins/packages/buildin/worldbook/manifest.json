@@ -11,7 +11,7 @@
   "display_name": {
     "zh": "世界书",
     "en": "World Book",
-    "default": "World Book"
+    "default": "World Book", "ru": "Книга мира"
   },
   "description": {
     "zh": "世界书/知识库插件，支持主次关键词选择性逻辑、概率、递归扫描、token 上限、条目注入和变量模板。",

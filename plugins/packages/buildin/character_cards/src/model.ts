@@ -192,7 +192,7 @@ export type Request =
   | { action: "readToolCatalog" }
   | { action: "resolveMemoryOwner"; characterId: string }
   | { action: "combinePrompts"; characterId: string; additionalTagIds: string[]; promptFunctionType: "CHAT" | "VOICE" }
-  | { action: "importCharacter"; format: "operit" | "tavern"; content: string }
+  | ({ action: "importCharacter" } & import("./api").DomainInput<"character.import">)
   | { action: "exportCharacter"; id: string; format: "operit" | "tavern" }
   | { action: "importGroup"; content: string }
   | { action: "exportGroup"; id: string };

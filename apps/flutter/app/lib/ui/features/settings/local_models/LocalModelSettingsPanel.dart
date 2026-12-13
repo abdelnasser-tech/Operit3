@@ -5,12 +5,13 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:operit_ui/operit_ui.dart' show OperitFontWeight;
 
 import '../../../../core/bridge/ProxyCoreRuntimeBridge.dart';
 import '../../../../core/host/SelectedFileInput.dart';
 import '../../../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
-import '../../../../l10n/generated/app_localizations.dart';
+import 'package:operit2/l10n/AppLocalization.dart';
 import '../../../common/components/M3LoadingIndicator.dart';
 import '../../../common/components/PageActivityMixin.dart';
 import '../../../common/components/OperitDialog.dart';
@@ -159,7 +160,7 @@ class _LocalModelSettingsPanelState extends State<LocalModelSettingsPanel>
         _reload();
         return;
       }
-      final l10n = AppLocalizations.of(context)!;
+      final l10n = context.l10n;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(l10n.localModelsOperationFailed('$error'))),
       );
@@ -198,7 +199,7 @@ class _LocalModelSettingsPanelState extends State<LocalModelSettingsPanel>
   Future<void> _removeCustomModel(
     core_proxy.LocalModelManifest manifest,
   ) async {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final confirmed = await _confirmDelete(
       title: l10n.localModelsRemoveFromCatalog,
       message: l10n.localModelsDeleteModelMessage(manifest.displayName),
@@ -248,9 +249,7 @@ class _LocalModelSettingsPanelState extends State<LocalModelSettingsPanel>
     });
     _reload();
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(AppLocalizations.of(context)!.localModelsImportComplete),
-      ),
+      SnackBar(content: Text(context.l10n.localModelsImportComplete)),
     );
   }
 
@@ -272,7 +271,7 @@ class _LocalModelSettingsPanelState extends State<LocalModelSettingsPanel>
       if (!mounted) {
         return;
       }
-      final l10n = AppLocalizations.of(context)!;
+      final l10n = context.l10n;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(l10n.localModelsOperationFailed('$error'))),
       );
@@ -291,7 +290,7 @@ class _LocalModelSettingsPanelState extends State<LocalModelSettingsPanel>
 
   /// Confirms and deletes one installed local model.
   Future<void> _deleteModel(core_proxy.LocalModelManifest manifest) async {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final confirmed = await _confirmDelete(
       title: l10n.localModelsDeleteModelTitle,
       message: l10n.localModelsDeleteModelMessage(manifest.displayName),
@@ -340,7 +339,7 @@ class _LocalModelSettingsPanelState extends State<LocalModelSettingsPanel>
 
   /// Confirms and deletes one installed platform engine.
   Future<void> _deleteEngine(core_proxy.InstalledLocalEngine engine) async {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final confirmed = await _confirmDelete(
       title: l10n.localModelsDeleteEngineTitle,
       message: l10n.localModelsDeleteEngineMessage(
@@ -367,7 +366,7 @@ class _LocalModelSettingsPanelState extends State<LocalModelSettingsPanel>
     required String title,
     required String message,
   }) async {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final result = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -402,7 +401,7 @@ class _LocalModelSettingsPanelState extends State<LocalModelSettingsPanel>
   /// Scrolls catalog controls with lazily built model rows to maximize space.
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     return FutureBuilder<_LocalModelSettingsData>(
       future: _future,
       builder: (context, snapshot) {
@@ -699,7 +698,7 @@ class _LocalModelSettingsPanelState extends State<LocalModelSettingsPanel>
     core_proxy.LocalModelSourceKind source,
     List<core_proxy.LocalEngineKind> fileImportEngines,
   ) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final actions = Wrap(
       spacing: 8,
       runSpacing: 4,
@@ -736,7 +735,7 @@ class _LocalModelSettingsPanelState extends State<LocalModelSettingsPanel>
                   child: Text(
                     l10n.localModelsCatalog,
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
+                      fontWeight: OperitFontWeight.bold,
                     ),
                   ),
                 ),
@@ -778,7 +777,7 @@ class _LocalModelSettingsPanelState extends State<LocalModelSettingsPanel>
   Future<void> _showModelDetails(
     core_proxy.LocalModelCatalogStatus status,
   ) async {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final m = status.manifest;
     await showDialog<void>(
       context: context,
@@ -848,7 +847,7 @@ class _LocalModelSettingsPanelState extends State<LocalModelSettingsPanel>
     List<core_proxy.LocalModelInstallStatus> installStatuses,
     core_proxy.LocalModelRegistrySnapshot registry,
   ) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final manifest = status.manifest;
     final installed = status.installedModel != null;
     final installStatus = _findInstallStatus(manifest, installStatuses);
@@ -1002,7 +1001,7 @@ class _LocalModelSettingsPanelState extends State<LocalModelSettingsPanel>
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
+                        fontWeight: OperitFontWeight.bold,
                       ),
                     ),
                     if (!isFileImport) ...[
@@ -1145,7 +1144,7 @@ class _LocalModelSettingsPanelState extends State<LocalModelSettingsPanel>
                             '${((installStatus.downloadedBytes / installStatus.totalBytes) * 100).clamp(0, 100).toStringAsFixed(1)}%',
                             style: Theme.of(context).textTheme.labelSmall
                                 ?.copyWith(
-                                  fontWeight: FontWeight.w700,
+                                  fontWeight: OperitFontWeight.bold,
                                   color: colors.primary,
                                 ),
                           ),
@@ -1167,7 +1166,7 @@ class _LocalModelSettingsPanelState extends State<LocalModelSettingsPanel>
     BuildContext context,
     core_proxy.InstalledLocalEngine engine,
   ) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final colors = Theme.of(context).colorScheme;
     return OperitGlassSurface(
       color: colors.surfaceContainerLow.withValues(alpha: 0.72),
@@ -1199,7 +1198,7 @@ class _LocalModelSettingsPanelState extends State<LocalModelSettingsPanel>
                   Text(
                     '${engine.manifest.displayName} ${engine.manifest.version}',
                     style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
+                      fontWeight: OperitFontWeight.bold,
                     ),
                   ),
                   const SizedBox(height: 4),
@@ -1531,7 +1530,7 @@ class _LocalModelHubDialogState extends State<_LocalModelHubDialog> {
         return;
       }
       widget.onImportSuccess();
-      final l10n = AppLocalizations.of(context)!;
+      final l10n = context.l10n;
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(l10n.localModelsHubImportSuccess)));
@@ -1540,7 +1539,7 @@ class _LocalModelHubDialogState extends State<_LocalModelHubDialog> {
       if (!mounted) {
         return;
       }
-      final l10n = AppLocalizations.of(context)!;
+      final l10n = context.l10n;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(l10n.localModelsOperationFailed('$error'))),
       );
@@ -1556,7 +1555,7 @@ class _LocalModelHubDialogState extends State<_LocalModelHubDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final colors = Theme.of(context).colorScheme;
     return OperitDialogScaffold(
       maxWidth: 680,
@@ -1758,7 +1757,7 @@ class _LocalModelHubDialogState extends State<_LocalModelHubDialog> {
   }
 
   Widget _buildResultsList(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final colors = Theme.of(context).colorScheme;
     if (_isSearching) {
       return const Center(child: M3LoadingIndicator());
@@ -1821,7 +1820,7 @@ class _LocalModelHubDialogState extends State<_LocalModelHubDialog> {
                             ? item.displayName
                             : item.repository,
                         style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w600,
+                          fontWeight: OperitFontWeight.bold,
                         ),
                       ),
                       const SizedBox(height: 2),
@@ -1961,9 +1960,7 @@ class _LocalChatInferenceDialogState extends State<_LocalChatInferenceDialog> {
         batch == null ||
         batch < 1 ||
         batch > 65536) {
-      throw FormatException(
-        AppLocalizations.of(context)!.localModelsInvalidSettings,
-      );
+      throw FormatException(context.l10n.localModelsInvalidSettings);
     }
     return core_proxy.LocalModelRuntimeSettings.fromJson(<String, Object?>{
       ...?_saved?.toJson(),
@@ -2013,9 +2010,7 @@ class _LocalChatInferenceDialogState extends State<_LocalChatInferenceDialog> {
     try {
       final settings = _settings();
       final manager = widget.clients.preferencesModelConfigManager;
-      final providerName = AppLocalizations.of(
-        context,
-      )!.settingsModelProviderTypeLocalModel;
+      final providerName = context.l10n.settingsModelProviderTypeLocalModel;
       // Using a local model for chat is the user asking for the provider that
       // lists them, so one is added when there is none yet.
       final providerId =
@@ -2047,9 +2042,7 @@ class _LocalChatInferenceDialogState extends State<_LocalChatInferenceDialog> {
           );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(AppLocalizations.of(context)!.localModelsChatActivated),
-        ),
+        SnackBar(content: Text(context.l10n.localModelsChatActivated)),
       );
     } catch (error) {
       if (mounted) setState(() => _error = '$error');
@@ -2083,7 +2076,7 @@ class _LocalChatInferenceDialogState extends State<_LocalChatInferenceDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     return AlertDialog(
       title: Text(widget.status.manifest.displayName),
       content: SizedBox(

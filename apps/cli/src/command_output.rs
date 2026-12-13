@@ -153,13 +153,16 @@ fn json_line(event: &impl Serialize) -> Result<String, String> {
 }
 
 /// Appends content when it extends the same part and its semantic metadata is unchanged.
-fn appended_content<'a>(old: &MessagePart, part: &'a MessagePart) -> Option<&'a str> {
+pub(crate) fn appended_content<'a>(old: &MessagePart, part: &'a MessagePart) -> Option<&'a str> {
     if old.partId == part.partId
         && old.sequence == part.sequence
         && old.kind == part.kind
         && old.toolCallId == part.toolCallId
         && old.toolName == part.toolName
         && old.attributes == part.attributes
+        && old.arguments == part.arguments
+        && old.providerData == part.providerData
+        && old.incomplete == part.incomplete
     {
         part.content.strip_prefix(&old.content)
     } else {

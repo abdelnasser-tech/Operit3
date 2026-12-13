@@ -1,6 +1,6 @@
 // ignore_for_file: file_names
 
-import 'package:operit2/l10n/generated/app_localizations.dart';
+import 'package:operit2/l10n/AppLocalization.dart';
 
 import 'dart:async';
 import 'dart:math' as math;
@@ -11,6 +11,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:operit_ui/operit_ui.dart' show OperitFontWeight;
 
 import '../../../common/ApiErrorText.dart';
 import '../../../common/markdown/StreamMarkdownRenderer.dart';
@@ -82,6 +83,7 @@ class ChatArea extends StatefulWidget {
     this.splitMarkdownContent,
     this.isMultiSelectMode = false,
     this.selectedMessageTimestamps = const <int>{},
+    this.hasCustomBackground = false,
   });
 
   final List<ChatUiMessage> messages;
@@ -127,6 +129,7 @@ class ChatArea extends StatefulWidget {
   final MarkdownCopySplitter? splitMarkdownContent;
   final bool isMultiSelectMode;
   final Set<int> selectedMessageTimestamps;
+  final bool hasCustomBackground;
 
   @override
   State<ChatArea> createState() => _ChatAreaState();
@@ -252,9 +255,13 @@ class _ChatAreaState extends State<ChatArea>
   Widget _buildTranscript(BuildContext context) {
     // Side padding for the message list comes from the theme settings (default 16dp). Both slivers use the same value,
     // so the left and right edges do not jump when scrolling up.
-    final horizontalInset = OperitTheme.of(
-      context,
-    ).themePreferenceSnapshot.chatContentHorizontalPadding;
+    final themeSnapshot = OperitTheme.of(context).themePreferenceSnapshot;
+    final horizontalInset = themeSnapshot.chatContentHorizontalPadding;
+    final hasThemeBackground =
+        themeSnapshot.useBackgroundImage &&
+        (themeSnapshot.backgroundImageUri?.trim().isNotEmpty ?? false);
+    final showEmptyWordmark =
+        !widget.hasCustomBackground && !hasThemeBackground;
     final showLoadingIndicator = _shouldShowLoadingIndicator();
     final itemCount =
         widget.messages.length +
@@ -265,7 +272,7 @@ class _ChatAreaState extends State<ChatArea>
       return ValueListenableBuilder<bool>(
         valueListenable: newChatIntroActive,
         builder: (context, introActive, _) =>
-            _EmptyChatArea(showMark: !introActive),
+            _EmptyChatArea(showMark: showEmptyWordmark && !introActive),
       );
     }
 
@@ -1557,7 +1564,7 @@ class _MessageVariantSwitcher extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           IconButton(
-            tooltip: AppLocalizations.of(context)!.chatPreviousVariant,
+            tooltip: context.l10n.chatPreviousVariant,
             visualDensity: VisualDensity.compact,
             onPressed: hasPrevious
                 ? () async {
@@ -1576,7 +1583,7 @@ class _MessageVariantSwitcher extends StatelessWidget {
             ),
           ),
           IconButton(
-            tooltip: AppLocalizations.of(context)!.chatNextVariant,
+            tooltip: context.l10n.chatNextVariant,
             visualDensity: VisualDensity.compact,
             onPressed: hasNext
                 ? () async {
@@ -1631,7 +1638,7 @@ class _StatusMessage extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       child: SelectableText(
-        isError ? apiErrorText(text, AppLocalizations.of(context)!) : text,
+        isError ? apiErrorText(text, context.l10n) : text,
         style: theme.textTheme.bodySmall?.copyWith(
           color: isError
               ? theme.colorScheme.error
@@ -1894,7 +1901,7 @@ class _EmptyChatArea extends StatelessWidget {
         'Operit',
         style: theme.textTheme.displaySmall?.copyWith(
           color: theme.colorScheme.primary.withValues(alpha: 0.38),
-          fontWeight: FontWeight.w600,
+          fontWeight: OperitFontWeight.bold,
         ),
       ),
     );

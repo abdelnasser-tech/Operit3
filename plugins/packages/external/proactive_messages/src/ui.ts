@@ -1,6 +1,7 @@
 import type { ComposeDslContext, ComposeNode } from "../../../../types/v200/compose-dsl";
 import { defaultRule, pending, type Rule } from "./model";
 import type { Snapshot } from "./service";
+import { format, text } from "./lang";
 
 declare function snapshot(includeChats: boolean): Promise<Snapshot>;
 declare function saveRule(rule: Rule): Promise<Snapshot>;
@@ -22,14 +23,37 @@ interface View {
   confirmDelete: boolean;
   advanced: boolean;
 }
-const titles = { home: "AI Proactive Messages", picker: "Select conversation", rules: "Conversation rules", editor: "Edit rule", activity: "Send plans and records" };
-const labels = { preparing: "Preparing", ready: "Waiting to prepare", scheduling: "Preparing and scheduling", scheduled: "Scheduled by system", delivering: "Sending", delivered: "Written to conversation", skipped: "Skipped", failed: "Failed", cancelled: "Cancelled", invalidated: "Context changed" };
+function titles(): Record<Page, string> {
+  return {
+    home: text("aiProactiveMessages"),
+    picker: text("chooseChat"),
+    rules: text("chatRules"),
+    editor: text("editRule"),
+    activity: text("scheduleHistory"),
+  };
+}
+function labels(): Record<string, string> {
+  return {
+    preparing: text("preparing"),
+    ready: text("readyPrepare"),
+    scheduling: text("preparingScheduling"),
+    scheduled: text("scheduledBySystem"),
+    delivering: text("sending"),
+    delivered: text("writtenChat"),
+    skipped: text("skipped"),
+    failed: text("failed"),
+    cancelled: text("cancelled"),
+    invalidated: text("contextChanged"),
+  };
+}
 const pageSize = 6;
 
 function planTime(timestamp: number): string {
   const date = new Date(timestamp);
   const today = new Date();
-  const day = date.toDateString() === today.toDateString() ? "Today" : `${date.getMonth() + 1}/${date.getDate()}`;
+  const day = date.toDateString() === today.toDateString()
+    ? text("today")
+    : format("monthDay", date.getMonth() + 1, date.getDate());
   return `${day} ${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
 }
 
@@ -88,6 +112,8 @@ export default function screen(ctx: ComposeDslContext): ComposeNode {
     });
   }
 
+  const headings = titles();
+  const statusLabels = labels();
   const data = view.snapshot;
   const rules = data?.state.rules ?? [];
   const jobs = data?.state.jobs ?? [];
@@ -97,35 +123,35 @@ export default function screen(ctx: ComposeDslContext): ComposeNode {
   if (view.page !== "home") {
     const back = view.page === "editor" ? (existing ? "rules" : "picker") : "home";
     nodes.push(UI.Row({ verticalAlignment: "center", spacing: 8 }, [
-      UI.Text({ weight: 1, text: view.page === "editor" && !existing ? "New rule" : titles[view.page], style: "titleLarge" }),
-      UI.TextButton({ text: view.page === "editor" ? "Cancel" : "Back to overview", enabled: !view.busy, onClick: () => go(back) }),
+      UI.Text({ weight: 1, text: view.page === "editor" && !existing ? text("newRule") : headings[view.page], style: "titleLarge" }),
+      UI.TextButton({ text: view.page === "editor" ? text("cancel") : text("backOverview"), enabled: !view.busy, onClick: () => go(back) }),
     ]));
   }
   if (view.error) nodes.push(UI.Text({ text: view.error, color: colors.error }));
   if (!data) {
-    if (view.error) nodes.push(UI.Button({ text: "Retry", enabled: !view.busy, onClick: () => run(loadHome) }));
-    else nodes.push(note("Reading proactive message settings..."));
+    if (view.error) nodes.push(UI.Button({ text: text("retry"), enabled: !view.busy, onClick: () => run(loadHome) }));
+    else nodes.push(note(text("readingProactiveMessageSettings")));
   } else if (view.page === "home") {
     const enabled = rules.filter(rule => rule.enabled).length;
     const upcoming = jobs.filter(job => job.status === "scheduled" && job.dueAt > Date.now()).sort((first, second) => first.dueAt - second.dueAt)[0];
     const waiting = jobs.filter(pending).length;
     nodes.push(panel([
       UI.Row({ spacing: 8, verticalAlignment: "center" }, [UI.Icon({ name: "schedule", size: 18, tint: colors.onPrimaryContainer }),
-        UI.Text({ text: upcoming ? "Next send" : "Proactive Messages", style: "labelLarge", color: colors.onPrimaryContainer })]),
-      UI.Text({ text: upcoming ? planTime(upcoming.dueAt) : enabled ? "Waiting to be scheduled" : rules.length ? "All rules are off" : "Add the first conversation", style: "headlineMedium", color: colors.onPrimaryContainer }),
-      UI.Text({ text: upcoming ? `To "${upcoming.title || upcoming.chatId}"` : enabled ? "After a message is prepared, the send time shows here." : rules.length ? "After enabling in conversation rules, the AI prepares messages on the set schedule." : "Set a send rhythm and let the AI contact you proactively.", style: "bodyMedium", color: colors.onPrimaryContainer, maxLines: 2, overflow: "ellipsis" }),
-      UI.Button({ text: rules.length >= 8 ? "Limit of 8 conversations reached" : "Add conversation", enabled: !view.busy && rules.length < 8, onClick: () => run(async () => {
+        UI.Text({ text: upcoming ? text("nextSend") : text("proactiveMessages"), style: "labelLarge", color: colors.onPrimaryContainer })]),
+      UI.Text({ text: upcoming ? planTime(upcoming.dueAt) : enabled ? text("waitingBeScheduled") : rules.length ? text("allRulesOff") : text("addFirstChat"), style: "headlineMedium", color: colors.onPrimaryContainer }),
+      UI.Text({ text: upcoming ? format("to0", upcoming.title || upcoming.chatId) : enabled ? text("onceMessageReadySendTimeAppearsHere") : rules.length ? text("turnChatRuleAiPreparesMessagesAsConfigured") : text("setRhythmLetAiReachOut"), style: "bodyMedium", color: colors.onPrimaryContainer, maxLines: 2, overflow: "ellipsis" }),
+      UI.Button({ text: rules.length >= 8 ? text("limit8ChatsReached") : text("addChat"), enabled: !view.busy && rules.length < 8, onClick: () => run(async () => {
         await reload(true);
         update({ page: "picker", query: "", offset: 0 });
       }) }),
     ], true),
-    entry("rules", "tune", titles.rules, `${rules.length} conversations - ${enabled} enabled`, () => go("rules")),
-    entry("activity", "history", titles.activity, waiting ? `${waiting} pending plans` : "No pending plans", () => go("activity")));
+    entry("rules", "tune", headings.rules, format("chatsEnabledSummary", rules.length, enabled), () => go("rules")),
+    entry("activity", "history", headings.activity, waiting ? format("pendingPlansCount", waiting) : text("noPendingPlans"), () => go("activity")));
   } else if (view.page === "picker") {
     const available = data.chats.filter(chat => !rules.some(rule => rule.chatId === chat.id));
     const query = view.query.trim().toLowerCase();
     const matches = available.filter(chat => (chat.title || chat.id).toLowerCase().includes(query));
-    nodes.push(field("Search conversations", view.query, value => update({ query: value, offset: 0 })));
+    nodes.push(field(text("searchChats"), view.query, value => update({ query: value, offset: 0 })));
     const rows: ComposeNode[] = [];
     for (const chat of matches.slice(view.offset, view.offset + pageSize)) {
       if (rows.length) rows.push(UI.HorizontalDivider({ color: colors.outlineVariant, thickness: 1 }));
@@ -137,37 +163,37 @@ export default function screen(ctx: ComposeDslContext): ComposeNode {
         ])));
     }
     if (rows.length) nodes.push(UI.Column({ fillMaxWidth: true }, rows));
-    if (!matches.length) nodes.push(note(!data.chats.length ? "No conversations yet. Create a conversation, then add a rule." : !available.length ? "All conversations already have rules configured." : "No matching conversations; try other keywords."));
+    if (!matches.length) nodes.push(note(!data.chats.length ? text("noChatsYetCreateChatThenAddRule") : !available.length ? text("everyChatAlreadyHasRule") : text("noMatchingChatsTryAnotherKeyword")));
     if (matches.length > pageSize) nodes.push(UI.Row({ fillMaxWidth: true, horizontalArrangement: "spaceBetween", verticalAlignment: "center" }, [
-      UI.TextButton({ text: "Previous page", enabled: view.offset > 0, onClick: () => update({ offset: view.offset - pageSize }) }),
+      UI.TextButton({ text: text("previous"), enabled: view.offset > 0, onClick: () => update({ offset: view.offset - pageSize }) }),
       note(`${1 + Math.floor(view.offset / pageSize)} / ${Math.ceil(matches.length / pageSize)}`),
-      UI.TextButton({ text: "Next page", enabled: view.offset + pageSize < matches.length, onClick: () => update({ offset: view.offset + pageSize }) }),
+      UI.TextButton({ text: text("next"), enabled: view.offset + pageSize < matches.length, onClick: () => update({ offset: view.offset + pageSize }) }),
     ]));
   } else if (view.page === "rules") {
     for (const rule of rules) nodes.push(entry(rule.chatId, rule.enabled ? "notificationsActive" : "notificationsOff", rule.title || rule.chatId,
-      `${rule.enabled ? "On" : "Off"} - ${rule.intervalMinutes}${rule.randomMinutes ? `～${rule.intervalMinutes + rule.randomMinutes}` : ""} minutes - ${rule.probability}% trigger`, () => edit(rule)));
-    if (!rules.length) nodes.push(note("No rules yet. Go back home and add the first conversation."));
-    else nodes.push(note("Before disabling or uninstalling the plugin, turn rules off first to cancel scheduled messages."));
+      `${rule.enabled ? text("on") : text("off")} · ${rule.intervalMinutes}${rule.randomMinutes ? `～${rule.intervalMinutes + rule.randomMinutes}` : ""} ${text("min")} · ${format("probabilityTrigger", rule.probability)}`, () => edit(rule)));
+    if (!rules.length) nodes.push(note(text("noRulesYetGoBackHomeAddFirstChat")));
+    else nodes.push(note(text("turnRulesOffBeforeDisablingUninstallingPluginSoScheduledMessagesCancelled")));
   } else if (view.page === "editor" && draft) {
     nodes.push(panel([
       UI.Text({ text: draft.title || draft.chatId, style: "titleLarge" }),
-      UI.Row({ verticalAlignment: "center", spacing: 12 }, [UI.Text({ text: "Enable proactive messages", weight: 1 }), UI.Switch({ checked: draft.enabled, enabled: !view.busy, onCheckedChange: enabled => patchDraft({ enabled }) })]),
+      UI.Row({ verticalAlignment: "center", spacing: 12 }, [UI.Text({ text: text("enableProactiveMessages"), weight: 1 }), UI.Switch({ checked: draft.enabled, enabled: !view.busy, onCheckedChange: enabled => patchDraft({ enabled }) })]),
     ]), panel([
-      UI.Text({ text: "Send rhythm", style: "titleMedium" }),
-      numericField("Fixed interval (1-10080 minutes)", "intervalMinutes"), numericField("Trigger probability (0-100%)", "probability"),
-      UI.TextButton({ text: view.advanced ? "Collapse advanced settings" : "Advanced settings", onClick: () => update({ advanced: !view.advanced }) }),
-      ...(view.advanced ? [numericField("Random extra (0-10080 minutes)", "randomMinutes"), numericField("Prepare ahead count (1-8)", "prepareCount")] : []),
+      UI.Text({ text: text("sendingRhythm"), style: "titleMedium" }),
+      numericField(text("fixedInterval110080Minutes"), "intervalMinutes"), numericField(text("triggerProbability0100"), "probability"),
+      UI.TextButton({ text: view.advanced ? text("hideAdvancedSettings") : text("advancedSettings"), onClick: () => update({ advanced: !view.advanced }) }),
+      ...(view.advanced ? [numericField(text("randomAddition010080Minutes"), "randomMinutes"), numericField(text("prepareAheadCount18"), "prepareCount")] : []),
     ]), panel([
-      UI.Text({ text: "Message content", style: "titleMedium" }), field("Prompt", draft.prompt, prompt => patchDraft({ prompt }), 4),
-      note("The AI uses the target conversation character, model, memory and summarized context. After the conversation or character changes, old plans expire and are prepared again in the foreground."),
-    ]), note("Saving cancels the existing reservation. Enabled rules prepare messages again."),
-    UI.Button({ text: view.busy ? "Processing..." : "Save rule", enabled: !view.busy, onClick: () => run(async () => {
+      UI.Text({ text: text("messageContent"), style: "titleMedium" }), field(text("prompt"), draft.prompt, prompt => patchDraft({ prompt }), 4),
+      note(text("theAiUsesTargetChatSCharacterModelMemorySummarizedContextIfChatCharacterChangesOldPlanInvalidatedPreparedAgainForeground")),
+    ]), note(text("savingCancelsExistingScheduleRulesPrepareMessagesAgain")),
+    UI.Button({ text: view.busy ? text("working") : text("saveRule"), enabled: !view.busy, onClick: () => run(async () => {
       const input = live.current.draft!;
       const saved = await withContext("main", { input }, () => saveRule(input));
       update({ snapshot: saved, draft: null, page: "rules" });
     }) }));
-    if (existing) nodes.push(UI.TextButton({ text: "Delete rule", enabled: !view.busy, onClick: () => update({ confirmDelete: true }) }));
-    if (view.confirmDelete) nodes.push(UI.AlertDialog({ title: "Delete this rule?", text: "Scheduled messages for this conversation are also cancelled.", confirmText: "Delete", dismissText: "Cancel",
+    if (existing) nodes.push(UI.TextButton({ text: text("deleteRule"), enabled: !view.busy, onClick: () => update({ confirmDelete: true }) }));
+    if (view.confirmDelete) nodes.push(UI.AlertDialog({ title: text("deleteRule2"), text: text("messagesAlreadyScheduledChatWillAlsoBeCancelled"), confirmText: text("delete"), dismissText: text("cancel"),
       onDismissRequest: () => update({ confirmDelete: false }), onDismiss: () => update({ confirmDelete: false }), onConfirm: () => run(async () => {
         update({ confirmDelete: false });
         const chatId = draft.chatId;
@@ -176,30 +202,30 @@ export default function screen(ctx: ComposeDslContext): ComposeNode {
         await reload();
       }) }));
   } else if (view.page === "activity") {
-    nodes.push(note("Written to conversation means the message was saved; interface visibility is not yet confirmed. Notification results show separately."));
-    nodes.push(UI.Row({ spacing: 8 }, [UI.Button({ text: view.busy ? "Processing..." : "Add send plans", enabled: !view.busy, onClick: () => run(async () => {
+    nodes.push(note(text("writtenChatMeansMessageWasSavedScreenVisibilityNotConfirmedNotificationResultsShownSeparately")));
+    nodes.push(UI.Row({ spacing: 8 }, [UI.Button({ text: view.busy ? text("working") : text("addSendPlans"), enabled: !view.busy, onClick: () => run(async () => {
       await withContext("main", {}, () => prepare());
       await reload();
-    }) }), UI.TextButton({ text: "Refresh", enabled: !view.busy, onClick: () => run(() => reload()) })]));
+    }) }), UI.TextButton({ text: text("refresh"), enabled: !view.busy, onClick: () => run(() => reload()) })]));
     const upcoming = jobs.filter(pending).sort((first, second) => first.dueAt - second.dueAt);
     const history = jobs.filter(job => !pending(job)).sort((first, second) => second.dueAt - first.dueAt).slice(0, 48);
-    for (const [title, items] of [["Pending", upcoming], ["Recent records", history]] as const) {
+    for (const [title, items] of [[text("pending"), upcoming], [text("recentHistory"), history]] as const) {
       if (items.length) nodes.push(UI.Text({ text: title, style: "titleMedium" }));
       for (const job of items) nodes.push(panel([
-        UI.Text({ text: job.title || job.chatId, style: "titleSmall" }), note(`${labels[job.status]} · ${new Date(job.dueAt).toLocaleString()}`),
+        UI.Text({ text: job.title || job.chatId, style: "titleSmall" }), note(`${statusLabels[job.status]} · ${new Date(job.dueAt).toLocaleString()}`),
         ...(job.text ? [UI.Text({ text: job.text, maxLines: 4, overflow: "ellipsis" })] : []),
         ...(job.error ? [UI.Text({ text: job.error, color: colors.error })] : []),
-        ...(job.notificationError ? [UI.Text({ text: `Notification failed: ${job.notificationError}`, color: colors.error })]
-          : job.notificationRegistered ? [note("The notification request was accepted by the system host; actual display is up to the system.")]
-          : job.notificationAttempted ? [note("Notification requested; acceptance is not yet confirmed.")] : []),
+        ...(job.notificationError ? [UI.Text({ text: format("notificationFailed0", job.notificationError), color: colors.error })]
+          : job.notificationRegistered ? [note(text("theNotificationRequestWasAcceptedBySystemHostActualDisplayUpSystem"))]
+          : job.notificationAttempted ? [note(text("aNotificationWasRequestedAcceptanceNotYetConfirmed"))] : []),
       ]));
     }
-    if (!jobs.length) nodes.push(note("No send plans or records yet. After enabling a conversation rule, progress shows here."));
+    if (!jobs.length) nodes.push(note(text("noSendPlansHistoryYetTurnChatRuleCheckProgressHere")));
   }
   async function loadHome(): Promise<void> {
     await withContext("main", {}, () => setForeground(true));
     await reload();
   }
-  return UI.Box({ fillMaxSize: true, topBarTitle: UI.Text({ text: titles.home }), onLoad: () => run(loadHome) },
+  return UI.Box({ fillMaxSize: true, topBarTitle: UI.Text({ text: headings.home }), onLoad: () => run(loadHome) },
     UI.LazyColumn({ key: view.page, fillMaxSize: true, padding: 16, spacing: 12 }, nodes));
 }

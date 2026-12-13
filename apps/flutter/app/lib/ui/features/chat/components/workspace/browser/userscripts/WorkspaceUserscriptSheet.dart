@@ -1,7 +1,9 @@
+import 'package:operit2/l10n/AppLocalization.dart';
 // ignore_for_file: file_names
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:operit_ui/operit_ui.dart' show OperitFontWeight;
 
 import 'WorkspaceUserscriptModels.dart';
 import 'WorkspaceUserscriptStore.dart';
@@ -68,12 +70,15 @@ class _WorkspaceUserscriptSheetState extends State<WorkspaceUserscriptSheet> {
           children: <Widget>[
             Row(
               children: <Widget>[
-                Text('Scripts', style: Theme.of(context).textTheme.titleMedium),
+                Text(
+                  context.l10n.scripts,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
                 const Spacer(),
                 TextButton.icon(
                   onPressed: () => setState(() => _showInstall = !_showInstall),
                   icon: const Icon(Icons.add),
-                  label: const Text('Install'),
+                  label: Text(context.l10n.localModelsInstall),
                 ),
               ],
             ),
@@ -85,7 +90,7 @@ class _WorkspaceUserscriptSheetState extends State<WorkspaceUserscriptSheet> {
                   hintText: 'https://example.com/script.user.js',
                   border: const OutlineInputBorder(),
                   suffixIcon: IconButton(
-                    tooltip: 'Install from URL',
+                    tooltip: context.l10n.uiWorkspaceUserscriptSheetTooltip,
                     onPressed: _installingFromUrl ? null : _installFromUrl,
                     icon: _installingFromUrl
                         ? const SizedBox(
@@ -104,7 +109,7 @@ class _WorkspaceUserscriptSheetState extends State<WorkspaceUserscriptSheet> {
                   hintText: 'scripts/example.user.js',
                   border: const OutlineInputBorder(),
                   suffixIcon: IconButton(
-                    tooltip: 'Install from workspace file',
+                    tooltip: context.l10n.uiWorkspaceUserscriptSheetTooltip2,
                     onPressed: _installingFromWorkspace
                         ? null
                         : _installFromWorkspaceFile,
@@ -123,8 +128,8 @@ class _WorkspaceUserscriptSheetState extends State<WorkspaceUserscriptSheet> {
                 controller: _sourceController,
                 minLines: 4,
                 maxLines: 8,
-                decoration: const InputDecoration(
-                  hintText: 'Paste .user.js content',
+                decoration: InputDecoration(
+                  hintText: context.l10n.uiWorkspaceUserscriptSheetHintText,
                   border: OutlineInputBorder(),
                 ),
               ),
@@ -133,7 +138,7 @@ class _WorkspaceUserscriptSheetState extends State<WorkspaceUserscriptSheet> {
                 alignment: Alignment.centerRight,
                 child: FilledButton(
                   onPressed: _installFromSource,
-                  child: const Text('Install script'),
+                  child: Text(context.l10n.uiWorkspaceUserscriptSheetChild),
                 ),
               ),
             ],
@@ -152,9 +157,11 @@ class _WorkspaceUserscriptSheetState extends State<WorkspaceUserscriptSheet> {
                   ),
                   _UserscriptPageRunSection(pageRuns: pageRuns),
                   if (scripts.isEmpty)
-                    const Padding(
+                    Padding(
                       padding: EdgeInsets.all(18),
-                      child: Text('No scripts installed yet'),
+                      child: Text(
+                        context.l10n.uiWorkspaceUserscriptSheetChild2,
+                      ),
                     )
                   else
                     for (final script in scripts)
@@ -175,7 +182,9 @@ class _WorkspaceUserscriptSheetState extends State<WorkspaceUserscriptSheet> {
                             if (script.knownGrants.isNotEmpty)
                               script.knownGrants.join(', '),
                             if (script.unknownGrants.isNotEmpty)
-                              'Unknown:${script.unknownGrants.join(', ')}',
+                              context.l10n.uiWorkspaceUserscriptSheetSubtitle(
+                                (script.unknownGrants.join(', ')).toString(),
+                              ),
                           ].join(' | '),
                         ),
                         secondary: _UserscriptItemActions(
@@ -196,7 +205,7 @@ class _WorkspaceUserscriptSheetState extends State<WorkspaceUserscriptSheet> {
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       child: Text(
-                        'Logs',
+                        context.l10n.uiWorkspaceUserscriptSheetChild3,
                         style: Theme.of(context).textTheme.labelLarge,
                       ),
                     ),
@@ -332,7 +341,7 @@ class _UserscriptItemActions extends StatelessWidget {
       child: Row(
         children: <Widget>[
           IconButton(
-            tooltip: 'Check for updates',
+            tooltip: context.l10n.extensionsCheckUpdates,
             onPressed: canCheckUpdate && !checkingUpdate ? onCheckUpdate : null,
             icon: checkingUpdate
                 ? const SizedBox(
@@ -346,7 +355,7 @@ class _UserscriptItemActions extends StatelessWidget {
             padding: EdgeInsets.zero,
           ),
           IconButton(
-            tooltip: 'Delete',
+            tooltip: context.l10n.delete,
             onPressed: onRemove,
             icon: const Icon(Icons.delete_outline, size: 18),
             visualDensity: VisualDensity.compact,
@@ -379,11 +388,14 @@ class _UserscriptPageRunSection extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Text('Page run status', style: theme.textTheme.labelLarge),
+              Text(
+                context.l10n.uiWorkspaceUserscriptSheetChildren,
+                style: theme.textTheme.labelLarge,
+              ),
               const SizedBox(height: 6),
               if (pageRuns.isEmpty)
                 Text(
-                  'No page run records yet',
+                  context.l10n.uiWorkspaceUserscriptSheetChildren2,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -443,10 +455,13 @@ class _UserscriptMenuCommandSection extends StatelessWidget {
             children: <Widget>[
               Row(
                 children: <Widget>[
-                  Text('Current page menu', style: theme.textTheme.labelLarge),
+                  Text(
+                    context.l10n.uiWorkspaceUserscriptSheetChildren3,
+                    style: theme.textTheme.labelLarge,
+                  ),
                   const Spacer(),
                   IconButton(
-                    tooltip: 'Refresh menu',
+                    tooltip: context.l10n.uiWorkspaceUserscriptSheetTooltip3,
                     onPressed: onRefresh,
                     icon: const Icon(Icons.refresh, size: 18),
                     visualDensity: VisualDensity.compact,
@@ -470,7 +485,9 @@ class _UserscriptMenuCommandSection extends StatelessWidget {
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 6),
                       child: Text(
-                        'Failed to load script menu: ${snapshot.error}',
+                        context.l10n.uiWorkspaceUserscriptSheetChild4(
+                          (snapshot.error).toString(),
+                        ),
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.error,
                         ),
@@ -482,7 +499,7 @@ class _UserscriptMenuCommandSection extends StatelessWidget {
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 6),
                       child: Text(
-                        'No script menu on the current page',
+                        context.l10n.uiWorkspaceUserscriptSheetChild5,
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
@@ -525,7 +542,7 @@ class _UserscriptInstallPreviewDialog extends StatelessWidget {
     final theme = Theme.of(context);
     final metadata = preview.metadata;
     return AlertDialog(
-      title: const Text('Install script'),
+      title: Text(context.l10n.uiWorkspaceUserscriptSheetChild),
       content: SizedBox(
         width: 420,
         child: SingleChildScrollView(
@@ -536,7 +553,7 @@ class _UserscriptInstallPreviewDialog extends StatelessWidget {
               Text(
                 metadata.name,
                 style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
+                  fontWeight: OperitFontWeight.bold,
                 ),
               ),
               if (metadata.description.isNotEmpty) ...<Widget>[
@@ -544,19 +561,49 @@ class _UserscriptInstallPreviewDialog extends StatelessWidget {
                 Text(metadata.description),
               ],
               const SizedBox(height: 12),
-              _PreviewLine(label: 'Version', value: metadata.version),
-              _PreviewLine(label: 'Namespace', value: metadata.namespace),
+              _PreviewLine(
+                label: context.l10n.version,
+                value: metadata.version,
+              ),
+              _PreviewLine(
+                label: context.l10n.uiWorkspaceUserscriptSheetLabel,
+                value: metadata.namespace,
+              ),
               if (metadata.author.isNotEmpty)
-                _PreviewLine(label: 'Author', value: metadata.author),
+                _PreviewLine(
+                  label: context.l10n.author,
+                  value: metadata.author,
+                ),
               if (preview.sourceUrl != null)
-                _PreviewLine(label: 'Source', value: preview.sourceUrl!),
+                _PreviewLine(
+                  label: context.l10n.source,
+                  value: preview.sourceUrl!,
+                ),
               const SizedBox(height: 12),
-              _PreviewChips(label: 'Matches', values: metadata.matches),
-              _PreviewChips(label: 'Includes', values: metadata.includes),
-              _PreviewChips(label: 'Excludes', values: metadata.excludes),
-              _PreviewChips(label: 'Connections', values: metadata.connects),
-              _PreviewChips(label: 'Capabilities', values: preview.knownGrants),
-              _PreviewChips(label: 'Unknown capabilities', values: preview.unknownGrants),
+              _PreviewChips(
+                label: context.l10n.uiWorkspaceUserscriptSheetLabel2,
+                values: metadata.matches,
+              ),
+              _PreviewChips(
+                label: context.l10n.uiWorkspaceUserscriptSheetLabel3,
+                values: metadata.includes,
+              ),
+              _PreviewChips(
+                label: context.l10n.uiWorkspaceUserscriptSheetLabel4,
+                values: metadata.excludes,
+              ),
+              _PreviewChips(
+                label: context.l10n.settingsRuntimeConnect,
+                values: metadata.connects,
+              ),
+              _PreviewChips(
+                label: context.l10n.settingsModelCapabilities,
+                values: preview.knownGrants,
+              ),
+              _PreviewChips(
+                label: context.l10n.uiWorkspaceUserscriptSheetLabel5,
+                values: preview.unknownGrants,
+              ),
               if (preview.blockedReasons.isNotEmpty) ...<Widget>[
                 const SizedBox(height: 10),
                 DecoratedBox(
@@ -570,7 +617,7 @@ class _UserscriptInstallPreviewDialog extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
                         Text(
-                          'Note',
+                          context.l10n.uiWorkspaceUserscriptSheetChildren4,
                           style: theme.textTheme.labelLarge?.copyWith(
                             color: theme.colorScheme.onErrorContainer,
                           ),
@@ -595,11 +642,11 @@ class _UserscriptInstallPreviewDialog extends StatelessWidget {
       actions: <Widget>[
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
-          child: const Text('Cancel'),
+          child: Text(context.l10n.cancel),
         ),
         FilledButton(
           onPressed: () => Navigator.of(context).pop(true),
-          child: const Text('Install'),
+          child: Text(context.l10n.localModelsInstall),
         ),
       ],
     );

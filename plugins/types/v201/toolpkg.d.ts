@@ -970,7 +970,7 @@ export namespace ToolPkg {
   /**
    * Contains one typed turn in prepared prompt history.
    */
-  export interface PromptTurn extends JsonObject {
+  export interface PromptTurn {
     /**
      * Identifies the concrete kind of trigger or prompt value.
      */
@@ -979,6 +979,10 @@ export namespace ToolPkg {
      * Supplies content produced or transformed by the hook.
      */
     content: string;
+    /**
+     * Retains canonical message parts without flattening tool or provider fields into text.
+     */
+    parts?: Chat.MessagePart[];
     /**
      * Identifies the tool associated with this event or prompt entry.
      */
@@ -1166,7 +1170,7 @@ export namespace ToolPkg {
   /**
    * Contains prompt fields that a hook may replace for subsequent stages.
    */
-  export interface PromptHookObjectResult extends JsonObject {
+  export interface PromptHookObjectResult {
     /**
      * Contains user input before prompt processing.
      */
@@ -1210,7 +1214,7 @@ export namespace ToolPkg {
   /**
    * Contains summary inputs and output that a hook may replace.
    */
-  export interface SummaryHookObjectResult extends JsonObject {
+  export interface SummaryHookObjectResult {
     /**
      * Contains conversation turns available at this hook stage.
      */
@@ -1240,7 +1244,7 @@ export namespace ToolPkg {
   /**
    * Carries the current prompt-building state to prompt hooks.
    */
-  export interface PromptHookEventPayload extends JsonObject {
+  export interface PromptHookEventPayload {
     /**
      * Names the current prompt or summary processing stage.
      */
@@ -1306,7 +1310,7 @@ export namespace ToolPkg {
   /**
    * Carries the actual tool-prompt policy state and its required owner-isolated execution context.
    */
-  export interface ToolPromptHookEventPayload extends JsonObject {
+  export interface ToolPromptHookEventPayload {
     /**
      * Names the current prompt or summary processing stage.
      */
@@ -1372,7 +1376,7 @@ export namespace ToolPkg {
   /**
    * Carries the current summary-generation state to summary hooks.
    */
-  export interface SummaryGenerateEventPayload extends JsonObject {
+  export interface SummaryGenerateEventPayload {
     /**
      * Names the current prompt or summary processing stage.
      */
@@ -1439,6 +1443,10 @@ export namespace ToolPkg {
      * Reports whether the caller requested structured JSON output.
      */
     json: boolean;
+    /**
+     * Identifies the conversation displayed by an interactive command host.
+     */
+    chatId?: string;
   }
 
   /**
@@ -1501,6 +1509,38 @@ export namespace ToolPkg {
   export type SummaryGenerateHookReturn = string | SummaryHookObjectResult | null | void | Promise<SummaryGenerateHookReturnVariant5Output>;
 
   /**
+   * Describes one choice that submits arguments to the same registered command.
+   */
+  export interface CoreCommandChoice {
+    /**
+     * Displays the choice and provides its searchable text.
+     */
+    label: string;
+    /**
+     * Supplies the arguments to the original command after confirmation.
+     */
+    args: string[];
+    /**
+     * Marks the current choice when the list opens.
+     */
+    selected: boolean;
+  }
+
+  /**
+   * Describes a searchable list returned by a registered command.
+   */
+  export interface CoreCommandPicker {
+    /**
+     * Provides the visible title for the selection.
+     */
+    title: string;
+    /**
+     * Provides choices in their preferred display order.
+     */
+    choices: CoreCommandChoice[];
+  }
+
+  /**
    * Contains text and structured output returned by a Core command handler.
    */
   export interface CoreCommandResult {
@@ -1516,6 +1556,10 @@ export namespace ToolPkg {
      * Contains the structured result used by JSON command invocations.
      */
     json?: JsonValue;
+    /**
+     * Presents an interactive list to hosts that support command pickers.
+     */
+    picker?: CoreCommandPicker;
   }
 
   /**
@@ -1680,7 +1724,7 @@ export namespace ToolPkg {
   /**
    * Carries message processing data supplied when the event is dispatched.
    */
-  export interface MessageProcessingEventPayload extends JsonObject {
+  export interface MessageProcessingEventPayload {
     /**
      * Identifies the conversation associated with the event.
      */
@@ -2521,7 +2565,7 @@ export namespace ToolPkg {
   /**
    * Carries provider configuration and locale shared by AI provider operations.
    */
-  export interface AiProviderBaseEventPayload extends JsonObject {
+  export interface AiProviderBaseEventPayload {
     /**
      * Identifies the provider registration handling the event.
      */

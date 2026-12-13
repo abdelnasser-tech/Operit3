@@ -3,12 +3,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:operit_ui/operit_ui.dart' show OperitFontWeight;
 
 import '../../../../core/bridge/ProxyCoreRuntimeBridge.dart';
 import '../../../../core/logging/ClientLogger.dart';
 import '../../../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
-import '../../../../l10n/generated/app_localizations.dart';
+import 'package:operit2/l10n/AppLocalization.dart';
 import '../../../main/screens/OperitScreens.dart';
 import '../components/CreatorAccountCard.dart';
 import '../components/CreatorEntryCard.dart';
@@ -306,7 +307,7 @@ class _MarketCreatorScreenState extends State<MarketCreatorScreen> {
       verboseLevel: VerboseLevel.level2,
     );
     if (cooldown != null) {
-      final l10n = AppLocalizations.of(context)!;
+      final l10n = context.l10n;
       _showMessage(
         l10n.creatorRevisionCooldown(formatCreatorCooldown(cooldown, l10n)),
       );
@@ -324,7 +325,9 @@ class _MarketCreatorScreenState extends State<MarketCreatorScreen> {
     try {
       await _market.withdrawEntry(entryId: entry.id);
       if (!mounted) return;
-      _showMessage('Removed "${entry.title}"');
+      _showMessage(
+        context.l10n.uiMarketCreatorScreenWithdraw((entry.title).toString()),
+      );
       await _loadMine();
     } catch (error, stackTrace) {
       debugPrint('Failed to withdraw entry: $error\n$stackTrace');
@@ -360,11 +363,11 @@ class _MarketCreatorScreenState extends State<MarketCreatorScreen> {
         : null;
     return <CreatorStat>[
       CreatorStat(
-        label: 'Published',
+        label: context.l10n.creatorPublished,
         value: entryCount((access) => access.publiclyListed),
       ),
       CreatorStat(
-        label: 'Under review',
+        label: context.l10n.uiMarketCreatorScreenLabel,
         value: entryCount(
           (access) =>
               access.state == CreatorReviewState.pending ||
@@ -372,12 +375,12 @@ class _MarketCreatorScreenState extends State<MarketCreatorScreen> {
         ),
       ),
       CreatorStat(
-        label: 'Changes requested',
+        label: context.l10n.uiMarketCreatorScreenLabel2,
         value: entryCount((access) => access.canSubmitRevision),
         attention: true,
       ),
       CreatorStat(
-        label: 'Notifications',
+        label: context.l10n.uiWorkspaceDeviceSurfaceContentShortcuts5,
         value: _noticesLoaded ? _notifications.length : null,
       ),
     ];
@@ -389,7 +392,7 @@ class _MarketCreatorScreenState extends State<MarketCreatorScreen> {
     return ExtensionTopBar(
       actions: (context) => <Widget>[
         IconButton(
-          tooltip: 'Refresh',
+          tooltip: context.l10n.refresh,
           onPressed: busy ? null : _reload,
           icon: const Icon(Icons.refresh_rounded),
         ),
@@ -436,16 +439,15 @@ class _MarketCreatorScreenState extends State<MarketCreatorScreen> {
         const SizedBox(height: 12),
         StoreNoticeCard(
           icon: Icons.lock_outline_rounded,
-          title: 'GitHub sign-in expired',
-          message:
-              'The market did not accept the saved sign-in credentials. They may have expired or been revoked. Sign in again to continue.',
+          title: context.l10n.uiMarketCreatorScreenTitle,
+          message: context.l10n.uiMarketCreatorScreenMessage,
           action: FilledButton.tonal(
             onPressed: _login,
             style: FilledButton.styleFrom(
               visualDensity: VisualDensity.compact,
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
-            child: const Text('Sign in again'),
+            child: Text(context.l10n.settingsModelProviderAuthSignInAgain),
           ),
         ),
       ],
@@ -455,9 +457,9 @@ class _MarketCreatorScreenState extends State<MarketCreatorScreen> {
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            const StoreSectionHeader(
-              title: 'Publish to market',
-              subtitle: 'Submissions are published publicly only after review.',
+            StoreSectionHeader(
+              title: context.l10n.uiArtifactPublishScreenLabel8,
+              subtitle: context.l10n.uiMarketCreatorScreenSubtitle,
             ),
             _PublishOptions(
               locked: !loggedIn,
@@ -501,11 +503,11 @@ class _MarketCreatorScreenState extends State<MarketCreatorScreen> {
       return StoreNoticeCard(
         icon: Icons.error_outline_rounded,
         tone: StoreNoticeTone.error,
-        title: 'Failed to read GitHub sign-in status',
+        title: context.l10n.uiMarketCreatorScreenTitle2,
         message: '$error',
         action: TextButton(
           onPressed: _account.refresh,
-          child: const Text('Retry'),
+          child: Text(context.l10n.retry),
         ),
       );
     }
@@ -561,18 +563,18 @@ class _MarketCreatorScreenState extends State<MarketCreatorScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         StoreSectionHeader(
-          title: 'Published by me',
+          title: context.l10n.uiMarketCreatorScreenTitle3,
           count: _entriesLoaded ? _entries.length : null,
         ),
         if (error != null) ...<Widget>[
           StoreNoticeCard(
             icon: Icons.cloud_off_rounded,
             tone: StoreNoticeTone.error,
-            title: 'Failed to load publication records',
+            title: context.l10n.uiMarketCreatorScreenTitle4,
             message: '$error',
             action: TextButton(
               onPressed: _mineLoading ? null : _loadMine,
-              child: const Text('Retry'),
+              child: Text(context.l10n.retry),
             ),
           ),
           const SizedBox(height: 12),
@@ -588,11 +590,10 @@ class _MarketCreatorScreenState extends State<MarketCreatorScreen> {
             ),
           )
         else if (_entriesLoaded && _entries.isEmpty)
-          const _EmptyCard(
+          _EmptyCard(
             icon: Icons.inventory_2_outlined,
-            title: 'No extensions published yet',
-            message:
-                'Publish your first extension from the entry above; review progress will show here.',
+            title: context.l10n.uiMarketCreatorScreenTitle5,
+            message: context.l10n.uiMarketCreatorScreenMessage2,
           )
         else if (_entries.isNotEmpty) ...<Widget>[
           if (kinds.length > 1)
@@ -603,7 +604,7 @@ class _MarketCreatorScreenState extends State<MarketCreatorScreen> {
                 child: Row(
                   children: <Widget>[
                     StoreFilterChip(
-                      label: 'All',
+                      label: context.l10n.messageLocatorAll,
                       icon: Icons.apps_rounded,
                       count: _entries.length,
                       selected: filter == null,
@@ -629,11 +630,12 @@ class _MarketCreatorScreenState extends State<MarketCreatorScreen> {
               ),
             ),
           if (owned.isNotEmpty) ...<Widget>[
-            if (shared.isNotEmpty) const _GroupCaption(text: 'Owned by me'),
+            if (shared.isNotEmpty)
+              _GroupCaption(text: context.l10n.uiMarketCreatorScreenText),
             for (final entry in owned) card(entry),
           ],
           if (shared.isNotEmpty) ...<Widget>[
-            const _GroupCaption(text: 'Contributed by me'),
+            _GroupCaption(text: context.l10n.uiMarketCreatorScreenText2),
             for (final entry in shared) card(entry),
           ],
         ],
@@ -650,18 +652,18 @@ class _MarketCreatorScreenState extends State<MarketCreatorScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         StoreSectionHeader(
-          title: 'Notifications',
+          title: context.l10n.uiWorkspaceDeviceSurfaceContentShortcuts5,
           count: _noticesLoaded ? _notifications.length : null,
         ),
         if (error != null) ...<Widget>[
           StoreNoticeCard(
             icon: Icons.cloud_off_rounded,
             tone: StoreNoticeTone.error,
-            title: 'Failed to load notifications',
+            title: context.l10n.uiMarketCreatorScreenTitle6,
             message: '$error',
             action: TextButton(
               onPressed: _mineLoading ? null : _loadMine,
-              child: const Text('Retry'),
+              child: Text(context.l10n.retry),
             ),
           ),
           const SizedBox(height: 12),
@@ -669,10 +671,10 @@ class _MarketCreatorScreenState extends State<MarketCreatorScreen> {
         if (!_noticesLoaded && error == null)
           const StoreShimmer(child: StoreSkeletonBox(height: 72, radius: 12))
         else if (_noticesLoaded && _notifications.isEmpty)
-          const _EmptyCard(
+          _EmptyCard(
             icon: Icons.notifications_none_rounded,
-            title: 'No notifications yet',
-            message: 'Comments, replies, and review results will show here.',
+            title: context.l10n.uiMarketCreatorScreenTitle7,
+            message: context.l10n.uiMarketCreatorScreenMessage3,
           )
         else if (_notifications.isNotEmpty) ...<Widget>[
           StoreGroupedList(
@@ -702,8 +704,10 @@ class _MarketCreatorScreenState extends State<MarketCreatorScreen> {
                   ),
                   label: Text(
                     _showAllNotices
-                        ? 'Collapse'
-                        : 'View all ${_notifications.length} notifications',
+                        ? context.l10n.noticeCollapse
+                        : context.l10n.uiMarketCreatorScreenLabel3(
+                            (_notifications.length).toString(),
+                          ),
                   ),
                 ),
               ),
@@ -733,7 +737,10 @@ class _PublishOptions extends StatelessWidget {
 
   /// Explains the lock on hover and long press while nobody is signed in.
   Widget _lockedHint({required Widget child}) => locked
-      ? Tooltip(message: 'Sign in to GitHub to publish', child: child)
+      ? Tooltip(
+          message: AppLocalizationContext.current.uiMarketCreatorScreenMessage4,
+          child: child,
+        )
       : child;
 
   @override
@@ -743,26 +750,26 @@ class _PublishOptions extends StatelessWidget {
     final options = <(StoreKind, String, String, VoidCallback)>[
       (
         StoreKind.toolpkg,
-        'Publish a plugin or script package',
-        'Upload a packaged ToolPkg, script, or runtime resources',
+        context.l10n.uiMarketCreatorScreenBuild,
+        context.l10n.uiMarketCreatorScreenBuild2,
         onArtifact,
       ),
       (
         StoreKind.skill,
-        'Publish a skill',
-        'Submit a skill in GitHub repository form',
+        context.l10n.uiMarketCreatorScreenBuild3,
+        context.l10n.uiMarketCreatorScreenBuild4,
         onSkill,
       ),
       (
         StoreKind.mcp,
-        'Publish MCP',
-        'Submit an MCP service in GitHub repository form',
+        context.l10n.uiMarketCreatorScreenBuild5,
+        context.l10n.uiMarketCreatorScreenBuild6,
         onMcp,
       ),
       (
         StoreKind.a2a,
-        'Publish A2A',
-        'Submit Agent connection configuration and capability details',
+        context.l10n.uiMarketCreatorScreenBuild7,
+        context.l10n.uiMarketCreatorScreenBuild8,
         onA2a,
       ),
     ];
@@ -791,7 +798,7 @@ class _PublishOptions extends StatelessWidget {
                         Text(
                           title,
                           style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w600,
+                            fontWeight: OperitFontWeight.bold,
                           ),
                         ),
                         const SizedBox(height: 2),
@@ -869,7 +876,7 @@ class _GroupCaption extends StatelessWidget {
         text,
         style: theme.textTheme.labelLarge?.copyWith(
           color: theme.colorScheme.primary,
-          fontWeight: FontWeight.w700,
+          fontWeight: OperitFontWeight.bold,
         ),
       ),
     );
@@ -903,7 +910,7 @@ class _EmptyCard extends StatelessWidget {
                     Text(
                       title,
                       style: theme.textTheme.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
+                        fontWeight: OperitFontWeight.bold,
                       ),
                     ),
                     if (message != null) ...<Widget>[
@@ -979,7 +986,7 @@ class _NoticeRow extends StatelessWidget {
                           tone.label,
                           style: theme.textTheme.labelMedium?.copyWith(
                             color: tone.color,
-                            fontWeight: FontWeight.w600,
+                            fontWeight: OperitFontWeight.bold,
                           ),
                         ),
                       ),
@@ -998,7 +1005,7 @@ class _NoticeRow extends StatelessWidget {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
+                      fontWeight: OperitFontWeight.bold,
                     ),
                   ),
                   if (body.isNotEmpty) ...<Widget>[
@@ -1040,32 +1047,32 @@ class _NoticeRow extends StatelessWidget {
 ) => switch (kind) {
   'comment_new' => (
     icon: Icons.comment_outlined,
-    label: 'New comment',
+    label: AppLocalizationContext.current.uiMarketCreatorScreenLabel4,
     color: colorScheme.primary,
   ),
   'comment_reply' => (
     icon: Icons.reply_rounded,
-    label: 'Replied to your comment',
+    label: AppLocalizationContext.current.uiMarketCreatorScreenLabel5,
     color: colorScheme.primary,
   ),
   'review_approved' => (
     icon: Icons.check_circle_outline_rounded,
-    label: 'Review approved',
+    label: AppLocalizationContext.current.uiMarketCreatorScreenLabel6,
     color: colorScheme.primary,
   ),
   'review_rejected' => (
     icon: Icons.cancel_outlined,
-    label: 'Review not approved',
+    label: AppLocalizationContext.current.uiMarketCreatorScreenLabel7,
     color: colorScheme.error,
   ),
   'review_changes' => (
     icon: Icons.rate_review_outlined,
-    label: 'Changes requested',
+    label: AppLocalizationContext.current.uiMarketCreatorScreenLabel8,
     color: colorScheme.tertiary,
   ),
   'entry_curated' => (
     icon: Icons.star_outline_rounded,
-    label: 'Featured',
+    label: AppLocalizationContext.current.uiMarketCreatorScreenLabel9,
     color: colorScheme.tertiary,
   ),
   _ => (
@@ -1082,10 +1089,25 @@ String _relativeTime(String isoDate) {
     return formatMarketDate(isoDate);
   }
   final seconds = DateTime.now().toUtc().difference(time.toUtc()).inSeconds;
-  if (seconds < 60) return 'Just now';
-  if (seconds < 3600) return '${seconds ~/ 60} minutes ago';
-  if (seconds < 86400) return '${seconds ~/ 3600} hours ago';
-  if (seconds < 2592000) return '${seconds ~/ 86400} days ago';
-  if (seconds < 31104000) return '${seconds ~/ 2592000} months ago';
-  return '${seconds ~/ 31104000} years ago';
+  if (seconds < 60)
+    return AppLocalizationContext.current.uiMarketCreatorScreenMessage5;
+  if (seconds < 3600)
+    return AppLocalizationContext.current.uiMarketCreatorScreenMessage6(
+      (seconds ~/ 60).toString(),
+    );
+  if (seconds < 86400)
+    return AppLocalizationContext.current.uiMarketCreatorScreenMessage7(
+      (seconds ~/ 3600).toString(),
+    );
+  if (seconds < 2592000)
+    return AppLocalizationContext.current.uiMarketCreatorScreenMessage8(
+      (seconds ~/ 86400).toString(),
+    );
+  if (seconds < 31104000)
+    return AppLocalizationContext.current.uiMarketCreatorScreenMessage9(
+      (seconds ~/ 2592000).toString(),
+    );
+  return AppLocalizationContext.current.uiMarketCreatorScreenMessage10(
+    (seconds ~/ 31104000).toString(),
+  );
 }

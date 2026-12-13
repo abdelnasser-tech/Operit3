@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:operit_ui/operit_ui.dart' show OperitFontWeight;
 
 import '../../../core/bridge/ProxyCoreRuntimeBridge.dart';
 import '../../../core/logging/ClientLogger.dart';
@@ -11,7 +12,7 @@ import '../../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../../core/proxy/generated/CoreProxyModels.g.dart' as core;
 import '../../../data/preferences/SystemSettings.dart';
 import '../../../data/preferences/SystemSettingsStore.dart';
-import '../../../l10n/generated/app_localizations.dart';
+import 'package:operit2/l10n/AppLocalization.dart';
 
 /// Global progress for loading extension packages.
 class RuntimeActivityOverlay extends StatefulWidget {
@@ -113,7 +114,7 @@ class _RuntimeActivityOverlayState extends State<RuntimeActivityOverlay> {
     if (!widget.enabled || !_loadingPackages || display.hideRuntimeTaskView) {
       return const SizedBox.shrink();
     }
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final packages = _packages!;
     final primary = _Activity(
       icon: Icons.inventory_2_outlined,
@@ -482,7 +483,7 @@ class _PluginLoadingRow extends StatelessWidget {
   /// Builds one package or plugin row in the expanded task list.
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final colorScheme = Theme.of(context).colorScheme;
     final failed = item.status == 'failed';
     return InkWell(
@@ -502,7 +503,7 @@ class _PluginLoadingRow extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
+                      fontWeight: OperitFontWeight.bold,
                     ),
                   ),
                   Text(
@@ -570,7 +571,7 @@ class _PluginLoadingRow extends StatelessWidget {
   }
 
   void _showLogs(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     unawaited(
       showDialog<void>(
         context: context,

@@ -10,6 +10,7 @@ import {
   type ReplyRole,
   type Status,
 } from "../model.js";
+import { format, text } from "../lang.js";
 
 /** Renders native QR onboarding, role selection, lifecycle controls and delivery diagnostics. */
 export default function settings(ctx: ComposeDslContext): ComposeNode {
@@ -112,9 +113,9 @@ export default function settings(ctx: ComposeDslContext): ComposeNode {
       Number(deadline) < 1 ||
       Number(deadline) > 600
     ) {
-      throw new Error("Reply wait time must be 1 to 600 seconds.");
+      throw new Error(text("enterReplyWaitTimeBetween1600Seconds"));
     }
-    if (profile.trim() === "") throw new Error("Enter the Waifu configuration name.");
+    if (profile.trim() === "") throw new Error(text("enterWaifuProfileName"));
     return {
       enabled,
       character_selection: selection,
@@ -224,20 +225,20 @@ export default function settings(ctx: ComposeDslContext): ComposeNode {
   );
 
   const labels = {
-    stopped: "Bot stopped",
-    connecting: "Connecting to WeChat...",
-    ready: "WeChat connected",
-    error: "WeChat connection failed",
+    stopped: text("botStopped"),
+    connecting: text("connectingWechat"),
+    ready: text("wechatConnected"),
+    error: text("wechatConnectionFailed"),
   };
   const state =
-    status === null ? "Reading configuration..." : labels[status.service.state];
+    status === null ? text("readingConfiguration") : labels[status.service.state];
   const choices = [
-    { selection: "", name: "Follow current character" },
-    { selection: "model:chat", name: "Model conversation" },
+    { selection: "", name: text("followCurrentCharacter") },
+    { selection: "model:chat", name: text("modelChat") },
     ...roles,
   ];
   if (!choices.some((role) => role.selection === selection))
-    choices.push({ selection, name: "Saved character" });
+    choices.push({ selection, name: text("savedCharacter") });
   const qrSvg = ctx.useMemo(
     "qr",
     () => {
@@ -253,16 +254,16 @@ export default function settings(ctx: ComposeDslContext): ComposeNode {
   const connection: ComposeNode[] = [
     description(
       status?.account
-        ? `Logged in Bot: ${status.account.botId}`
-        : "Tap to get a QR code, scan it with WeChat and confirm.",
+        ? format("signedAsBot0", status.account.botId)
+        : text("getQrCodeThenScanConfirmWechat"),
     ),
     button(
       "login",
-      status?.account ? "Scan to log in again" : "Get login QR code",
+      status?.account ? text("scanQrAgainSign") : text("getLoginQrCode"),
       () =>
-        operate("Getting QR code...", async () => {
+        operate(text("gettingQrCode"), async () => {
           await call({ action: "login_start" });
-          return "Scan the QR code with WeChat and confirm.";
+          return text("scanQrCodeWechatConfirm");
         }),
       true,
     ),
@@ -272,60 +273,60 @@ export default function settings(ctx: ComposeDslContext): ComposeNode {
       ctx.UI.Svg({ key: "qrCode", source: qrSvg, width: 260, height: 260 }),
       description(
         status?.login.state === "scaned"
-          ? "Scanned; confirm in WeChat."
-          : "Waiting for scan; the QR code is valid for about five minutes.",
+          ? text("scannedConfirmWechat")
+          : text("waitingScanQrCodeValidAboutFiveMinutes"),
       ),
       field(
         "qrLink",
-        "Login QR code content (can copy to another device)",
+        text("loginQrPayloadCanBeCopiedAnotherDevice"),
         status!.login.qrContent,
         () => {},
       ),
-      button("cancelLogin", "Cancel this login", () =>
-        operate("Cancelling login...", async () => {
+      button("cancelLogin", text("cancelSign"), () =>
+        operate(text("cancellingSign"), async () => {
           await call({ action: "login_cancel" });
-          return "QR login cancelled.";
+          return text("qrSignCancelled");
         }),
       ),
     );
   if (status?.login.state === "need_verifycode")
     connection.push(
-      field("verifyCode", "Verification code shown in WeChat", verifyCode, setVerifyCode),
+      field("verifyCode", text("verificationCodeShownWechat"), verifyCode, setVerifyCode),
       button(
         "verify",
-        "Submit verification code",
+        text("submitCode"),
         () =>
-          operate("Verifying...", async () => {
+          operate(text("verifying"), async () => {
             await call({ action: "login_verify", code: verifyCode });
             setVerifyCode("");
-            return "Verification code submitted.";
+            return text("verificationCodeSubmitted");
           }),
         true,
       ),
     );
   if (status?.login.error) connection.push(description(status.login.error));
   if (status?.account)
-    connection.push(button("logout", "Log out", () => setConfirmLogout(true)));
+    connection.push(button("logout", text("signOut"), () => setConfirmLogout(true)));
   if (confirmLogout)
     connection.push(
       description(
-        "Logging out deletes the login credentials and pending messages on this device; existing native chat history is kept.",
+        text("signingOutDeletesDeviceSCredentialsPendingMessagesExistingNativeChatsKept"),
       ),
-      button("confirmLogout", "Confirm log out", () =>
-        operate("Logging out...", async () => {
+      button("confirmLogout", text("confirmSignOut"), () =>
+        operate(text("signingOut"), async () => {
           await call({ action: "logout" });
           setConfirmLogout(false);
-          return "Logged out of WeChat.";
+          return text("signedOutWechat");
         }),
       ),
-      button("keepAccount", "Cancel", () => setConfirmLogout(false)),
+      button("keepAccount", text("cancel"), () => setConfirmLogout(false)),
     );
 
   const reply: ComposeNode[] = [
     ctx.UI.DropdownMenu(
       {
         key: "role",
-        label: "Reply character",
+        label: text("replyCharacter"),
         text: choices.find((role) => role.selection === selection)!.name,
         enabled: busy === "",
         fillMaxWidth: true,
@@ -336,12 +337,12 @@ export default function settings(ctx: ComposeDslContext): ComposeNode {
       ),
     ),
     description(
-      "Each WeChat user has an independent native chat. Character changes apply to new conversations; old ones keep their original character and history.",
+      text("eachWechatUserHasTheirOwnNativeChatCharacterChangeAppliesNewConversationsExistingOnesKeepOriginalCharacterHistory"),
     ),
     ctx.UI.Row(
       { fillMaxWidth: true, verticalAlignment: "center", spacing: 12 },
       [
-        ctx.UI.Text({ text: "AI auto-reply", weight: 1 }),
+        ctx.UI.Text({ text: text("aiAutoReply"), weight: 1 }),
         ctx.UI.Switch({
           key: "autoReply",
           checked: enabled,
@@ -352,27 +353,27 @@ export default function settings(ctx: ComposeDslContext): ComposeNode {
     ),
     ...(roleError
       ? [
-          description(`Failed to read character list: ${roleError}`),
-          button("reloadRoles", "Reload characters", loadRoles),
+          description(format("failedLoadCharacters0", roleError)),
+          button("reloadRoles", text("reloadCharacters"), loadRoles),
         ]
       : []),
-    button("advanced", advanced ? "Collapse advanced settings" : "Advanced settings", () =>
+    button("advanced", advanced ? text("hideAdvancedSettings") : text("advancedSettings"), () =>
       setAdvanced(!advanced),
     ),
   ];
   if (advanced)
     reply.push(
-      field("deadline", "Reply wait time (seconds)", deadline, setDeadline),
-      field("instruction", "Reply requirements", instruction, setInstruction, true),
-      field("chatGroup", "Chat history grouping", group, setGroup),
-      field("waifuProfile", "Waifu configuration name", profile, setProfile),
-      description("Sentence splitting, typing rhythm, emotion emoji and selfie effects are configured in the Waifu plugin."),
+      field("deadline", text("replyWaitTimeSeconds"), deadline, setDeadline),
+      field("instruction", text("replyInstructions"), instruction, setInstruction, true),
+      field("chatGroup", text("chatHistoryGroup"), group, setGroup),
+      field("waifuProfile", text("waifuProfileName"), profile, setProfile),
+      description(text("sentenceSplittingTypingRhythmEmotionStickersSelfiesConfiguredWaifuPlugin")),
     );
   reply.push(
-    button("saveReplies", "Save reply settings", () =>
-      operate("Saving settings...", async () => {
+    button("saveReplies", text("saveReplySettings"), () =>
+      operate(text("savingSettings"), async () => {
         await call({ action: "auto_configure", params: replies() });
-        return "Reply settings saved.";
+        return text("replySettingsSaved");
       }),
     ),
   );
@@ -380,11 +381,11 @@ export default function settings(ctx: ComposeDslContext): ComposeNode {
     reply.push(
       button(
         "stop",
-        "Stop bot",
+        text("stopBot"),
         () =>
-          operate("Stopping bot...", async () => {
+          operate(text("stoppingBot"), async () => {
             await call({ action: "stop" });
-            return "Bot stopped; it stays stopped next time the app starts.";
+            return text("theBotStoppedWillStayStoppedNextTimeAppOpens");
           }),
         true,
       ),
@@ -393,23 +394,23 @@ export default function settings(ctx: ComposeDslContext): ComposeNode {
     reply.push(
       button(
         "start",
-        "Save and start bot",
+        text("saveStartBot"),
         () =>
-          operate("Starting bot...", async () => {
+          operate(text("startingBot"), async () => {
             await call({ action: "auto_configure", params: replies() });
             await call({ action: "start" });
-            return "Bot started; send a message in WeChat.";
+            return text("theBotRunningTryMessagingWechat");
           }),
         true,
       ),
     );
 
   const children: ComposeNode[] = [
-    ctx.UI.Text({ text: "WeChat Bot", style: "headlineMedium" }),
-    description("Scan to connect, pick a character, and chat with your Operit in WeChat."),
+    ctx.UI.Text({ text: text("wechatBot"), style: "headlineMedium" }),
+    description(text("scanConnectChooseCharacterChatOperitWechat")),
     card("statusCard", state, [
       description(
-        `${status?.queue.size ?? 0} pending - ${status?.autoReply.repliedCount ?? 0} replied`,
+        format("pending0Replied1", status?.queue.size ?? 0, status?.autoReply.repliedCount ?? 0),
       ),
       ...(busy ? [description(busy)] : []),
       ...(status?.service.error
@@ -419,59 +420,59 @@ export default function settings(ctx: ComposeDslContext): ComposeNode {
       ...(message ? [description(message)] : []),
       ctx.UI.TextButton({
         key: "refresh",
-        text: "Refresh status",
+        text: text("refreshStatus"),
         enabled: busy === "",
         onClick: async () => {
           if (!initialized.current) await load();
           else
-            await operate("Refreshing...", async () => {
+            await operate(text("refreshing"), async () => {
               await refresh();
               return "";
             });
         },
       }),
     ]),
-    card("connectionCard", "Connect WeChat", connection),
-    card("replyCard", "Reply settings", reply),
+    card("connectionCard", text("connectWechat"), connection),
+    card("replyCard", text("replySettings"), reply),
   ];
   const deliveries = status?.autoReply.deliveries ?? (status?.autoReply.delivery ? [status.autoReply.delivery] : []);
   for (const [index, delivery] of deliveries.entries()) {
     children.push(
-      card(`deliveryCard${index}`, "Reply status", [
-        description(`User ${delivery.userId} - Message ${delivery.messageId} - Sent ${delivery.delivered} parts`),
-        ctx.UI.Text({ text: delivery.error || "Replying...", color: colors.error }),
+      card(`deliveryCard${index}`, text("replyStatus"), [
+        description(format("user0Message12SegmentSSent", delivery.userId, delivery.messageId, delivery.delivered)),
+        ctx.UI.Text({ text: delivery.error || text("replying"), color: colors.error }),
         ...(delivery.state === "failed" ? [
-          description("Later auto-replies for this user are paused; other users still process. Retrying the whole request may repeat sent content; check in WeChat first."),
-          button(`retryDelivery${index}`, "Retry whole request", () =>
-            operate("Scheduling retry...", async () => {
+          description(text("furtherAutoRepliesUserPausedOtherUsersStillHandledRetryingWholeRequestMayResendContentWasAlreadySentSoCheckWechatFirst")),
+          button(`retryDelivery${index}`, text("retryWholeRequest"), () =>
+            operate(text("schedulingRetry"), async () => {
               await call({ action: "delivery_resolve", resolution: "retry", message_id: delivery.messageId, user_id: delivery.userId });
-              return "Retry scheduled.";
+              return text("retryScheduled");
             })),
-          button(`discardDelivery${index}`, "Skip this reply", () =>
-            operate("Skipping...", async () => {
+          button(`discardDelivery${index}`, text("skipReply"), () =>
+            operate(text("skipping"), async () => {
               await call({ action: "delivery_resolve", resolution: "discard", message_id: delivery.messageId, user_id: delivery.userId });
-              return "Failed reply skipped.";
+              return text("failedReplySkipped");
             })),
         ] : []),
       ]),
     );
   }
   children.push(
-    button("diagnostics", diagnostics ? "Collapse diagnostics" : "Diagnostics", () =>
+    button("diagnostics", diagnostics ? text("hideDiagnostics") : text("diagnostics"), () =>
       setDiagnostics(!diagnostics),
     ),
   );
   if (diagnostics)
     children.push(
-      card("diagnosticsCard", "Diagnostics", [
+      card("diagnosticsCard", text("diagnostics"), [
         description(
-          `${status?.service.receivedCount ?? 0} received - ${status?.autoReply.bindingCount ?? 0} conversation bindings`,
+          format("received01ChatBindingS", status?.service.receivedCount ?? 0, status?.autoReply.bindingCount ?? 0),
         ),
         description(
-          "The app must keep running. Login credentials stay on this device only and do not sync with the space. Stop and log out wait for the current network request to finish.",
+          text("theAppMustStayRunningCredentialsStoredOnlyDeviceNotSyncedSpaceStoppingSigningOutWaitCurrentNetworkRequestFinish"),
         ),
-        button("peekEvents", "View pending messages", () =>
-          operate("Reading messages...", async () => {
+        button("peekEvents", text("viewPendingMessages"), () =>
+          operate(text("readingMessages"), async () => {
             const result = await call({
               action: "receive",
               params: { limit: 10, consume: false },
@@ -480,19 +481,19 @@ export default function settings(ctx: ComposeDslContext): ComposeNode {
               setEvents(
                 result.events
                   .map(
-                    (event) => `${event.userId}: ${event.text || "[Media message]"}`,
+                    (event) => `${event.userId}: ${event.text || text("mediaMessage")}`,
                   )
                   .join("\n"),
               );
             return "";
           }),
         ),
-        description(events || "No message preview."),
-        button("clearEvents", "Clear pending messages", () =>
-          operate("Clearing messages...", async () => {
+        description(events || text("noMessagePreviewYet")),
+        button("clearEvents", text("clearPendingMessages"), () =>
+          operate(text("clearingMessages"), async () => {
             await call({ action: "clear" });
             setEvents("");
-            return "Pending messages cleared.";
+            return text("pendingMessagesCleared");
           }),
         ),
       ]),

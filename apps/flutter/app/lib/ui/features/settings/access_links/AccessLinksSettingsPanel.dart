@@ -3,7 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../../../l10n/generated/app_localizations.dart';
+import 'package:operit2/l10n/AppLocalization.dart';
 import '../external_http/ExternalHttpChatSettingsPanel.dart';
 import '../runtime/RuntimeSettingsPanel.dart';
 
@@ -29,7 +29,7 @@ class AccessLinksSettingsPanel extends StatelessWidget {
 
   /// Opens the online web app without starting a local Web Access server and without carrying a token.
   Widget _buildWebEntry(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     return ListTile(
       leading: const Icon(Icons.open_in_browser_outlined),
       title: const Text('web.operit.app'),
@@ -44,9 +44,9 @@ class AccessLinksSettingsPanel extends StatelessWidget {
           // Keeps a copyable web address when no browser is available; does not start a local replacement service.
         }
         if (!context.mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: SelectableText(uri.toString())),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: SelectableText(uri.toString())));
       },
     );
   }

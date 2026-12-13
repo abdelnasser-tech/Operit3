@@ -1,4 +1,6 @@
+import 'package:operit2/l10n/AppLocalization.dart';
 // ignore_for_file: file_names
+
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -109,14 +111,14 @@ class _MediaStageState extends State<MediaStage> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final zh = Localizations.localeOf(context).languageCode == 'zh';
+
     final camera = widget.camera;
     final preview = camera?.preview;
     final texture = preview == null
         ? null
         : _cameraTexture ??= camera!.platform.buildPreview(preview.cameraId);
     final cameraIsMain = preview != null && !_avatarIsMain;
-    final swapLabel = zh ? 'Swap main view and inset' : 'Swap main view and inset';
+    final swapLabel = context.l10n.uiMediaStageBuild;
     return ClipRRect(
       borderRadius: BorderRadius.circular(widget.fullscreen ? 0 : 28),
       child: ColoredBox(
@@ -274,7 +276,7 @@ class _MediaStageState extends State<MediaStage> {
                                   if (camera != null)
                                     SizedBox(
                                       height: cameraButtonHeight,
-                                      child: _buildCameraControl(camera, zh),
+                                      child: _buildCameraControl(camera),
                                     ),
                                 ],
                               ),
@@ -444,18 +446,16 @@ class _MediaStageState extends State<MediaStage> {
     );
   }
 
-  Widget _buildCameraControl(RuntimeWindowCamera camera, bool zh) {
+  Widget _buildCameraControl(RuntimeWindowCamera camera) {
     final label = camera.enabled
-        ? (zh ? 'Turn camera off' : 'Turn camera off')
-        : (zh ? 'Turn camera on' : 'Turn camera on');
+        ? context.l10n.uiMediaStageBuildCameraControl
+        : context.l10n.uiMediaStageBuildCameraControl2;
     final message = camera.error != null
-        ? (zh
-              ? 'Camera unavailable. Check the device and permissions.'
-              : 'Camera unavailable. Check the device and permissions.')
+        ? context.l10n.uiMediaStageBuildCameraControl3
         : camera.preview != null
         ? widget.cameraReadyText
         : camera.enabled
-        ? (zh ? 'Opening camera…' : 'Opening camera…')
+        ? context.l10n.uiMediaStageBuildCameraControl4
         : null;
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,

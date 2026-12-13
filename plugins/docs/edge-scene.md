@@ -19,7 +19,8 @@ async function scene(nodeId, method, fields = {}) {
 |---|---|---|
 | capabilities | none | Screen, region, input, format, capacity, cache, and persistence capability |
 | config.read | none | enabled, background, layers |
-| config.apply | enabled, background, layers | configured, persistent, revision |
+| config.apply | enabled, background, layers | Atomically saves and shows; configured, persistent, revision |
+| config.show | enabled, background, layers | Updates only the current in-memory display; persistent is false |
 | config.clear | none | Saves the default off configuration and restores system UI |
 | state | none | Local active, taps, revision diagnostic state |
 | pack.begin | packId, bytes, sha256 | upload, chunkBytes |
@@ -30,7 +31,11 @@ async function scene(nodeId, method, fields = {}) {
 
 Display configuration and referenced raw resources are saved atomically as a single snapshot. Save failure does not change the current configuration. Device restart restores configuration and resources. Animation frames and tap counts belong to this device run. The configuration package can close or uninstall after saving completes. System exit on the device stops only the current display, and the saved configuration is still kept. `config.clear` clears the saved configuration.
 
-The current implementation has requests of at most 1024 bytes, responses of at most 4096 bytes, a single pack of 4096 bytes, cache of 8192 bytes, at most 2 packs, 4 materials per pack, 4 layers, and 256 byte upload chunks. The device's available persistent space may further limit saving, and failure returns SCENE_STORAGE.
+`capabilities.configuration.transient == true` means `config.show` is supported. It uses the same configuration and resource validation as `config.apply`, but does not write storage or overwrite the previously saved scene; a restart restores the earlier persistent configuration. Use it for frequently changing content such as task status. Temporarily uploaded resources must be uploaded again after a restart.
+
+The current implementation has requests of at most 1024 bytes and responses of at most 4096 bytes, with a default single pack of 4096 bytes, cache of 8192 bytes, at most 2 packs, 4 materials per pack, 4 layers, and 256 byte upload chunks.
+A product may choose capacity at assembly time through `SceneLimits` (single pack up to 8192 bytes, total cache up to 16384 bytes);
+plugins must use the actual values in `capabilities.limits`. The larger ESP32 budget is selected by board configuration. The device's available persistent space may further limit saving, and failure returns SCENE_STORAGE.
 
 ## Coordinates, anchors, overlay, and animation
 
@@ -44,7 +49,7 @@ The current implementation has requests of at most 1024 bytes, responses of at m
 - `background` is an RGB565 integer from 0 to 65535, default black, filling the leased region. For an image background, put background material in the first `layers` layer. Later pets and props overlay back to front in array order.
 - alpha is **straight alpha**, 0 completely transparent, 255 opaque. Each RGB565 channel blends with `floor((foreground*alpha + background*(255-alpha) + 127)/255)`.
 - `frame` defaults to 0 and must be a valid frame inside the material. `play` defaults to false. `loop` defaults to true. Playback starts from `frame` and advances by the material `frameMs`, taking modulo when looping and stopping at the last frame when not looping.
-- Each `config.apply` restarts the current animation from the saved configuration. Drawing strips freeze the timestamp at the start of the whole frame, avoiding different strips of the same frame using different animation frames. Local animation does not depend on Core per-frame RPC. Layer changes may still take effect before the frame being drawn ends.
+- Each `config.apply` or `config.show` restarts the current animation from the new configuration. Drawing strips freeze the timestamp at the start of the whole frame, avoiding different strips of the same frame using different animation frames. Local animation does not depend on Core per-frame RPC. Layer changes may still take effect before the frame being drawn ends.
 
 ## Binary material format (v1)
 
@@ -59,7 +64,7 @@ repeat assetCount:
   u8       idLength (1..24)
   bytes    ASCII assetId (no duplicate names inside the pack)
   u16 LE   assetLength
-  bytes    ESI1 material (exact assetLength)
+  bytes    ESI1 material, or ESR1 material when the device declares support (exact assetLength)
 ```
 
 `ESI1` material:
@@ -68,7 +73,7 @@ repeat assetCount:
 4 bytes  magic ASCII "ESI1"
 u8       width (1..96)
 u8       height (1..96)
-u8       frameCount (1..8)
+u8       frameCount (1..16)
 u8       paletteCount (1..16)
 u16 LE   frameMs (50..2000, must be valid even for a static image)
 repeat paletteCount:
@@ -78,6 +83,17 @@ bytes    frameCount * width * height u8 palette indexes
 ```
 
 Each frame is stored row by row, top to bottom first, left to right first. Each index must be less than paletteCount. All frames share the same palette, size, and frame interval. SHA-256 covers the whole ESP1 pack, including header and IDs.
+
+`ESR1` is an optional general scanline compression format, declared when supported as
+`capabilities.formats.compressedAsset == "ESR1"`. It reuses the ESI1 header with
+magic `ESR1` and a palette limit of 64; after the palette are `frameCount * height`
+little-endian u16 row offsets relative to the material start, which must lie after the complete row table.
+Different frames may reference the same scanline, and resources stay compressed without expanding a full frame cache.
+
+In each run segment, the high 4 bits of the first byte plus 1 are the length (1-16) and the low 4 bits are the palette index.
+When the low 4 bits are 15, a following u8 is the actual index. The run segments in each row must cover exactly
+`width` pixels and indexes must be below the palette size; missing, out-of-range, or overlong run segments are rejected.
+The format contains no task status, cat, or other business meaning, and old ESI1 resources remain supported.
 
 ## Local input and integration
 

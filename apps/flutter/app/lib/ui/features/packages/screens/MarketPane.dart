@@ -24,7 +24,8 @@ import '../market/MarketFilters.dart';
 import '../model/ExtensionCatalogController.dart';
 import '../model/GitHubAccountState.dart';
 import 'StoreBrowseScreen.dart';
-import 'package:operit2/l10n/generated/app_localizations.dart';
+import 'package:operit2/l10n/AppLocalization.dart';
+import 'package:operit_ui/operit_ui.dart' show OperitFontWeight;
 
 /// Market section: featured entries, official offline extensions, community
 /// shelves, categories, search and the way into the creator center.
@@ -289,7 +290,9 @@ class _MarketPaneState extends State<MarketPane> {
                   child: Row(
                     children: <Widget>[
                       StoreFilterChip(
-                        label: searching ? 'All' : 'Recommended',
+                        label: searching
+                            ? context.l10n.messageLocatorAll
+                            : context.l10n.uiMarketPaneLabel,
                         icon: searching
                             ? Icons.apps_rounded
                             : Icons.local_fire_department_outlined,
@@ -348,7 +351,7 @@ class _MarketPaneState extends State<MarketPane> {
               'No A2A entries in the market yet',
               textAlign: TextAlign.center,
               style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w600,
+                fontWeight: OperitFontWeight.bold,
               ),
             ),
             const SizedBox(height: 4),
@@ -400,9 +403,8 @@ class _MarketPaneState extends State<MarketPane> {
               if (_official.isNotEmpty)
                 _section(
                   padding: padding,
-                  title: 'Official Extensions',
-                  subtitle:
-                      'Included with Operit 3; installable without internet',
+                  title: context.l10n.uiMarketPaneTitle,
+                  subtitle: context.l10n.uiMarketPaneSubtitle,
                   onSeeAll: openOfficialExtensions,
                   child: _rowShelf<core_proxy.ExtensionCatalogCandidate>(
                     items: _official,
@@ -422,11 +424,11 @@ class _MarketPaneState extends State<MarketPane> {
                     child: StoreNoticeCard(
                       icon: Icons.cloud_off_rounded,
                       tone: StoreNoticeTone.error,
-                      title: 'Market is temporarily unreachable',
+                      title: context.l10n.uiMarketPaneTitle2,
                       message: _homeError,
                       action: TextButton(
                         onPressed: _loadHome,
-                        child: const Text('Retry'),
+                        child: Text(context.l10n.retry),
                       ),
                     ),
                   ),
@@ -435,19 +437,19 @@ class _MarketPaneState extends State<MarketPane> {
                 if (_recent.isNotEmpty)
                   _section(
                     padding: padding,
-                    title: 'Recently Updated',
-                    subtitle:
-                        'Extensions the community just published or updated',
-                    onSeeAll: () =>
-                        openMarketBrowse(heading: 'Recently Updated'),
+                    title: context.l10n.marketSortUpdated,
+                    subtitle: context.l10n.uiMarketPaneSubtitle2,
+                    onSeeAll: () => openMarketBrowse(
+                      heading: context.l10n.marketSortUpdated,
+                    ),
                     child: _cardShelf(_recent),
                   ),
                 if (_popular.isNotEmpty)
                   _section(
                     padding: padding,
-                    title: 'Top Downloads',
+                    title: context.l10n.uiMarketPaneTitle3,
                     onSeeAll: () => openMarketBrowse(
-                      heading: 'Top Downloads',
+                      heading: context.l10n.uiMarketPaneTitle3,
                       sort: MarketSortOption.downloads,
                     ),
                     child: _rowShelf<core_proxy.MarketEntrySummary>(
@@ -463,10 +465,10 @@ class _MarketPaneState extends State<MarketPane> {
                 if (_loved.isNotEmpty)
                   _section(
                     padding: padding,
-                    title: 'Most Liked',
-                    subtitle: 'Extensions with the most likes',
+                    title: context.l10n.uiMarketPaneTitle4,
+                    subtitle: context.l10n.uiMarketPaneSubtitle3,
                     onSeeAll: () => openMarketBrowse(
-                      heading: 'Most Liked',
+                      heading: context.l10n.uiMarketPaneTitle4,
                       sort: MarketSortOption.likes,
                     ),
                     child: _cardShelf(_loved),
@@ -474,13 +476,13 @@ class _MarketPaneState extends State<MarketPane> {
                 if (_categories.isNotEmpty)
                   _section(
                     padding: padding,
-                    title: 'Browse by Category',
+                    title: context.l10n.uiMarketPaneTitle5,
                     child: _CategoryGrid(
                       categories: _categories,
                       onTap: (category) => openMarketBrowse(
                         heading: marketCategoryText(
                           category,
-                          AppLocalizations.of(context)!,
+                          context.l10n,
                         ).name,
                         categoryId: category.id,
                       ),
@@ -624,7 +626,11 @@ class _MarketPaneState extends State<MarketPane> {
         return CustomScrollView(
           slivers: <Widget>[
             if (official.isNotEmpty) ...<Widget>[
-              _searchHeader(padding, 'Official Extensions', official.length),
+              _searchHeader(
+                padding,
+                context.l10n.uiMarketPaneTitle,
+                official.length,
+              ),
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(padding.left, 0, padding.right, 0),
                 sliver: SliverGrid(
@@ -638,7 +644,7 @@ class _MarketPaneState extends State<MarketPane> {
             ],
             _searchHeader(
               padding,
-              'Community market',
+              context.l10n.uiStoreCardsChildren,
               _searchLoading ? null : market.length,
             ),
             if (_searchLoading)
@@ -655,11 +661,11 @@ class _MarketPaneState extends State<MarketPane> {
                   child: StoreNoticeCard(
                     icon: Icons.cloud_off_rounded,
                     tone: StoreNoticeTone.error,
-                    title: 'Market is temporarily unreachable',
+                    title: context.l10n.uiMarketPaneTitle2,
                     message: _searchError,
                     action: TextButton(
                       onPressed: _loadAllEntries,
-                      child: const Text('Retry'),
+                      child: Text(context.l10n.retry),
                     ),
                   ),
                 ),
@@ -669,7 +675,9 @@ class _MarketPaneState extends State<MarketPane> {
                 padding: EdgeInsets.fromLTRB(padding.left, 8, padding.right, 0),
                 sliver: SliverToBoxAdapter(
                   child: Text(
-                    'No results in the market for "${widget.query.trim()}"',
+                    context.l10n.uiMarketPaneChild(
+                      (widget.query.trim()).toString(),
+                    ),
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
@@ -938,7 +946,7 @@ class _CategoryTile extends StatelessWidget {
       'category:${category.id}',
     );
     final ink = palette.onContainer;
-    final text = marketCategoryText(category, AppLocalizations.of(context)!);
+    final text = marketCategoryText(category, context.l10n);
     final description = text.description;
     return ConstrainedBox(
       constraints: BoxConstraints(minHeight: 80 * storeTextScale(context)),
@@ -974,7 +982,7 @@ class _CategoryTile extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 72,
                         height: 1,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: OperitFontWeight.bold,
                         color: ink.withValues(alpha: 0.08),
                       ),
                     ),
@@ -991,7 +999,7 @@ class _CategoryTile extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.titleSmall?.copyWith(
                             color: ink,
-                            fontWeight: FontWeight.w700,
+                            fontWeight: OperitFontWeight.bold,
                           ),
                         ),
                         if (description.isNotEmpty) ...<Widget>[
@@ -1064,7 +1072,7 @@ class _CreatorEntry extends StatelessWidget {
         : const Icon(Icons.badge_outlined, size: 18);
     if (compact) {
       return IconButton(
-        tooltip: 'Creator Center',
+        tooltip: context.l10n.uiMarketPaneTooltip,
         onPressed: openMarketCreator,
         color: Theme.of(context).colorScheme.primary,
         icon: icon,
@@ -1078,7 +1086,7 @@ class _CreatorEntry extends StatelessWidget {
         children: <Widget>[
           icon,
           const SizedBox(width: 6),
-          const Text('Creator Center'),
+          Text(context.l10n.uiMarketPaneTooltip),
         ],
       ),
     );

@@ -2,14 +2,15 @@ import type { ComposeDslContext, ComposeNode } from "../../../../../../types/v20
 import {
   MODEL_SITES_ENV_KEY,
   MODEL_SITES_LIST_ROUTE,
-  getModelSiteById,
+  getLocalizedSiteById,
 } from "../../shared/site_catalog.js";
+import { format, text } from "../../lang.js";
 
 export default function Screen(ctx: ComposeDslContext): ComposeNode {
   const { UI } = ctx;
   const colors = ctx.MaterialTheme.colorScheme;
   const selectedSiteId = String(ctx.getEnv(MODEL_SITES_ENV_KEY) || "").trim();
-  const selectedSite = getModelSiteById(selectedSiteId);
+  const selectedSite = getLocalizedSiteById(selectedSiteId);
   console.log(
     `[sidebar_model_sites] viewer render: selectedSiteId=${selectedSiteId || "<empty>"}, found=${selectedSite ? "yes" : "no"}`
   );
@@ -19,7 +20,7 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
   const [errorText, setErrorText] = ctx.useState("errorText", "");
   const [statusDetail, setStatusDetail] = ctx.useState(
     "statusDetail",
-    "Preparing to open site"
+    text("preparingSite")
   );
   const [reloadToken, setReloadToken] = ctx.useState("reloadToken", "0");
 
@@ -44,12 +45,12 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
         },
         [
           UI.Text({
-            text: "No site selected to open yet",
+            text: text("noSiteSelected"),
             style: "titleMedium",
             color: colors.onSurface,
           }),
           UI.Text({
-            text: "Go back to the Site Collection list page first, then tap a site to enter here.",
+            text: text("noSiteSelectedHint"),
             style: "bodyMedium",
             color: colors.onSurfaceVariant,
             maxLines: 3,
@@ -62,7 +63,7 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
               },
             },
             UI.Text({
-              text: "Back to list",
+              text: text("backToList"),
             })
           ),
         ]
@@ -150,7 +151,7 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
         setPageLoading(true);
         setPageProgress(4);
         setErrorText("");
-        setStatusDetail(`Opening ${selectedSite.name}`);
+        setStatusDetail(format("openingSite", selectedSite.name));
       },
     },
     [
@@ -171,7 +172,7 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
           );
           setPageLoading(true);
           setPageProgress(12);
-          setStatusDetail(`Connecting to ${selectedSite.name}`);
+          setStatusDetail(format("connectingSite", selectedSite.name));
         },
         onProgressChanged: (event) => {
           const nextProgress = clampProgress(Number(event?.progress ?? 0));
@@ -181,8 +182,8 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
           setPageProgress(nextProgress > 0 ? nextProgress : 18);
           setStatusDetail(
             nextProgress > 0
-              ? `${selectedSite.name} page loading`
-              : `Establishing ${selectedSite.name} page connection`
+              ? format("sitePageLoading", selectedSite.name)
+              : format("establishingSite", selectedSite.name)
           );
         },
         onPageFinished: () => {
@@ -190,7 +191,7 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
             `[sidebar_model_sites] webview onPageFinished: site=${selectedSite.name}`
           );
           setPageProgress(100);
-          setStatusDetail(`${selectedSite.name} opened`);
+          setStatusDetail(format("siteOpened", selectedSite.name));
           setPageLoading(false);
         },
         onReceivedError: (event) => {

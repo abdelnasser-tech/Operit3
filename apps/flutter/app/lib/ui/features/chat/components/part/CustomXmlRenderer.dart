@@ -4,13 +4,14 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:xml/xml.dart' as xml;
+import 'package:operit_ui/operit_ui.dart' show OperitFontWeight;
 
 import '../../../../../core/bridge/ProxyCoreRuntimeBridge.dart';
 import '../../../../../core/logging/ClientLogger.dart';
 import '../../../../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../../../../core/proxy/generated/CoreProxyModels.g.dart'
     as core_proxy;
-import '../../../../../l10n/generated/app_localizations.dart';
+import 'package:operit2/l10n/AppLocalization.dart';
 import '../../../../common/interactions/ChainedScrollController.dart';
 import '../../../../common/interactions/MessagePressShield.dart';
 import '../../../../common/markdown/MarkdownNodeGrouper.dart';
@@ -30,6 +31,62 @@ import 'SvgTagRenderer.dart';
 import 'ThinkingPreviewBuffer.dart';
 import 'ToolDisplayComponents.dart';
 import 'XmlCanvasBlockComponents.dart';
+
+/// Routes persisted thinking and status through the established XML renderer and extension hooks.
+class SemanticMessagePart extends StatelessWidget {
+  const SemanticMessagePart({
+    super.key,
+    required this.part,
+    required this.textColor,
+    required this.isStreaming,
+    required this.splitMarkdownContent,
+    this.markdownEventStream,
+    this.initialThinkingExpanded = false,
+    this.allowExpandedThinkingFullHeight = false,
+  });
+
+  final core_proxy.MessagePart part;
+  final Color textColor;
+  final bool isStreaming;
+  final MarkdownContentSplitter splitMarkdownContent;
+  final Stream<Object>? markdownEventStream;
+  final bool initialThinkingExpanded;
+  final bool allowExpandedThinkingFullHeight;
+
+  /// Projects the declared part kind into the same XML entry used by live message blocks.
+  @override
+  Widget build(BuildContext context) {
+    final tag = switch (part.kind) {
+      core_proxy.MessagePartKind.thinking => 'think',
+      core_proxy.MessagePartKind.status => 'status',
+      _ => throw StateError(
+        'SemanticMessagePart requires thinking or status data',
+      ),
+    };
+    final attributes = part.attributes.entries.map((entry) {
+      final value = entry.value
+          .replaceAll('&', '&amp;')
+          .replaceAll('"', '&quot;')
+          .replaceAll('<', '&lt;')
+          .replaceAll('>', '&gt;');
+      return ' ${entry.key}="$value"';
+    }).join();
+    final isClosed =
+        part.kind != core_proxy.MessagePartKind.thinking || !isStreaming;
+    return CustomXmlRenderer(
+      xmlContent:
+          '<$tag$attributes>${part.content}${isClosed ? '</$tag>' : ''}',
+      xmlAttributes: part.attributes,
+      xmlIsClosed: isClosed,
+      xmlMarkdownEventStream: markdownEventStream,
+      isStreaming: isStreaming,
+      textColor: textColor,
+      initialThinkingExpanded: initialThinkingExpanded,
+      allowExpandedThinkingFullHeight: allowExpandedThinkingFullHeight,
+      splitMarkdownContent: splitMarkdownContent,
+    );
+  }
+}
 
 class CustomXmlRenderer extends StatelessWidget {
   const CustomXmlRenderer({
@@ -149,7 +206,7 @@ class CustomXmlRenderer extends StatelessWidget {
         return _ThinkPanel(
           text: parsed.body,
           textColor: textColor,
-          isStreaming: xmlStream != null && !isClosed,
+          isStreaming: isStreaming && !isClosed,
           liveSource: liveXmlSource,
           onBodyActive: onThinkingBodyActive,
           markdownEventStream: xmlMarkdownEventStream,
@@ -831,9 +888,14 @@ class _ThinkPanelState extends State<_ThinkPanel> {
     if (contentText.isEmpty && !widget.isStreaming) {
       return const SizedBox.shrink();
     }
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final thinkingTitle = l10n.thinkingProcess;
-    final previewText = _expanded ? '' : _previewBuffer.update(contentText);
+    final previewText = _expanded
+        ? ''
+        : _previewBuffer.update(
+            contentText,
+            codePlaceholder: context.l10n.uiCustomXmlRendererCodePlaceholder,
+          );
     final hasStreamingMarkdown =
         widget.isStreaming && widget.markdownEventStream != null;
     final shouldRenderBody =
@@ -875,12 +937,14 @@ class _ThinkPanelState extends State<_ThinkPanel> {
                                 ),
                         ),
                         const SizedBox(width: ChatActivityRowStyle.iconGap),
-                        _ThinkingTitle(
-                          text: thinkingTitle,
-                          color: widget.isStreaming
-                              ? theme.colorScheme.primary
-                              : theme.colorScheme.onSurfaceVariant,
-                          streaming: widget.isStreaming,
+                        Flexible(
+                          child: _ThinkingTitle(
+                            text: thinkingTitle,
+                            color: widget.isStreaming
+                                ? theme.colorScheme.primary
+                                : theme.colorScheme.onSurfaceVariant,
+                            streaming: widget.isStreaming,
+                          ),
                         ),
                         if (!_expanded && previewText.isNotEmpty) ...<Widget>[
                           Padding(
@@ -1090,7 +1154,12 @@ class _ThinkingTitleState extends State<_ThinkingTitle>
     final style = ChatActivityRowStyle.textStyle(
       context,
     ).copyWith(color: widget.color);
-    final text = Text(widget.text, style: style);
+    final text = Text(
+      widget.text,
+      style: style,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
     if (!widget.streaming) {
       return text;
     }
@@ -1121,7 +1190,12 @@ class _ThinkingTitleState extends State<_ThinkingTitle>
                       stops: const <double>[0.0, 0.5, 1.0],
                     ).createShader(bounds);
                   },
-                  child: Text(widget.text, style: highlightStyle),
+                  child: Text(
+                    widget.text,
+                    style: highlightStyle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ),
             ),
@@ -1329,7 +1403,7 @@ class _SearchPanelState extends State<_SearchPanel> {
       );
     }
     final theme = Theme.of(context);
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final bodyText = state.bodyText.trim();
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 0),
@@ -1457,7 +1531,7 @@ class _SearchSourceRow extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: textColor.withValues(alpha: 0.9),
-                      fontWeight: FontWeight.w500,
+                      fontWeight: OperitFontWeight.medium,
                     ),
                   ),
                 ),
@@ -1522,7 +1596,7 @@ class _SearchSourceDetailDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final icon = source.url.isEmpty ? Icons.search : Icons.language;
     return AlertDialog(
       icon: source.faviconUrl.isNotEmpty
@@ -1858,7 +1932,7 @@ class _StatusChip extends StatelessWidget {
     };
 
     if (statusType == 'warning') {
-      final l10n = AppLocalizations.of(context)!;
+      final l10n = context.l10n;
       return _WarningStatusRow(
         summaryText: l10n.statusWarningAiErrorSummary,
         detailText: englishWarningDetailForDisplay(statusContent),

@@ -1,9 +1,13 @@
+import 'package:operit2/l10n/AppLocalization.dart';
+import 'package:operit2/data/preferences/UserPreferencesManager.dart';
 // ignore_for_file: file_names
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:flutter/material.dart';
+import 'package:operit_ui/operit_ui.dart' show OperitFontWeight;
 import '../../core/bridge/PlatformCoreProxy.dart';
 import '../../core/host/FileSaveService.dart';
 
@@ -39,7 +43,10 @@ class DataRescueApp extends StatelessWidget {
   /// Builds only framework widgets and a fixed theme independent of user preferences.
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'Operit 3 Data Rescue',
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
+    locale: UserPreferencesManager.resolvedAppLocale,
+    title: AppLocalizationContext.current.uiDataRescueAppTitle,
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
       colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff245f9e)),
@@ -82,7 +89,7 @@ class _DataRescueScreenState extends State<_DataRescueScreen> {
   Map<String, Object?>? _manifest;
   String? _archiveId;
   String? _error;
-  String _status = 'Opening the standalone storage maintenance session...';
+  String _status = AppLocalizationContext.current.uiDataRescueAppMessage;
   bool _busy = true;
   bool _configured = false;
   bool _closed = false;
@@ -127,26 +134,39 @@ class _DataRescueScreenState extends State<_DataRescueScreen> {
 
   /// Displays measured stage counters without inventing an overall percentage.
   void _showProgress(Map<String, Object?> progress) {
-    const phases = <String, String>{
-      'scan': 'Counting data',
-      'export': 'Reading and packaging data',
-      'finalizeExport': 'Finalizing the backup archive',
-      'readManifest': 'Reading the backup file list',
-      'verifyArchive': 'Verifying backup integrity',
-      'prepareRestore': 'Preparing the restore location',
-      'restore': 'Extracting and writing restored data',
-      'verifyRestored': 'Rechecking restored data',
-      'publish': 'Applying restored data',
-      'retain': 'Keeping the existing data',
-      'save': 'Saving the backup file',
-      'readSource': 'Reading the selected backup',
-      'decodeRecord': 'Restoring database binary records',
-      'snapshotBytes': 'Reading browser data',
-      'snapshotRuntime': 'Organizing runtime data',
-      'snapshotDatabase': 'Reading database records',
-      'validateBrowser': 'Checking browser restore data',
-      'publishDatabase': 'Restoring database records',
-      'publishSettings': 'Restoring app settings',
+    final phases = <String, String>{
+      'scan': AppLocalizationContext.current.uiDataRescueAppShowProgress,
+      'export': AppLocalizationContext.current.uiDataRescueAppShowProgress2,
+      'finalizeExport':
+          AppLocalizationContext.current.uiDataRescueAppShowProgress3,
+      'readManifest':
+          AppLocalizationContext.current.uiDataRescueAppShowProgress4,
+      'verifyArchive':
+          AppLocalizationContext.current.uiDataRescueAppShowProgress5,
+      'prepareRestore':
+          AppLocalizationContext.current.uiDataRescueAppShowProgress6,
+      'restore': AppLocalizationContext.current.uiDataRescueAppShowProgress7,
+      'verifyRestored':
+          AppLocalizationContext.current.uiDataRescueAppShowProgress8,
+      'publish': AppLocalizationContext.current.uiDataRescueAppShowProgress9,
+      'retain': AppLocalizationContext.current.uiDataRescueAppShowProgress10,
+      'save': AppLocalizationContext.current.uiDataRescueAppShowProgress11,
+      'readSource':
+          AppLocalizationContext.current.uiDataRescueAppShowProgress12,
+      'decodeRecord':
+          AppLocalizationContext.current.uiDataRescueAppShowProgress13,
+      'snapshotBytes':
+          AppLocalizationContext.current.uiDataRescueAppShowProgress14,
+      'snapshotRuntime':
+          AppLocalizationContext.current.uiDataRescueAppShowProgress15,
+      'snapshotDatabase':
+          AppLocalizationContext.current.uiDataRescueAppShowProgress16,
+      'validateBrowser':
+          AppLocalizationContext.current.uiDataRescueAppShowProgress17,
+      'publishDatabase':
+          AppLocalizationContext.current.uiDataRescueAppShowProgress18,
+      'publishSettings':
+          AppLocalizationContext.current.uiDataRescueAppShowProgress19,
     };
     final phase = progress['phase']! as String;
     final label = phases[phase];
@@ -159,9 +179,9 @@ class _DataRescueScreenState extends State<_DataRescueScreen> {
       throw StateError('Invalid rescue progress counter');
     }
     final unit = switch (progress['unit']) {
-      'bytes' => 'bytes',
-      'files' => 'files',
-      'items' => 'items',
+      'bytes' => AppLocalizationContext.current.uiDataRescueAppShowProgress20,
+      'files' => AppLocalizationContext.current.uiDataRescueAppShowProgress21,
+      'items' => AppLocalizationContext.current.uiDataRescueAppShowProgress22,
       _ => throw StateError('Unknown rescue progress unit'),
     };
     if (!mounted) return;
@@ -201,7 +221,7 @@ class _DataRescueScreenState extends State<_DataRescueScreen> {
 
   /// Prepares Host-owned data locations without exposing storage paths to the user.
   Future<void> _open({bool stopNormalProcess = false}) async {
-    await _run('Opening data rescue. Please close other Operit windows and background processes first...', () async {
+    await _run(AppLocalizationContext.current.uiDataRescueAppOpen, () async {
       if (_startup != null) {
         await widget.request({'operation': 'close'});
         _startup = null;
@@ -217,7 +237,7 @@ class _DataRescueScreenState extends State<_DataRescueScreen> {
       final description = await _taskMap({'operation': 'configureAutomatic'});
       _startup = {...startup, ...description};
       _configured = true;
-      _status = 'Ready. You can export all data or restore from a backup.';
+      _status = AppLocalizationContext.current.uiDataRescueAppOpen2;
     });
   }
 
@@ -226,10 +246,13 @@ class _DataRescueScreenState extends State<_DataRescueScreen> {
 
   /// Opens Host-provided file management even when automatic rescue configuration failed.
   Future<void> _manageFiles() async {
-    await _run('Opening app files...', () async {
-      await widget.request({'operation': 'manageFiles'});
-      _status = 'The system file manager is open. You can manage Operit 3 app files directly.';
-    });
+    await _run(
+      AppLocalizationContext.current.uiDataRescueAppManageFiles,
+      () async {
+        await widget.request({'operation': 'manageFiles'});
+        _status = AppLocalizationContext.current.uiDataRescueAppManageFiles2;
+      },
+    );
   }
 
   /// Runs a user-requested operation and displays its concrete diagnostic on failure.
@@ -254,12 +277,15 @@ class _DataRescueScreenState extends State<_DataRescueScreen> {
             'commitPending': description['commitPending'] == true,
           };
         } catch (descriptionError) {
-          diagnostic = '$diagnostic\nCannot read the maintenance status: $descriptionError';
+          diagnostic = AppLocalizationContext.current.uiDataRescueAppRun(
+            (diagnostic).toString(),
+            (descriptionError).toString(),
+          );
         }
       }
       if (mounted) {
         setState(() {
-          _status = 'The operation did not finish. Please check the error message.';
+          _status = AppLocalizationContext.current.uiDataRescueAppRun2;
           _error = diagnostic;
         });
       }
@@ -276,7 +302,7 @@ class _DataRescueScreenState extends State<_DataRescueScreen> {
 
   /// Saves a streamed, portable archive using the registered system file picker.
   Future<void> _export() async {
-    await _run('Packaging all data. Please keep the device powered...', () async {
+    await _run(AppLocalizationContext.current.uiDataRescueAppExport, () async {
       Map<String, Object?>? archive;
       final name =
           'operit-data-rescue-${DateTime.now().toUtc().toIso8601String().replaceAll(':', '-')}.zip';
@@ -285,7 +311,9 @@ class _DataRescueScreenState extends State<_DataRescueScreen> {
           onChooseDestination: () {
             if (!mounted) return;
             setState(() {
-              _status = 'Please choose where to save the backup...';
+              _status = AppLocalizationContext
+                  .current
+                  .uiDataRescueAppOnChooseDestination;
               _progress = null;
               _progressDetail = null;
             });
@@ -321,7 +349,11 @@ class _DataRescueScreenState extends State<_DataRescueScreen> {
             ),
           ],
         );
-        _status = saved == null ? 'Saving was cancelled.' : 'Backup saved: $saved\nPlease store the backup on another device.';
+        _status = saved == null
+            ? AppLocalizationContext.current.uiDataRescueAppExport2
+            : AppLocalizationContext.current.uiDataRescueAppExport3(
+                (saved).toString(),
+              );
       } finally {
         final id = archive?['archiveId'];
         if (id != null) {
@@ -336,7 +368,7 @@ class _DataRescueScreenState extends State<_DataRescueScreen> {
 
   /// Uploads bounded file chunks and verifies every payload before enabling import.
   Future<void> _inspect() async {
-    await _run('Please choose a backup file...', () async {
+    await _run(AppLocalizationContext.current.uiDataRescueAppInspect, () async {
       final picker = FileSelectorPlatform.instance;
       final file = await picker.openFileWithProgress(
         onProgress: (completed, total) => _showProgress({
@@ -354,7 +386,7 @@ class _DataRescueScreenState extends State<_DataRescueScreen> {
         ],
       );
       if (file == null) {
-        _status = 'Selection was cancelled.';
+        _status = AppLocalizationContext.current.uiDataRescueAppInspect2;
         return;
       }
       try {
@@ -387,10 +419,15 @@ class _DataRescueScreenState extends State<_DataRescueScreen> {
               sent += bytes.length;
               if (mounted) {
                 setState(() {
-                  _status = 'Reading and staging the backup';
+                  _status =
+                      AppLocalizationContext.current.uiDataRescueAppInspect3;
                   _progress = sent / length;
-                  _progressDetail =
-                      '$sent / $length bytes (${(_progress! * 100).toStringAsFixed(1)}%)';
+                  _progressDetail = AppLocalizationContext.current
+                      .uiDataRescueAppInspect4(
+                        (sent).toString(),
+                        (length).toString(),
+                        ((_progress! * 100).toStringAsFixed(1)).toString(),
+                      );
                 });
               }
             }
@@ -408,7 +445,7 @@ class _DataRescueScreenState extends State<_DataRescueScreen> {
       }
       if (mounted) {
         setState(() {
-          _status = 'Verifying the file list and the integrity of all files...';
+          _status = AppLocalizationContext.current.uiDataRescueAppInspect5;
           _progress = null;
         });
       }
@@ -416,7 +453,7 @@ class _DataRescueScreenState extends State<_DataRescueScreen> {
         'operation': 'inspect',
         'archiveId': _archiveId,
       });
-      _status = 'Integrity check passed. Your current data will not be replaced before you confirm the import.';
+      _status = AppLocalizationContext.current.uiDataRescueAppInspect6;
     });
   }
 
@@ -425,40 +462,44 @@ class _DataRescueScreenState extends State<_DataRescueScreen> {
     final accepted = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Confirm importing all data?'),
-        content: const Text(
-          'This will switch to all identities, settings, chats, attachments, and workspaces in the backup. Your existing data will be kept in the maintenance directory. After importing, please exit the maintenance screen and start the software again.',
-        ),
+        title: Text(AppLocalizationContext.current.uiDataRescueAppTitle2),
+        content: Text(AppLocalizationContext.current.uiDataRescueAppContent),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
+            child: Text(AppLocalizationContext.current.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Confirm import'),
+            child: Text(
+              AppLocalizationContext.current.settingsDataImportAction,
+            ),
           ),
         ],
       ),
     );
     if (accepted != true) return;
-    await _run('Importing. Do not close the program or disconnect power...', () async {
+    await _run(AppLocalizationContext.current.uiDataRescueAppRestore, () async {
       final result = await _taskMap({
         'operation': 'restore',
         'archiveId': _archiveId,
       });
       await _discardArchive();
       _manifest = null;
-      _status = 'Import complete. Please close the maintenance session and restart the software.\n${jsonEncode(result)}';
+      _status = AppLocalizationContext.current.uiDataRescueAppRestore2(
+        (jsonEncode(result)).toString(),
+      );
     });
   }
 
   /// Explicitly completes an interrupted Host publication while normal startup stays blocked.
   Future<void> _resume() async {
-    await _run('Finishing the interrupted import...', () async {
+    await _run(AppLocalizationContext.current.uiDataRescueAppResume, () async {
       final result = await _task({'operation': 'resumeRestore'});
       _startup = {...?_startup, 'commitPending': false};
-      _status = 'The interrupted import is complete. Please close the maintenance session and restart the software.\n${jsonEncode(result)}';
+      _status = AppLocalizationContext.current.uiDataRescueAppResume2(
+        (jsonEncode(result)).toString(),
+      );
     });
   }
 
@@ -473,11 +514,11 @@ class _DataRescueScreenState extends State<_DataRescueScreen> {
 
   /// Closes maintenance access without entering normal application initialization.
   Future<void> _close() async {
-    await _run('Closing the maintenance session...', () async {
+    await _run(AppLocalizationContext.current.uiDataRescueAppClose, () async {
       await _discardArchive();
       await widget.request({'operation': 'close'});
       _closed = true;
-      _status = 'The maintenance session is closed. You can now close this window and start the software normally.';
+      _status = AppLocalizationContext.current.uiDataRescueAppClose2;
     });
   }
 
@@ -491,7 +532,7 @@ class _DataRescueScreenState extends State<_DataRescueScreen> {
       canPop: !_busy,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Operit 3 Data Rescue'),
+          title: Text(context.l10n.uiDataRescueAppTitle),
           automaticallyImplyLeading: false,
         ),
         body: Center(
@@ -502,14 +543,15 @@ class _DataRescueScreenState extends State<_DataRescueScreen> {
               children: [
                 const Text(
                   'Backup and restore',
-                  style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
+                  style: TextStyle(
+                    fontSize: 26,
+                    fontWeight: OperitFontWeight.bold,
+                  ),
                 ),
                 const SizedBox(height: 12),
-                const Text('Use this to export or restore data when the app cannot start normally. Please close other Operit windows and background processes first.'),
+                Text(context.l10n.uiDataRescueAppChildren),
                 const SizedBox(height: 16),
-                const Text(
-                  'The backup contains data for all identities, workspaces, startup settings, and required keys, with settings exported in plain text. Please keep the backup safe and store it on another device.',
-                ),
+                Text(context.l10n.uiDataRescueAppChildren2),
                 const SizedBox(height: 20),
                 Wrap(
                   spacing: 12,
@@ -518,29 +560,33 @@ class _DataRescueScreenState extends State<_DataRescueScreen> {
                     FilledButton.icon(
                       onPressed: ready && !pending ? _export : null,
                       icon: const Icon(Icons.save_alt),
-                      label: const Text('Export all data'),
+                      label: Text(context.l10n.uiDataRescueAppLabel),
                     ),
                     OutlinedButton.icon(
                       onPressed: ready && !pending ? _inspect : null,
                       icon: const Icon(Icons.fact_check_outlined),
-                      label: const Text('Restore from backup'),
+                      label: Text(context.l10n.uiDataRescueAppLabel2),
                     ),
                     if (widget.canManageFiles)
                       OutlinedButton.icon(
                         onPressed: _busy ? null : _manageFiles,
                         icon: const Icon(Icons.folder_open),
-                        label: const Text('Manage app files'),
+                        label: Text(context.l10n.uiDataRescueAppLabel3),
                       ),
                     if (files != null)
                       FilledButton.icon(
                         onPressed: ready ? _restore : null,
                         icon: const Icon(Icons.restore),
-                        label: Text('Import the ${files.length} verified files'),
+                        label: Text(
+                          context.l10n.uiDataRescueAppLabel4(
+                            (files.length).toString(),
+                          ),
+                        ),
                       ),
                     if (pending)
                       FilledButton(
                         onPressed: ready ? _resume : null,
-                        child: const Text('Finish the interrupted import'),
+                        child: Text(context.l10n.uiDataRescueAppChild),
                       ),
                   ],
                 ),
@@ -548,14 +594,17 @@ class _DataRescueScreenState extends State<_DataRescueScreen> {
                 if (_busy) ...[
                   LinearProgressIndicator(
                     value: _progress,
-                    semanticsLabel: 'Current stage progress',
+                    semanticsLabel: context.l10n.uiDataRescueAppSemanticsLabel,
                   ),
                   const SizedBox(height: 12),
                 ],
                 SelectableText(_status),
                 if (_busy && _progressDetail != null) ...[
                   const SizedBox(height: 8),
-                  Text(_progressDetail!, semanticsLabel: 'Current stage completed and total amounts'),
+                  Text(
+                    _progressDetail!,
+                    semanticsLabel: context.l10n.uiDataRescueAppSemanticsLabel2,
+                  ),
                 ],
                 if (_error != null) ...[
                   const SizedBox(height: 16),
@@ -574,19 +623,19 @@ class _DataRescueScreenState extends State<_DataRescueScreen> {
                     children: [
                       OutlinedButton(
                         onPressed: _open,
-                        child: const Text('Reopen the maintenance session'),
+                        child: Text(context.l10n.uiDataRescueAppChild2),
                       ),
                       if (widget.canStopNormalProcess)
                         OutlinedButton(
                           onPressed: _stopNormalProcess,
-                          child: const Text('Stop the running processes and try again'),
+                          child: Text(context.l10n.uiDataRescueAppChild3),
                         ),
                     ],
                   ),
                 if (!_closed && _startup != null)
                   TextButton(
                     onPressed: _busy ? null : _close,
-                    child: const Text('Close the maintenance session'),
+                    child: Text(context.l10n.uiDataRescueAppChild4),
                   ),
               ],
             ),

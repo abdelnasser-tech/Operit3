@@ -1,3 +1,4 @@
+import 'package:operit2/l10n/AppLocalization.dart';
 // ignore_for_file: file_names
 
 import '../../../../../../../core/proxy/generated/CoreProxyModels.g.dart'
@@ -58,10 +59,9 @@ List<SlashCommandOption> builtinSlashCommandOptions({
   return <SlashCommandOption>[
     SlashCommandOption(
       name: 'new',
-      title: useEnglish ? 'New chat' : 'New chat',
-      description: useEnglish
-          ? 'Start a new conversation'
-          : 'Create a new conversation',
+      title: AppLocalizationContext.current.uiSlashCommandCatalogTitle,
+      description:
+          AppLocalizationContext.current.uiSlashCommandCatalogDescription,
       usage: '/new',
       argumentHint: null,
       acceptsArguments: false,
@@ -70,10 +70,9 @@ List<SlashCommandOption> builtinSlashCommandOptions({
     ),
     SlashCommandOption(
       name: 'undo',
-      title: useEnglish ? 'Undo' : 'Undo',
-      description: useEnglish
-          ? 'Undo the last user message'
-          : 'Undo the last message',
+      title: AppLocalizationContext.current.workspaceUndo,
+      description:
+          AppLocalizationContext.current.uiSlashCommandCatalogDescription2,
       usage: '/undo',
       argumentHint: null,
       acceptsArguments: false,
@@ -82,10 +81,9 @@ List<SlashCommandOption> builtinSlashCommandOptions({
     ),
     SlashCommandOption(
       name: 'compact',
-      title: useEnglish ? 'Compact' : 'Compact',
-      description: useEnglish
-          ? 'Summarize conversation to reduce context size'
-          : 'Summarize the conversation to reduce context size',
+      title: AppLocalizationContext.current.uiSlashCommandCatalogTitle2,
+      description:
+          AppLocalizationContext.current.uiSlashCommandCatalogDescription3,
       usage: '/compact',
       argumentHint: null,
       acceptsArguments: false,
@@ -94,10 +92,9 @@ List<SlashCommandOption> builtinSlashCommandOptions({
     ),
     SlashCommandOption(
       name: 'fork',
-      title: useEnglish ? 'Fork' : 'Fork',
-      description: useEnglish
-          ? 'Create a new branch from the current conversation'
-          : 'Create a branched conversation from the current one',
+      title: AppLocalizationContext.current.chatCreateBranch,
+      description:
+          AppLocalizationContext.current.uiSlashCommandCatalogDescription4,
       usage: '/fork',
       argumentHint: null,
       acceptsArguments: false,
@@ -106,10 +103,9 @@ List<SlashCommandOption> builtinSlashCommandOptions({
     ),
     SlashCommandOption(
       name: 'export',
-      title: useEnglish ? 'Export' : 'Export',
-      description: useEnglish
-          ? 'Export the current conversation history to JSON'
-          : 'Export the current conversation history as JSON',
+      title: AppLocalizationContext.current.uiSlashCommandCatalogTitle3,
+      description:
+          AppLocalizationContext.current.uiSlashCommandCatalogDescription5,
       usage: '/export',
       argumentHint: null,
       acceptsArguments: false,
@@ -118,10 +114,9 @@ List<SlashCommandOption> builtinSlashCommandOptions({
     ),
     SlashCommandOption(
       name: 'terminal',
-      title: useEnglish ? 'Terminal' : 'Terminal',
-      description: useEnglish
-          ? 'Open a workspace terminal session'
-          : 'Open the workspace terminal',
+      title: AppLocalizationContext.current.terminal,
+      description:
+          AppLocalizationContext.current.uiSlashCommandCatalogDescription6,
       usage: '/terminal',
       argumentHint: null,
       acceptsArguments: false,
@@ -130,10 +125,9 @@ List<SlashCommandOption> builtinSlashCommandOptions({
     ),
     SlashCommandOption(
       name: 'mcp',
-      title: useEnglish ? 'MCP' : 'MCP',
-      description: useEnglish
-          ? 'View or disable currently enabled MCP servers'
-          : 'View or manage the MCP servers currently enabled',
+      title: AppLocalizationContext.current.settingsToolsMcp,
+      description:
+          AppLocalizationContext.current.uiSlashCommandCatalogDescription7,
       usage: '/mcp',
       argumentHint: null,
       acceptsArguments: false,
@@ -142,10 +136,9 @@ List<SlashCommandOption> builtinSlashCommandOptions({
     ),
     SlashCommandOption(
       name: 'model',
-      title: useEnglish ? 'Model' : 'Model',
-      description: useEnglish
-          ? 'Select a different chat model'
-          : 'Select a different model',
+      title: AppLocalizationContext.current.uiSlashCommandCatalogTitle4,
+      description:
+          AppLocalizationContext.current.uiSlashCommandCatalogDescription8,
       usage: '/model',
       argumentHint: null,
       acceptsArguments: false,
@@ -225,7 +218,9 @@ SlashCommandOption? findSlashCommandByName(
   return null;
 }
 
-SlashCommandOption _pluginCommandOption(core_proxy.ToolPkgCoreCommandInfo info) {
+SlashCommandOption _pluginCommandOption(
+  core_proxy.ToolPkgCoreCommandInfo info,
+) {
   final name = info.name.trim();
   final usage = info.usage.trim().isNotEmpty ? info.usage.trim() : '/$name';
   final hint = _extractArgumentHint(name: name, usage: usage, args: info.args);

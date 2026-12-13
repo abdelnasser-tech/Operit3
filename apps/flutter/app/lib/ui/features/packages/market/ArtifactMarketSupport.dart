@@ -2,7 +2,7 @@
 
 import '../../../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../../../core/proxy/generated/CoreProxyModels.g.dart';
-import 'package:operit2/l10n/generated/app_localizations.dart';
+import 'package:operit2/l10n/AppLocalization.dart';
 
 /// Minimum client version recorded for every marketplace publication.
 const String marketMinimumAppVersion = '2.0.0';

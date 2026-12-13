@@ -2029,12 +2029,12 @@ pub trait TerminalHost: Send + Sync {
     fn saveTerminalProfileSettings(&self, _settings: TerminalProfileSettings) -> HostResult<()> {
         Err(HostError::new("Terminal profile registry is not installed"))
     }
-    /// Converts a host filesystem locator to a directory usable by this terminal.
-    /// Resource backends require explicit platform support; opaque locators must never reach a shell.
-    fn resolveNativeWorkingDirectory(&self, path: &str) -> HostResult<String> {
+    /// Mounts a filesystem locator into the selected terminal and returns its working directory.
+    /// Resource locators stay inside the Host; shells receive only paths in their filesystem.
+    fn mountWorkingDirectory(&self, _vfsPath: &str, path: &str) -> HostResult<String> {
         if FileSystemResource::FileSystemResource::parse(path)?.is_some() {
             return Err(HostError::new(
-                "Document/resource mount does not expose a native terminal working directory",
+                "This terminal does not support filesystem resource mounts",
             ));
         }
         Ok(path.to_string())
@@ -2188,6 +2188,11 @@ pub trait RuntimeStorageHost: Send + Sync {
     fn runtimeRootDir(&self) -> Option<PathBuf>;
     /// Returns the physical root used for workspace storage entries.
     fn workspaceRootDir(&self) -> Option<PathBuf>;
+    /// Resolves the identity-owned backing directory for local project files.
+    fn localWorkspaceRootDir(&self) -> HostResult<PathBuf> {
+        self.runtimeRootDir().map(|root| root.join("data/local_workspaces"))
+            .ok_or_else(|| HostError::new("Runtime storage root is unavailable"))
+    }
     /// Reads bytes from a virtual runtime storage path.
     fn readBytes(&self, path: &str) -> HostResult<Vec<u8>>;
     /// Reads one bounded byte range without materializing the complete storage object.
@@ -2257,6 +2262,10 @@ macro_rules! delegate_runtime_storage {
             }
             fn workspaceRootDir(&self) -> Option<std::path::PathBuf> {
                 $crate::RuntimeStorageHost::workspaceRootDir(&self.$field)
+            }
+            /// Delegates local project placement to the identity-owned storage Host.
+            fn localWorkspaceRootDir(&self) -> $crate::HostResult<std::path::PathBuf> {
+                $crate::RuntimeStorageHost::localWorkspaceRootDir(&self.$field)
             }
             fn readBytes(&self, path: &str) -> $crate::HostResult<Vec<u8>> {
                 $crate::RuntimeStorageHost::readBytes(&self.$field, path)
@@ -2559,7 +2568,7 @@ pub type HostRuntimeTurnFuture = Pin<Box<dyn Future<Output = HostResult<()>> + S
 /// Submits an owned JSON-compatible request. The request id refers to a Promise
 /// whose JS resolve/reject functions remain on the runtime's owning executor.
 pub type HostJavaScriptAsyncJsonCallback =
-    Arc<dyn Fn(u64, Vec<Value>) -> HostResult<()> + Send + Sync + 'static>;
+    Arc<dyn Fn(u64, String, Vec<Value>) -> HostResult<()> + Send + Sync + 'static>;
 
 /// Owns an argument independently of the JavaScript heap that produced it.
 #[derive(Clone, Debug, PartialEq)]

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../model/theme_preference_snapshot.dart';
 import '../model/theme_surface_style.dart';
+import '../fonts/operit_font_weight.dart';
 
 /// Builds Material theme data for the effective user theme state.
 ThemeData buildOperitThemeData(
@@ -45,12 +46,12 @@ ThemeData buildOperitThemeData(
         ? typography.white
         : typography.black,
   );
-  final textTheme = baseTextTheme.apply(
+  final textTheme = OperitFontWeight.applyTo(baseTextTheme).apply(
     fontFamily: fontFamily,
     fontFamilyFallback: fontFamilyFallback,
     fontSizeFactor: themePreferenceSnapshot.fontScale,
   );
-  return ThemeData(
+  final theme = ThemeData(
     colorScheme: colorScheme,
     scaffoldBackgroundColor: Colors.transparent,
     // The scene background lives above the Navigator. A solid transition fill
@@ -98,12 +99,15 @@ ThemeData buildOperitThemeData(
         color: appBarContentColor,
         fontFamily: fontFamily,
         fontFamilyFallback: fontFamilyFallback,
-        fontWeight: FontWeight.w600,
+        fontWeight: OperitFontWeight.bold,
       ),
     ),
     fontFamily: fontFamily,
     fontFamilyFallback: fontFamilyFallback,
     useMaterial3: true,
+  );
+  return theme.copyWith(
+    primaryTextTheme: OperitFontWeight.applyTo(theme.primaryTextTheme),
   );
 }
 
@@ -237,7 +241,7 @@ DialogThemeData _dialogTheme(ColorScheme colorScheme, TextTheme textTheme) {
     actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
     titleTextStyle: textTheme.titleLarge?.copyWith(
       color: colorScheme.onSurface,
-      fontWeight: FontWeight.w600,
+      fontWeight: OperitFontWeight.bold,
     ),
     contentTextStyle: textTheme.bodyMedium?.copyWith(
       color: colorScheme.onSurfaceVariant,
@@ -291,11 +295,11 @@ InputDecorationTheme _inputDecorationTheme(
     ),
     labelStyle: textTheme.labelMedium?.copyWith(
       color: colorScheme.onSurfaceVariant,
-      fontWeight: FontWeight.w400,
+      fontWeight: OperitFontWeight.regular,
     ),
     floatingLabelStyle: textTheme.labelMedium?.copyWith(
       color: colorScheme.primary,
-      fontWeight: FontWeight.w500,
+      fontWeight: OperitFontWeight.medium,
     ),
     hintStyle: textTheme.bodyMedium?.copyWith(
       color: colorScheme.onSurfaceVariant.withValues(alpha: 0.76),

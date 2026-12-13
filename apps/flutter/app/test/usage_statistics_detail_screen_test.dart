@@ -1,3 +1,4 @@
+import 'package:operit2/core/logging/ClientLogger.dart';
 import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart';
@@ -19,6 +20,7 @@ import 'package:operit2/ui/theme/OperitTheme.dart';
 import 'package:operit_ui/operit_ui.dart';
 
 void main() {
+  setUpAll(ClientLogger.initialize);
   testWidgets('keeps one shell header and readable metrics on narrow screens', (
     tester,
   ) async {
@@ -95,7 +97,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Usage heatmap'), findsOneWidget);
-      expect(find.text('Daily usage over the last 53 weeks'), findsOneWidget);
+      expect(find.text('Daily usage by calendar year'), findsOneWidget);
       expect(find.text('Tap a cell to view details'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('usage-heatmap-metric-tokens')),
@@ -131,6 +133,62 @@ void main() {
       expect(find.text('Function model ranking'), findsNothing);
       expect(tester.takeException(), isNull);
     }
+  });
+
+  testWidgets('calendar year usage survives an empty overview range', (
+    tester,
+  ) async {
+    final leapDay = DateTime(2024, 2, 29, 12);
+    await _pumpDashboard(
+      tester,
+      size: const Size(1440, 1000),
+      bridge: _UsageStatisticsBridge(
+        includeDefaultRecords: false,
+        extraRecords: [
+          {
+            ..._UsageStatisticsBridge._records.first,
+            'createdAtMs': leapDay.millisecondsSinceEpoch,
+          },
+        ],
+      ),
+    );
+    expect(find.text('No data in this range'), findsOneWidget);
+    expect(find.text('${DateTime.now().year}'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('usage-heatmap-year')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('2024'));
+    await tester.pumpAndSettle();
+
+    final calendar = find.byKey(const ValueKey('usage-heatmap-calendar'));
+    final card = find.ancestor(
+      of: calendar,
+      matching: find.byType(BentoSurfaceCard),
+    );
+    expect(
+      tester.getTopRight(calendar).dx,
+      closeTo(tester.getTopRight(card).dx - 17, 0.1),
+    );
+    final dynamic painter = tester.widget<CustomPaint>(calendar).painter;
+    expect(painter.days.length, 366);
+    final double pitch = painter.cellSize + painter.cellGap;
+    final double center = painter.cellSize / 2;
+    await tester.tapAt(
+      tester.getTopLeft(calendar) +
+          Offset(
+            8 * pitch + center,
+            painter.monthHeaderHeight + 3 * pitch + center,
+          ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('2024-02-29 · 207K tok'), findsOneWidget);
+    expect(find.text('Last 24 hours'), findsOneWidget);
+
+    await _openDateRangeDialog(tester);
+    await tester.tap(find.text('All'));
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('2024-02-29 · 207K tok'), findsOneWidget);
+    expect(find.textContaining('1 / 1'), findsOneWidget);
   });
 
   testWidgets(
@@ -877,11 +935,13 @@ class _UsageStatisticsBridge extends OperitRuntimeBridge {
     this.anthropicCurrency = 'USD',
     this.failPricing = false,
     this.extraRecords = const [],
+    this.includeDefaultRecords = true,
     this.cachePriceMultiplier = 1,
   });
   final String anthropicCurrency;
   final bool failPricing;
   final List<Map<String, Object?>> extraRecords;
+  final bool includeDefaultRecords;
   final double cachePriceMultiplier;
   int resetCount = 0;
   int probeCount = 0;
@@ -1219,9 +1279,8 @@ class _UsageStatisticsBridge extends OperitRuntimeBridge {
   Future<Uint8List> callBytes(CoreCallRequest request) async {
     if (request.methodName == 'readToolPkgLogoBytes') {
       expect((request.args as Map)['packageName'], 'com.operit.workbuddy');
-      return encodeCoreLink(<Object?>[
-        0,
-        <String, Object?>{
+      return encodeCoreLink({
+        'Ok': <String, Object?>{
           'resourceKey': 'package_logo',
           'mimeType': 'image/svg+xml',
           'fileName': 'logo.svg',
@@ -1231,11 +1290,15 @@ class _UsageStatisticsBridge extends OperitRuntimeBridge {
                 .codeUnits,
           ),
         },
-      ]);
+      });
     }
     switch (request.methodName) {
       case 'getAllRequestRecords':
-        return encodeCoreLink({'Ok': resetCount == 0 ? [..._records, ...extraRecords] : <Object?>[]});
+        return encodeCoreLink({
+          'Ok': resetCount == 0
+              ? [if (includeDefaultRecords) ..._records, ...extraRecords]
+              : <Object?>[],
+        });
       case 'resetTokenStatistics':
         resetCount++;
         lastResetScope = 'LOCAL_ONLY';
@@ -1249,7 +1312,8 @@ class _UsageStatisticsBridge extends OperitRuntimeBridge {
         lastResetScope = args['scope'] as String?;
         return encodeCoreLink({'Ok': null});
       case 'getProviderCatalogEntries':
-        return encodeCoreLink({'Ok': <Object?>[
+        return encodeCoreLink({
+          'Ok': <Object?>[
             <String, Object?>{
               'providerTypeId': 'toolpkg:com.operit.workbuddy:workbuddy',
               'displayName': 'WorkBuddy-国内版',
@@ -1264,16 +1328,16 @@ class _UsageStatisticsBridge extends OperitRuntimeBridge {
               'operations': <Object?>[],
               'models': <Object?>[],
             },
-          ]});
+          ],
+        });
       case 'getQuotaCenterState':
-        return encodeCoreLink(<Object?>[
-          0,
-          <String, Object?>{
+        return encodeCoreLink({
+          'Ok': <String, Object?>{
             'snapshots': _mockSnapshots,
             'budgets': _savedBudgets.values.toList(),
             'probeConfigs': _savedConfigs.values.toList(),
           },
-        ]);
+        });
       case 'refreshProviderQuota':
         probeCount++;
         return encodeCoreLink({'Ok': _mockSnapshots.first});
@@ -1295,9 +1359,8 @@ class _UsageStatisticsBridge extends OperitRuntimeBridge {
         _savedConfigs[config['providerId'] as String] = config;
         return encodeCoreLink({'Ok': config});
       case 'deviceSpaceSnapshot':
-        return encodeCoreLink(<Object?>[
-          0,
-          <String, Object?>{
+        return encodeCoreLink({
+          'Ok': <String, Object?>{
             'space': <String, Object?>{
               'spaceId': 'space-1',
               'spaceName': 'My Space',
@@ -1337,12 +1400,13 @@ class _UsageStatisticsBridge extends OperitRuntimeBridge {
               'connections': const <Object?>[],
             },
           },
-        ]);
+        });
       case 'getAllModelSummaries':
         return encodeCoreLink({'Ok': <Object?>[]});
       case 'getAllTokenStatsModels':
         if (failPricing) throw StateError('Unavailable pricing');
-        return encodeCoreLink({'Ok': [
+        return encodeCoreLink({
+          'Ok': [
             for (final provider in ['OpenAI', 'Anthropic'])
               <String, Object?>{
                 'configId': provider,
@@ -1357,7 +1421,8 @@ class _UsageStatisticsBridge extends OperitRuntimeBridge {
                 'outputPricePerMillion': provider == 'OpenAI' ? 8.0 : 15.0,
                 'pricePerRequest': null,
               },
-          ]});
+          ],
+        });
       default:
         throw StateError('Unexpected Core call: ${request.methodName}');
     }

@@ -1,8 +1,9 @@
 // ignore_for_file: file_names
 
 import 'package:flutter/material.dart';
+import 'package:operit_ui/operit_ui.dart' show OperitFontWeight;
 
-import '../../../../../../../l10n/generated/app_localizations.dart';
+import 'package:operit2/l10n/AppLocalization.dart';
 import '../tabs/WorkspaceBrowserTabModels.dart';
 
 /// One address bar suggestion from history or bookmarks.
@@ -144,7 +145,7 @@ class _WorkspaceBrowserUrlBarState extends State<WorkspaceBrowserUrlBar> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final tab = widget.tab;
     final suggestions = _visibleSuggestions;
     return Material(
@@ -361,7 +362,7 @@ class _WorkspaceBrowserUrlBarState extends State<WorkspaceBrowserUrlBar> {
                               color: tab.isBlankPage
                                   ? colorScheme.onSurfaceVariant
                                   : colorScheme.onSurface,
-                              fontWeight: FontWeight.w600,
+                              fontWeight: OperitFontWeight.bold,
                               height: 1.15,
                             ),
                           ),
@@ -443,7 +444,7 @@ class WorkspaceBrowserFavicon extends StatelessWidget {
         style: TextStyle(
           color: colorScheme.onPrimaryContainer,
           fontSize: size * 0.58,
-          fontWeight: FontWeight.w700,
+          fontWeight: OperitFontWeight.bold,
           height: 1,
         ),
       ),

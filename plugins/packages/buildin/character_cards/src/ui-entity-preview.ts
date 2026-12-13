@@ -4,6 +4,7 @@ import type { Card, Group, Snapshot, TagEdit } from "./model";
 import { GLOBAL_MEMORY_STORE_ID } from "./model";
 import type { ThemeChoice } from "./selection-application";
 import { groupPortrait, renderGroupAvatar } from "./group-avatar";
+import { cardDescription, text, format } from "./lang.js";
 
 interface PreviewContent {
   card: Card | null;
@@ -37,10 +38,10 @@ export function renderEntityPreview(ctx: ComposeDslContext, input: PreviewConten
           contentScale: "crop", contentDescription: card.name, modifier: ctx.Modifier.clip({ cornerRadius: 20 }) }),
       ctx.UI.Column({ weight: 1, spacing: 6 }, [
         ctx.UI.Text({ key: "entity-preview-name", text: entity.name, style: "headlineSmall", fontSize: 24, fontWeight: "700", fillMaxWidth: true }),
-        ...(card === null ? [ctx.UI.Text({ text: input.group!.members.length + " characters", style: "labelMedium", color: colors.onSurfaceVariant })] : []),
+        ...(card === null ? [ctx.UI.Text({ text: input.group!.members.length === 1 ? format("groupMemberCountOne", input.group!.members.length) : format("groupMemberCountMany", input.group!.members.length), style: "labelMedium", color: colors.onSurfaceVariant })] : []),
       ]),
     ]),
-    ...(entity.description.trim() === "" ? [] : [selectable("entity-preview-description", entity.description, true)]),
+    ...(entity.description.trim() === "" ? [] : [selectable("entity-preview-description", cardDescription(entity.name, entity.description), true)]),
     ...(attachedTags.length === 0 ? [] : [ctx.UI.FlowRow({ key: "entity-preview-tags", spacing: 6, runSpacing: 6 }, attachedTags.map(tag => pill("entity-preview-tag-" + tag.id, tag.name)))]),
   ]);
   const contentSection = (key: string, title: string, value: string, quote = false): ComposeNode[] => value.trim() === "" ? [] : [
@@ -55,21 +56,21 @@ export function renderEntityPreview(ctx: ComposeDslContext, input: PreviewConten
         selectable("entity-preview-" + key + "-text", value),
       ])),
   ];
-  const themeLabel = entity.themeConfigId === null ? "Follow current theme" : input.themeError !== "" ? "Theme name temporarily unavailable" : input.themes === null ? "Loading theme name…" : input.themes.find(theme => theme.id === entity.themeConfigId)?.label ?? "Theme config unavailable";
+  const themeLabel = entity.themeConfigId === null ? (text("followCurrentTheme")) : input.themeError !== "" ? (text("themeNameIsTemporarilyUnavailable")) : input.themes === null ? (text("readingThemeName")) : input.themes.find(theme => theme.id === entity.themeConfigId)?.label ?? (text("themeConfigurationIsUnavailable"));
   const rows: { key: string; label: string; value: string }[] = [];
   const contents: ComposeNode[] = [identity];
   if (card !== null) {
-    contents.push(...contentSection("opening", "Opening line", card.openingStatement, true), ...contentSection("setting", "Character setting", card.characterSetting),
-      ...contentSection("chat", "Chat extra content", card.otherContentChat), ...contentSection("voice", "Voice extra content", card.otherContentVoice),
-      ...contentSection("prompt", "Advanced custom Prompt", card.advancedCustomPrompt), ...contentSection("notes", "Notes", card.marks));
-    rows.push({ key: "model", label: "Chat model", value: characterModelBindingStatus(card, input.snapshot.models).label },
-      { key: "theme", label: "Theme", value: themeLabel },
-      { key: "tts", label: "Voice", value: card.ttsConfigId === null ? "Follow global voice config" : input.snapshot.ttsConfigs.find(config => config.id === card.ttsConfigId)?.name ?? "Voice config unavailable" },
-      { key: "memory", label: "Memory library", value: input.snapshot.stores.find(store => store.id === GLOBAL_MEMORY_STORE_ID)?.name ?? "Shared memory library" });
-    if (card.sharedMemoryMounts.length !== 0) rows.push({ key: "mounts", label: "Shared memory mounts", value: card.sharedMemoryMounts.map(mount => {
-      const name = input.snapshot.stores.find(store => store.id === mount.sharedMemoryId)?.name ?? "Memory library unavailable";
-      const permissions = [mount.readable ? "Readable" : "", mount.writable ? "Writable" : ""].filter(Boolean).join(", ") || "No access";
-      return name + " (" + permissions + ")";
+    contents.push(...contentSection("opening", text("openingStatement"), card.openingStatement, true), ...contentSection("setting", text("characterSetting"), card.characterSetting),
+      ...contentSection("chat", text("additionalChatContent"), card.otherContentChat), ...contentSection("voice", text("additionalVoiceContent"), card.otherContentVoice),
+      ...contentSection("prompt", text("advancedCustomPrompt"), card.advancedCustomPrompt), ...contentSection("notes", text("notes"), card.marks));
+    rows.push({ key: "model", label: text("chatModel"), value: characterModelBindingStatus(card, input.snapshot.models).label },
+      { key: "theme", label: text("theme"), value: themeLabel },
+      { key: "tts", label: text("voice"), value: card.ttsConfigId === null ? (text("followGlobalVoiceConfiguration")) : input.snapshot.ttsConfigs.find(config => config.id === card.ttsConfigId)?.name ?? (text("voiceConfigurationIsUnavailable")) },
+      { key: "memory", label: text("memoryStore"), value: input.snapshot.stores.find(store => store.id === GLOBAL_MEMORY_STORE_ID)?.name ?? "Shared memory library" });
+    if (card.sharedMemoryMounts.length !== 0) rows.push({ key: "mounts", label: text("sharedMemoryMounts"), value: card.sharedMemoryMounts.map(mount => {
+      const name = input.snapshot.stores.find(store => store.id === mount.sharedMemoryId)?.name ?? (text("memoryStoreIsUnavailable"));
+      const permissions = [mount.readable ? (text("read")) : "", mount.writable ? (text("write")) : ""].filter(Boolean).join(text("label")) || (text("noAccess"));
+      return format("label2", name, permissions);
     }).join("\n") });
     const policy = card.toolAccessConfig;
     const toolNames = [
@@ -77,30 +78,30 @@ export function renderEntityPreview(ctx: ComposeDslContext, input: PreviewConten
       { ids: policy.allowedPackages, catalog: input.snapshot.toolCatalog.packages },
       { ids: policy.allowedSkills, catalog: input.snapshot.toolCatalog.skills },
       { ids: policy.allowedMcpServers, catalog: input.snapshot.toolCatalog.mcpServers },
-    ].flatMap(source => source.ids.map(id => source.catalog.find(item => item.name === id)?.displayName ?? "Source unavailable"));
-    rows.push({ key: "tools", label: "Tool access", value: !policy.enabled ? "Follow global tool config" : toolNames.length === 0 ? "No tool sources allowed" : toolNames.join(", ") });
+    ].flatMap(source => source.ids.map(id => source.catalog.find(item => item.name === id)?.displayName ?? (text("sourceUnavailable2"))));
+    rows.push({ key: "tools", label: text("toolAccess"), value: !policy.enabled ? (text("followGlobalToolConfiguration")) : toolNames.length === 0 ? (text("noToolSourceAllowed")) : toolNames.join(text("label")) });
   } else {
     const members = [...input.group!.members].sort((a, b) => a.orderIndex - b.orderIndex);
     contents.push(ctx.UI.Column({ key: "entity-preview-members", fillMaxWidth: true, spacing: 10, paddingBottom: 22 }, [
-      ctx.UI.Text({ text: "Characters in group", style: "titleSmall", fontWeight: "600", color: colors.onSurfaceVariant }),
-      ...(members.length === 0 ? [ctx.UI.Text({ text: "No characters added yet", style: "bodyMedium", color: colors.onSurfaceVariant })] : members.map((member, index) => {
+      ctx.UI.Text({ text: text("groupMembers"), style: "titleSmall", fontWeight: "600", color: colors.onSurfaceVariant }),
+      ...(members.length === 0 ? [ctx.UI.Text({ text: text("noCharactersAddedYet"), style: "bodyMedium", color: colors.onSurfaceVariant })] : members.map((member, index) => {
         const record = input.snapshot.cards.find(card => card.id === member.characterCardId);
         return ctx.UI.Row({ key: "entity-preview-member-" + member.characterCardId, fillMaxWidth: true, paddingVertical: 10, spacing: 12, verticalAlignment: "center" }, [
           ctx.UI.Text({ text: String(index + 1).padStart(2, "0"), style: "labelMedium", color: colors.onSurfaceVariant }),
-          ctx.UI.Image({ width: 40, height: 40, ...(record?.avatarUri == null ? { path: input.avatar ?? undefined } : { uri: record.avatarUri }), contentScale: "crop", contentDescription: record?.name ?? "Character removed", modifier: ctx.Modifier.clip({ cornerRadius: 12 }) }),
-          ctx.UI.Column({ weight: 1, spacing: 4 }, [ctx.UI.Text({ text: record?.name ?? "Character removed", style: "titleSmall", fontWeight: "600", fillMaxWidth: true }),
+          ctx.UI.Image({ width: 40, height: 40, ...(record?.avatarUri == null ? { path: input.avatar ?? undefined } : { uri: record.avatarUri }), contentScale: "crop", contentDescription: record?.name ?? (text("characterRemoved")), modifier: ctx.Modifier.clip({ cornerRadius: 12 }) }),
+          ctx.UI.Column({ weight: 1, spacing: 4 }, [ctx.UI.Text({ text: record?.name ?? (text("characterRemoved")), style: "titleSmall", fontWeight: "600", fillMaxWidth: true }),
             ...(record?.description.trim() ? [ctx.UI.Text({ text: record.description, style: "bodySmall", color: colors.onSurfaceVariant, fillMaxWidth: true })] : [])]),
         ]);
       })),
     ]));
-    rows.push({ key: "theme", label: "Theme", value: themeLabel });
+    rows.push({ key: "theme", label: text("theme"), value: themeLabel });
   }
   contents.push(ctx.UI.Column({ key: "entity-preview-config", fillMaxWidth: true, backgroundColor: colors.surfaceContainerLow, backgroundShape: { cornerRadius: 16 } }, [
     ctx.UI.Surface({ key: "entity-preview-config-toggle", fillMaxWidth: true, color: "transparent", shape: { cornerRadius: 16 }, onClick: input.onToggleConfiguration },
       ctx.UI.Row({ fillMaxWidth: true, padding: 16, spacing: 10, verticalAlignment: "center" }, [
         ctx.UI.Icon({ name: "Tune", size: 20, tint: colors.onSurfaceVariant }),
-        ctx.UI.Column({ weight: 1, spacing: 3 }, [ctx.UI.Text({ text: "Config summary", style: "titleSmall", fontWeight: "600" }),
-          ctx.UI.Text({ text: card === null ? "Theme config" : "Model, voice, and memory", style: "bodySmall", color: colors.onSurfaceVariant })]),
+        ctx.UI.Column({ weight: 1, spacing: 3 }, [ctx.UI.Text({ text: text("configurationSummary"), style: "titleSmall", fontWeight: "600" }),
+          ctx.UI.Text({ text: card === null ? (text("themeConfiguration")) : (text("modelVoiceAndMemory")), style: "bodySmall", color: colors.onSurfaceVariant })]),
         ctx.UI.Icon({ name: input.configurationExpanded ? "ExpandLess" : "ExpandMore", size: 20, tint: colors.onSurfaceVariant }),
       ])),
     ...(input.configurationExpanded ? [ctx.UI.Column({ key: "entity-preview-config-details", fillMaxWidth: true, paddingStart: 16, paddingEnd: 16, paddingBottom: 18, spacing: 14 },

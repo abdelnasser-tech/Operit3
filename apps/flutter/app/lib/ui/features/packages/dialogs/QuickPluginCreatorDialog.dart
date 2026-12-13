@@ -1,6 +1,8 @@
+import 'package:operit2/l10n/AppLocalization.dart';
 // ignore_for_file: file_names
 
 import 'package:flutter/material.dart';
+import 'package:operit_ui/operit_ui.dart' show OperitFontWeight;
 
 import '../../../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../../common/components/M3LoadingIndicator.dart';
@@ -50,7 +52,7 @@ class _QuickPluginCreatorDialogState extends State<QuickPluginCreatorDialog> {
     final requirement = _requirementController.text.trim();
     if (requirement.isEmpty) {
       setState(() {
-        _requirementError = 'Enter your plugin requirements first';
+        _requirementError = context.l10n.uiQuickPluginCreatorDialogConfirm;
       });
       return;
     }
@@ -78,7 +80,7 @@ class _QuickPluginCreatorDialogState extends State<QuickPluginCreatorDialog> {
     final colorScheme = Theme.of(context).colorScheme;
     final setupResult = _setupResult;
     return AlertDialog(
-      title: const Text('Create your plugin quickly'),
+      title: Text(context.l10n.uiQuickPluginCreatorDialogTitle),
       content: SizedBox(
         width: 520,
         child: SingleChildScrollView(
@@ -86,10 +88,12 @@ class _QuickPluginCreatorDialogState extends State<QuickPluginCreatorDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              const _DialogSectionTitle('Plugin requirements'),
+              _DialogSectionTitle(
+                context.l10n.uiQuickPluginCreatorDialogChildren,
+              ),
               const SizedBox(height: 8),
               Text(
-                'After confirming, this will prepare and enable the Operit Plugin Development Kit Skill and the operit_editor platform editing toolkit, then jump to chat with a prefilled requirements draft. Development only starts after you send the draft; this action will not automatically generate, install, or publish a plugin.',
+                context.l10n.uiQuickPluginCreatorDialogChildren2,
                 style: TextStyle(color: colorScheme.onSurfaceVariant),
               ),
               const SizedBox(height: 10),
@@ -99,7 +103,7 @@ class _QuickPluginCreatorDialogState extends State<QuickPluginCreatorDialog> {
                 maxLines: 8,
                 decoration: InputDecoration(
                   border: const OutlineInputBorder(),
-                  hintText: 'For example: build a tool that batch-organizes images in the Downloads folder and generates an index',
+                  hintText: context.l10n.uiQuickPluginCreatorDialogHintText,
                   errorText: _requirementError,
                 ),
                 onChanged: (_) {
@@ -124,13 +128,13 @@ class _QuickPluginCreatorDialogState extends State<QuickPluginCreatorDialog> {
       actions: <Widget>[
         TextButton(
           onPressed: _confirmRunning ? null : () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: Text(context.l10n.cancel),
         ),
         FilledButton(
           onPressed: _confirmRunning ? null : _confirm,
           child: _confirmRunning
               ? const M3LoadingIndicator(size: 16)
-              : const Text('Prepare and go to chat'),
+              : Text(context.l10n.uiQuickPluginCreatorDialogChild),
         ),
       ],
     );
@@ -146,6 +150,9 @@ class _DialogSectionTitle extends StatelessWidget {
   /// Renders the title using the current dialog typography.
   @override
   Widget build(BuildContext context) {
-    return Text(text, style: const TextStyle(fontWeight: FontWeight.w700));
+    return Text(
+      text,
+      style: const TextStyle(fontWeight: OperitFontWeight.bold),
+    );
   }
 }

@@ -84,15 +84,7 @@ function parseGoalReviewResult(text: string): GoalReviewResult {
   return { decision, reason: value.reason, missing: value.missing };
 }
 
-/** Sends one follow-up message without blocking the persisted-message hook. */
-function sendGoalFollowup(chatId: string, message: string): void {
-  void Tools.Chat.sendMessage({ kind: "submit", chatId, runtime: "main", input: { text: message, attachments: [], replyToMessageTimestamp: null }, turn: { kind: "execute" }, notifyReply: false }).catch((error) => {
-    const detail = error instanceof Error ? error.message : String(error);
-    void Tools.System.toast(`Goal follow-up failed: ${detail}`);
-  });
-}
-
-/** Sends the next instruction that follows one goal review decision. */
+/** Completes the goal or sends a follow-up with the automatic-trigger placeholder without blocking the persisted-message hook. */
 async function applyGoalReviewDecision(chatId: string, review: GoalReviewResult): Promise<void> {
   if (review.decision === "completed") {
     // GoalService.status re-arms only when the user has not manually
@@ -101,17 +93,12 @@ async function applyGoalReviewDecision(chatId: string, review: GoalReviewResult)
     await GoalService.status(chatId, "completed");
     return;
   }
-  if (review.decision === "incomplete") {
-    sendGoalFollowup(
-      chatId,
-      `Please continue completing the current goal. Review result: ${review.reason}\nStill missing: ${review.missing}`,
-    );
-    return;
-  }
-  sendGoalFollowup(
-    chatId,
-    "Please re-check your last result against the current goal, item by item, to see whether it truly completes the goal. Only add the actually missing work, and at the end clearly state what is still incomplete.",
-  );
+  const message = review.decision === "incomplete"
+    ? `Please continue completing the current goal. Review result: ${review.reason}\nStill missing: ${review.missing}`
+    : "Please re-check your last result against the current goal, item by item, to see whether it truly completes the goal. Only add the actually missing work, and at the end clearly state what is still incomplete.";
+  void Tools.Chat.sendMessage({ kind: "submit", chatId, runtime: "main", input: { text: message, attachments: [], replyToMessageTimestamp: null }, turn: { kind: "execute", hideUserMessage: true }, notifyReply: false }).catch((error) => {
+    void Tools.System.toast(`Goal follow-up failed: ${error instanceof Error ? error.message : String(error)}`);
+  });
 }
 
 /** Reviews one persisted assistant response and applies the resulting goal transition. */

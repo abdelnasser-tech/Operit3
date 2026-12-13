@@ -1,3 +1,4 @@
+import 'package:operit2/l10n/AppLocalization.dart';
 // ignore_for_file: file_names
 
 import 'dart:async';
@@ -74,8 +75,9 @@ class _EnabledMcpServersDialogState extends State<_EnabledMcpServersDialog> {
     final statusMap = results[2] as Map<String, core_proxy.ServerStatus>;
 
     final items = <_EnabledMcpServerItem>[];
-    final entries = servers.entries.where((entry) => !entry.value.disabled).toList()
-      ..sort((left, right) => left.key.compareTo(right.key));
+    final entries =
+        servers.entries.where((entry) => !entry.value.disabled).toList()
+          ..sort((left, right) => left.key.compareTo(right.key));
     for (final entry in entries) {
       final serverId = entry.key;
       final metadata = metadataMap[serverId];
@@ -151,14 +153,11 @@ class _EnabledMcpServersDialogState extends State<_EnabledMcpServersDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final chinese = Localizations.localeOf(
-      context,
-    ).languageCode.toLowerCase().startsWith('zh');
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     return AlertDialog(
       title: Text(
-        chinese ? 'Enabled MCP Servers' : 'Enabled MCP Servers',
+        context.l10n.uiEnabledMcpServersDialogTitle,
         style: theme.textTheme.titleMedium,
       ),
       content: SizedBox(
@@ -183,9 +182,7 @@ class _EnabledMcpServersDialogState extends State<_EnabledMcpServersDialog> {
               return Padding(
                 padding: const EdgeInsets.symmetric(vertical: 20),
                 child: Text(
-                  chinese
-                      ? 'No MCP servers are currently enabled. You can enable them in Package Manager.'
-                      : 'No MCP servers are currently enabled. Enable one in Package Manager.',
+                  context.l10n.uiEnabledMcpServersDialogChild,
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: colorScheme.onSurfaceVariant,
@@ -220,10 +217,12 @@ class _EnabledMcpServersDialogState extends State<_EnabledMcpServersDialog> {
                         final statusLabel = item.errorMessage != null
                             ? item.errorMessage!
                             : !enabled
-                            ? (chinese ? 'Disabled' : 'Disabled')
+                            ? context.l10n.uiEnabledMcpServersDialogItemBuilder
                             : item.running
-                            ? (chinese ? 'Running' : 'Running')
-                            : (chinese ? 'Enabled' : 'Enabled');
+                            ? context.l10n.uiEnabledMcpServersDialogItemBuilder2
+                            : context
+                                  .l10n
+                                  .uiEnabledMcpServersDialogItemBuilder3;
                         final subtitleParts = <String>[
                           if (item.title != item.serverId) item.serverId,
                           statusLabel,
@@ -285,11 +284,11 @@ class _EnabledMcpServersDialogState extends State<_EnabledMcpServersDialog> {
       actions: <Widget>[
         TextButton(
           onPressed: _openPackageManager,
-          child: Text(chinese ? 'Package Manager' : 'Package Manager'),
+          child: Text(context.l10n.uiEnabledMcpServersDialogChild2),
         ),
         FilledButton.tonal(
           onPressed: () => Navigator.of(context).pop(),
-          child: Text(chinese ? 'Close' : 'Close'),
+          child: Text(context.l10n.close),
         ),
       ],
     );

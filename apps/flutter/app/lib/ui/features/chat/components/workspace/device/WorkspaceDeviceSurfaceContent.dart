@@ -1,4 +1,6 @@
+import 'package:operit2/l10n/AppLocalization.dart';
 // ignore_for_file: file_names
+
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -72,7 +74,11 @@ class _WorkspaceDeviceSurfaceContentState
     if (error == _shownControlError) return;
     _shownControlError = error;
     if (error != null) {
-      AppToastController.instance.show('Device control failed · $error');
+      AppToastController.instance.show(
+        context.l10n.uiWorkspaceDeviceSurfaceContentShowControlError(
+          (error).toString(),
+        ),
+      );
     }
   }
 
@@ -145,7 +151,7 @@ class _WorkspaceDeviceSurfaceContentState
   /// Renders the same target in a docked tab or an independently navigable page.
   @override
   Widget build(BuildContext context) => _standalone
-      ? const Center(child: Text('Device screen is open in a separate page'))
+      ? Center(child: Text(context.l10n.uiWorkspaceDeviceSurfaceContentChild))
       : _DeviceSurfaceViewer(
           controller: _controller,
           title: _title,
@@ -731,13 +737,17 @@ class _DeviceSurfaceViewerState extends State<_DeviceSurfaceViewer>
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, update) => AlertDialog(
-          title: const Text('Display and streaming'),
+          title: Text(context.l10n.uiWorkspaceDeviceSurfaceContentTitle),
           content: SizedBox(
             width: 340,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text('Max frame rate ${controller.maxFps} FPS'),
+                Text(
+                  context.l10n.uiWorkspaceDeviceSurfaceContentChildren(
+                    (controller.maxFps).toString(),
+                  ),
+                ),
                 Slider(
                   value: controller.maxFps
                       .clamp(1, controller.frameRateLimit)
@@ -751,7 +761,11 @@ class _DeviceSurfaceViewerState extends State<_DeviceSurfaceViewer>
                       ? (v) => update(() => controller.maxFps = v.round())
                       : null,
                 ),
-                Text('Max width ${controller.maxWidth}'),
+                Text(
+                  context.l10n.uiWorkspaceDeviceSurfaceContentChildren2(
+                    (controller.maxWidth).toString(),
+                  ),
+                ),
                 Slider(
                   value: controller.maxWidth.toDouble(),
                   min: 640,
@@ -760,7 +774,11 @@ class _DeviceSurfaceViewerState extends State<_DeviceSurfaceViewer>
                   onChanged: (v) =>
                       update(() => controller.maxWidth = v.round()),
                 ),
-                Text('Max bitrate ${controller.bandwidthKbps} kbps'),
+                Text(
+                  context.l10n.uiWorkspaceDeviceSurfaceContentChildren3(
+                    (controller.bandwidthKbps).toString(),
+                  ),
+                ),
                 Slider(
                   value: controller.bandwidthKbps.toDouble(),
                   min: 500,
@@ -769,8 +787,8 @@ class _DeviceSurfaceViewerState extends State<_DeviceSurfaceViewer>
                   onChanged: (v) =>
                       update(() => controller.bandwidthKbps = v.round()),
                 ),
-                const Text(
-                  'Bitrate adjusts automatically with streaming congestion, up to this limit. Actual frame rate depends on device capture capability, network, and display size.',
+                Text(
+                  context.l10n.uiWorkspaceDeviceSurfaceContentChildren4,
                   style: TextStyle(fontSize: 12),
                 ),
               ],
@@ -779,7 +797,7 @@ class _DeviceSurfaceViewerState extends State<_DeviceSurfaceViewer>
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('Done'),
+              child: Text(context.l10n.completed),
             ),
           ],
         ),
@@ -841,22 +859,22 @@ class _DeviceSurfaceViewerState extends State<_DeviceSurfaceViewer>
   Future<void> _shortcuts() async {
     _keyboard.close();
     controller.releaseInput();
-    const names = {
-      'BACK': 'Back',
+    final names = {
+      'BACK': context.l10n.uiWorkspaceDeviceSurfaceContentShortcuts,
       'HOME': 'Home',
-      'RECENTS': 'Recents',
-      'ENTER': 'Enter',
+      'RECENTS': context.l10n.uiWorkspaceDeviceSurfaceContentShortcuts2,
+      'ENTER': context.l10n.uiWorkspaceDeviceSurfaceContentShortcuts3,
       'TAB': 'Tab',
       'ESCAPE': 'Esc',
-      'BACKSPACE': 'Backspace',
-      'DELETE': 'Delete',
+      'BACKSPACE': context.l10n.uiWorkspaceDeviceSurfaceContentShortcuts4,
+      'DELETE': context.l10n.delete,
       'END': 'End',
       'LEFT': '←',
       'UP': '↑',
       'RIGHT': '→',
       'DOWN': '↓',
-      'NOTIFICATIONS': 'Notifications',
-      'QUICK_SETTINGS': 'Quick settings',
+      'NOTIFICATIONS': context.l10n.uiWorkspaceDeviceSurfaceContentShortcuts5,
+      'QUICK_SETTINGS': context.l10n.uiWorkspaceDeviceSurfaceContentShortcuts6,
     };
     const chords = {
       'Ctrl+C': [224, 6],
@@ -886,12 +904,12 @@ class _DeviceSurfaceViewerState extends State<_DeviceSurfaceViewer>
                   children: [
                     Expanded(
                       child: Text(
-                        'Shortcuts',
+                        context.l10n.uiWorkspaceDeviceSurfaceContentChild2,
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
                     ),
                     IconButton(
-                      tooltip: 'Close',
+                      tooltip: context.l10n.close,
                       onPressed: () => Navigator.pop(context),
                       icon: const Icon(Icons.close),
                     ),
@@ -975,7 +993,10 @@ class _DeviceSurfaceViewerState extends State<_DeviceSurfaceViewer>
       case _DeviceSurfaceAction.lockWindow:
         await _lockWindow();
       case _DeviceSurfaceAction.desktop:
-        await _switchTarget(null, 'Home screen');
+        await _switchTarget(
+          null,
+          context.l10n.uiWorkspaceDeviceSurfaceContentSelectAction,
+        );
       case _DeviceSurfaceAction.trackpad:
         controller.releaseInput();
         _touchDown = false;
@@ -1013,7 +1034,10 @@ class _DeviceSurfaceViewerState extends State<_DeviceSurfaceViewer>
         title: ValueListenableBuilder(
           valueListenable: widget.title,
           builder: (_, title, _) => Text(
-            '$title · ${widget.owner?.deviceName ?? 'This device'}',
+            context.l10n.uiWorkspaceDeviceSurfaceContentBuilder(
+              (title).toString(),
+              (widget.owner?.deviceName ?? 'This device').toString(),
+            ),
             overflow: TextOverflow.ellipsis,
           ),
         ),
@@ -1029,11 +1053,15 @@ class _DeviceSurfaceViewerState extends State<_DeviceSurfaceViewer>
       final theme = Theme.of(context);
       final keyboardVisible = _keyboard.attached && _keyboardVisible;
       final controlLabel = switch (controller) {
-        _ when controller.connectingControl => 'Taking over...',
-        _ when controller.releasingControl => 'Releasing...',
-        _ when controller.controlling => 'Release control',
-        _ when controller.controlError != null => 'Take over again',
-        _ => 'Take over',
+        _ when controller.connectingControl =>
+          context.l10n.uiWorkspaceDeviceSurfaceContentBuilder2,
+        _ when controller.releasingControl =>
+          context.l10n.uiWorkspaceDeviceSurfaceContentBuilder3,
+        _ when controller.controlling =>
+          context.l10n.uiWorkspaceDeviceSurfaceContentBuilder4,
+        _ when controller.controlError != null =>
+          context.l10n.uiWorkspaceDeviceSurfaceContentBuilder5,
+        _ => context.l10n.uiWorkspaceDeviceSurfaceContentBuilder6,
       };
       final canControl =
           !controller.switchingWindow &&
@@ -1086,7 +1114,11 @@ class _DeviceSurfaceViewerState extends State<_DeviceSurfaceViewer>
                           : Icons.keyboard_outlined,
                       size: 20,
                     ),
-                    label: Text(keyboardVisible ? 'Collapse' : 'Input'),
+                    label: Text(
+                      keyboardVisible
+                          ? context.l10n.noticeCollapse
+                          : context.l10n.settingsDataInputTokens,
+                    ),
                   ),
                 ),
                 Expanded(
@@ -1096,7 +1128,9 @@ class _DeviceSurfaceViewerState extends State<_DeviceSurfaceViewer>
                         ? () => _selectAction(_DeviceSurfaceAction.shortcuts)
                         : null,
                     icon: const Icon(Icons.space_bar, size: 20),
-                    label: const Text('Shortcuts'),
+                    label: Text(
+                      context.l10n.uiWorkspaceDeviceSurfaceContentChild2,
+                    ),
                   ),
                 ),
                 _buildMenu(),
@@ -1112,7 +1146,9 @@ class _DeviceSurfaceViewerState extends State<_DeviceSurfaceViewer>
   Widget _buildMenu() => ListenableBuilder(
     listenable: controller,
     builder: (context, _) => PopupMenuButton<_DeviceSurfaceAction>(
-      tooltip: controller.controlling ? 'Remote control (in control)' : 'Remote control',
+      tooltip: controller.controlling
+          ? context.l10n.uiWorkspaceDeviceSurfaceContentTooltip
+          : context.l10n.uiWorkspaceDeviceSurfaceContentTooltip2,
       icon: Icon(
         Icons.more_vert,
         color: controller.controlling
@@ -1123,44 +1159,48 @@ class _DeviceSurfaceViewerState extends State<_DeviceSurfaceViewer>
       onSelected: _selectAction,
       position: PopupMenuPosition.over,
       itemBuilder: (_) => [
-        const PopupMenuItem(
+        PopupMenuItem(
           value: _DeviceSurfaceAction.screen,
-          child: Text('Switch screen'),
+          child: Text(context.l10n.uiWorkspaceDeviceSurfaceContentChild3),
         ),
         PopupMenuItem(
           value: _DeviceSurfaceAction.lockWindow,
           child: Text(
             controller.windowId == null ||
                     controller.windowId!.startsWith('display:')
-                ? 'Lock window'
-                : 'Change locked window',
+                ? context.l10n.uiWorkspaceDeviceSurfaceContentChild4
+                : context.l10n.uiWorkspaceDeviceSurfaceContentChild5,
           ),
         ),
         if (controller.windowId != null)
-          const PopupMenuItem(
+          PopupMenuItem(
             value: _DeviceSurfaceAction.desktop,
-            child: Text('Back to home screen'),
+            child: Text(context.l10n.uiWorkspaceDeviceSurfaceContentChild6),
           ),
         if (widget.onOpenPage != null)
-          const PopupMenuItem(
+          PopupMenuItem(
             value: _DeviceSurfaceAction.openPage,
-            child: Text('Open in a separate page'),
+            child: Text(context.l10n.uiWorkspaceDeviceSurfaceContentChild7),
           ),
         const PopupMenuDivider(),
         if (controller.controlling) ...[
           PopupMenuItem(
             value: _DeviceSurfaceAction.trackpad,
-            child: Text(_trackpad ? 'Switch to direct touch' : 'Switch to trackpad'),
+            child: Text(
+              _trackpad
+                  ? context.l10n.uiWorkspaceDeviceSurfaceContentChild8
+                  : context.l10n.uiWorkspaceDeviceSurfaceContentChild9,
+            ),
           ),
         ],
         if (_zoom != 1 || _pan != Offset.zero)
-          const PopupMenuItem(
+          PopupMenuItem(
             value: _DeviceSurfaceAction.resetZoom,
-            child: Text('Reset zoom'),
+            child: Text(context.l10n.attachmentResetZoom),
           ),
-        const PopupMenuItem(
+        PopupMenuItem(
           value: _DeviceSurfaceAction.settings,
-          child: Text('Display and streaming'),
+          child: Text(context.l10n.uiWorkspaceDeviceSurfaceContentTitle),
         ),
       ],
     ),
@@ -1188,7 +1228,7 @@ class _DeviceSurfaceViewerState extends State<_DeviceSurfaceViewer>
                     ),
                     TextButton(
                       onPressed: controller.retry,
-                      child: const Text('Retry'),
+                      child: Text(context.l10n.retry),
                     ),
                   ],
                 ),
@@ -1199,7 +1239,11 @@ class _DeviceSurfaceViewerState extends State<_DeviceSurfaceViewer>
           if (presenter == null || controller.switchingWindow) {
             _geometry = null;
             return Center(
-              child: Text(controller.switchingWindow ? 'Switching window...' : 'Connecting to display...'),
+              child: Text(
+                controller.switchingWindow
+                    ? context.l10n.uiWorkspaceDeviceSurfaceContentChild10
+                    : context.l10n.uiWorkspaceDeviceSurfaceContentChild11,
+              ),
             );
           }
           final geometry = DeviceSurfaceGeometry(

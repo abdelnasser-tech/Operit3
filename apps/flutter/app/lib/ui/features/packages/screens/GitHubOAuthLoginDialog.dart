@@ -1,3 +1,4 @@
+import 'package:operit2/l10n/AppLocalization.dart';
 // ignore_for_file: file_names
 
 import 'dart:async';
@@ -5,6 +6,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_all/webview_all.dart';
+import 'package:operit_ui/operit_ui.dart' show OperitFontWeight;
 
 import '../../../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../../../core/proxy/generated/CoreProxyModels.g.dart';
@@ -348,11 +350,11 @@ class _GitHubOAuthLoginDialogState extends State<GitHubOAuthLoginDialog> {
                   Expanded(
                     child: Text(
                       widget.mode == GitHubOAuthLoginMode.external
-                          ? 'GitHub sign-in (system browser)'
-                          : 'GitHub sign-in (built-in browser)',
+                          ? context.l10n.uiGitHubOAuthLoginDialogChild
+                          : context.l10n.uiGitHubOAuthLoginDialogChild2,
                       style: const TextStyle(
                         fontSize: 20,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: OperitFontWeight.bold,
                       ),
                     ),
                   ),
@@ -363,7 +365,7 @@ class _GitHubOAuthLoginDialogState extends State<GitHubOAuthLoginDialog> {
                     )
                   else
                     IconButton(
-                      tooltip: 'Cancel sign-in',
+                      tooltip: context.l10n.uiGitHubOAuthLoginDialogTooltip,
                       onPressed: _cancelLogin,
                       icon: const Icon(Icons.close),
                     ),
@@ -398,16 +400,19 @@ class _GitHubOAuthLoginDialogState extends State<GitHubOAuthLoginDialog> {
             const SizedBox(height: 24),
             Text(
               waitingForBrowser
-                  ? 'Opening the system default browser...'
+                  ? context.l10n.uiGitHubOAuthLoginDialogChildren
                   : _isCompleting
-                  ? 'Completing GitHub sign-in...'
-                  : 'Complete GitHub sign-in in the system default browser, then return to this window.',
+                  ? context.l10n.uiGitHubOAuthLoginDialogChildren2
+                  : context.l10n.uiGitHubOAuthLoginDialogChildren3,
               textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 16),
             ),
             if (_isExternalBrowserOpened && !_isCompleting) ...<Widget>[
               const SizedBox(height: 12),
-              const Text('Sign-in status will sync automatically after the browser callback completes.', textAlign: TextAlign.center),
+              Text(
+                context.l10n.uiGitHubOAuthLoginDialogChildren4,
+                textAlign: TextAlign.center,
+              ),
             ],
           ],
         ),
@@ -462,7 +467,7 @@ class _GitHubOAuthLoginMethodDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Choose a GitHub sign-in method'),
+      title: Text(context.l10n.uiGitHubOAuthLoginDialogTitle),
       content: SizedBox(
         width: 420,
         child: Column(
@@ -470,15 +475,15 @@ class _GitHubOAuthLoginMethodDialog extends StatelessWidget {
           children: <Widget>[
             _GitHubOAuthLoginMethodTile(
               icon: Icons.open_in_browser,
-              title: 'System default browser',
-              subtitle: "Use the browser's existing GitHub sign-in status",
+              title: context.l10n.uiGitHubOAuthLoginDialogTitle2,
+              subtitle: context.l10n.uiGitHubOAuthLoginDialogSubtitle,
               onTap: () =>
                   Navigator.of(context).pop(GitHubOAuthLoginMode.external),
             ),
             _GitHubOAuthLoginMethodTile(
               icon: Icons.web,
-              title: 'Built-in browser',
-              subtitle: 'Complete GitHub sign-in inside Operit',
+              title: context.l10n.uiGitHubOAuthLoginDialogTitle3,
+              subtitle: context.l10n.uiGitHubOAuthLoginDialogSubtitle2,
               onTap: () =>
                   Navigator.of(context).pop(GitHubOAuthLoginMode.embedded),
             ),
@@ -488,7 +493,7 @@ class _GitHubOAuthLoginMethodDialog extends StatelessWidget {
       actions: <Widget>[
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: Text(context.l10n.cancel),
         ),
       ],
     );

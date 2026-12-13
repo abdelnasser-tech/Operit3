@@ -1,3 +1,4 @@
+import 'package:operit2/l10n/AppLocalization.dart';
 // ignore_for_file: file_names
 
 import 'dart:convert';
@@ -66,7 +67,7 @@ class _MCPImportDialogState extends State<MCPImportDialog> {
     final colorScheme = Theme.of(context).colorScheme;
     return AlertDialog(
       icon: const Icon(Icons.cloud_outlined),
-      title: const Text('Add MCP'),
+      title: Text(context.l10n.uiMCPImportDialogTitle),
       content: SizedBox(
         width: 520,
         child: SingleChildScrollView(
@@ -84,8 +85,8 @@ class _MCPImportDialogState extends State<MCPImportDialog> {
                 _mode == _MCPImportMode.zip ||
                         _mode == _MCPImportMode.github ||
                         _mode == _MCPImportMode.deploy
-                    ? 'Locally deployed MCPs are saved only on this device and are not synced to the space.'
-                    : 'Remote MCPs can use a device space; configurations containing local commands are limited to this device.',
+                    ? context.l10n.uiMCPImportDialogChildren
+                    : context.l10n.uiMCPImportDialogChildren2,
               ),
               const SizedBox(height: 12),
               AnimatedSwitcher(
@@ -126,8 +127,9 @@ class _MCPImportDialogState extends State<MCPImportDialog> {
                               TextFormField(
                                 controller: _repoUrlController,
                                 enabled: !_busy,
-                                decoration: const InputDecoration(
-                                  labelText: 'GitHub Repository URL',
+                                decoration: InputDecoration(
+                                  labelText:
+                                      context.l10n.uiMCPImportDialogLabelText,
                                   prefixIcon: Icon(Icons.link),
                                 ),
                                 validator: _required,
@@ -146,15 +148,15 @@ class _MCPImportDialogState extends State<MCPImportDialog> {
                             TextFormField(
                               controller: _nameController,
                               enabled: !_busy,
-                              decoration: const InputDecoration(
-                                labelText: 'Name',
+                              decoration: InputDecoration(
+                                labelText: context.l10n.workspaceFileName,
                                 prefixIcon: Icon(Icons.title),
                               ),
                               validator: _required,
                             ),
                             const SizedBox(height: 12),
                             Text(
-                              'The description will be generated after startup, once tools are fetched.',
+                              context.l10n.uiMCPImportDialogChildren3,
                               style: Theme.of(context).textTheme.bodySmall
                                   ?.copyWith(
                                     color: Theme.of(
@@ -180,12 +182,12 @@ class _MCPImportDialogState extends State<MCPImportDialog> {
       actions: <Widget>[
         TextButton(
           onPressed: _busy ? null : () => Navigator.of(context).pop(),
-          child: const Text('Close'),
+          child: Text(context.l10n.close),
         ),
         if (_mode == _MCPImportMode.zip || _mode == _MCPImportMode.github)
           FilledButton(
             onPressed: _busy ? null : _installPlugin,
-            child: const Text('Install'),
+            child: Text(context.l10n.localModelsInstall),
           )
         else if (_mode == _MCPImportMode.deploy)
           FilledButton(
@@ -199,7 +201,7 @@ class _MCPImportDialogState extends State<MCPImportDialog> {
                 : _mode == _MCPImportMode.config
                 ? _mergeConfig
                 : _mergeFormConfigFromPane,
-            child: const Text('Merge'),
+            child: Text(context.l10n.uiMCPImportDialogChild),
           ),
       ],
     );
@@ -224,25 +226,21 @@ class _MCPImportDialogState extends State<MCPImportDialog> {
     final document = jsonDecode(jsonConfig);
     if (document is! Map<String, dynamic> ||
         document['mcpServers'] is! Map<String, dynamic>) {
-      throw const FormatException(
-        'MCP configuration must contain an mcpServers object',
-      );
+      throw FormatException(context.l10n.uiMCPImportDialogChooseConfigScope);
     }
     final servers = document['mcpServers'] as Map<String, dynamic>;
     if (servers.isEmpty)
-      throw const FormatException('MCP configuration is empty');
+      throw FormatException(context.l10n.uiMCPImportDialogChooseConfigScope2);
     for (final definition in servers.values) {
       if (definition is! Map<String, dynamic>) {
-        throw const FormatException('MCP service must be an object');
+        throw FormatException(context.l10n.uiMCPImportDialogChooseConfigScope3);
       }
       final command = definition['command'];
       final url = definition['url'];
       final local = command is String && command.trim().isNotEmpty;
       final remote = url is String && url.trim().isNotEmpty;
       if (local == remote) {
-        throw const FormatException(
-          'MCP service must specify exactly one of command or url',
-        );
+        throw FormatException(context.l10n.uiMCPImportDialogChooseConfigScope4);
       }
     }
     final hasLocal = servers.values.any(
@@ -259,8 +257,8 @@ class _MCPImportDialogState extends State<MCPImportDialog> {
     final jsonConfig = _mergeConfigController.text.trim();
     if (jsonConfig.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Paste the MCP configuration'),
+        SnackBar(
+          content: Text(context.l10n.uiMCPImportDialogContent),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -283,7 +281,9 @@ class _MCPImportDialogState extends State<MCPImportDialog> {
       final count = await widget.clients.permissionsMcpRuntimeMcpLocalServer
           .mergeConfigFromJsonWithScope(jsonConfig: jsonConfig, scope: scope!);
       await _applyImportedServerLifecycles(lifecycles);
-      return 'Imported $count MCP services';
+      return AppLocalizationContext.current.uiMCPImportDialogMergeConfig(
+        (count).toString(),
+      );
     });
   }
 
@@ -305,7 +305,9 @@ class _MCPImportDialogState extends State<MCPImportDialog> {
       final count = await widget.clients.permissionsMcpRuntimeMcpLocalServer
           .mergeConfigFromJsonWithScope(jsonConfig: jsonConfig, scope: scope!);
       await _applyImportedServerLifecycles(lifecycles);
-      return 'Imported $count MCP services';
+      return AppLocalizationContext.current.uiMCPImportDialogMergeConfig(
+        (count).toString(),
+      );
     });
   }
 
@@ -347,8 +349,8 @@ class _MCPImportDialogState extends State<MCPImportDialog> {
     }
     if (_mode == _MCPImportMode.zip && _zipFile == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Select a ZIP file'),
+        SnackBar(
+          content: Text(context.l10n.skillImportChooseZip),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -385,7 +387,7 @@ class _MCPImportDialogState extends State<MCPImportDialog> {
             await startMcpServer(clients: widget.clients, serverId: pluginId);
             return path;
           });
-    }, successMessage: 'MCP installed and started');
+    }, successMessage: context.l10n.uiMCPImportDialogSuccessMessage);
   }
 
   List<_ImportedMcpServerLifecycle> _serverLifecyclesFromConfig(
@@ -393,29 +395,39 @@ class _MCPImportDialogState extends State<MCPImportDialog> {
   ) {
     final decoded = jsonDecode(jsonConfig);
     if (decoded is! Map<Object?, Object?>) {
-      throw const FormatException('MCP configuration must be a JSON object');
+      throw FormatException(
+        context.l10n.uiMCPImportDialogServerLifecyclesFromConfig,
+      );
     }
     final rawServers = decoded['mcpServers'];
     if (rawServers is! Map<Object?, Object?>) {
-      throw const FormatException('MCP configuration is missing mcpServers');
+      throw FormatException(
+        context.l10n.uiMCPImportDialogServerLifecyclesFromConfig2,
+      );
     }
     final lifecycles = <_ImportedMcpServerLifecycle>[];
     for (final entry in rawServers.entries) {
       final rawServerId = entry.key;
       if (rawServerId is! String || rawServerId.trim().isEmpty) {
-        throw const FormatException(
-          'mcpServers keys must be non-empty strings',
+        throw FormatException(
+          context.l10n.uiMCPImportDialogServerLifecyclesFromConfig3,
         );
       }
       final rawConfig = entry.value;
       if (rawConfig is! Map<Object?, Object?>) {
         throw FormatException(
-          '$rawServerId configuration must be a JSON object',
+          context.l10n.uiMCPImportDialogServerLifecyclesFromConfig4(
+            (rawServerId).toString(),
+          ),
         );
       }
       final rawDisabled = rawConfig['disabled'];
       if (rawDisabled != null && rawDisabled is! bool) {
-        throw FormatException('$rawServerId disabled must be a bool');
+        throw FormatException(
+          context.l10n.uiMCPImportDialogServerLifecyclesFromConfig5(
+            (rawServerId).toString(),
+          ),
+        );
       }
       lifecycles.add(
         _ImportedMcpServerLifecycle(
@@ -472,7 +484,7 @@ class _MCPImportDialogState extends State<MCPImportDialog> {
   }
 
   String? _required(String? value) {
-    return value == null || value.trim().isEmpty ? 'Required' : null;
+    return value == null || value.trim().isEmpty ? context.l10n.required : null;
   }
 }
 
@@ -489,12 +501,20 @@ class _MCPImportModeSelector extends StatelessWidget {
   final bool enabled;
   final ValueChanged<_MCPImportMode> onChanged;
 
-  static const _options = <(_MCPImportMode, String, IconData)>[
+  static List<(_MCPImportMode, String, IconData)> get _options => [
     (_MCPImportMode.zip, 'ZIP', Icons.archive_outlined),
     (_MCPImportMode.github, 'GitHub', Icons.code),
     (_MCPImportMode.deploy, 'Deploy', Icons.rocket_launch_outlined),
-    (_MCPImportMode.config, 'Config', Icons.data_object),
-    (_MCPImportMode.form, 'Form', Icons.tune_outlined),
+    (
+      _MCPImportMode.config,
+      AppLocalizationContext.current.uiMCPImportDialogOptions,
+      Icons.data_object,
+    ),
+    (
+      _MCPImportMode.form,
+      AppLocalizationContext.current.uiMCPImportDialogOptions2,
+      Icons.tune_outlined,
+    ),
   ];
 
   /// Five modes wrap by their real label widths, so no label is
@@ -554,7 +574,7 @@ class _ZipPickerRow extends StatelessWidget {
       label: Align(
         alignment: Alignment.centerLeft,
         child: Text(
-          file?.name ?? 'Select a ZIP file',
+          file?.name ?? context.l10n.skillImportZipButton,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
@@ -721,8 +741,8 @@ class _JsonMergePane extends StatelessWidget {
           enabled: enabled,
           minLines: 8,
           maxLines: 14,
-          decoration: const InputDecoration(
-            labelText: 'MCP Configuration',
+          decoration: InputDecoration(
+            labelText: context.l10n.uiMCPImportDialogLabelText2,
             hintText: '{\n  "mcpServers": {\n    ...\n  }\n}',
             alignLabelWithHint: true,
           ),
@@ -767,16 +787,16 @@ class _FormConfigPane extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         SegmentedButton<bool>(
-          segments: const <ButtonSegment<bool>>[
+          segments: <ButtonSegment<bool>>[
             ButtonSegment<bool>(
               value: false,
               icon: Icon(Icons.terminal_outlined),
-              label: Text('Local'),
+              label: Text(context.l10n.local),
             ),
             ButtonSegment<bool>(
               value: true,
               icon: Icon(Icons.public_outlined),
-              label: Text('Remote'),
+              label: Text(context.l10n.uiMCPConfigDialogsLabel),
             ),
           ],
           selected: <bool>{remote},
@@ -788,8 +808,8 @@ class _FormConfigPane extends StatelessWidget {
         TextFormField(
           controller: serverIdController,
           enabled: enabled,
-          decoration: const InputDecoration(
-            labelText: 'Service ID',
+          decoration: InputDecoration(
+            labelText: context.l10n.uiMCPImportDialogLabelText3,
             prefixIcon: Icon(Icons.tag),
           ),
           validator: _required,
@@ -810,7 +830,9 @@ class _FormConfigPane extends StatelessWidget {
             context,
             initialValue: type,
             style: OperitFormStyles.dropdownTextStyle(context),
-            decoration: const InputDecoration(labelText: 'Transport'),
+            decoration: InputDecoration(
+              labelText: context.l10n.uiMCPConfigDialogsLabelText2,
+            ),
             items: const <DropdownMenuItem<String>>[
               DropdownMenuItem<String>(
                 value: 'streamable-http',
@@ -839,9 +861,9 @@ class _FormConfigPane extends StatelessWidget {
             enabled: enabled,
             minLines: 2,
             maxLines: 4,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               labelText: 'Headers',
-              helperText: 'One per line, format: Name: Value',
+              helperText: context.l10n.uiMCPConfigDialogsHelperText,
               alignLabelWithHint: true,
             ),
           ),
@@ -849,8 +871,8 @@ class _FormConfigPane extends StatelessWidget {
           TextFormField(
             controller: commandController,
             enabled: enabled,
-            decoration: const InputDecoration(
-              labelText: 'Command',
+            decoration: InputDecoration(
+              labelText: context.l10n.uiMentionSuggestionPanelZh,
               prefixIcon: Icon(Icons.terminal_outlined),
             ),
             validator: _required,
@@ -861,9 +883,9 @@ class _FormConfigPane extends StatelessWidget {
             enabled: enabled,
             minLines: 2,
             maxLines: 4,
-            decoration: const InputDecoration(
-              labelText: 'Arguments',
-              helperText: 'One argument per line',
+            decoration: InputDecoration(
+              labelText: context.l10n.toolParametersLabel,
+              helperText: context.l10n.uiMCPConfigDialogsHelperText2,
               alignLabelWithHint: true,
             ),
           ),
@@ -873,9 +895,9 @@ class _FormConfigPane extends StatelessWidget {
             enabled: enabled,
             minLines: 2,
             maxLines: 4,
-            decoration: const InputDecoration(
-              labelText: 'Environment variables',
-              helperText: 'One per line, format: Name: Value',
+            decoration: InputDecoration(
+              labelText: context.l10n.environmentVariables,
+              helperText: context.l10n.uiMCPConfigDialogsHelperText,
               alignLabelWithHint: true,
             ),
           ),
@@ -885,6 +907,8 @@ class _FormConfigPane extends StatelessWidget {
   }
 
   String? _required(String? value) {
-    return value == null || value.trim().isEmpty ? 'Required' : null;
+    return value == null || value.trim().isEmpty
+        ? AppLocalizationContext.current.required
+        : null;
   }
 }

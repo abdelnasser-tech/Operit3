@@ -15,7 +15,7 @@ import '../../../../../../main/navigation/ToolPkgCatalogChangeBus.dart';
 import '../../../../../../../core/proxy/generated/CoreProxyModels.g.dart'
     as core_proxy;
 import '../../../../../../../core/proxy/generated/CoreProxyClients.g.dart';
-import '../../../../../../../l10n/generated/app_localizations.dart';
+import 'package:operit2/l10n/AppLocalization.dart';
 import '../../../../../../common/layout/OverlayGeometry.dart';
 import '../../../../../../theme/OperitTheme.dart';
 import '../../../../../settings/model/ProviderLogo.dart';
@@ -168,7 +168,8 @@ class _AgentChatInputSectionState extends State<AgentChatInputSection>
   List<core_proxy.ProviderProfile> _modelProfiles = const [];
   bool _draggingFiles = false;
   bool _inputExpanded = false;
-  String _modelLabel = 'Loading...';
+  String _modelLabel =
+      AppLocalizationContext.current.uiAgentChatInputSectionMessage;
   String _modelProviderTypeId = '';
   String _modelProviderName = '';
 
@@ -191,7 +192,7 @@ class _AgentChatInputSectionState extends State<AgentChatInputSection>
       // A new conversation must not queue behind the previous conversation's lookup.
       _modelRefreshContext++;
       _modelRefreshRunning = false;
-      _modelLabel = 'Loading...';
+      _modelLabel = context.l10n.uiAgentChatInputSectionMessage;
       _modelProviderTypeId = '';
       _modelProviderName = '';
       _inputMenuContextGeneration++;
@@ -569,7 +570,8 @@ class _AgentChatInputSectionState extends State<AgentChatInputSection>
     } catch (error, stackTrace) {
       if (!mounted || generation != _modelLabelGeneration) return;
       setState(() {
-        _modelLabel = 'Model configuration unavailable';
+        _modelLabel =
+            context.l10n.uiAgentChatInputSectionRefreshCurrentModelLabel;
         _modelProviderTypeId = '';
         _modelProviderName = '';
       });
@@ -985,7 +987,7 @@ class _InputBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final showMissingHost =
         hostMissing && !showCancelAction && !showQueueAction;
     final modelLabelStyle =
@@ -1021,6 +1023,7 @@ class _InputBody extends StatelessWidget {
           enabled: true,
           onPasteImages: onPasteImages,
           child: ThemeComposerTextEditor(
+            contextMenuBuilder: ChatPastedImageHandler.buildContextMenu,
             controller: controller,
             focusNode: focusNode,
             hintText: '${l10n.askOperitHint}$hintSuffix',
@@ -1315,7 +1318,7 @@ class _AttachmentChip extends StatelessWidget {
                 top: 3,
                 right: 3,
                 child: _AttachmentImageRemoveButton(
-                  tooltip: AppLocalizations.of(context)!.close,
+                  tooltip: context.l10n.close,
                   onTap: onRemoveAttachment == null
                       ? null
                       : () => onRemoveAttachment!(attachment.filePath),
@@ -1366,7 +1369,7 @@ class _AttachmentChip extends StatelessWidget {
                   ),
                 ),
                 _AttachmentRemoveButton(
-                  tooltip: AppLocalizations.of(context)!.close,
+                  tooltip: context.l10n.close,
                   color: colorScheme.onSurfaceVariant,
                   onTap: onRemoveAttachment == null
                       ? null

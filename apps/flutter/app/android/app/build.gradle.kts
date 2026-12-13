@@ -8,6 +8,7 @@ import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputDirectory
+import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
@@ -29,13 +30,16 @@ configurations.configureEach {
         if (requested.group == "io.flutter" &&
             (requested.name.startsWith("flutter_embedding_") ||
                 requested.name.startsWith("arm64_v8a_"))) {
-            useVersion("1.0.0-42d3d75a-operit.15-a0cb92615")
+            useVersion("1.0.0-42d3d75a-operit.17-d3a0e8c0a")
         }
     }
 }
 
 /** Stages ordinary assets and only the runtime ABIs selected for this build. */
 abstract class StageOperitAndroidAssets : DefaultTask() {
+    // Optional: unit-test runs have no staged runtime assets directory,
+    // and excluding this task breaks mergeAssets provider queries.
+    @get:Optional
     @get:InputDirectory
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val sourceDirectory: DirectoryProperty
@@ -59,12 +63,14 @@ abstract class StageOperitAndroidAssets : DefaultTask() {
     @TaskAction
     fun stageAssets() {
         fileSystemOperations.sync {
-            from(sourceDirectory) {
-                exclude("android-runtime/**")
-            }
-            selectedAbis.get().forEach { abi ->
-                from(sourceDirectory.dir("android-runtime/$abi")) {
-                    into("android-runtime/$abi")
+            if (sourceDirectory.get().asFile.exists()) {
+                from(sourceDirectory) {
+                    exclude("android-runtime/**")
+                }
+                selectedAbis.get().forEach { abi ->
+                    from(sourceDirectory.dir("android-runtime/$abi")) {
+                        into("android-runtime/$abi")
+                    }
                 }
             }
             into(outputDirectory)
@@ -97,7 +103,7 @@ val localProperties = Properties()
 val localPropertiesFile = rootProject.file("local.properties")
 localProperties.load(FileInputStream(localPropertiesFile))
 val accessibilityProviderVersion = Properties().apply {
-    layout.projectDirectory.file("../../../../../tools/android-accessibility/version.properties")
+    layout.projectDirectory.file("../../../../../tools/apps/builtin/android-accessibility/version.properties")
         .asFile.inputStream().use { load(it) }
 }
 
@@ -155,8 +161,8 @@ android {
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
     buildFeatures { buildConfig = true; aidl = true }
-    sourceSets.getByName("main").aidl.srcDir("../../../../../tools/android-accessibility/contract/src/main/aidl")
-    sourceSets.getByName("main").aidl.srcDir("../../../../../tools/android-ui-server/contract/src/main/aidl")
+    sourceSets.getByName("main").aidl.srcDir("../../../../../tools/apps/builtin/android-accessibility/contract/src/main/aidl")
+    sourceSets.getByName("main").aidl.srcDir("../../../../../tools/apps/builtin/android-ui-server/contract/src/main/aidl")
 
     signingConfigs {
         create("release") {

@@ -5,11 +5,12 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:operit_ui/operit_ui.dart' show OperitFontWeight;
 
 import '../../../../core/bridge/ProxyCoreRuntimeBridge.dart';
 import '../../../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
-import '../../../../l10n/generated/app_localizations.dart';
+import 'package:operit2/l10n/AppLocalization.dart';
 import '../../../common/components/PageActivityMixin.dart';
 import '../../../main/navigation/AppNavigationModels.dart';
 import '../../settings/components/SettingsControlStyles.dart';
@@ -254,7 +255,11 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
             .getExecutableAvailablePackages();
         final package = packages[widget.id];
         if (package == null) {
-          throw StateError('Package details are unavailable: ${widget.id}');
+          throw StateError(
+            AppLocalizationContext.current.uiExtensionDetailScreenFetchDetails(
+              (widget.id).toString(),
+            ),
+          );
         }
         return _ScriptDetails(package: package);
       case 'skill':
@@ -303,7 +308,7 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
     } else {
       body = Center(
         child: Text(
-          'This extension is no longer in the catalog',
+          context.l10n.uiExtensionDetailScreenChild,
           style: Theme.of(context).textTheme.titleMedium,
         ),
       );
@@ -316,9 +321,9 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
               original: title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: Theme.of(
-                context,
-              ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                fontWeight: OperitFontWeight.bold,
+              ),
             ),
       actions: entry == null
           ? null
@@ -372,7 +377,7 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
         actions: <Widget>[
           if (hasUpdate)
             StoreGetButton(
-              label: 'Update',
+              label: context.l10n.settingsModelCatalogRetry,
               icon: Icons.arrow_circle_up_rounded,
               prominent: true,
               large: true,
@@ -381,7 +386,7 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
             )
           else if (toolPkg != null && standaloneRoutes.isNotEmpty)
             StoreGetButton(
-              label: 'Open',
+              label: context.l10n.open,
               icon: Icons.open_in_new_rounded,
               prominent: true,
               large: true,
@@ -400,15 +405,13 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
           ),
         ],
         footer: entry.scope == 'space'
-            ? const Row(
+            ? Row(
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
                   Icon(Icons.hub_outlined, size: 14),
                   SizedBox(width: 6),
                   Flexible(
-                    child: Text(
-                      'The enabled state is synced across all devices in the device space',
-                    ),
+                    child: Text(context.l10n.uiExtensionDetailScreenChild2),
                   ),
                 ],
               )
@@ -422,21 +425,18 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
             child: StoreNoticeCard(
               icon: Icons.error_outline_rounded,
               tone: StoreNoticeTone.error,
-              title: 'MCP service failed to start',
+              title: context.l10n.uiExtensionDetailScreenTitle,
               message: mcpError,
             ),
           ),
         if (entry.description.trim().isNotEmpty || entry.kind == 'mcp')
           StoreDetailSection(
-            title: 'Description',
+            title: context.l10n.uiMCPConfigDialogsLabelText,
             trailing: details is _McpDetails
                 ? _mcpDescriptionActions(entry, details)
                 : null,
             child: entry.description.trim().isEmpty
-                ? const _EmptyLine(
-                    text:
-                        'No description yet. You can fill one in manually or have AI generate one.',
-                  )
+                ? _EmptyLine(text: context.l10n.uiExtensionDetailScreenText)
                 : StoreExpandableText(
                     text: entry.description,
                     clients: _clients,
@@ -445,19 +445,26 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
         _availability(entry, busy),
         ..._kindSections(entry, enabled),
         StoreDetailSection(
-          title: 'Info',
+          title: context.l10n.uiExtensionDetailScreenTitle2,
           child: StoreInfoTable(items: _infoItems(entry)),
         ),
-        StoreDetailSection(title: 'Manage', child: _manageCard(entry, busy)),
+        StoreDetailSection(
+          title: context.l10n.uiExtensionDetailScreenTitle3,
+          child: _manageCard(entry, busy),
+        ),
       ],
     );
   }
 
   String _toggleLabel(core_proxy.ExtensionCatalogEntry entry, bool enabled) {
     if (entry.kind == 'skill') {
-      return enabled ? 'Visible to AI' : 'Not visible to AI';
+      return enabled
+          ? context.l10n.uiExtensionEntryTilesLabel
+          : context.l10n.uiExtensionEntryTilesLabel2;
     }
-    return enabled ? 'Enabled' : 'Disabled';
+    return enabled
+        ? context.l10n.uiExtensionEntryTilesLabel9
+        : context.l10n.uiExtensionEntryTilesLabel8;
   }
 
   List<Widget> _entryBadges(
@@ -475,10 +482,13 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
         icon: storeScopeIcon(entry.scope),
       ),
       if (entry.isCustomized)
-        const StoreBadge(label: 'Customized', icon: Icons.edit_outlined),
+        StoreBadge(
+          label: context.l10n.uiExtensionDetailScreenLabel,
+          icon: Icons.edit_outlined,
+        ),
       if (hasUpdate)
         StoreBadge(
-          label: 'New version available',
+          label: context.l10n.uiExtensionEntryTilesText,
           icon: Icons.arrow_upward_rounded,
           color: colorScheme.primaryContainer,
           foreground: colorScheme.onPrimaryContainer,
@@ -492,18 +502,34 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
   ) {
     final kind = StoreKind.of(entry.kind);
     return <StoreStat>[
-      StoreStat(label: 'Type', value: kind.label, icon: kind.icon),
-      StoreStat(label: 'Status', value: _statusLabel(entry, enabled)),
-      if (entry.version.trim().isNotEmpty)
-        StoreStat(label: 'Version', value: entry.version),
-      if (entry.kind == 'toolpkg')
-        StoreStat(label: 'Subpackages', value: '${entry.subpackageCount}'),
-      if (entry.kind == 'toolpkg' && entry.uiModuleCount > 0)
-        StoreStat(label: 'UI', value: '${entry.uiModuleCount}'),
-      if (entry.kind == 'script' || entry.kind == 'mcp')
-        StoreStat(label: 'Tools', value: '${entry.toolCount}'),
       StoreStat(
-        label: 'Location',
+        label: context.l10n.uiExtensionDetailScreenLabel2,
+        value: kind.label,
+        icon: kind.icon,
+      ),
+      StoreStat(
+        label: context.l10n.states,
+        value: _statusLabel(entry, enabled),
+      ),
+      if (entry.version.trim().isNotEmpty)
+        StoreStat(label: context.l10n.version, value: entry.version),
+      if (entry.kind == 'toolpkg')
+        StoreStat(
+          label: context.l10n.subpackages,
+          value: '${entry.subpackageCount}',
+        ),
+      if (entry.kind == 'toolpkg' && entry.uiModuleCount > 0)
+        StoreStat(
+          label: context.l10n.uiExtensionEntryTilesBuild2,
+          value: '${entry.uiModuleCount}',
+        ),
+      if (entry.kind == 'script' || entry.kind == 'mcp')
+        StoreStat(
+          label: context.l10n.toolApprovalToolLabel,
+          value: '${entry.toolCount}',
+        ),
+      StoreStat(
+        label: context.l10n.uiExtensionDetailScreenLabel3,
         value: storeScopeLabel(entry.scope),
         icon: storeScopeIcon(entry.scope),
       ),
@@ -512,22 +538,31 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
 
   String _statusLabel(core_proxy.ExtensionCatalogEntry entry, bool enabled) {
     if (entry.kind == 'skill') {
-      return enabled ? 'Visible to AI' : 'Not visible to AI';
+      return enabled
+          ? context.l10n.uiExtensionEntryTilesLabel
+          : context.l10n.uiExtensionEntryTilesLabel2;
     }
     if (entry.kind == 'mcp') {
       if (entry.runtimeState.startsWith('error:')) {
-        return 'Error';
+        return context.l10n.uiExtensionDetailScreenStatusLabel;
       }
       return switch (entry.runtimeState) {
-        'running' => 'Running',
-        'stopped' => enabled ? 'Not running' : 'Disabled',
+        'running' => context.l10n.uiTopBarCapsuleModelsExecutionActivityLabel5,
+        'stopped' =>
+          enabled
+              ? context.l10n.uiExtensionEntryTilesLabel7
+              : context.l10n.uiExtensionEntryTilesLabel8,
         _ => entry.runtimeState,
       };
     }
     if (entry.runtimeState == 'error') {
-      return entry.kind == 'a2a' ? 'Configuration error' : 'Dependency error';
+      return entry.kind == 'a2a'
+          ? context.l10n.uiExtensionEntryTilesLabel4
+          : context.l10n.uiExtensionEntryTilesLabel5;
     }
-    return enabled ? 'Enabled' : 'Disabled';
+    return enabled
+        ? context.l10n.uiExtensionEntryTilesLabel9
+        : context.l10n.uiExtensionEntryTilesLabel8;
   }
 
   // ------------------------------------------------------------ availability
@@ -540,15 +575,22 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
     final reach = entry.scope == 'space'
         ? devices
         : <core_proxy.RuntimeDeviceSpaceDevice>[?current];
-    final here = current == null ? 'This device' : '"${current.deviceName}"';
+    final here = current == null
+        ? context.l10n.uiExtensionDetailScreenAvailability
+        : '「${current.deviceName}」';
     final description = switch (entry.scope) {
       'space' =>
         devices.length > 1
-            ? 'Synced to ${devices.length} devices in the device space, with the enabled state and configuration synced together; conversations on every device can use it.'
-            : 'Already shared to the device space; devices that join later will sync it and its configuration.',
-      'device' => 'Only on $here; only conversations running here can use it.',
-      'localOnly' =>
-        'An MCP started by a local command can only run on $here and cannot be shared.',
+            ? context.l10n.uiExtensionDetailScreenAvailability2(
+                (devices.length).toString(),
+              )
+            : context.l10n.uiExtensionDetailScreenAvailability3,
+      'device' => context.l10n.uiExtensionDetailScreenAvailability4(
+        (here).toString(),
+      ),
+      'localOnly' => context.l10n.uiExtensionDetailScreenAvailability5(
+        (here).toString(),
+      ),
       _ => throw StateError('Unknown extension scope: ${entry.scope}'),
     };
     final movable = entry.scope == 'device' || entry.scope == 'space';
@@ -556,9 +598,14 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
     final name = '"${entry.displayName}"';
     final message = target == 'space'
         ? (devices.length > 1
-              ? 'After sharing, $name will sync to ${devices.length} devices in the device space, and the enabled state and the secrets in its configuration will sync together.'
-              : 'After sharing, devices that join the device space later will sync $name, and the secrets in its configuration will sync together.')
-        : 'After moving it back to this device, other devices in the device space will remove $name and its configuration.';
+              ? context.l10n.uiExtensionDetailScreenAvailability6(
+                  (name).toString(),
+                  (devices.length).toString(),
+                )
+              : context.l10n.uiExtensionDetailScreenAvailability7(
+                  (name).toString(),
+                ))
+        : context.l10n.uiExtensionDetailScreenAvailability8((name).toString());
     Widget summary(VoidCallback? requestConfirm) => Padding(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       child: Column(
@@ -618,15 +665,15 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
       ),
     );
     return StoreDetailSection(
-      title: 'Available locations',
+      title: context.l10n.uiExtensionDetailScreenTitle4,
       child: StoreGroupedList(
         children: <Widget>[
           if (movable)
             StoreInlineConfirm(
               message: message,
               confirmLabel: target == 'space'
-                  ? 'Share to device space'
-                  : 'Move back to this device',
+                  ? context.l10n.uiExtensionDetailScreenConfirmLabel
+                  : context.l10n.uiExtensionDetailScreenConfirmLabel2,
               onConfirm: () => _run(() => _controller.moveScope(entry, target)),
               trigger: (context, requestConfirm) => summary(requestConfirm),
             )
@@ -653,11 +700,11 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
             child: StoreNoticeCard(
               icon: Icons.error_outline_rounded,
               tone: StoreNoticeTone.error,
-              title: 'Failed to load details',
+              title: context.l10n.uiExtensionDetailScreenTitle5,
               message: '$error',
               action: TextButton(
                 onPressed: _loadDetails,
-                child: const Text('Retry'),
+                child: Text(context.l10n.retry),
               ),
             ),
           ),
@@ -679,17 +726,25 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
     final skills = card?['skills'] as List<dynamic>? ?? const [];
     return <Widget>[
       StoreDetailSection(
-        title: 'Connection',
+        title: context.l10n.settingsRuntimeConnect,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             StoreInfoTable(
               items: <StoreInfoItem>[
-                StoreInfoItem('Service URL', '${data.config['url'] ?? ''}'),
-                StoreInfoItem('Package name', 'a2a.${widget.id}'),
+                StoreInfoItem(
+                  context.l10n.onboardingEndpoint,
+                  '${data.config['url'] ?? ''}',
+                ),
+                StoreInfoItem(
+                  context.l10n.uiExtensionDetailScreenItems,
+                  'a2a.${widget.id}',
+                ),
                 StoreInfoItem(
                   'Agent Card',
-                  card == null ? 'Not read yet; fetched on first call' : 'Read',
+                  card == null
+                      ? context.l10n.uiExtensionDetailScreenItems2
+                      : context.l10n.uiExtensionDetailScreenItems3,
                 ),
               ],
             ),
@@ -701,12 +756,12 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
                 OutlinedButton.icon(
                   onPressed: () => _editA2A(data),
                   icon: const Icon(Icons.edit_outlined),
-                  label: const Text('Edit configuration'),
+                  label: Text(context.l10n.uiExtensionDetailScreenLabel4),
                 ),
                 OutlinedButton.icon(
                   onPressed: () => _refreshA2A(data),
                   icon: const Icon(Icons.refresh_rounded),
-                  label: const Text('Refresh Agent Card'),
+                  label: Text(context.l10n.uiExtensionDetailScreenLabel5),
                 ),
                 FilledButton.icon(
                   onPressed: enabled
@@ -717,7 +772,7 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
                         )
                       : null,
                   icon: const Icon(Icons.play_arrow_rounded),
-                  label: const Text('Test task'),
+                  label: Text(context.l10n.uiExtensionDetailScreenLabel6),
                 ),
               ],
             ),
@@ -725,12 +780,10 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
         ),
       ),
       StoreDetailSection(
-        title: 'Capabilities',
+        title: context.l10n.settingsModelCapabilities,
         count: skills.length,
         child: skills.isEmpty
-            ? const _EmptyLine(
-                text: 'The Agent Card does not provide capability details yet.',
-              )
+            ? _EmptyLine(text: context.l10n.uiExtensionDetailScreenText2)
             : StoreGroupedList(
                 children: <Widget>[
                   for (final skill in skills)
@@ -742,11 +795,9 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
                 ],
               ),
       ),
-      const StoreDetailSection(
-        title: 'Package tools',
-        child: Text(
-          'send_message · Send tasks and follow-up messages\nget_task · Check task status and results\ncancel_task · Request task cancellation',
-        ),
+      StoreDetailSection(
+        title: context.l10n.uiExtensionDetailScreenTitle6,
+        child: Text(context.l10n.uiExtensionDetailScreenChild3),
       ),
     ];
   }
@@ -783,7 +834,7 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
 
   /// Builds plugin details and localized dependency diagnostics.
   List<Widget> _toolPkgSections(bool enabled, _ToolPkgDetails data) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final runtime = data.runtime;
     final details = data.details;
     final graph = ToolPkgDependencyGraph(
@@ -808,7 +859,7 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
         ),
       if (details != null && details.toolboxUiModules.isNotEmpty)
         StoreDetailSection(
-          title: 'UI',
+          title: context.l10n.uiExtensionEntryTilesBuild2,
           count: details.toolboxUiModules.length,
           child: StoreGroupedList(
             children: <Widget>[
@@ -822,7 +873,7 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
                       ? module.description
                       : '${module.uiModuleId} · ${module.runtime}',
                   trailing: StoreGetButton(
-                    label: 'Open',
+                    label: context.l10n.open,
                     onPressed: enabled
                         ? () => _openUi(runtime, module.routeId)
                         : null,
@@ -833,10 +884,10 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
         ),
       if (details != null)
         StoreDetailSection(
-          title: 'Subpackages',
+          title: context.l10n.subpackages,
           count: details.subpackages.length,
           child: details.subpackages.isEmpty
-              ? const _EmptyLine(text: 'This plugin has no subpackages.')
+              ? _EmptyLine(text: context.l10n.uiExtensionDetailScreenText3)
               : StoreGroupedList(
                   children: <Widget>[
                     for (final subpackage in details.subpackages)
@@ -847,7 +898,10 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
                         title: subpackage.displayName,
                         subtitle: subpackage.description.trim().isNotEmpty
                             ? subpackage.description
-                            : '${subpackage.packageName} · ${subpackage.toolCount} tools',
+                            : context.l10n.uiExtensionDetailScreenSubtitle(
+                                (subpackage.packageName).toString(),
+                                (subpackage.toolCount).toString(),
+                              ),
                         trailing: _subpackageSwitch(subpackage, enabled),
                       ),
                   ],
@@ -861,7 +915,7 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
         ),
       if (details != null && details.workspaceTemplates.isNotEmpty)
         StoreDetailSection(
-          title: 'Workspace templates',
+          title: context.l10n.uiExtensionDetailScreenTitle7,
           count: details.workspaceTemplates.length,
           child: StoreGroupedList(
             children: <Widget>[
@@ -879,16 +933,16 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
         ),
       if (runtime.desktopWidgets.isNotEmpty)
         StoreDetailSection(
-          title: 'Desktop widgets',
+          title: context.l10n.uiExtensionDetailScreenTitle8,
           count: runtime.desktopWidgets.length,
           child: StoreGroupedList(
             children: <Widget>[
               StoreListRow(
                 leading: const StoreRowGlyph(icon: Icons.widgets_outlined),
-                title: 'Manage desktop widgets',
+                title: context.l10n.uiExtensionDetailScreenTitle9,
                 subtitle: enabled
-                    ? 'View and add widgets provided by this plugin'
-                    : 'Available after enabling the plugin',
+                    ? context.l10n.uiExtensionDetailScreenSubtitle2
+                    : context.l10n.uiExtensionDetailScreenSubtitle3,
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: enabled ? () => _openDesktopWidgets(runtime) : null,
               ),
@@ -896,27 +950,33 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
           ),
         ),
       StoreDetailSection(
-        title: 'Contents',
+        title: context.l10n.uiExtensionDetailScreenTitle10,
         child: Wrap(
           spacing: 8,
           runSpacing: 8,
           children: <Widget>[
-            _ContentCount(label: 'Resources', count: runtime.resources.length),
-            _ContentCount(label: 'UI modules', count: runtime.uiModules.length),
             _ContentCount(
-              label: 'Navigation entries',
+              label: context.l10n.uiExtensionDetailScreenLabel7,
+              count: runtime.resources.length,
+            ),
+            _ContentCount(
+              label: context.l10n.uiExtensionDetailScreenLabel8,
+              count: runtime.uiModules.length,
+            ),
+            _ContentCount(
+              label: context.l10n.uiExtensionDetailScreenLabel9,
               count: runtime.navigationEntries.length,
             ),
             _ContentCount(
-              label: 'Desktop widgets',
+              label: context.l10n.uiExtensionDetailScreenTitle8,
               count: runtime.desktopWidgets.length,
             ),
             _ContentCount(
-              label: 'Workspace templates',
+              label: context.l10n.uiExtensionDetailScreenTitle7,
               count: runtime.workspaceTemplates.length,
             ),
             _ContentCount(
-              label: 'AI providers',
+              label: context.l10n.uiExtensionDetailScreenLabel10,
               count: runtime.aiProviders.length,
             ),
           ],
@@ -958,7 +1018,10 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
           );
       if (!success) {
         throw StateError(
-          'Failed to switch subpackage state: ${subpackage.packageName}',
+          AppLocalizationContext.current
+              .uiExtensionDetailScreenSetSubpackageEnabled(
+                (subpackage.packageName).toString(),
+              ),
         );
       }
       await _loadDetails();
@@ -984,7 +1047,7 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
     final selected = await showDialog<String>(
       context: context,
       builder: (context) => SimpleDialog(
-        title: const Text('Choose a UI to open'),
+        title: Text(context.l10n.uiExtensionDetailScreenTitle11),
         children: [
           for (final route in routes)
             SimpleDialogOption(
@@ -1041,10 +1104,10 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
     final colorScheme = Theme.of(context).colorScheme;
     return <Widget>[
       StoreDetailSection(
-        title: 'Tools',
+        title: context.l10n.toolApprovalToolLabel,
         count: package.tools.length,
         child: package.tools.isEmpty
-            ? const _EmptyLine(text: 'This package has no tools.')
+            ? _EmptyLine(text: context.l10n.uiExtensionDetailScreenText4)
             : StoreGroupedList(
                 children: <Widget>[
                   for (final tool in package.tools)
@@ -1065,7 +1128,9 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
                         ],
                       ),
                       trailing: StoreGetButton(
-                        label: 'Run',
+                        label: context
+                            .l10n
+                            .uiDecentralizedFiberTopologyPanelChild7,
                         icon: Icons.play_arrow_rounded,
                         onPressed: () => _runPackageTool(package, tool),
                       ),
@@ -1075,7 +1140,7 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
       ),
       if (package.env.isNotEmpty)
         StoreDetailSection(
-          title: 'Environment variables',
+          title: context.l10n.environmentVariables,
           count: package.env.length,
           child: StoreGroupedList(
             children: <Widget>[
@@ -1087,7 +1152,7 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
                   subtitle: localizedText(env.description),
                   trailing: env.requiredValue
                       ? StoreBadge(
-                          label: 'Required',
+                          label: context.l10n.required,
                           color: colorScheme.errorContainer,
                           foreground: colorScheme.onErrorContainer,
                         )
@@ -1098,7 +1163,7 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
         ),
       if (package.states.isNotEmpty)
         StoreDetailSection(
-          title: 'Status',
+          title: context.l10n.states,
           count: package.states.length,
           child: StoreGroupedList(
             children: <Widget>[
@@ -1107,11 +1172,18 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
                   leading: const StoreRowGlyph(icon: Icons.rule_outlined),
                   title: state.id,
                   subtitle: <String>[
-                    'Condition: ${state.condition}',
-                    '${state.tools.length} tools',
+                    context.l10n.uiExtensionDetailScreenSubtitle4(
+                      (state.condition).toString(),
+                    ),
+                    context.l10n.uiExtensionDetailScreenSubtitle5(
+                      (state.tools.length).toString(),
+                    ),
                     if (state.excludeTools.isNotEmpty)
-                      'Excluding ${state.excludeTools.length}',
-                    if (state.inheritTools) 'Inherit tools',
+                      context.l10n.uiExtensionDetailScreenSubtitle6(
+                        (state.excludeTools.length).toString(),
+                      ),
+                    if (state.inheritTools)
+                      context.l10n.uiExtensionDetailScreenSubtitle7,
                   ].join(' · '),
                 ),
             ],
@@ -1156,7 +1228,7 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             if (content == null || content.trim().isEmpty)
-              const _EmptyLine(text: 'Cannot read the skill content.')
+              _EmptyLine(text: context.l10n.uiExtensionDetailScreenText5)
             else
               _CollapsibleCode(text: content),
             const SizedBox(height: 12),
@@ -1213,7 +1285,7 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
         : _mcpConfigItems(server);
     return <Widget>[
       StoreDetailSection(
-        title: 'Run',
+        title: context.l10n.uiDecentralizedFiberTopologyPanelChild7,
         child: StoreGroupedList(
           children: <Widget>[
             StoreListRow(
@@ -1224,11 +1296,13 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
                 color: running ? success : null,
               ),
               title: running
-                  ? 'Running'
-                  : (enabled ? 'Not running' : 'Disabled'),
+                  ? context.l10n.uiTopBarCapsuleModelsExecutionActivityLabel5
+                  : (enabled
+                        ? context.l10n.uiExtensionEntryTilesLabel7
+                        : context.l10n.uiExtensionEntryTilesLabel8),
               subtitle: entry.scope == 'localOnly'
-                  ? 'Started by a local command, it only runs on this device.'
-                  : 'Connects to a remote service.',
+                  ? context.l10n.uiExtensionDetailScreenSubtitle8
+                  : context.l10n.uiExtensionDetailScreenSubtitle9,
               trailing: _mcpBusy
                   ? const SizedBox.square(
                       dimension: 22,
@@ -1258,7 +1332,11 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
                                 : Icons.play_arrow_rounded,
                             size: 18,
                           ),
-                          label: Text(running ? 'Restart' : 'Start'),
+                          label: Text(
+                            running
+                                ? context.l10n.uiExtensionDetailScreenLabel11
+                                : context.l10n.uiExtensionDetailScreenLabel12,
+                          ),
                         ),
                         if (running)
                           TextButton.icon(
@@ -1270,7 +1348,7 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
                               ),
                             ),
                             icon: const Icon(Icons.stop_rounded, size: 18),
-                            label: const Text('Stop'),
+                            label: Text(context.l10n.stop),
                           ),
                       ],
                     ),
@@ -1279,27 +1357,24 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
         ),
       ),
       StoreDetailSection(
-        title: 'Configuration',
+        title: context.l10n.uiMCPImportDialogOptions,
         trailing: TextButton.icon(
           style: SettingsControlStyles.sectionTextButton(),
           onPressed: server == null || _mcpBusy
               ? null
               : () => _editMcpConfig(server),
           icon: const Icon(Icons.edit_outlined, size: 18),
-          label: const Text('Edit'),
+          label: Text(context.l10n.edit),
         ),
         child: configItems.every((item) => item.value.trim().isEmpty)
-            ? const _EmptyLine(text: 'No configuration to display.')
+            ? _EmptyLine(text: context.l10n.uiExtensionDetailScreenText6)
             : StoreInfoTable(items: configItems),
       ),
       StoreDetailSection(
-        title: 'Tools',
+        title: context.l10n.toolApprovalToolLabel,
         count: tools.length,
         child: tools.isEmpty
-            ? const _EmptyLine(
-                text:
-                    'No cached tools yet; they will be fetched automatically after the service starts.',
-              )
+            ? _EmptyLine(text: context.l10n.uiExtensionDetailScreenText7)
             : StoreGroupedList(
                 children: <Widget>[
                   for (final tool in tools)
@@ -1309,7 +1384,9 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
                       subtitle: tool.description,
                       footer: _mcpParameterBadges(tool),
                       trailing: StoreGetButton(
-                        label: 'Run',
+                        label: context
+                            .l10n
+                            .uiDecentralizedFiberTopologyPanelChild7,
                         icon: Icons.play_arrow_rounded,
                         onPressed: () => _runMcpTool(entry.id, tool),
                       ),
@@ -1335,16 +1412,25 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
   List<StoreInfoItem> _mcpConfigItems(core_proxy.ServerConfig server) {
     return <StoreInfoItem>[
       StoreInfoItem('URL', server.url ?? ''),
-      StoreInfoItem('Transport', server.type ?? ''),
       StoreInfoItem(
-        'Command',
+        context.l10n.uiMCPConfigDialogsLabelText2,
+        server.type ?? '',
+      ),
+      StoreInfoItem(
+        context.l10n.uiMentionSuggestionPanelZh,
         server.command.trim().isEmpty
             ? ''
             : <String>[server.command, ...server.args].join(' '),
       ),
-      StoreInfoItem('Environment variables', server.env.keys.join(', ')),
+      StoreInfoItem(
+        context.l10n.environmentVariables,
+        server.env.keys.join(', '),
+      ),
       StoreInfoItem('Headers', server.headers.keys.join(', ')),
-      StoreInfoItem('Auto-approve', server.autoApprove.join(', ')),
+      StoreInfoItem(
+        context.l10n.uiExtensionDetailScreenMcpConfigItems,
+        server.autoApprove.join(', '),
+      ),
     ];
   }
 
@@ -1356,12 +1442,12 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         IconButton(
-          tooltip: 'Edit description',
+          tooltip: context.l10n.uiExtensionDetailScreenTooltip,
           onPressed: _mcpBusy ? null : () => _editMcpMetadata(entry, details),
           icon: const Icon(Icons.edit_note_outlined),
         ),
         IconButton(
-          tooltip: 'Have AI regenerate the description',
+          tooltip: context.l10n.uiExtensionDetailScreenTooltip2,
           onPressed: _mcpBusy
               ? null
               : () => _regenerateMcpDescription(entry, details),
@@ -1502,32 +1588,53 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
     final marketEntryId = entry.marketEntryId;
     return <StoreInfoItem>[
       StoreInfoItem('ID', entry.id),
-      StoreInfoItem('Type', StoreKind.of(entry.kind).label),
-      StoreInfoItem('Version', entry.version),
-      StoreInfoItem('Author', entry.authors.join(', ')),
       StoreInfoItem(
-        'Source',
+        context.l10n.uiExtensionDetailScreenLabel2,
+        StoreKind.of(entry.kind).label,
+      ),
+      StoreInfoItem(context.l10n.version, entry.version),
+      StoreInfoItem(context.l10n.author, entry.authors.join('、')),
+      StoreInfoItem(
+        context.l10n.source,
         entry.isCustomized
-            ? '${storeSourceLabel(entry.source)} (customized)'
+            ? context.l10n.uiExtensionDetailScreenInfoItems(
+                (storeSourceLabel(entry.source)).toString(),
+              )
             : storeSourceLabel(entry.source),
       ),
-      StoreInfoItem('Category', entry.category),
+      StoreInfoItem(context.l10n.category, entry.category),
       if (details is _ToolPkgDetails) ...<StoreInfoItem>[
-        StoreInfoItem('API version', details.runtime.apiVersion),
-        StoreInfoItem('Entry point', details.runtime.mainEntry),
-        StoreInfoItem('Path', details.runtime.sourcePath),
-        StoreInfoItem('License', details.runtime.license ?? ''),
-      ],
-      if (details is _ScriptDetails) ...<StoreInfoItem>[
-        StoreInfoItem('API version', details.package.apiVersion),
         StoreInfoItem(
-          'Default state',
-          details.package.enabledByDefault
-              ? 'Enabled by default'
-              : 'Disabled by default',
+          context.l10n.uiArtifactPublishScreenLabelText2,
+          details.runtime.apiVersion,
+        ),
+        StoreInfoItem(context.l10n.entry, details.runtime.mainEntry),
+        StoreInfoItem(
+          context.l10n.deviceSpaceRelayPath,
+          details.runtime.sourcePath,
+        ),
+        StoreInfoItem(
+          context.l10n.uiExtensionDetailScreenInfoItems2,
+          details.runtime.license ?? '',
         ),
       ],
-      if (marketEntryId != null) StoreInfoItem('Market entry', marketEntryId),
+      if (details is _ScriptDetails) ...<StoreInfoItem>[
+        StoreInfoItem(
+          context.l10n.uiArtifactPublishScreenLabelText2,
+          details.package.apiVersion,
+        ),
+        StoreInfoItem(
+          context.l10n.defaultStatus,
+          details.package.enabledByDefault
+              ? context.l10n.enabledByDefault
+              : context.l10n.disabledByDefault,
+        ),
+      ],
+      if (marketEntryId != null)
+        StoreInfoItem(
+          context.l10n.uiExtensionDetailScreenInfoItems3,
+          marketEntryId,
+        ),
     ];
   }
 
@@ -1536,22 +1643,21 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
     final customized = entry.isCustomized;
     final removable = entry.source != 'builtin' || customized;
     if (!removable) {
-      return const _EmptyLine(
-        text:
-            'Built-in extensions cannot be removed, but you can disable them.',
-      );
+      return _EmptyLine(text: context.l10n.uiExtensionDetailScreenText8);
     }
     final name = '"${entry.displayName}"';
     final message = customized
-        ? 'Uninstall the customized version of $name and restore the built-in version. Data and configuration will be kept.'
+        ? context.l10n.uiExtensionDetailScreenManageCard((name).toString())
         : entry.scope == 'space'
-        ? '$name will be removed from all devices in the device space, along with its files and configuration. This cannot be undone.'
-        : 'Delete $name and its files. You will need to reinstall it to use it again. This cannot be undone.';
+        ? context.l10n.uiExtensionDetailScreenManageCard2((name).toString())
+        : context.l10n.uiExtensionDetailScreenManageCard3((name).toString());
     return StoreGroupedList(
       children: <Widget>[
         StoreInlineConfirm(
           message: message,
-          confirmLabel: customized ? 'Uninstall customized version' : 'Remove',
+          confirmLabel: customized
+              ? context.l10n.uiExtensionDetailScreenConfirmLabel3
+              : context.l10n.creatorRemove,
           destructive: true,
           onConfirm: () => _remove(entry),
           trigger: (context, requestConfirm) => StoreListRow(
@@ -1562,11 +1668,11 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
               color: colorScheme.error,
             ),
             title: customized
-                ? 'Uninstall customized version'
-                : 'Remove extension',
+                ? context.l10n.uiExtensionDetailScreenConfirmLabel3
+                : context.l10n.uiExtensionDetailScreenTitle12,
             subtitle: customized
-                ? 'Restore the built-in version'
-                : 'Delete this extension and its files',
+                ? context.l10n.uiExtensionDetailScreenSubtitle10
+                : context.l10n.uiExtensionDetailScreenSubtitle11,
             trailing: TextButton(
               onPressed: busy ? null : requestConfirm,
               style: SettingsControlStyles.sectionTextButton().copyWith(
@@ -1574,7 +1680,11 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
                   colorScheme.error,
                 ),
               ),
-              child: Text(customized ? 'Uninstall' : 'Remove'),
+              child: Text(
+                customized
+                    ? context.l10n.uiExtensionDetailScreenChild4
+                    : context.l10n.creatorRemove,
+              ),
             ),
           ),
         ),
@@ -1592,15 +1702,15 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
 
   Widget _overflowMenu(core_proxy.ExtensionCatalogEntry entry) {
     return PopupMenuButton<String>(
-      tooltip: 'More',
+      tooltip: context.l10n.extensionsMore,
       icon: const Icon(Icons.more_vert_rounded),
       onSelected: (value) {
         switch (value) {
           case 'copy-id':
             unawaited(Clipboard.setData(ClipboardData(text: entry.id)));
             ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('ID copied'),
+              SnackBar(
+                content: Text(context.l10n.extensionQuickIdCopied),
                 behavior: SnackBarBehavior.floating,
               ),
             );
@@ -1608,19 +1718,19 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
             unawaited(_loadDetails());
         }
       },
-      itemBuilder: (context) => const <PopupMenuEntry<String>>[
+      itemBuilder: (context) => <PopupMenuEntry<String>>[
         PopupMenuItem<String>(
           value: 'copy-id',
           child: ListTile(
             leading: Icon(Icons.copy_rounded),
-            title: Text('Copy ID'),
+            title: Text(context.l10n.extensionQuickCopyId),
           ),
         ),
         PopupMenuItem<String>(
           value: 'reload',
           child: ListTile(
             leading: Icon(Icons.refresh_rounded),
-            title: Text('Reload details'),
+            title: Text(context.l10n.uiExtensionDetailScreenTitle13),
           ),
         ),
       ],
@@ -1650,22 +1760,22 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
         ),
         title: candidate.displayName,
         subtitle: <String>[
-          if (candidate.authors.isNotEmpty) candidate.authors.join(', '),
-          'Operit 3 official',
+          if (candidate.authors.isNotEmpty) candidate.authors.join('、'),
+          context.l10n.uiStoreVisualsMessage3,
         ].join(' · '),
         clients: _clients,
         badges: <Widget>[
           StoreBadge(label: kind.label, icon: kind.icon),
           if (candidate.version.trim().isNotEmpty)
             StoreBadge(label: 'v${candidate.version}'),
-          const StoreBadge(
-            label: 'No internet needed',
+          StoreBadge(
+            label: context.l10n.uiExtensionDetailScreenLabel13,
             icon: Icons.offline_bolt_outlined,
           ),
         ],
         actions: <Widget>[
           StoreGetButton(
-            label: 'Install',
+            label: context.l10n.localModelsInstall,
             icon: Icons.download_rounded,
             prominent: true,
             large: true,
@@ -1692,8 +1802,9 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
             )
           else
             StoreBadge(
-              label:
-                  'Can only be installed on ${storeScopeLabel(requiredScope)}',
+              label: context.l10n.uiExtensionDetailScreenLabel14(
+                (storeScopeLabel(requiredScope)).toString(),
+              ),
               icon: storeScopeIcon(requiredScope),
             ),
         ],
@@ -1701,18 +1812,25 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
       children: <Widget>[
         StoreStatsStrip(
           stats: <StoreStat>[
-            StoreStat(label: 'Type', value: kind.label, icon: kind.icon),
+            StoreStat(
+              label: context.l10n.uiExtensionDetailScreenLabel2,
+              value: kind.label,
+              icon: kind.icon,
+            ),
             if (candidate.version.trim().isNotEmpty)
-              StoreStat(label: 'Version', value: candidate.version),
+              StoreStat(label: context.l10n.version, value: candidate.version),
             if (candidate.subpackageCount > 0)
               StoreStat(
-                label: 'Subpackages',
+                label: context.l10n.subpackages,
                 value: '${candidate.subpackageCount}',
               ),
             if (candidate.kind == 'script' && candidate.toolCount > 0)
-              StoreStat(label: 'Tools', value: '${candidate.toolCount}'),
+              StoreStat(
+                label: context.l10n.toolApprovalToolLabel,
+                value: '${candidate.toolCount}',
+              ),
             StoreStat(
-              label: 'Install to',
+              label: context.l10n.uiExtensionDetailScreenLabel15,
               value: storeScopeLabel(scope),
               icon: storeScopeIcon(scope),
             ),
@@ -1720,36 +1838,42 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
         ),
         if (candidate.description.trim().isNotEmpty)
           StoreDetailSection(
-            title: 'Description',
+            title: context.l10n.uiMCPConfigDialogsLabelText,
             child: StoreExpandableText(
               text: candidate.description,
               clients: _clients,
             ),
           ),
         StoreDetailSection(
-          title: 'Install location',
+          title: context.l10n.uiExtensionDetailScreenTitle14,
           child: StoreGroupedList(
             children: <Widget>[
               StoreListRow(
                 leading: StoreRowGlyph(icon: storeScopeIcon(scope)),
                 title: storeScopeLabel(scope),
                 subtitle: scope == 'space'
-                    ? 'Syncs to all devices in the device space, with the enabled state and configuration synced together and the secrets in the configuration shared; conversations on every device can use it.'
-                    : 'Installed only on this device; only conversations running here can use it. After installation, you can share it from the extension details.',
+                    ? context.l10n.uiExtensionDetailScreenSubtitle12
+                    : context.l10n.uiExtensionDetailScreenSubtitle13,
               ),
             ],
           ),
         ),
         StoreDetailSection(
-          title: 'Info',
+          title: context.l10n.uiExtensionDetailScreenTitle2,
           child: StoreInfoTable(
             items: <StoreInfoItem>[
               StoreInfoItem('ID', candidate.id),
-              StoreInfoItem('Type', kind.label),
-              StoreInfoItem('Version', candidate.version),
-              StoreInfoItem('Author', candidate.authors.join(', ')),
-              StoreInfoItem('Category', candidate.category),
-              const StoreInfoItem('Source', 'Operit official offline package'),
+              StoreInfoItem(
+                context.l10n.uiExtensionDetailScreenLabel2,
+                kind.label,
+              ),
+              StoreInfoItem(context.l10n.version, candidate.version),
+              StoreInfoItem(context.l10n.author, candidate.authors.join('、')),
+              StoreInfoItem(context.l10n.category, candidate.category),
+              StoreInfoItem(
+                context.l10n.source,
+                context.l10n.uiExtensionDetailScreenItems4,
+              ),
             ],
           ),
         ),
@@ -1787,7 +1911,7 @@ Widget _dependencyIssueCard(
   core_proxy.ToolPkgDependencyIssue issue,
   List<core_proxy.ToolPkgContainerRuntime> runtimes,
 ) {
-  final l10n = AppLocalizations.of(context)!;
+  final l10n = context.l10n;
   // Missing dependencies have no installed manifest from which to read a name.
   final name = issue.code == 'missing'
       ? issue.id
@@ -1918,7 +2042,7 @@ class _EnableToggle extends StatelessWidget {
               label,
               key: ValueKey<String>(label),
               style: theme.textTheme.labelLarge?.copyWith(
-                fontWeight: FontWeight.w600,
+                fontWeight: OperitFontWeight.bold,
               ),
             ),
           ),
@@ -1962,7 +2086,7 @@ class _ContentCount extends StatelessWidget {
           Text(
             '$count',
             style: theme.textTheme.titleSmall?.copyWith(
-              fontWeight: FontWeight.w700,
+              fontWeight: OperitFontWeight.bold,
               color: active
                   ? theme.colorScheme.onSurface
                   : theme.colorScheme.onSurfaceVariant,
@@ -2061,7 +2185,11 @@ class _CollapsibleCodeState extends State<_CollapsibleCode> {
           TextButton(
             onPressed: () => setState(() => _expanded = !_expanded),
             style: SettingsControlStyles.sectionTextButton(),
-            child: Text(_expanded ? 'Collapse' : 'Expand full text'),
+            child: Text(
+              _expanded
+                  ? context.l10n.noticeCollapse
+                  : context.l10n.noticeExpand,
+            ),
           ),
       ],
     );

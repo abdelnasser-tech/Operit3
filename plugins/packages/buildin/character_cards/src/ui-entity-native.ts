@@ -5,10 +5,11 @@ import type { ThemeChoice } from "./selection-application";
 import type { UiPresentation, UiScreenSession } from "./ui-contributions";
 import { createUiScreenSession } from "./ui-contributions";
 import { createCharacterDraft, createGroupDraft } from "./drafts";
-import { MAX_AVATAR_BYTES, readAvatarImport } from "./image-source";
+import { MAX_AVATAR_BYTES, readAvatarImport, saveAvatar } from "./image-source";
 import { renderEntityPreview } from "./ui-entity-preview";
 import { characterModelBindingMode, characterModelBindingStatus, sameCharacterModelBinding } from "./model-binding";
 import { groupPortrait, renderGroupAvatar } from "./group-avatar";
+import { text, format } from "./lang.js";
 
 interface ExpandedField { key: string; label: string; value: string; apply: (value: string) => void }
 interface NativePicker { title: string; key: string; value: string | null; choices: readonly { id: string; label: string; subtitle?: string }[]; apply: (id: string | null) => void; query: string }
@@ -230,11 +231,7 @@ function renderNativeEntity(ctx: ComposeDslContext, input: NativeEntityInput, li
       if (selected.cancelled) return;
       if (selected.files.length !== 1) throw new Error("Please select an avatar file");
       const contentBase64 = readAvatarImport(selected.files[0]); assertOwner();
-      const directory = ToolPkg.getSpaceDataDir().replace(/\/$/, "") + "/avatars";
-      const created = await Tools.Files.mkdir(directory, true); if (!created.successful) throw new Error(created.details);
-      const uri = directory + "/" + Date.now() + "-" + Math.random().toString(36).slice(2) + ".image";
-      const written = await Tools.Files.writeBinary(uri, contentBase64);
-      if (!written.successful) throw new Error(written.details); assertOwner();
+      const uri = await saveAvatar(contentBase64); assertOwner();
       if (input.entity === "card") update({ card: { ...card(), avatarUri: uri } });
       else update({ group: { ...group(), avatarUri: uri } });
     });
@@ -243,11 +240,11 @@ function renderNativeEntity(ctx: ComposeDslContext, input: NativeEntityInput, li
   // not a host-owned character widget: header 24/22/16/12, actions 24/0/24/20,
   // body 18/10/18/10, field bottom gap 12, radius 28, 760 x 820 bounds.
   const colors = ctx.MaterialTheme.colorScheme, enabled = !state.busy && !state.finished;
-  const text = (value: string): ComposeNode => ctx.UI.Text({ text: value, fillMaxWidth: true, style: "bodyMedium" });
+  const paragraph = (value: string): ComposeNode => ctx.UI.Text({ text: value, fillMaxWidth: true, style: "bodyMedium" });
   const caption = (value: string): ComposeNode => ctx.UI.Text({ text: value, fillMaxWidth: true, style: "bodySmall", color: colors.onSurfaceVariant });
   const section = (title: string, value: string): ComposeNode => ctx.UI.Column({ key: "preview-" + title, fillMaxWidth: true, paddingBottom: 12, spacing: 6 }, [
     ctx.UI.Text({ text: title, style: "labelLarge", color: colors.onSurfaceVariant }),
-    ctx.UI.SelectionContainer({}, text(value)),
+    ctx.UI.SelectionContainer({}, paragraph(value)),
   ]);
   /** A single native field with the same fullscreen suffix and line limits as main. */
   const field = (key: string, label: string, value: string, apply: (value: string) => void, maxLines = 1): ComposeNode =>
@@ -261,9 +258,9 @@ function renderNativeEntity(ctx: ComposeDslContext, input: NativeEntityInput, li
   const configure = (key: string, label: string, value: string, apply: () => void): ComposeNode => ctx.UI.Box({ fillMaxWidth: true, paddingBottom: 12 },
     ctx.UI.Surface({ key, fillMaxWidth: true, color: "transparent", onClick: enabled ? apply : undefined },
       ctx.UI.InputDecorator({ label, enabled }, ctx.UI.Row({ fillMaxWidth: true, verticalAlignment: "center", spacing: 12 }, [ctx.UI.Text({ text: value, weight: 1, maxLines: 1, overflow: "ellipsis", style: "bodyMedium" }), ctx.UI.Icon({ name: "Tune", size: 24 })]))));
-  const select = (key: string, label: string, value: string | null, choices: readonly { id: string; label: string; subtitle?: string }[], apply: (value: string | null) => void, empty = "Not bound"): ComposeNode =>
-    configure(key, label, choices.find(option => option.id === value)?.label ?? (value === null ? empty : "Bound config does not exist: " + value), () => {
-      assertOwner(); update({ picker: { title: "Select " + label, key, value, choices, apply, query: "" } });
+  const select = (key: string, label: string, value: string | null, choices: readonly { id: string; label: string; subtitle?: string }[], apply: (value: string | null) => void, empty = text("unbound")): ComposeNode =>
+    configure(key, label, choices.find(option => option.id === value)?.label ?? (value === null ? empty : (format("boundConfigurationNotFound", value))), () => {
+      assertOwner(); update({ picker: { title: (format("select", label)), key, value, choices, apply, query: "" } });
     });
   const binding = (key: string, title: string, subtitleOff: string, subtitleOn: string, checked: boolean, apply: (checked: boolean) => void, children: ComposeNode[], switchEnabled = true): ComposeNode =>
     ctx.UI.Box({ key, fillMaxWidth: true, paddingBottom: 7 }, ctx.UI.Box({ fillMaxWidth: true, modifier: ctx.Modifier.border(1, colors.outlineVariant.copy({ alpha: 0.24 }), { cornerRadius: 12 }), paddingHorizontal: 10, paddingVertical: 6 },
@@ -302,11 +299,11 @@ function renderNativeEntity(ctx: ComposeDslContext, input: NativeEntityInput, li
     ]);
   }
   let panel: ComposeNode;
-  const cancel = standardButton("entity-cancel", "Cancel", close);
+  const cancel = standardButton("entity-cancel", text("cancel"), close);
   if (state.expanded !== null) {
     const expanded = state.expanded;
     panel = shell(expanded.label, ctx.UI.TextField({ key: "entity-expanded-input", label: expanded.label, value: expanded.value, fillMaxSize: true, minLines: 16, maxLines: 40, enabled, onValueChange: value => { assertOwner(); if (live.current.expanded !== null) update({ expanded: { ...live.current.expanded, value } }); } }), [cancel,
-      standardButton("entity-primary", "Save", () => { assertOwner(); const draft = live.current.expanded; if (draft !== null) { draft.apply(draft.value); update({ expanded: null, fullscreen: false }); } }, true),
+      standardButton("entity-primary", text("save"), () => { assertOwner(); const draft = live.current.expanded; if (draft !== null) { draft.apply(draft.value); update({ expanded: null, fullscreen: false }); } }, true),
     ], 760, 620);
   } else if (state.picker !== null) {
     const picker = state.picker;
@@ -314,20 +311,20 @@ function renderNativeEntity(ctx: ComposeDslContext, input: NativeEntityInput, li
     const choose = (id: string | null): void => { assertOwner(); picker.apply(id); update({ picker: null }); };
     const choices = picker.choices.filter(option => (option.label + " " + (option.subtitle ?? "")).toLowerCase().includes(picker.query.trim().toLowerCase()));
     panel = shell(picker.title, ctx.UI.Column({ fillMaxSize: true }, [
-      field("picker-query", "Search", picker.query, query => { assertOwner(); if (live.current.picker !== null) update({ picker: { ...live.current.picker, query } }); }),
-      ...(themePending ? [state.themeError === "" ? caption("Loading theme configs…") : ctx.UI.Column({ fillMaxWidth: true }, [ctx.UI.Text({ text: state.themeError, color: colors.error }), standardButton("entity-picker-retry", "Reload themes", loadThemes)])] : []),
+      field("picker-query", text("search"), picker.query, query => { assertOwner(); if (live.current.picker !== null) update({ picker: { ...live.current.picker, query } }); }),
+      ...(themePending ? [state.themeError === "" ? caption(text("loadingThemeConfigurations")) : ctx.UI.Column({ fillMaxWidth: true }, [ctx.UI.Text({ text: state.themeError, color: colors.error }), standardButton("entity-picker-retry", text("reloadThemes"), loadThemes)])] : []),
       ctx.UI.LazyColumn({ key: "entity-picker-list", weight: 1, fillMaxWidth: true }, [
-        ctx.UI.Row({ key: "entity-picker-clear", fillMaxWidth: true, paddingHorizontal: 8, paddingVertical: 9, verticalAlignment: "center", spacing: 10, onClick: () => choose(null) }, [ctx.UI.Icon({ name: picker.value === null ? "CheckCircle" : "CircleOutlined", size: 20, tint: picker.value === null ? colors.primary : colors.onSurfaceVariant }), text("Follow global / Not bound")]),
-        ...choices.map(option => ctx.UI.Row({ key: "entity-picker-" + option.id, fillMaxWidth: true, paddingHorizontal: 8, paddingVertical: 9, verticalAlignment: "center", spacing: 10, onClick: () => choose(option.id) }, [ctx.UI.Icon({ name: picker.value === option.id ? "CheckCircle" : "CircleOutlined", size: 20, tint: picker.value === option.id ? colors.primary : colors.onSurfaceVariant }), ctx.UI.Column({ weight: 1 }, [text(option.label), ...(option.subtitle === undefined ? [] : [caption(option.subtitle)])])])),
+        ctx.UI.Row({ key: "entity-picker-clear", fillMaxWidth: true, paddingHorizontal: 8, paddingVertical: 9, verticalAlignment: "center", spacing: 10, onClick: () => choose(null) }, [ctx.UI.Icon({ name: picker.value === null ? "CheckCircle" : "CircleOutlined", size: 20, tint: picker.value === null ? colors.primary : colors.onSurfaceVariant }), paragraph(text("followGlobalUnbound"))]),
+        ...choices.map(option => ctx.UI.Row({ key: "entity-picker-" + option.id, fillMaxWidth: true, paddingHorizontal: 8, paddingVertical: 9, verticalAlignment: "center", spacing: 10, onClick: () => choose(option.id) }, [ctx.UI.Icon({ name: picker.value === option.id ? "CheckCircle" : "CircleOutlined", size: 20, tint: picker.value === option.id ? colors.primary : colors.onSurfaceVariant }), ctx.UI.Column({ weight: 1 }, [paragraph(option.label), ...(option.subtitle === undefined ? [] : [caption(option.subtitle)])])])),
       ]),
     ]), [cancel], 580, 560);
   } else if (state.toolDraft !== null && state.snapshot !== null) {
     const draft = state.toolDraft, catalog = state.snapshot.toolCatalog;
-    const names = ["Built-in tools", "Plugins", "Skills", "MCP"], keys = ["allowedBuiltinTools", "allowedPackages", "allowedSkills", "allowedMcpServers"] as const;
+    const names = [text("builtInTools"), text("plugins"), text("skills"), text("mcp")], keys = ["allowedBuiltinTools", "allowedPackages", "allowedSkills", "allowedMcpServers"] as const;
     const key = keys[state.toolTab], available = [catalog.builtinTools, catalog.packages, catalog.skills, catalog.mcpServers][state.toolTab];
     // Keep stored sources removable after a tool is renamed, uninstalled or disconnected.
     const options = [...available, ...[...new Set(draft[key])].filter(name => !available.some(option => option.name === name))
-      .map(name => ({ name, displayName: name + " (source unavailable)", description: "" }))];
+      .map(name => ({ name, displayName: format("sourceUnavailable", name), description: "" }))];
     const visible = options.filter(option => (option.name + " " + option.displayName + " " + option.description).toLowerCase().includes(state.toolQuery.toLowerCase()));
     const allSelected = visible.length > 0 && visible.every(option => draft[key].includes(option.name));
     /** Toggles the current search results without changing selections in other tabs. */
@@ -340,13 +337,13 @@ function renderNativeEntity(ctx: ComposeDslContext, input: NativeEntityInput, li
     const children = visible.map(option => check("entity-tool-" + key + "-" + option.name, option.displayName, draft[key].includes(option.name), checked => {
       assertOwner(); const policy = live.current.toolDraft; if (policy !== null) update({ toolDraft: { ...policy, [key]: checked ? [...policy[key], option.name] : policy[key].filter(name => name !== option.name) } });
     }));
-    panel = shell("Configure allowed tools", ctx.UI.Column({ fillMaxSize: true }, [tabs("entity-tool-tabs", names, state.toolTab, toolTab => update({ toolTab })),
+    panel = shell(text("configureAllowedTools"), ctx.UI.Column({ fillMaxSize: true }, [tabs("entity-tool-tabs", names, state.toolTab, toolTab => update({ toolTab })),
       ctx.UI.Row({ fillMaxWidth: true, paddingHorizontal: 18, paddingTop: 10, spacing: 8, verticalAlignment: "center" }, [
-        ctx.UI.Box({ weight: 1 }, field("tool-query", "Search", state.toolQuery, toolQuery => update({ toolQuery }))),
-        ctx.UI.TextButton({ key: "entity-tool-select-all", text: allSelected ? "Deselect all" : "Select all", enabled: enabled && visible.length > 0, onClick: toggleAll }),
+        ctx.UI.Box({ weight: 1 }, field("tool-query", text("search"), state.toolQuery, toolQuery => update({ toolQuery }))),
+        ctx.UI.TextButton({ key: "entity-tool-select-all", text: allSelected ? (text("deselectAll")) : (text("selectAll")), enabled: enabled && visible.length > 0, onClick: toggleAll }),
       ]),
       ctx.UI.Box({ weight: 1, fillMaxWidth: true }, body("entity-tool-list", children)),
-    ]), [cancel, standardButton("entity-primary", "Confirm", () => { assertOwner(); if (live.current.toolDraft !== null) changeCard({ toolAccessConfig: copy(live.current.toolDraft) }); update({ toolDraft: null }); }, true)], 760, 620, true);
+    ]), [cancel, standardButton("entity-primary", text("ok"), () => { assertOwner(); if (live.current.toolDraft !== null) changeCard({ toolAccessConfig: copy(live.current.toolDraft) }); update({ toolDraft: null }); }, true)], 760, 620, true);
   } else if (state.exporting) {
     /** Serializes saved entity data and suggests a portable export file name. */
     const exportFile = async (format: "operit" | "tavern"): Promise<void> => { await act(async () => {
@@ -362,74 +359,74 @@ function renderNativeEntity(ctx: ComposeDslContext, input: NativeEntityInput, li
       if (result.cancelled) return;
       update({ exporting: false, exportContent: "", exportName: "" });
     }); };
-    panel = shell("Export", state.exportContent === "" ? ctx.UI.Column({ fillMaxWidth: true, spacing: 8 }, [standardButton("entity-export-json", "Export JSON", () => exportFile("operit")), ...(input.entity === "card" ? [standardButton("entity-export-tavern", "Export Tavern JSON", () => exportFile("tavern"))] : [])]) : body("entity-export-body", [caption("Tap Save file to choose where to save it."), section("JSON", state.exportContent)]), [cancel, ...(state.exportContent === "" ? [] : [standardButton("entity-export-save", "Save file", writeExport, true)])], state.exportContent === "" ? 420 : 760, state.exportContent === "" ? 240 : 620);
+    panel = shell(text("export"), state.exportContent === "" ? ctx.UI.Column({ fillMaxWidth: true, spacing: 8 }, [standardButton("entity-export-json", text("exportJson"), () => exportFile("operit")), ...(input.entity === "card" ? [standardButton("entity-export-tavern", text("exportTavernJson"), () => exportFile("tavern"))] : [])]) : body("entity-export-body", [caption(text("clickSaveFileToChooseWhereToStoreIt")), section("JSON", state.exportContent)]), [cancel, ...(state.exportContent === "" ? [] : [standardButton("entity-export-save", text("saveFile"), writeExport, true)])], state.exportContent === "" ? 420 : 760, state.exportContent === "" ? 240 : 620);
   } else if (state.tagDraft !== null) {
     const draft = state.tagDraft;
-    const children = state.tagDeleting ? [text(`Delete tag “${draft.name}”?`)] : ([ ["name", "Tag name", 1], ["description", "Description", 1], ["promptContent", "Prompt content", 6] ] as const).map(([key, label, lines]) => field("tag-" + key, label, draft[key], value => { assertOwner(); if (live.current.tagDraft !== null) update({ tagDraft: { ...live.current.tagDraft, [key]: value } }); }, lines));
-    panel = shell(state.tagDeleting ? "Delete tag" : draft.id === "" ? "Create tag" : "Edit tag", body("entity-tag-body", children, { paddingStart: 0, paddingTop: 0, paddingEnd: 0, paddingBottom: 0 }), [
-      ...(draft.id === "" || state.tagDeleting ? [] : [standardButton("entity-tag-delete", "Delete", () => { assertOwner(); update({ tagDeleting: true }); })]), cancel, standardButton("entity-primary", state.tagDeleting ? "Delete" : "Save", stageTag, true),
+    const children = state.tagDeleting ? [paragraph(format("deleteTag", draft.name))] : ([ ["name", text("tagName"), 1], ["description", text("description"), 1], ["promptContent", text("promptContent"), 6] ] as const).map(([key, label, lines]) => field("tag-" + key, label, draft[key], value => { assertOwner(); if (live.current.tagDraft !== null) update({ tagDraft: { ...live.current.tagDraft, [key]: value } }); }, lines));
+    panel = shell(state.tagDeleting ? (text("deleteTag2")) : draft.id === "" ? (text("createTag")) : (text("editTag")), body("entity-tag-body", children, { paddingStart: 0, paddingTop: 0, paddingEnd: 0, paddingBottom: 0 }), [
+      ...(draft.id === "" || state.tagDeleting ? [] : [standardButton("entity-tag-delete", text("delete"), () => { assertOwner(); update({ tagDeleting: true }); })]), cancel, standardButton("entity-primary", state.tagDeleting ? (text("delete")) : (text("save")), stageTag, true),
     ], 620, state.tagDeleting ? 240 : 520);
   } else if (state.tagManaging) {
-    panel = shell("Manage tags", body("entity-tag-manager", state.tags.map(tag => ctx.UI.Row({ key: "entity-tag-row-" + tag.id, fillMaxWidth: true, verticalAlignment: "center" }, [
+    panel = shell(text("manageTags"), body("entity-tag-manager", state.tags.map(tag => ctx.UI.Row({ key: "entity-tag-row-" + tag.id, fillMaxWidth: true, verticalAlignment: "center" }, [
       ctx.UI.Box({ weight: 1 }, check("entity-tag-" + tag.id, tag.name, state.card?.attachedTagIds.includes(tag.id) ?? false, checked => changeCard({ attachedTagIds: checked ? [...card().attachedTagIds, tag.id] : card().attachedTagIds.filter(id => id !== tag.id) }))),
-      standardButton("entity-tag-edit-" + tag.id, "Edit", () => { assertOwner(); update({ tagDraft: copy(tag) }); }),
-      standardButton("entity-tag-remove-" + tag.id, "Delete", () => { assertOwner(); update({ tagDraft: copy(tag), tagDeleting: true }); }),
-    ])), { paddingStart: 0, paddingTop: 0, paddingEnd: 0, paddingBottom: 0 }), [standardButton("entity-tag-create", "Create tag", () => { assertOwner(); update({ tagDraft: { id: "", name: "", description: "", promptContent: "", tagType: "CUSTOM" } }); }), standardButton("entity-cancel", "Done", close)], 620, 560);
+      standardButton("entity-tag-edit-" + tag.id, text("edit"), () => { assertOwner(); update({ tagDraft: copy(tag) }); }),
+      standardButton("entity-tag-remove-" + tag.id, text("delete"), () => { assertOwner(); update({ tagDraft: copy(tag), tagDeleting: true }); }),
+    ])), { paddingStart: 0, paddingTop: 0, paddingEnd: 0, paddingBottom: 0 }), [standardButton("entity-tag-create", text("createTag"), () => { assertOwner(); update({ tagDraft: { id: "", name: "", description: "", promptContent: "", tagType: "CUSTOM" } }); }), standardButton("entity-cancel", text("done"), close)], 620, 560);
   } else if (state.deleting) {
     const name = state.card?.name ?? state.group?.name;
-    panel = shell("Confirm deletion", text(`Delete “${name}”? Chats bound to it will be unbound. This cannot be undone.`), [standardButton("entity-cancel", "Cancel", close), standardButton("entity-primary", "Delete", remove, true)], 560, 240);
+    panel = shell(text("confirmDeletion"), paragraph(format("deleteChatsBoundToItWillBeUnboundThisCannotBeUndone", name ?? "")), [standardButton("entity-cancel", text("cancel"), close), standardButton("entity-primary", text("delete"), remove, true)], 560, 240);
   } else {
     const pages: ComposeNode[][] = [[], [], []];
     if (state.loading) pages[0].push(ctx.UI.Box({ fillMaxSize: true, contentAlignment: "center" }, ctx.UI.LoadingIndicator({ size: 32 })));
-    else if (state.snapshot === null) pages[0].push(standardButton("entity-retry", "Reload", load));
+    else if (state.snapshot === null) pages[0].push(standardButton("entity-retry", text("reload"), load));
     else if (state.card !== null) {
       const draft = state.card, snapshot = state.snapshot;
       if (!state.editing) {
         pages[0].push(...renderEntityPreview(ctx, { card: draft, group: null, snapshot, tags: state.tags, avatar: state.avatar, themes: state.themes,
           themeError: state.themeError, configurationExpanded: state.previewConfigurationExpanded, onToggleConfiguration: togglePreviewConfiguration }));
       } else {
-        pages[0].push(field("name", "Character name", draft.name, name => changeCard({ name })), field("description", "Description", draft.description, description => changeCard({ description })),
-          ctx.UI.Box({ fillMaxWidth: true, paddingBottom: 12 }, ctx.UI.InputDecorator({ label: "Character avatar", enabled }, ctx.UI.Row({ fillMaxWidth: true, verticalAlignment: "center" }, [
-            ctx.UI.Image({ key: "entity-edit-avatar", ...(draft.avatarUri === null ? { path: state.avatar ?? undefined } : { uri: draft.avatarUri }), width: 44, height: 44, contentScale: "crop", contentDescription: "Character avatar", modifier: ctx.Modifier.clip({ type: "circle" }) }), ctx.UI.Spacer({ width: 12 }), ctx.UI.Text({ text: draft.avatarUri ?? "Not set", style: "bodyMedium", weight: 1, maxLines: 1, overflow: "ellipsis" }), ctx.UI.Spacer({ width: 8 }), standardButton("entity-choose-avatar", "Select", chooseAvatar),
-            ...(draft.avatarUri === null ? [] : [standardButton("entity-clear-avatar", "Clear", async () => { await act(async () => { assertOwner(); update({ card: { ...card(), avatarUri: null } }); if (live.current.avatar === null) void loadDefaultAvatar(); }); })]),
+        pages[0].push(field("name", text("characterName"), draft.name, name => changeCard({ name })), field("description", text("description"), draft.description, description => changeCard({ description })),
+          ctx.UI.Box({ fillMaxWidth: true, paddingBottom: 12 }, ctx.UI.InputDecorator({ label: text("characterAvatar"), enabled }, ctx.UI.Row({ fillMaxWidth: true, verticalAlignment: "center" }, [
+            ctx.UI.Image({ key: "entity-edit-avatar", ...(draft.avatarUri === null ? { path: state.avatar ?? undefined } : { uri: draft.avatarUri }), width: 44, height: 44, contentScale: "crop", contentDescription: text("characterAvatar"), modifier: ctx.Modifier.clip({ type: "circle" }) }), ctx.UI.Spacer({ width: 12 }), ctx.UI.Text({ text: draft.avatarUri ?? (text("notSet")), style: "bodyMedium", weight: 1, maxLines: 1, overflow: "ellipsis" }), ctx.UI.Spacer({ width: 8 }), standardButton("entity-choose-avatar", text("choose"), chooseAvatar),
+            ...(draft.avatarUri === null ? [] : [standardButton("entity-clear-avatar", text("clear"), async () => { await act(async () => { assertOwner(); update({ card: { ...card(), avatarUri: null } }); if (live.current.avatar === null) void loadDefaultAvatar(); }); })]),
           ]))),
-          field("characterSetting", "Character setting", draft.characterSetting, characterSetting => changeCard({ characterSetting }), 6), field("openingStatement", "Opening line", draft.openingStatement, openingStatement => changeCard({ openingStatement }), 3),
-          ctx.UI.Column({ fillMaxWidth: true, paddingBottom: 12 }, [ctx.UI.Row({ fillMaxWidth: true, verticalAlignment: "center" }, [ctx.UI.Text({ text: "Tags", weight: 1, fontWeight: "700" }), ctx.UI.TextButton({ key: "entity-tags-manage", enabled, onClick: () => { assertOwner(); update({ tagManaging: true }); } }, ctx.UI.Row({ spacing: 8, verticalAlignment: "center" }, [ctx.UI.Icon({ name: "Tune", size: 18 }), ctx.UI.Text({ text: "Manage tags" })]))]), ctx.UI.Spacer({ height: 6 }),
-            state.tags.length === 0 ? caption("No prompt tags yet") : ctx.UI.FlowRow({ spacing: 8, runSpacing: 8 }, state.tags.map(tag => ctx.UI.FilterChip({ key: "entity-tag-" + tag.id, selected: draft.attachedTagIds.includes(tag.id), enabled, label: ctx.UI.Text({ text: tag.name, maxLines: 1, overflow: "ellipsis", modifier: ctx.Modifier.widthIn({ maxWidth: 160 }) }), onClick: () => { assertOwner(); changeCard({ attachedTagIds: card().attachedTagIds.includes(tag.id) ? card().attachedTagIds.filter(id => id !== tag.id) : [...card().attachedTagIds, tag.id] }); } }))),
+          field("characterSetting", text("characterSetting"), draft.characterSetting, characterSetting => changeCard({ characterSetting }), 6), field("openingStatement", text("openingStatement"), draft.openingStatement, openingStatement => changeCard({ openingStatement }), 3),
+          ctx.UI.Column({ fillMaxWidth: true, paddingBottom: 12 }, [ctx.UI.Row({ fillMaxWidth: true, verticalAlignment: "center" }, [ctx.UI.Text({ text: text("tags"), weight: 1, fontWeight: "700" }), ctx.UI.TextButton({ key: "entity-tags-manage", enabled, onClick: () => { assertOwner(); update({ tagManaging: true }); } }, ctx.UI.Row({ spacing: 8, verticalAlignment: "center" }, [ctx.UI.Icon({ name: "Tune", size: 18 }), ctx.UI.Text({ text: text("manageTags") })]))]), ctx.UI.Spacer({ height: 6 }),
+            state.tags.length === 0 ? caption(text("noPromptTagsYet")) : ctx.UI.FlowRow({ spacing: 8, runSpacing: 8 }, state.tags.map(tag => ctx.UI.FilterChip({ key: "entity-tag-" + tag.id, selected: draft.attachedTagIds.includes(tag.id), enabled, label: ctx.UI.Text({ text: tag.name, maxLines: 1, overflow: "ellipsis", modifier: ctx.Modifier.widthIn({ maxWidth: 160 }) }), onClick: () => { assertOwner(); changeCard({ attachedTagIds: card().attachedTagIds.includes(tag.id) ? card().attachedTagIds.filter(id => id !== tag.id) : [...card().attachedTagIds, tag.id] }); } }))),
           ]),
         );
-        for (const [key, label, lines] of [["otherContentChat", "Chat extra content", 4], ["otherContentVoice", "Voice extra content", 4], ["advancedCustomPrompt", "Advanced custom Prompt", 4], ["marks", "Notes", 3]] as const) pages[1].push(field(key, label, draft[key], value => changeCard({ [key]: value }), lines));
+        for (const [key, label, lines] of [["otherContentChat", text("additionalChatContent"), 4], ["otherContentVoice", text("additionalVoiceContent"), 4], ["advancedCustomPrompt", text("customAdvancedPrompt"), 4], ["marks", text("notes"), 3]] as const) pages[1].push(field(key, label, draft[key], value => changeCard({ [key]: value }), lines));
         const modelStatus = characterModelBindingStatus(draft, snapshot.models);
         const tts = snapshot.ttsConfigs.find(config => config.id === draft.ttsConfigId);
         const policy = draft.toolAccessConfig, count = policy.allowedBuiltinTools.length + policy.allowedPackages.length + policy.allowedSkills.length + policy.allowedMcpServers.length;
         pages[2].push(
           ...(modelStatus.needsRebind ? [
             ctx.UI.Text({ key: "entity-model-binding-error", text: modelStatus.label, color: colors.error, style: "bodyMedium" }),
-            standardButton("entity-model-follow-global", "Follow global model", () => changeCard({ chatModelBindingMode: "FOLLOW_GLOBAL", chatProviderId: null, chatModelId: null })),
+            standardButton("entity-model-follow-global", text("followGlobalModel"), () => changeCard({ chatModelBindingMode: "FOLLOW_GLOBAL", chatProviderId: null, chatModelId: null })),
           ] : []),
-          binding("entity-model", "Chat model", modelStatus.label, "Use fixed model config", characterModelBindingMode(draft.chatModelBindingMode) === "FIXED_MODEL", checked => changeCard({ chatModelBindingMode: checked ? "FIXED_MODEL" : "FOLLOW_GLOBAL", chatModelId: checked ? card().chatModelId : null, chatProviderId: checked ? card().chatProviderId : null }), [select("entity-model-picker", "Chat model config", draft.chatProviderId === null || draft.chatModelId === null ? null : JSON.stringify([draft.chatProviderId, draft.chatModelId]), snapshot.models.map(value => ({ id: JSON.stringify([value.providerId, value.modelId]), label: value.modelId, subtitle: value.providerName })), selected => { const model = snapshot.models.find(value => JSON.stringify([value.providerId, value.modelId]) === selected); if (model === undefined) throw new Error("Please select a valid provider and model"); changeCard({ chatModelBindingMode: "FIXED_MODEL", chatProviderId: model.providerId, chatModelId: model.modelId }); }, "Please select a chat model")]),
-          binding("entity-theme", "Theme config", "Don't change the current standalone theme", "Use character card theme config", draft.themeConfigId !== null, checked => { if (!checked) changeCard({ themeConfigId: null }); else update({ picker: { title: "Select theme config", key: "theme", value: draft.themeConfigId, choices: state.themes ?? [], apply: themeConfigId => changeCard({ themeConfigId }), query: "" } }); }, [select("entity-theme-picker", "Theme config", draft.themeConfigId, state.themes ?? [], themeConfigId => changeCard({ themeConfigId }))]),
-          binding("entity-tts", "TTS config", "Follow global TTS config", "Use character card TTS config", draft.ttsConfigId !== null, checked => { if (!checked) changeCard({ ttsConfigId: null }); else update({ picker: { title: "Select TTS config", key: "tts", value: draft.ttsConfigId, choices: snapshot.ttsConfigs.map(config => ({ id: config.id, label: config.name, subtitle: config.providerType + " · " + config.voice })), apply: ttsConfigId => changeCard({ ttsConfigId }), query: "" } }); }, [select("entity-tts-picker", "TTS config", draft.ttsConfigId, snapshot.ttsConfigs.map(config => ({ id: config.id, label: config.name, subtitle: config.providerType + " · " + config.voice })), ttsConfigId => changeCard({ ttsConfigId }), tts?.name ?? "Please select a TTS config")]),
+          binding("entity-model", text("chatModel"), modelStatus.label, text("useAFixedModelConfiguration"), characterModelBindingMode(draft.chatModelBindingMode) === "FIXED_MODEL", checked => changeCard({ chatModelBindingMode: checked ? "FIXED_MODEL" : "FOLLOW_GLOBAL", chatModelId: checked ? card().chatModelId : null, chatProviderId: checked ? card().chatProviderId : null }), [select("entity-model-picker", text("chatModelConfiguration"), draft.chatProviderId === null || draft.chatModelId === null ? null : JSON.stringify([draft.chatProviderId, draft.chatModelId]), snapshot.models.map(value => ({ id: JSON.stringify([value.providerId, value.modelId]), label: value.modelId, subtitle: value.providerName })), selected => { const model = snapshot.models.find(value => JSON.stringify([value.providerId, value.modelId]) === selected); if (model === undefined) throw new Error("Please select a valid provider and model"); changeCard({ chatModelBindingMode: "FIXED_MODEL", chatProviderId: model.providerId, chatModelId: model.modelId }); }, text("selectAChatModel"))]),
+          binding("entity-theme", text("themeConfiguration"), text("keepTheCurrentStandaloneTheme"), text("useTheCardSThemeConfiguration"), draft.themeConfigId !== null, checked => { if (!checked) changeCard({ themeConfigId: null }); else update({ picker: { title: text("selectThemeConfiguration"), key: "theme", value: draft.themeConfigId, choices: state.themes ?? [], apply: themeConfigId => changeCard({ themeConfigId }), query: "" } }); }, [select("entity-theme-picker", text("themeConfiguration"), draft.themeConfigId, state.themes ?? [], themeConfigId => changeCard({ themeConfigId }))]),
+          binding("entity-tts", text("ttsConfiguration"), text("followGlobalTtsConfiguration"), text("useTheCardSTtsConfiguration"), draft.ttsConfigId !== null, checked => { if (!checked) changeCard({ ttsConfigId: null }); else update({ picker: { title: text("selectTtsConfiguration"), key: "tts", value: draft.ttsConfigId, choices: snapshot.ttsConfigs.map(config => ({ id: config.id, label: config.name, subtitle: config.providerType + " · " + config.voice })), apply: ttsConfigId => changeCard({ ttsConfigId }), query: "" } }); }, [select("entity-tts-picker", text("ttsConfiguration"), draft.ttsConfigId, snapshot.ttsConfigs.map(config => ({ id: config.id, label: config.name, subtitle: config.providerType + " · " + config.voice })), ttsConfigId => changeCard({ ttsConfigId }), tts?.name ?? (text("selectATtsConfiguration")))]),
           caption("Memory is shared by all characters in one library."),
-          binding("entity-tool", "Tool access", "Follow global tool config", "Customize allowed tools", policy.enabled, checked => changeCard({ toolAccessConfig: { ...card().toolAccessConfig, enabled: checked } }), [configure("entity-tool-configure", "Configure allowed tools", "Configured " + count + " tool sources", () => { assertOwner(); update({ toolDraft: copy(card().toolAccessConfig), toolTab: 0, toolQuery: "" }); })]),
+          binding("entity-tool", text("toolAccess"), text("followGlobalToolConfiguration"), text("chooseWhichToolsAreAllowed"), policy.enabled, checked => changeCard({ toolAccessConfig: { ...card().toolAccessConfig, enabled: checked } }), [configure("entity-tool-configure", text("configureAllowedTools"), format("configuredToolSources", count), () => { assertOwner(); update({ toolDraft: copy(card().toolAccessConfig), toolTab: 0, toolQuery: "" }); })]),
         );
         // References introduced by the plugin stay visible, without replacing main's sections.
-        if (draft.sharedMemoryMounts.length !== 0) pages[2].push(section("Shared memory mounts", JSON.stringify(draft.sharedMemoryMounts, null, 2)));
-        if (state.themeError !== "") pages[2].push(ctx.UI.Text({ text: state.themeError, color: colors.error }), standardButton("entity-theme-retry", "Reload themes", async () => { await act(loadThemes); }));
+        if (draft.sharedMemoryMounts.length !== 0) pages[2].push(section(text("sharedMemoryMounts"), JSON.stringify(draft.sharedMemoryMounts, null, 2)));
+        if (state.themeError !== "") pages[2].push(ctx.UI.Text({ text: state.themeError, color: colors.error }), standardButton("entity-theme-retry", text("reloadThemes"), async () => { await act(loadThemes); }));
       }
     } else if (state.group !== null && state.snapshot !== null) {
       const draft = state.group, snapshot = state.snapshot;
       if (!state.editing) pages[0].push(...renderEntityPreview(ctx, { card: null, group: draft, snapshot, tags: state.tags, avatar: state.avatar, themes: state.themes,
         themeError: state.themeError, configurationExpanded: state.previewConfigurationExpanded, onToggleConfiguration: togglePreviewConfiguration }));
       else {
-        pages[0].push(field("name", "Group name", draft.name, name => changeGroup({ name })), field("description", "Description", draft.description, description => changeGroup({ description })),
-          ctx.UI.Box({ fillMaxWidth: true, paddingBottom: 12 }, ctx.UI.InputDecorator({ label: "Group avatar", enabled }, ctx.UI.Row({ fillMaxWidth: true, verticalAlignment: "center", spacing: 12 }, [
+        pages[0].push(field("name", text("groupName"), draft.name, name => changeGroup({ name })), field("description", text("description"), draft.description, description => changeGroup({ description })),
+          ctx.UI.Box({ fillMaxWidth: true, paddingBottom: 12 }, ctx.UI.InputDecorator({ label: text("groupAvatar"), enabled }, ctx.UI.Row({ fillMaxWidth: true, verticalAlignment: "center", spacing: 12 }, [
             renderGroupAvatar(ctx, groupPortrait(draft, snapshot.cards), state.avatar, 44, "entity-edit-avatar"),
-            ctx.UI.Text({ text: draft.avatarUri == null ? "Auto collage in member order (up to 9)" : "Custom avatar", style: "bodyMedium", weight: 1 }),
-            standardButton("entity-choose-avatar", "Select", chooseAvatar),
-            ...(draft.avatarUri == null ? [] : [standardButton("entity-clear-avatar", "Use member collage", () => changeGroup({ avatarUri: null }))]),
+            ctx.UI.Text({ text: draft.avatarUri == null ? (text("autoComposedFromMembersInOrderUpTo9")) : (text("customAvatar")), style: "bodyMedium", weight: 1 }),
+            standardButton("entity-choose-avatar", text("choose"), chooseAvatar),
+            ...(draft.avatarUri == null ? [] : [standardButton("entity-clear-avatar", text("useTheMemberCollage"), () => changeGroup({ avatarUri: null }))]),
           ]))),
-          select("entity-theme-picker", "Theme config", draft.themeConfigId, state.themes ?? [], themeConfigId => changeGroup({ themeConfigId })), ctx.UI.Text({ text: "Characters in group", style: "titleSmall", fontWeight: "700", paddingTop: 8, paddingBottom: 8 }));
+          select("entity-theme-picker", text("themeConfiguration"), draft.themeConfigId, state.themes ?? [], themeConfigId => changeGroup({ themeConfigId })), ctx.UI.Text({ text: text("charactersInGroup"), style: "titleSmall", fontWeight: "700", paddingTop: 8, paddingBottom: 8 }));
         for (const option of snapshot.cards) {
           const selected = draft.members.some(member => member.characterCardId === option.id);
           pages[0].push(ctx.UI.Box({ fillMaxWidth: true, paddingBottom: 6 }, ctx.UI.Surface({ key: "entity-member-" + option.id, fillMaxWidth: true, color: selected ? colors.primaryContainer.copy({ alpha: 0.16 }) : colors.surfaceContainerHighest.copy({ alpha: 0.28 }), shape: { cornerRadius: 10 }, modifier: ctx.Modifier.border(1, selected ? colors.primary.copy({ alpha: 0.45 }) : colors.outlineVariant.copy({ alpha: 0.28 }), { cornerRadius: 10 }),
@@ -440,15 +437,15 @@ function renderNativeEntity(ctx: ComposeDslContext, input: NativeEntityInput, li
     }
     const isCard = state.card !== null;
     const reading = !state.editing;
-    const page = reading ? body("entity-preview-body", pages[0], { paddingStart: 24, paddingTop: 8, paddingEnd: 24, paddingBottom: 24 }) : isCard ? ctx.UI.Column({ fillMaxSize: true }, [tabs("entity-tab", ["Basic", "Content", "Bindings"], state.tab, tab => update({ tab })), ctx.UI.HorizontalPager({ key: "entity-pager", weight: 1, fillMaxWidth: true, currentPage: state.tab, onPageChanged: tab => { assertOwner(); if (tab >= 0 && tab < 3) update({ tab }); } }, pages.map((children, index) => body("entity-body-" + index, children)))]) : body("entity-body", pages[0], { paddingStart: 0, paddingTop: 0, paddingEnd: 0, paddingBottom: 0 });
-    const title = state.editing ? input.mode === "create" ? input.entity === "card" ? "Create character card" : "Create group" : input.entity === "card" ? "Edit character card" : "Edit group" : input.entity === "card" ? "Character card" : "Character group";
+    const page = reading ? body("entity-preview-body", pages[0], { paddingStart: 24, paddingTop: 8, paddingEnd: 24, paddingBottom: 24 }) : isCard ? ctx.UI.Column({ fillMaxSize: true }, [tabs("entity-tab", [text("basics"), text("content"), text("bindings")], state.tab, tab => update({ tab })), ctx.UI.HorizontalPager({ key: "entity-pager", weight: 1, fillMaxWidth: true, currentPage: state.tab, onPageChanged: tab => { assertOwner(); if (tab >= 0 && tab < 3) update({ tab }); } }, pages.map((children, index) => body("entity-body-" + index, children)))]) : body("entity-body", pages[0], { paddingStart: 0, paddingTop: 0, paddingEnd: 0, paddingBottom: 0 });
+    const title = state.editing ? input.mode === "create" ? input.entity === "card" ? (text("createCharacterCard")) : (text("createGroup")) : input.entity === "card" ? (text("editCharacterCard")) : (text("editGroup")) : input.entity === "card" ? (text("characterCard")) : (text("characterGroup"));
     panel = shell(title, page, [
       ...(state.editing && input.mode !== "create" ? [
-        standardButton("entity-delete", "Delete", () => { assertOwner(); update({ deleting: true }); }),
-        standardButton("entity-export", "Export", () => { assertOwner(); update({ exporting: true }); }),
+        standardButton("entity-delete", text("delete"), () => { assertOwner(); update({ deleting: true }); }),
+        standardButton("entity-export", text("export"), () => { assertOwner(); update({ exporting: true }); }),
       ] : []),
-      standardButton("entity-cancel", state.editing ? "Cancel" : "Close", close),
-      ...(state.snapshot === null || state.finished ? [] : [standardButton("entity-primary", state.editing ? "Save" : "Edit", state.editing ? save : edit, true)]),
+      standardButton("entity-cancel", state.editing ? (text("cancel")) : (text("close")), close),
+      ...(state.snapshot === null || state.finished ? [] : [standardButton("entity-primary", state.editing ? (text("save")) : (text("edit")), state.editing ? save : edit, true)]),
     ], reading ? isCard ? 680 : 620 : isCard ? 760 : 620, reading ? 760 : 820, reading || isCard, reading);
   }
   return ctx.UI.Dialog({ key: "character-presentation", onLoad: load, closeOnDismissRequest: false, onDismissRequest: close,

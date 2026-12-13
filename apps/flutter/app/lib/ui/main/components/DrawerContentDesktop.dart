@@ -50,11 +50,11 @@ extension _DesktopWorkspaceContent on _DrawerContentState {
             children: <Widget>[
               Expanded(
                 child: Text(
-                  'Recent conversations',
+                  AppLocalizationContext.current.uiDrawerContentDesktopChild,
                   style: Theme.of(context).textTheme.labelLarge?.copyWith(
                     color: appearance.titleColor,
                     fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: OperitFontWeight.medium,
                   ),
                 ),
               ),
@@ -99,7 +99,9 @@ extension _DesktopWorkspaceContent on _DrawerContentState {
                   icon: _searchExpanded
                       ? Icons.search_off_rounded
                       : Icons.search_rounded,
-                  tooltip: _searchExpanded ? 'Collapse search' : 'Search conversations',
+                  tooltip: _searchExpanded
+                      ? context.l10n.uiDrawerContentTooltip3
+                      : context.l10n.uiCollapsedDrawerContentHintText,
                   appearance: appearance,
                   active: _searchExpanded,
                   onClick: _toggleSearchExpanded,
@@ -117,7 +119,7 @@ extension _DesktopWorkspaceContent on _DrawerContentState {
                   child: ConversationSearchField(
                     controller: _searchController,
                     appearance: appearance,
-                    hintText: 'Search conversations in all projects',
+                    hintText: context.l10n.uiDrawerContentDesktopHintText,
                   ),
                 )
               : const SizedBox.shrink(),
@@ -136,7 +138,9 @@ extension _DesktopWorkspaceContent on _DrawerContentState {
                   if (sections.isEmpty && !widget.loading)
                     SliverToBoxAdapter(
                       child: SidebarStatusText(
-                        text: searching ? 'No matching conversations' : 'No conversations yet',
+                        text: searching
+                            ? context.l10n.uiDrawerContentText
+                            : context.l10n.uiDrawerContentText2,
                         appearance: appearance,
                       ),
                     ),

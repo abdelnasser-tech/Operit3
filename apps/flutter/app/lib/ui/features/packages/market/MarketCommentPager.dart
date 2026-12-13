@@ -1,3 +1,4 @@
+import 'package:operit2/l10n/AppLocalization.dart';
 // ignore_for_file: file_names
 
 import 'dart:math' as math;
@@ -29,7 +30,7 @@ class MarketCommentPager {
       return MarketCommentSlice(page: 1, total: 0, items: const []);
     }
     if (metadata.pageSize <= 0) {
-      throw StateError('Invalid comment page size');
+      throw StateError(AppLocalizationContext.current.uiMarketCommentPagerLoad);
     }
     final newest = total - 1 - (current - 1) * pageSize;
     final oldest = math.max(0, newest - pageSize + 1);
@@ -38,7 +39,9 @@ class MarketCommentPager {
       final serverPage = await _fetch(index ~/ metadata.pageSize + 1);
       final offset = index % metadata.pageSize;
       if (offset >= serverPage.items.length) {
-        throw StateError('The comment list has been updated. Please try again.');
+        throw StateError(
+          AppLocalizationContext.current.uiMarketCommentPagerLoad2,
+        );
       }
       items.add(serverPage.items[offset]);
     }

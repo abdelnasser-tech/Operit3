@@ -1,3 +1,4 @@
+import 'package:operit2/l10n/AppLocalization.dart';
 // ignore_for_file: file_names
 
 import 'dart:async';
@@ -366,9 +367,7 @@ class _OperitMainScreenState extends State<OperitMainScreen>
       case StartupConversationResolution.openExisting:
         final target = resolveStartupOpenTarget(state.histories);
         try {
-          await _clients.chatRuntimeHolderMain.switchChat(
-            chatId: target.id,
-          );
+          await _clients.chatRuntimeHolderMain.switchChat(chatId: target.id);
         } catch (error, stackTrace) {
           debugPrint(
             'Failed to open the startup conversation: $error\n$stackTrace',
@@ -868,8 +867,8 @@ class _OperitMainScreenState extends State<OperitMainScreen>
       final messenger = ScaffoldMessenger.of(context);
       messenger.hideCurrentSnackBar();
       messenger.showSnackBar(
-        const SnackBar(
-          content: Text('Press again to exit the app'),
+        SnackBar(
+          content: Text(context.l10n.uiOperitMainScreenContent),
           duration: Duration(milliseconds: _backPressedIntervalMs),
           behavior: SnackBarBehavior.floating,
         ),

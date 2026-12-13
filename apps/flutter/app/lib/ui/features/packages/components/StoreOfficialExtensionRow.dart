@@ -1,6 +1,8 @@
+import 'package:operit2/l10n/AppLocalization.dart';
 // ignore_for_file: file_names
 
 import 'package:flutter/material.dart';
+import 'package:operit_ui/operit_ui.dart' show OperitFontWeight;
 
 import '../../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
 import '../market/MarketEntryTranslator.dart';
@@ -58,7 +60,7 @@ class StoreOfficialExtensionRow extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
         style: Theme.of(
           context,
-        ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+        ).textTheme.titleSmall?.copyWith(fontWeight: OperitFontWeight.bold),
       ),
       subtitle: kind.label,
       footer: candidate.description.trim().isEmpty
@@ -73,7 +75,7 @@ class StoreOfficialExtensionRow extends StatelessWidget {
               ),
             ),
       action: StoreGetButton(
-        label: 'Get',
+        label: context.l10n.uiStoreCardsLabel,
         busy: controller.isBusy(
           ExtensionCatalogController.candidateKey(candidate),
         ),

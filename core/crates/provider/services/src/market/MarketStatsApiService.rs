@@ -1731,8 +1731,7 @@ mod tests {
         assert_eq!(manifest.market_version, 2);
 
         let list = api
-            .get_list_page("updated", 1)
-            .await
+            .get_list_page("updated", 1).await
             .expect("updated list page should load");
         assert!(list.total > 0, "updated list should not be empty");
         let first = list
@@ -1741,8 +1740,7 @@ mod tests {
             .expect("updated list should contain items");
 
         let entry = api
-            .get_entry_by_id(&first.id)
-            .await
+            .get_entry_by_id(&first.id).await
             .expect("entry shard lookup should load first list item");
         assert_eq!(entry.id, first.id);
     }

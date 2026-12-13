@@ -3,7 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:operit_ui/operit_ui.dart';
 
-import '../../../../l10n/generated/app_localizations.dart';
+import 'package:operit2/l10n/AppLocalization.dart';
 import '../../../theme/OperitGlassSurface.dart';
 import '../models/SettingsModels.dart';
 
@@ -41,7 +41,7 @@ class _SettingsCategoryListState extends State<SettingsCategoryList> {
   /// Shares one control blur across the non-overlapping category tiles.
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final theme = Theme.of(context);
     final searching = _query.trim().isNotEmpty;
     return ThemeGlassSurfaceGroup(
@@ -295,7 +295,7 @@ class SettingsCategoryTile extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: foreground,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: OperitFontWeight.bold,
                         ),
                       ),
                       const SizedBox(height: 3),

@@ -24,6 +24,7 @@
     }
   },
   "settingsModelProviderAccounts": "Accounts",
+  "settingsModelProviderAddAccountKey": "API key of another account",
   "settingsModelProviderAccountsHint": "One key per account. Requests rotate over the enabled accounts.",
   "settingsModelPoolStopUsing": "Stop using this key",
   "settingsModelPoolUseToo": "Use this key too",
@@ -62,7 +63,13 @@
   "terminalDistributionUninstall": "Uninstall and free space",
   "terminalDistributionUninstallDescription": "Permanently delete this Linux system and its user files, and remove all linked terminal profiles. Close all terminal sessions before uninstalling.",
   "terminalDistributionLinkedProfiles": "Linked terminal profiles: {names}",
-  "@terminalDistributionLinkedProfiles": {"placeholders": {"names": {"type": "String"}}},
+  "@terminalDistributionLinkedProfiles": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
   "terminalDistributionChangeDefault": "This system is the default terminal. Select another default profile before uninstalling.",
   "terminalDistributionDownloadCache": "Download cache",
   "terminalDistributionClearCache": "Clear cache",
@@ -675,8 +682,6 @@
   "settingsCategoryPersonaCardTitle": "Persona Card",
   "settingsCategoryPersonaCardSubtitle": "Assistant persona",
   "settingsCategoryPersonaCardDescription": "Create and manage persona cards that describe how the assistant should talk.",
-
-
   "settingsCategoryGitHubAccountTitle": "GitHub Account",
   "settingsCategoryGitHubAccountSubtitle": "Sign in, publishing",
   "settingsCategoryGitHubAccountDescription": "See the signed-in GitHub account, sign in, and sign out. Publishing and the creator center need it.",
@@ -923,21 +928,6 @@
   "settingsModelProviderSearch": "Search providers",
   "settingsModelProviderSearchEmpty": "No matching providers",
   "settingsModelProviderAlreadyAdded": "Already added",
-  "settingsModelProviderAlreadyAddedTitle": "{provider} is already added",
-  "@settingsModelProviderAlreadyAddedTitle": {
-    "placeholders": {
-      "provider": {}
-    }
-  },
-  "settingsModelProviderAddAnotherAccount": "Add another account",
-  "settingsModelProviderAddAnotherAccountHint": "Use the same API endpoint to add the key to {provider}'s key pool, or change the endpoint to create a separate profile.",
-  "@settingsModelProviderAddAnotherAccountHint": {
-    "placeholders": {
-      "provider": {}
-    }
-  },
-  "settingsModelProviderOpenExisting": "Open existing provider",
-  "settingsModelProviderAddAccountKey": "API key of another account",
   "settingsModelProviderUnavailable": "Provider type {provider} is unavailable because its ToolPkg is not active.",
   "@settingsModelProviderUnavailable": {
     "placeholders": {
@@ -1175,7 +1165,13 @@
   "settingsModelFreeBadge": "Free",
   "settingsModelFreePlan": "Free: it doesn't use the plan's credits",
   "settingsModelCreditRate": "Costs {rate}× credits a request",
-  "@settingsModelCreditRate": {"placeholders": {"rate": {"type": "String"}}},
+  "@settingsModelCreditRate": {
+    "placeholders": {
+      "rate": {
+        "type": "String"
+      }
+    }
+  },
   "settingsModelSyncUpToDate": "Model list is up to date ({total} total)",
   "@settingsModelSyncUpToDate": {
     "placeholders": {
@@ -1510,8 +1506,8 @@
   "settingsToolsNoToolsInGroup": "No tools in this group.",
   "settingsToolsMcpStartupTimeout": "MCP startup timeout",
   "settingsToolsMcpStartupTimeoutSeconds": "Wait seconds",
-  "settingsToolsToolPkgPreHookTimeout": "ToolPkg pre-hook timeout",
-  "settingsToolsToolPkgPreHookDescription": "One ToolPkg pre-hook chain has {seconds} seconds in total.",
+  "settingsToolsToolPkgPreHookTimeout": "Plugin pre-action time limit",
+  "settingsToolsToolPkgPreHookDescription": "Tool-call interception: each plugin has {seconds} seconds shared by its hooks. Other pre-action hooks share this limit across the entire chain.",
   "@settingsToolsToolPkgPreHookDescription": {
     "placeholders": {
       "seconds": {
@@ -1519,7 +1515,7 @@
       }
     }
   },
-  "settingsToolsToolPkgPreHookTimeoutSeconds": "Total seconds",
+  "settingsToolsToolPkgPreHookTimeoutSeconds": "Time limit (seconds)",
   "settingsWorkspaceCurrentDesign": "Current workspace structure",
   "settingsWorkspaceCurrentDesignDescription": "Workspaces are bound to chats. Terminal sessions and browser sessions are global sessions shown flat inside the workspace.",
   "settingsWorkspaceOpenChat": "Return to chat workspace",
@@ -1605,7 +1601,9 @@
   "runtimeIdentitySwitchTitle": "Switch to {identityName}?",
   "@runtimeIdentitySwitchTitle": {
     "placeholders": {
-      "identityName": {"type": "String"}
+      "identityName": {
+        "type": "String"
+      }
     }
   },
   "runtimeIdentitySwitchDescription": "Each identity has separate chats, settings, device space, paired devices, and workspaces. Switching ends the current runtime; the selected identity is used the next time the app starts.",
@@ -2161,7 +2159,7 @@
   "settingsDataDetailedStatsModels": "Models",
   "settingsDataDetailedStatsUnknownTokenRecords": "Records with unknown tokens",
   "settingsDataDetailedStatsHeatmapTitle": "Usage heatmap",
-  "settingsDataDetailedStatsHeatmapSubtitle": "Daily token intensity across the selected range",
+  "settingsDataDetailedStatsHeatmapSubtitle": "Daily usage by calendar year",
   "settingsDataDetailedStatsHeatmapTapHint": "Tap a cell to view details",
   "settingsDataDetailedStatsHeatmapDayDetail": "{date} used {tokens} tokens · {requests} requests",
   "@settingsDataDetailedStatsHeatmapDayDetail": {
@@ -3064,8 +3062,18 @@
   "chatFileDownloadMountTitle": "Mounted projects stay on their source device",
   "chatFileDownloadMountBody": "External project folders, dependencies and build outputs are not copied with the chat.",
   "chatFileDownloadEstimateHint": "Based on the file metadata received so far; actual size may change. You can read the chat now and reopen it to download later.",
-  "workspaceUnboundProjectHint": "Create documents, images and small scripts right away. For project development, create or select a workspace, then mount a local project folder.",
+  "workspaceUnboundProjectHint": "Create documents, images and small scripts right away. A new workspace includes shared and non-shared workspaces. Use the non-shared workspace for development.",
   "workspaceMountFolder": "Mount folder",
+  "workspaceUnmountFolder": "Unmount folder",
+  "workspaceKeepOneFolder": "Keep at least one folder",
+  "workspaceUnmountFolderConfirmation": "Remove “{folderName}” from this workspace? The folder and its files will be kept. This applies to all chats that use this workspace.",
+  "@workspaceUnmountFolderConfirmation": {
+    "placeholders": {
+      "folderName": {
+        "type": "String"
+      }
+    }
+  },
   "workspaceMountStorageHint": "This synced folder is suitable for a few documents and attachments. Store large files and projects in a mounted folder.",
   "peerProtocolVersion": "Protocol v{version}",
   "@chatFileDownloadCount": {
@@ -4184,7 +4192,22 @@
   "settingsCategoryAboutSubtitle": "Version, project, and license",
   "settingsCategoryAboutDescription": "View the Operit2 version, project links, and open source licenses.",
   "aboutUpdateSection": "Updates",
-  "aboutAppDescription": "An AI workbench for terminal and desktop, with conversations, workspaces, tools, plugins, MCP, remote connections, and web access.",
+  "aboutAppDescription": "Operit2 is an open-source Agent Core connecting your personal device space. The same Agent runs across phone, desktop, and terminal with continuous cross-device sync for context, tasks, and workspaces.",
+  "aboutWebsite": "Official Website",
+  "aboutWiki": "Wiki",
+  "aboutContributorsWallTitle": "We couldn’t build Operit without you",
+  "aboutRoleCoreMaintainer": "Core Maintainer",
+  "aboutRoleContributor": "Contributor",
+  "aboutQqChannel": "QQ Channel",
+  "aboutCopyChannelId": "Copy channel ID",
+  "aboutChannelIdCopied": "Copied channel ID: {id}",
+  "@aboutChannelIdCopied": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
   "aboutReadingVersion": "Reading version information…",
   "aboutUpToDate": "You’re on the latest version",
   "aboutCheckingUpdates": "Checking for updates…",
@@ -4367,8 +4390,23 @@
   "settingsQuotaRunsOut": "{amount} expire {when}",
   "settingsQuotaLeftAmount": "{amount} left",
   "settingsQuotaAside": "Held apart from the plan: using it up doesn't stop the account",
-  "@settingsQuotaRunsOut": {"placeholders": {"amount": {"type": "String"}, "when": {"type": "String"}}},
-  "@settingsQuotaLeftAmount": {"placeholders": {"amount": {"type": "String"}}},
+  "@settingsQuotaRunsOut": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "@settingsQuotaLeftAmount": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
   "settingsQuotaCheckin": "Check in",
   "settingsQuotaCheckinAuto": "Auto check-in",
   "settingsQuotaCheckinNever": "Not checked in yet",
@@ -4492,14 +4530,6 @@
       }
     }
   },
-  "settingsUsageHeatmapSubtitle": "Daily usage over the last {weeks} weeks",
-  "@settingsUsageHeatmapSubtitle": {
-    "placeholders": {
-      "weeks": {
-        "type": "int"
-      }
-    }
-  },
   "settingsUsageHeatmapMetricTokens": "Token",
   "settingsUsageHeatmapMetricRequests": "Requests",
   "settingsUsageHeatmapMetricCost": "Cost",
@@ -4546,13 +4576,40 @@
   "settingsModelAddProvider": "Add model provider",
   "settingsModelCurrentMain": "Current main model",
   "settingsModelContextLengthValue": "Context length: {value}",
-  "@settingsModelContextLengthValue": {"placeholders": {"value": {"type": "String"}}},
+  "@settingsModelContextLengthValue": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
   "settingsModelFollowingMainCount": "{following}/{total} follow the main model",
-  "@settingsModelFollowingMainCount": {"placeholders": {"following": {"type": "int"}, "total": {"type": "int"}}},
+  "@settingsModelFollowingMainCount": {
+    "placeholders": {
+      "following": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "settingsModelAdvancedConfigurations": "More advanced and multimodal configurations ({count})",
-  "@settingsModelAdvancedConfigurations": {"placeholders": {"count": {"type": "int"}}},
+  "@settingsModelAdvancedConfigurations": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "settingsModelIndependentConfigurations": "{count} independent configurations",
-  "@settingsModelIndependentConfigurations": {"placeholders": {"count": {"type": "int"}}},
+  "@settingsModelIndependentConfigurations": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "a2aTaskTitle": "A2A task",
   "a2aTaskMessage": "Task or follow-up message",
   "a2aTaskIdOptional": "Task ID (leave blank for a new task)",
@@ -4583,11 +4640,29 @@
   "skillImportChooseZip": "Select a ZIP file",
   "skillImportImportedNotLoaded": "Skill files were imported but could not be loaded. Refresh the extensions list and check the skill scan errors.",
   "skillImportAttachmentCount": "Attachments {count}",
-  "@skillImportAttachmentCount": {"placeholders": {"count": {"type": "int"}}},
+  "@skillImportAttachmentCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "skillImportLoadFailed": "Failed to load skills:\n{errors}",
-  "@skillImportLoadFailed": {"placeholders": {"errors": {"type": "String"}}},
+  "@skillImportLoadFailed": {
+    "placeholders": {
+      "errors": {
+        "type": "String"
+      }
+    }
+  },
   "skillImportNoneAdded": "No new skills imported: {result}",
-  "@skillImportNoneAdded": {"placeholders": {"result": {"type": "String"}}},
+  "@skillImportNoneAdded": {
+    "placeholders": {
+      "result": {
+        "type": "String"
+      }
+    }
+  },
   "chatIntroGreeting": "How can I help you?",
   "chatIntroSubtitle": "Your new chat is ready",
   "chatPreviousVariant": "Previous response variant",
@@ -4595,11 +4670,47 @@
   "chatScrollToBottom": "Scroll to bottom",
   "chatContextCheckpoint": "Context checkpoint",
   "chatSummaryTimingAndTokens": "{summary} · {duration}s · Input {input} Output {output}",
-  "@chatSummaryTimingAndTokens": {"placeholders": {"summary": {"type": "String"}, "duration": {"type": "int"}, "input": {"type": "String"}, "output": {"type": "String"}}},
+  "@chatSummaryTimingAndTokens": {
+    "placeholders": {
+      "summary": {
+        "type": "String"
+      },
+      "duration": {
+        "type": "int"
+      },
+      "input": {
+        "type": "String"
+      },
+      "output": {
+        "type": "String"
+      }
+    }
+  },
   "chatSummaryTiming": "{summary} · {duration}s",
-  "@chatSummaryTiming": {"placeholders": {"summary": {"type": "String"}, "duration": {"type": "int"}}},
+  "@chatSummaryTiming": {
+    "placeholders": {
+      "summary": {
+        "type": "String"
+      },
+      "duration": {
+        "type": "int"
+      }
+    }
+  },
   "chatSummaryTokens": "{summary} · Input {input} Output {output}",
-  "@chatSummaryTokens": {"placeholders": {"summary": {"type": "String"}, "input": {"type": "String"}, "output": {"type": "String"}}},
+  "@chatSummaryTokens": {
+    "placeholders": {
+      "summary": {
+        "type": "String"
+      },
+      "input": {
+        "type": "String"
+      },
+      "output": {
+        "type": "String"
+      }
+    }
+  },
   "spaceGraphRelationships": "Device relationships",
   "spaceGraphTopology": "Connection topology",
   "spaceGraphShowTopology": "Explore connections",
@@ -4610,15 +4721,33 @@
   "spaceGraphPairedConnection": "Paired connection",
   "spaceGraphAutomaticConnection": "Automatic Space connection",
   "spaceGraphActiveConnections": "{count} local links",
-  "@spaceGraphActiveConnections": {"placeholders": {"count": {"type": "int"}}},
+  "@spaceGraphActiveConnections": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "spaceGraphEmpty": "Your space is ready. Connect another device to get started.",
   "spaceGraphDeviceCount": "{count} devices",
-  "@spaceGraphDeviceCount": {"placeholders": {"count": {"type": "int"}}},
+  "@spaceGraphDeviceCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "spaceGraphCompactRelationshipsHint": "Tap a device for details · Tap the center for connections",
   "spaceGraphCompactTopologyHint": "Blue: paired · Teal: automatic · Dashed: see details",
   "spaceGraphNoConnections": "No recorded connections",
   "spaceGraphProtocolVersion": "Protocol v{version}",
-  "@spaceGraphProtocolVersion": {"placeholders": {"version": {"type": "int"}}},
+  "@spaceGraphProtocolVersion": {
+    "placeholders": {
+      "version": {
+        "type": "int"
+      }
+    }
+  },
   "spaceGraphOnline": "Connected",
   "spaceGraphConnecting": "Establishing local link",
   "spaceGraphOffline": "Not connected",
@@ -4631,17 +4760,44 @@
   "extensionScopeSpace": "Device space",
   "extensionScopeSpaceDescription": "Content, configuration and enabled state sync to other devices in the space. Secrets in the configuration are also shared.",
   "chatAttachmentHostError": "Unable to read attachment host capabilities: {error}",
-  "@chatAttachmentHostError": {"placeholders": {"error": {"type": "String"}}},
+  "@chatAttachmentHostError": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "chatAttachmentAddError": "Failed to add attachment: {error}",
-  "@chatAttachmentAddError": {"placeholders": {"error": {"type": "String"}}},
+  "@chatAttachmentAddError": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "chatAttachmentFileError": "Failed to add attachment {name}: {error}",
-  "@chatAttachmentFileError": {"placeholders": {"name": {"type": "String"}, "error": {"type": "String"}}},
+  "@chatAttachmentFileError": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "chatCannotRollback": "Cannot roll back",
   "chatCannotEditAndResend": "Cannot edit and resend",
   "chatWorkspaceSnapshotOverwritten": "Only the latest workspace changes can be restored. This message’s snapshot was overwritten by later changes; use Git to manage the files.",
   "chatRegenerateBusy": "This conversation is busy. Wait for it to finish before regenerating.",
   "chatInsertSummaryError": "Failed to insert summary: {error}",
-  "@chatInsertSummaryError": {"placeholders": {"error": {"type": "String"}}},
+  "@chatInsertSummaryError": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "creatorPending": "Pending review",
   "creatorApproved": "Approved",
   "creatorChangesRequested": "Changes requested",
@@ -4667,21 +4823,72 @@
   "creatorSubmitRevision": "Submit revised version",
   "creatorConfirmRemove": "Confirm removal",
   "creatorCooldownHoursMinutes": "{hours}h {minutes}m",
-  "@creatorCooldownHoursMinutes": {"placeholders": {"hours": {"type": "int"}, "minutes": {"type": "int"}}},
+  "@creatorCooldownHoursMinutes": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      },
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
   "creatorCooldownHours": "{hours}h",
-  "@creatorCooldownHours": {"placeholders": {"hours": {"type": "int"}}},
+  "@creatorCooldownHours": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      }
+    }
+  },
   "creatorCooldownMinutes": "{minutes}m",
-  "@creatorCooldownMinutes": {"placeholders": {"minutes": {"type": "int"}}},
+  "@creatorCooldownMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
   "creatorUpdatedAt": "{kind} · Updated {date}",
-  "@creatorUpdatedAt": {"placeholders": {"kind": {"type": "String"}, "date": {"type": "String"}}},
+  "@creatorUpdatedAt": {
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
   "creatorRevisionCooldown": "Revised submissions are still on cooldown. Wait {duration}.",
-  "@creatorRevisionCooldown": {"placeholders": {"duration": {"type": "String"}}},
+  "@creatorRevisionCooldown": {
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
   "creatorWithdrawMessage": "“{title}” will be removed from the market and others will no longer be able to find or install it. Your publishing repository will remain, and you can publish a new version to list it again.",
-  "@creatorWithdrawMessage": {"placeholders": {"title": {"type": "String"}}},
+  "@creatorWithdrawMessage": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
   "skillImportZipButton": "Select ZIP file",
   "extensionDependencyIssues": "Plugin dependency issues",
   "extensionDependencyIssueTitle": "{pluginName} · {status}",
-  "@extensionDependencyIssueTitle": {"placeholders": {"pluginName": {"type": "String"}, "status": {"type": "String"}}},
+  "@extensionDependencyIssueTitle": {
+    "placeholders": {
+      "pluginName": {
+        "type": "String"
+      },
+      "status": {
+        "type": "String"
+      }
+    }
+  },
   "extensionDependencyMissing": "Not installed",
   "extensionDependencyDisabled": "Not enabled",
   "extensionDependencyIncompatible": "Incompatible version",
@@ -4694,13 +4901,2286 @@
   "extensionDependencyUnresolvedDescription": "The required plugin has a circular or unmet dependency. The current plugin has stopped loading.",
   "extensionDependencySuspendedDescription": "The required plugin is paused by the active workspace. Disabling that workspace restores its previous enabled state.",
   "extensionDependencySuspendedByDescription": "Paused by the workspace of “{pluginName}”. Plugin data and the previous enabled state are preserved.",
-  "@extensionDependencySuspendedByDescription": {"placeholders": {"pluginName": {"type": "String"}}},
+  "@extensionDependencySuspendedByDescription": {
+    "placeholders": {
+      "pluginName": {
+        "type": "String"
+      }
+    }
+  },
   "extensionDependencyMinVersion": "Requires ≥ {version}",
-  "@extensionDependencyMinVersion": {"placeholders": {"version": {"type": "String"}}},
+  "@extensionDependencyMinVersion": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
   "extensionDependencyMaxVersion": "Requires ≤ {version}",
-  "@extensionDependencyMaxVersion": {"placeholders": {"version": {"type": "String"}}},
+  "@extensionDependencyMaxVersion": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
   "extensionDependencyInstalledVersion": "Installed v{version}",
-  "@extensionDependencyInstalledVersion": {"placeholders": {"version": {"type": "String"}}},
+  "@extensionDependencyInstalledVersion": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
   "extensionDependencyDescriptionWithVersions": "{description} {versions}",
-  "@extensionDependencyDescriptionWithVersions": {"placeholders": {"description": {"type": "String"}, "versions": {"type": "String"}}}
+  "@extensionDependencyDescriptionWithVersions": {
+    "placeholders": {
+      "description": {
+        "type": "String"
+      },
+      "versions": {
+        "type": "String"
+      }
+    }
+  },
+  "snapshotImportSelectAll": "Import all",
+  "snapshotImportPreferences": "Preferences and themes",
+  "snapshotImportCharacters": "Characters, prompts and memories",
+  "snapshotImportSelectionHelp": "Select the sections to migrate. Errors are skipped and reported when processing finishes. Historical attachments may be unavailable without resource files; configure models separately if you omit model settings.",
+  "snapshotImportResult": "Import results",
+  "snapshotImportProcessed": "Processed",
+  "snapshotImportIssues": "Issues and skipped content (please review the details)",
+  "speechVoiceInputPauseTitle": "Voice input pause allowance",
+  "speechVoiceInputPauseDescription": "Recording ends after a pause longer than this; the leftmost notch keeps stopping manual.",
+  "speechVoiceInputManual": "Manual",
+  "speechVoiceInputSeconds": "{seconds} s",
+  "@speechVoiceInputSeconds": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "uiChatInputMenuHostContent": "Plugin action failed: {error}",
+  "@uiChatInputMenuHostContent": {
+    "description": "UI copy in ui/common/contributions/ChatInputMenuHost.dart",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "uiChatInputMenuHostChild": "Failed to load chat plugins: {error}",
+  "@uiChatInputMenuHostChild": {
+    "description": "UI copy in ui/common/contributions/ChatInputMenuHost.dart",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "uiChatModelSelectionLabelUsing": "Multi-model · {length} participants",
+  "@uiChatModelSelectionLabelUsing": {
+    "description": "UI copy in ui/common/contributions/ChatModelSelection.dart",
+    "placeholders": {
+      "length": {
+        "type": "String"
+      }
+    }
+  },
+  "uiChatModelSelectionLabelUsing2": "Fixed · {name}",
+  "@uiChatModelSelectionLabelUsing2": {
+    "description": "UI copy in ui/common/contributions/ChatModelSelection.dart",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "uiChatSidebarTabHostLabel": "Workspace",
+  "uiCustomXmlRendererCodePlaceholder": " [Code] ",
+  "uiAgentChatInputSectionMessage": "Loading...",
+  "uiAgentChatInputSectionRefreshCurrentModelLabel": "Model config unavailable",
+  "uiAgentInputMenuPopupChildren": "Failed to load menu: {error}",
+  "@uiAgentInputMenuPopupChildren": {
+    "description": "UI copy in ui/features/chat/components/style/input/agent/AgentInputMenuPopup.dart",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "uiAgentInputMenuPopupLabel": "Control",
+  "uiAgentInputMenuPopupChild": "Behavior",
+  "uiAgentInputMenuPopupChild2": "Stream response in real time",
+  "uiAgentInputMenuPopupChild3": "Show the full response once generation finishes",
+  "uiAgentInputMenuPopupChildren2": "No plugin toggles available",
+  "uiAgentInputMenuPopupChildren3": "Enabled quick plugins and bound character cards will appear here",
+  "uiAgentInputMenuPopupContextWindowLabel": "{primary} (max {rawMaxTokens})",
+  "@uiAgentInputMenuPopupContextWindowLabel": {
+    "description": "UI copy in ui/features/chat/components/style/input/agent/AgentInputMenuPopup.dart",
+    "placeholders": {
+      "primary": {
+        "type": "String"
+      },
+      "rawMaxTokens": {
+        "type": "String"
+      }
+    }
+  },
+  "uiAgentInputMenuPopupLabel2": "Full",
+  "uiAgentInputMenuPopupHint": "View and search files only",
+  "uiAgentInputMenuPopupHint2": "Limited to reading and writing in the current workspace",
+  "uiAgentInputMenuPopupHint3": "Allow all tools and terminal",
+  "uiAgentModelSelectorPopupContent": "Do not use AutoGLM as the main chat model. The chat model and UI control model are separate. Please choose another capable large model.",
+  "uiAgentModelSelectorPopupChild": "Model configuration is unavailable. Check the model binding for this conversation.",
+  "uiAgentModelSelectorPopupHeaderTitle": "Select model",
+  "uiAgentModelSelectorPopupChildren": "{name} · {followsGlobal, select, true{Follow global} other{Fixed model}}",
+  "@uiAgentModelSelectorPopupChildren": {
+    "description": "UI copy in ui/features/chat/components/style/input/agent/AgentModelSelectorPopup.dart",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "followsGlobal": {
+        "type": "String"
+      }
+    }
+  },
+  "uiAgentModelSelectorPopupChildren2": "This conversation has a fixed model. Change the binding in character card settings, or switch to \"Follow global model\".",
+  "uiAgentModelSelectorPopupMessage": "The model for this conversation has changed. Select a thinking level again.",
+  "uiAgentModelSelectorPopupTitle": "Model:",
+  "uiAgentModelSelectorPopupChild2": "No models available",
+  "uiAgentModelSelectorPopupChild3": "Manage configs",
+  "uiAgentModelSelectorPopupChild4": "Manage configurations",
+  "uiAgentModelSelectorPopupLabel": "Vision",
+  "uiChatAttachmentMenuPopupContent": "Attachment operation failed: {error}",
+  "@uiChatAttachmentMenuPopupContent": {
+    "description": "UI copy in ui/features/chat/components/style/input/common/ChatAttachmentMenuPopup.dart",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "uiChatAttachmentMenuPopupSubtitle": "Capture visible screen text",
+  "uiChatAttachmentMenuPopupSubtitle2": "Attach recent device notifications",
+  "uiChatAttachmentMenuPopupSubtitle3": "Attach current device location",
+  "uiChatAttachmentMenuPopupChildren": "Context & Capabilities",
+  "uiChatAttachmentMenuPopupTitle": "Workspace Files",
+  "uiChatAttachmentMenuPopupSubtitle4": "Reference bound workspace files",
+  "uiChatAttachmentMenuPopupTitle2": "Packages & Skills",
+  "uiChatAttachmentMenuPopupTitle3": "Live Device Context",
+  "uiChatAttachmentMenuPopupChildren2": "Failed to load plugin attachment entries: {error}",
+  "@uiChatAttachmentMenuPopupChildren2": {
+    "description": "UI copy in ui/features/chat/components/style/input/common/ChatAttachmentMenuPopup.dart",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "uiChatAttachmentMenuPopupTitle4": "Select package",
+  "uiChatAttachmentMenuPopupMessage": "Failed to load capabilities",
+  "uiChatAttachmentMenuPopupHintText": "Filter workspace files…",
+  "uiChatAttachmentMenuPopupMessage2": "Unable to list workspace files",
+  "uiChatAttachmentMenuPopupMessage3": "No matching workspace files",
+  "uiEnabledMcpServersDialogTitle": "Enabled MCP Servers",
+  "uiEnabledMcpServersDialogChild": "No MCP servers are currently enabled. Enable one in Package Manager.",
+  "uiEnabledMcpServersDialogItemBuilder": "Disabled",
+  "uiEnabledMcpServersDialogItemBuilder2": "Running",
+  "uiEnabledMcpServersDialogItemBuilder3": "Enabled",
+  "uiEnabledMcpServersDialogChild2": "Package Manager",
+  "uiMentionSuggestionPanelZh": "Commands",
+  "uiMentionSuggestionPanelZh2": "No commands available",
+  "uiMentionSuggestionPanelZh3": "No matching commands or tool packages",
+  "uiMentionSuggestionPanelZh4": "Please select a conversation first",
+  "uiMentionSuggestionPanelZh5": "Enter a name or path to search files",
+  "uiMentionSuggestionPanelZh6": "No matching files or folders",
+  "uiSlashCommandCatalogTitle": "New chat",
+  "uiSlashCommandCatalogDescription": "Start a new conversation",
+  "uiSlashCommandCatalogDescription2": "Undo the last user message",
+  "uiSlashCommandCatalogTitle2": "Compact",
+  "uiSlashCommandCatalogDescription3": "Summarize conversation to reduce context size",
+  "uiSlashCommandCatalogDescription4": "Create a new branch from the current conversation",
+  "uiSlashCommandCatalogTitle3": "Export",
+  "uiSlashCommandCatalogDescription5": "Export the current conversation history to JSON",
+  "uiSlashCommandCatalogDescription6": "Open a workspace terminal session",
+  "uiSlashCommandCatalogDescription7": "View or disable currently enabled MCP servers",
+  "uiSlashCommandCatalogTitle4": "Model",
+  "uiSlashCommandCatalogDescription8": "Select a different chat model",
+  "uiWorkspaceBrowserMenuSheetTitle": "Failed to load script menu",
+  "uiWorkspaceUserscriptCapabilityRegistryWarningReasons": "Unknown grant: {unknown}",
+  "@uiWorkspaceUserscriptCapabilityRegistryWarningReasons": {
+    "description": "UI copy in ui/features/chat/components/workspace/browser/userscripts/WorkspaceUserscriptCapabilityRegistry.dart",
+    "placeholders": {
+      "unknown": {
+        "type": "String"
+      }
+    }
+  },
+  "uiWorkspaceUserscriptCapabilityRegistryWarningReasons2": "@grant none cannot be used with other grants",
+  "uiWorkspaceUserscriptCapabilityRegistryWarningReasons3": "High-risk capabilities: {highRisk}",
+  "@uiWorkspaceUserscriptCapabilityRegistryWarningReasons3": {
+    "description": "UI copy in ui/features/chat/components/workspace/browser/userscripts/WorkspaceUserscriptCapabilityRegistry.dart",
+    "placeholders": {
+      "highRisk": {
+        "type": "String"
+      }
+    }
+  },
+  "uiWorkspaceUserscriptRuntimeInjectForUrl": "Injected into {url}",
+  "@uiWorkspaceUserscriptRuntimeInjectForUrl": {
+    "description": "UI copy in ui/features/chat/components/workspace/browser/userscripts/WorkspaceUserscriptRuntime.dart",
+    "placeholders": {
+      "url": {
+        "type": "String"
+      }
+    }
+  },
+  "uiWorkspaceUserscriptSheetTooltip": "Install from URL",
+  "uiWorkspaceUserscriptSheetTooltip2": "Install from workspace file",
+  "uiWorkspaceUserscriptSheetHintText": "Paste .user.js content",
+  "uiWorkspaceUserscriptSheetChild": "Install script",
+  "uiWorkspaceUserscriptSheetChild2": "No scripts installed yet",
+  "uiWorkspaceUserscriptSheetSubtitle": "Unknown: {script}",
+  "@uiWorkspaceUserscriptSheetSubtitle": {
+    "description": "UI copy in ui/features/chat/components/workspace/browser/userscripts/WorkspaceUserscriptSheet.dart",
+    "placeholders": {
+      "script": {
+        "type": "String"
+      }
+    }
+  },
+  "uiWorkspaceUserscriptSheetChild3": "Logs",
+  "uiWorkspaceUserscriptSheetChildren": "Page runtime status",
+  "uiWorkspaceUserscriptSheetChildren2": "No page run history yet",
+  "uiWorkspaceUserscriptSheetChildren3": "Current page menu",
+  "uiWorkspaceUserscriptSheetTooltip3": "Refresh menu",
+  "uiWorkspaceUserscriptSheetChild4": "Failed to load script menu: {error}",
+  "@uiWorkspaceUserscriptSheetChild4": {
+    "description": "UI copy in ui/features/chat/components/workspace/browser/userscripts/WorkspaceUserscriptSheet.dart",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "uiWorkspaceUserscriptSheetChild5": "No script menu on this page",
+  "uiWorkspaceUserscriptSheetLabel": "Namespace",
+  "uiWorkspaceUserscriptSheetLabel2": "Matches",
+  "uiWorkspaceUserscriptSheetLabel3": "Include",
+  "uiWorkspaceUserscriptSheetLabel4": "Exclude",
+  "uiWorkspaceUserscriptSheetLabel5": "Unknown capabilities",
+  "uiWorkspaceUserscriptSheetChildren4": "Needs attention",
+  "uiWorkspaceUserscriptStoreInstallFromPreview": "Script installed",
+  "uiWorkspaceUserscriptStoreRefreshDependencies": "Dependencies and resources cached",
+  "uiWorkspaceUserscriptStoreCheckAndInstallUpdate": "The update source does not match the install source",
+  "uiWorkspaceUserscriptStoreCheckAndInstallUpdate2": "Already on the latest version",
+  "uiWorkspaceUserscriptStoreCheckAndInstallUpdate3": "Updated to {version}",
+  "@uiWorkspaceUserscriptStoreCheckAndInstallUpdate3": {
+    "description": "UI copy in ui/features/chat/components/workspace/browser/userscripts/WorkspaceUserscriptStore.dart",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "uiChatContextStatsTopBarButtonTriggerCompaction": "No context history to compact right now",
+  "uiChatContextStatsTopBarButtonTriggerCompaction2": "Compaction failed: {error}",
+  "@uiChatContextStatsTopBarButtonTriggerCompaction2": {
+    "description": "UI copy in ui/features/chat/components/workspace/ChatContextStatsTopBarButton.dart",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "uiChatContextStatsTopBarButtonSwitchExecutionDevice": "Switch failed: {error}",
+  "@uiChatContextStatsTopBarButtonSwitchExecutionDevice": {
+    "description": "UI copy in ui/features/chat/components/workspace/ChatContextStatsTopBarButton.dart",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "uiContextUsagePanelChildren": "Context usage",
+  "uiContextUsagePanelMessage": "Manually compact the current conversation history into a summary checkpoint",
+  "uiContextUsagePanelMessage2": "No context window available to compact",
+  "uiContextUsagePanelChild": "Compacting",
+  "uiContextUsagePanelChild2": "Compress",
+  "uiContextUsagePanelLabel": "System prompt",
+  "uiContextUsagePanelLabel2": "Tool results",
+  "uiContextUsagePanelLabel3": "Conversation content",
+  "uiContextUsagePanelLabel4": "Context window",
+  "uiContextUsagePanelBuildSegmentedView": "In {inputTokenCount} · Out {outputTokenCount}",
+  "@uiContextUsagePanelBuildSegmentedView": {
+    "description": "UI copy in ui/features/chat/components/workspace/context_stats/ContextUsagePanel.dart",
+    "placeholders": {
+      "inputTokenCount": {
+        "type": "String"
+      },
+      "outputTokenCount": {
+        "type": "String"
+      }
+    }
+  },
+  "uiContextUsagePanelBuildSegmentedView2": "Key context is kept after compaction",
+  "uiContextUsagePanelMessage3": "{used} / {limit} (compaction threshold · max {rawMaxTokens})",
+  "@uiContextUsagePanelMessage3": {
+    "description": "UI copy in ui/features/chat/components/workspace/context_stats/ContextUsagePanel.dart",
+    "placeholders": {
+      "used": {
+        "type": "String"
+      },
+      "limit": {
+        "type": "String"
+      },
+      "rawMaxTokens": {
+        "type": "String"
+      }
+    }
+  },
+  "uiContextUsagePanelMessage4": "{used} / {hasLimit, select, true{{limit}} other{No limit set}}",
+  "@uiContextUsagePanelMessage4": {
+    "description": "UI copy in ui/features/chat/components/workspace/context_stats/ContextUsagePanel.dart",
+    "placeholders": {
+      "used": {
+        "type": "String"
+      },
+      "hasLimit": {
+        "type": "String"
+      },
+      "limit": {
+        "type": "String"
+      }
+    }
+  },
+  "uiContextUsagePanelText": " / No limit set",
+  "uiContextUsagePanelText2": " (max {rawMaxTokens})",
+  "@uiContextUsagePanelText2": {
+    "description": "UI copy in ui/features/chat/components/workspace/context_stats/ContextUsagePanel.dart",
+    "placeholders": {
+      "rawMaxTokens": {
+        "type": "String"
+      }
+    }
+  },
+  "uiContextUsagePanelMessage5": "Cumulative input cache hits: {cachedTokens} tokens",
+  "@uiContextUsagePanelMessage5": {
+    "description": "UI copy in ui/features/chat/components/workspace/context_stats/ContextUsagePanel.dart",
+    "placeholders": {
+      "cachedTokens": {
+        "type": "String"
+      }
+    }
+  },
+  "uiContextUsagePanelMessage6": "Cumulative input cache hit rate",
+  "uiContextUsagePanelChild3": "Cache hit {cacheRate, select, true{—} other{{cacheRate2}}}",
+  "@uiContextUsagePanelChild3": {
+    "description": "UI copy in ui/features/chat/components/workspace/context_stats/ContextUsagePanel.dart",
+    "placeholders": {
+      "cacheRate": {
+        "type": "String"
+      },
+      "cacheRate2": {
+        "type": "String"
+      }
+    }
+  },
+  "uiContextUsagePanelValue": "{used} / {limit} (max {rawMaxTokens})",
+  "@uiContextUsagePanelValue": {
+    "description": "UI copy in ui/features/chat/components/workspace/context_stats/ContextUsagePanel.dart",
+    "placeholders": {
+      "used": {
+        "type": "String"
+      },
+      "limit": {
+        "type": "String"
+      },
+      "rawMaxTokens": {
+        "type": "String"
+      }
+    }
+  },
+  "uiContextUsagePanelValue2": "{used} / No limit set",
+  "@uiContextUsagePanelValue2": {
+    "description": "UI copy in ui/features/chat/components/workspace/context_stats/ContextUsagePanel.dart",
+    "placeholders": {
+      "used": {
+        "type": "String"
+      }
+    }
+  },
+  "uiContextUsagePanelLabel5": "Available",
+  "uiContextUsagePanelLabel6": "Input / Output",
+  "uiContextUsagePanelLabel7": "Cache hits",
+  "uiContextUsagePanelLabel8": "Breakdown",
+  "uiContextUsagePanelLabel9": "Gauge",
+  "uiDecentralizedFiberTopologyPanelChild": "Nodes and routes",
+  "uiDecentralizedFiberTopologyPanelMessage": "Toggle node display (name / task status)",
+  "uiDecentralizedFiberTopologyPanelChild2": "Name/Status",
+  "uiDecentralizedFiberTopologyPanelChild3": "Device name",
+  "uiDecentralizedFiberTopologyPanelChild4": "Task state",
+  "uiDecentralizedFiberTopologyPanelChildren": "The execution device is not in this space",
+  "uiDecentralizedFiberTopologyPanelChildren2": "Could not read execution device status",
+  "uiDecentralizedFiberTopologyPanelChild5": "All other devices are offline",
+  "uiDecentralizedFiberTopologyPanelLabel": "Offline devices ({length})",
+  "@uiDecentralizedFiberTopologyPanelLabel": {
+    "description": "UI copy in ui/features/chat/components/workspace/context_stats/DecentralizedFiberTopologyPanel.dart",
+    "placeholders": {
+      "length": {
+        "type": "String"
+      }
+    }
+  },
+  "uiDecentralizedFiberTopologyPanelBuildLocalOrb": "Current execution device",
+  "uiDecentralizedFiberTopologyPanelBuildLocalOrb2": "Switching",
+  "uiDecentralizedFiberTopologyPanelMessage2": "This device · {deviceName}",
+  "@uiDecentralizedFiberTopologyPanelMessage2": {
+    "description": "UI copy in ui/features/chat/components/workspace/context_stats/DecentralizedFiberTopologyPanel.dart",
+    "placeholders": {
+      "deviceName": {
+        "type": "String"
+      }
+    }
+  },
+  "uiDecentralizedFiberTopologyPanelBuildPeerCapsule": "Handoff → {deviceName}",
+  "@uiDecentralizedFiberTopologyPanelBuildPeerCapsule": {
+    "description": "UI copy in ui/features/chat/components/workspace/context_stats/DecentralizedFiberTopologyPanel.dart",
+    "placeholders": {
+      "deviceName": {
+        "type": "String"
+      }
+    }
+  },
+  "uiDecentralizedFiberTopologyPanelBuildPeerCapsule2": "Switch → {deviceName}",
+  "@uiDecentralizedFiberTopologyPanelBuildPeerCapsule2": {
+    "description": "UI copy in ui/features/chat/components/workspace/context_stats/DecentralizedFiberTopologyPanel.dart",
+    "placeholders": {
+      "deviceName": {
+        "type": "String"
+      }
+    }
+  },
+  "uiDecentralizedFiberTopologyPanelChild6": "Call",
+  "uiDecentralizedFiberTopologyPanelChild7": "Running",
+  "uiDecentralizedFiberTopologyPanelChild8": "{relayHops} hops",
+  "@uiDecentralizedFiberTopologyPanelChild8": {
+    "description": "UI copy in ui/features/chat/components/workspace/context_stats/DecentralizedFiberTopologyPanel.dart",
+    "placeholders": {
+      "relayHops": {
+        "type": "String"
+      }
+    }
+  },
+  "uiDecentralizedFiberTopologyPanelConnectionLabel": "Online · {relayHops} relay hops",
+  "@uiDecentralizedFiberTopologyPanelConnectionLabel": {
+    "description": "UI copy in ui/features/chat/components/workspace/context_stats/DecentralizedFiberTopologyPanel.dart",
+    "placeholders": {
+      "relayHops": {
+        "type": "String"
+      }
+    }
+  },
+  "uiDecentralizedFiberTopologyPanelActiveTaskText": "Running · {trim}",
+  "@uiDecentralizedFiberTopologyPanelActiveTaskText": {
+    "description": "UI copy in ui/features/chat/components/workspace/context_stats/DecentralizedFiberTopologyPanel.dart",
+    "placeholders": {
+      "trim": {
+        "type": "String"
+      }
+    }
+  },
+  "uiDecentralizedFiberTopologyPanelActiveTaskText2": "Running tool",
+  "uiDecentralizedFiberTopologyPanelActiveTaskText3": "Processing · {trim}",
+  "@uiDecentralizedFiberTopologyPanelActiveTaskText3": {
+    "description": "UI copy in ui/features/chat/components/workspace/context_stats/DecentralizedFiberTopologyPanel.dart",
+    "placeholders": {
+      "trim": {
+        "type": "String"
+      }
+    }
+  },
+  "uiDecentralizedFiberTopologyPanelActiveTaskText4": "Organizing tool results",
+  "uiDecentralizedFiberTopologyPanelActiveTaskText5": "Compacting context",
+  "uiDecentralizedFiberTopologyPanelActiveTaskText6": "Model is streaming",
+  "uiDecentralizedFiberTopologyPanelActiveTaskText7": "Connecting to model",
+  "uiDecentralizedFiberTopologyPanelActiveTaskText8": "Executing task plan",
+  "uiDecentralizedFiberTopologyPanelActiveTaskText9": "Processing request",
+  "uiDecentralizedFiberTopologyPanelActiveTaskText10": "Current execution core",
+  "uiDecentralizedFiberTopologyPanelMessage3": "{onlineCount} / {totalCount} devices online",
+  "@uiDecentralizedFiberTopologyPanelMessage3": {
+    "description": "UI copy in ui/features/chat/components/workspace/context_stats/DecentralizedFiberTopologyPanel.dart",
+    "placeholders": {
+      "onlineCount": {
+        "type": "String"
+      },
+      "totalCount": {
+        "type": "String"
+      }
+    }
+  },
+  "uiTopBarCapsuleModelsResolve": "Node",
+  "uiTopBarCapsuleModelsLabel": "Handoff → {targetShort}",
+  "@uiTopBarCapsuleModelsLabel": {
+    "description": "UI copy in ui/features/chat/components/workspace/context_stats/TopBarCapsuleModels.dart",
+    "placeholders": {
+      "targetShort": {
+        "type": "String"
+      }
+    }
+  },
+  "uiTopBarCapsuleModelsTooltip": "Handing off task routing to {targetShort}",
+  "@uiTopBarCapsuleModelsTooltip": {
+    "description": "UI copy in ui/features/chat/components/workspace/context_stats/TopBarCapsuleModels.dart",
+    "placeholders": {
+      "targetShort": {
+        "type": "String"
+      }
+    }
+  },
+  "uiTopBarCapsuleModelsLabel2": "Switched · {switchedName}",
+  "@uiTopBarCapsuleModelsLabel2": {
+    "description": "UI copy in ui/features/chat/components/workspace/context_stats/TopBarCapsuleModels.dart",
+    "placeholders": {
+      "switchedName": {
+        "type": "String"
+      }
+    }
+  },
+  "uiTopBarCapsuleModelsTooltip2": "Task handed off to {switchedName}",
+  "@uiTopBarCapsuleModelsTooltip2": {
+    "description": "UI copy in ui/features/chat/components/workspace/context_stats/TopBarCapsuleModels.dart",
+    "placeholders": {
+      "switchedName": {
+        "type": "String"
+      }
+    }
+  },
+  "uiTopBarCapsuleModelsResolve2": "Compaction done · Saved {saved}",
+  "@uiTopBarCapsuleModelsResolve2": {
+    "description": "UI copy in ui/features/chat/components/workspace/context_stats/TopBarCapsuleModels.dart",
+    "placeholders": {
+      "saved": {
+        "type": "String"
+      }
+    }
+  },
+  "uiTopBarCapsuleModelsResolve3": "Compression complete",
+  "uiTopBarCapsuleModelsResolve4": "Execution node",
+  "uiTopBarCapsuleModelsLabel3": "{nodeLabel} · Offline",
+  "@uiTopBarCapsuleModelsLabel3": {
+    "description": "UI copy in ui/features/chat/components/workspace/context_stats/TopBarCapsuleModels.dart",
+    "placeholders": {
+      "nodeLabel": {
+        "type": "String"
+      }
+    }
+  },
+  "uiTopBarCapsuleModelsTooltip3": "Could not connect to execution node {nodeLabel}",
+  "@uiTopBarCapsuleModelsTooltip3": {
+    "description": "UI copy in ui/features/chat/components/workspace/context_stats/TopBarCapsuleModels.dart",
+    "placeholders": {
+      "nodeLabel": {
+        "type": "String"
+      }
+    }
+  },
+  "uiTopBarCapsuleModelsCompactLabel": "Calling tool",
+  "uiTopBarCapsuleModelsCompactLabel2": "Processing result",
+  "uiTopBarCapsuleModelsResolve5": "Conversation",
+  "uiTopBarCapsuleModelsLabel4": "{nodeLabel} · Error",
+  "@uiTopBarCapsuleModelsLabel4": {
+    "description": "UI copy in ui/features/chat/components/workspace/context_stats/TopBarCapsuleModels.dart",
+    "placeholders": {
+      "nodeLabel": {
+        "type": "String"
+      }
+    }
+  },
+  "uiTopBarCapsuleModelsTooltip4": "An error occurred during execution",
+  "uiTopBarCapsuleModelsResolve6": "(compaction threshold {effectiveLimit} / max {rawMaxTokens})",
+  "@uiTopBarCapsuleModelsResolve6": {
+    "description": "UI copy in ui/features/chat/components/workspace/context_stats/TopBarCapsuleModels.dart",
+    "placeholders": {
+      "effectiveLimit": {
+        "type": "String"
+      },
+      "rawMaxTokens": {
+        "type": "String"
+      }
+    }
+  },
+  "uiTopBarCapsuleModelsResolve7": " · Cache hits {cacheRate}",
+  "@uiTopBarCapsuleModelsResolve7": {
+    "description": "UI copy in ui/features/chat/components/workspace/context_stats/TopBarCapsuleModels.dart",
+    "placeholders": {
+      "cacheRate": {
+        "type": "String"
+      }
+    }
+  },
+  "uiTopBarCapsuleModelsTooltip5": "Context usage {pctTooltip}{limitHint}{cacheHint}{ownerShort, select, true{ · {ownerShort2}} other{}}",
+  "@uiTopBarCapsuleModelsTooltip5": {
+    "description": "UI copy in ui/features/chat/components/workspace/context_stats/TopBarCapsuleModels.dart",
+    "placeholders": {
+      "pctTooltip": {
+        "type": "String"
+      },
+      "limitHint": {
+        "type": "String"
+      },
+      "cacheHint": {
+        "type": "String"
+      },
+      "ownerShort": {
+        "type": "String"
+      },
+      "ownerShort2": {
+        "type": "String"
+      }
+    }
+  },
+  "uiTopBarCapsuleModelsCompactStageLabel": "Compressing…",
+  "uiTopBarCapsuleModelsExecutionActivityLabel": "Running tool",
+  "uiTopBarCapsuleModelsExecutionActivityLabel2": "Organizing {trim}",
+  "@uiTopBarCapsuleModelsExecutionActivityLabel2": {
+    "description": "UI copy in ui/features/chat/components/workspace/context_stats/TopBarCapsuleModels.dart",
+    "placeholders": {
+      "trim": {
+        "type": "String"
+      }
+    }
+  },
+  "uiTopBarCapsuleModelsExecutionActivityLabel3": "Connecting to model",
+  "uiTopBarCapsuleModelsExecutionActivityLabel4": "Executing plan",
+  "uiTopBarCapsuleModelsExecutionActivityLabel5": "Running",
+  "uiWorkspaceDeviceSurfaceContentShowControlError": "Device control failed · {error}",
+  "@uiWorkspaceDeviceSurfaceContentShowControlError": {
+    "description": "UI copy in ui/features/chat/components/workspace/device/WorkspaceDeviceSurfaceContent.dart",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "uiWorkspaceDeviceSurfaceContentChild": "Device screen is open in a separate page",
+  "uiWorkspaceDeviceSurfaceContentTitle": "Display and transfer",
+  "uiWorkspaceDeviceSurfaceContentChildren": "Frame rate limit {maxFps} FPS",
+  "@uiWorkspaceDeviceSurfaceContentChildren": {
+    "description": "UI copy in ui/features/chat/components/workspace/device/WorkspaceDeviceSurfaceContent.dart",
+    "placeholders": {
+      "maxFps": {
+        "type": "String"
+      }
+    }
+  },
+  "uiWorkspaceDeviceSurfaceContentChildren2": "Max width {maxWidth}",
+  "@uiWorkspaceDeviceSurfaceContentChildren2": {
+    "description": "UI copy in ui/features/chat/components/workspace/device/WorkspaceDeviceSurfaceContent.dart",
+    "placeholders": {
+      "maxWidth": {
+        "type": "String"
+      }
+    }
+  },
+  "uiWorkspaceDeviceSurfaceContentChildren3": "Bitrate cap {bandwidthKbps} kbps",
+  "@uiWorkspaceDeviceSurfaceContentChildren3": {
+    "description": "UI copy in ui/features/chat/components/workspace/device/WorkspaceDeviceSurfaceContent.dart",
+    "placeholders": {
+      "bandwidthKbps": {
+        "type": "String"
+      }
+    }
+  },
+  "uiWorkspaceDeviceSurfaceContentChildren4": "The bitrate adjusts automatically with transfer congestion and will not exceed this limit. The actual frame rate depends on the device's capture capability, the network, and the display size.",
+  "uiWorkspaceDeviceSurfaceContentShortcuts": "Back",
+  "uiWorkspaceDeviceSurfaceContentShortcuts2": "Recent tasks",
+  "uiWorkspaceDeviceSurfaceContentShortcuts3": "Enter",
+  "uiWorkspaceDeviceSurfaceContentShortcuts4": "Backspace",
+  "uiWorkspaceDeviceSurfaceContentShortcuts5": "Notifications",
+  "uiWorkspaceDeviceSurfaceContentShortcuts6": "Quick settings",
+  "uiWorkspaceDeviceSurfaceContentChild2": "Shortcuts",
+  "uiWorkspaceDeviceSurfaceContentSelectAction": "Home screen",
+  "uiWorkspaceDeviceSurfaceContentBuilder": "{title} · {deviceName}",
+  "@uiWorkspaceDeviceSurfaceContentBuilder": {
+    "description": "UI copy in ui/features/chat/components/workspace/device/WorkspaceDeviceSurfaceContent.dart",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "deviceName": {
+        "type": "String"
+      }
+    }
+  },
+  "uiWorkspaceDeviceSurfaceContentBuilder2": "Taking over…",
+  "uiWorkspaceDeviceSurfaceContentBuilder3": "Releasing…",
+  "uiWorkspaceDeviceSurfaceContentBuilder4": "Release control",
+  "uiWorkspaceDeviceSurfaceContentBuilder5": "Resume control",
+  "uiWorkspaceDeviceSurfaceContentBuilder6": "Take over",
+  "uiWorkspaceDeviceSurfaceContentTooltip": "Remote control (active)",
+  "uiWorkspaceDeviceSurfaceContentTooltip2": "Remote control",
+  "uiWorkspaceDeviceSurfaceContentChild3": "Switch screen",
+  "uiWorkspaceDeviceSurfaceContentChild4": "Lock window",
+  "uiWorkspaceDeviceSurfaceContentChild5": "Change locked window",
+  "uiWorkspaceDeviceSurfaceContentChild6": "Go to home screen",
+  "uiWorkspaceDeviceSurfaceContentChild7": "Open in a separate page",
+  "uiWorkspaceDeviceSurfaceContentChild8": "Switch to direct touch",
+  "uiWorkspaceDeviceSurfaceContentChild9": "Switch to trackpad",
+  "uiWorkspaceDeviceSurfaceContentChild10": "Switching window…",
+  "uiWorkspaceDeviceSurfaceContentChild11": "Connecting to display…",
+  "uiWorkspaceDeviceSurfacePickerTitle": "Select device screen",
+  "uiWorkspaceDeviceSurfacePickerBuilder": "Could not read device list",
+  "uiWorkspaceDeviceSurfacePickerBuilder2": "Looking for online devices…",
+  "uiWorkspaceDeviceSurfacePickerBuilder3": "No devices online in the device space",
+  "uiWorkspaceDeviceSurfacePickerTitle2": "Select screen",
+  "uiWorkspaceDeviceSurfacePickerTitle3": "Select window",
+  "uiWorkspaceDeviceSurfacePickerBuilder4": "Could not read screen list",
+  "uiWorkspaceDeviceSurfacePickerBuilder5": "Unable to read the window list",
+  "uiWorkspaceDeviceSurfacePickerBuilder6": "Loading screens…",
+  "uiWorkspaceDeviceSurfacePickerBuilder7": "Reading windows…",
+  "uiWorkspaceDeviceSurfacePickerBuilder8": "This device has no available screens",
+  "uiWorkspaceDeviceSurfacePickerBuilder9": "This device has no available windows",
+  "uiWorkspaceDeviceSurfacePickerBuild": "Unnamed window",
+  "uiWorkspaceDeviceSurfacePickerBuild2": "Current window",
+  "uiWorkspaceDocumentPreviewParsersMessage": "Could not read Word document content",
+  "uiWorkspaceDocumentPreviewParsersMessage2": "Unable to read PowerPoint slide content",
+  "uiWorkspaceDocumentPreviewParsersMessage3": "Slide {index}",
+  "@uiWorkspaceDocumentPreviewParsersMessage3": {
+    "description": "UI copy in ui/features/chat/components/workspace/file_preview/WorkspaceDocumentPreviewParsers.dart",
+    "placeholders": {
+      "index": {
+        "type": "String"
+      }
+    }
+  },
+  "uiWorkspaceDocumentPreviewParsersMessage4": "Could not read Excel worksheet",
+  "uiWorkspaceTerminalContentChildren": "Terminal failed to start",
+  "uiWorkspaceTerminalContentOnError": "\r\n[Terminal connection ended: {error}]\r\n",
+  "@uiWorkspaceTerminalContentOnError": {
+    "description": "UI copy in ui/features/chat/components/workspace/terminal/WorkspaceTerminalContent.dart",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "uiWorkspaceTerminalLaunchChild": "Starting terminal. First use may require downloading components…",
+  "uiWorkspaceArtifactOwnerLabel": "{deviceName} · {platform}{isLocal, select, true{ · This device} other{}}",
+  "@uiWorkspaceArtifactOwnerLabel": {
+    "description": "UI copy in ui/features/chat/components/workspace/WorkspaceArtifactOwner.dart",
+    "placeholders": {
+      "deviceName": {
+        "type": "String"
+      },
+      "platform": {
+        "type": "String"
+      },
+      "isLocal": {
+        "type": "String"
+      }
+    }
+  },
+  "uiWorkspaceArtifactPickerChild": "{platform} · This device",
+  "@uiWorkspaceArtifactPickerChild": {
+    "description": "UI copy in ui/features/chat/components/workspace/WorkspaceArtifactPicker.dart",
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      }
+    }
+  },
+  "uiWorkspaceDeviceSessionPickerTitle": "Add terminal",
+  "uiWorkspaceDeviceSessionPickerTitle2": "Add browser page",
+  "uiWorkspaceDeviceSessionPickerLabel": "New terminal",
+  "uiWorkspaceDeviceSessionPickerLabel2": "New page",
+  "uiWorkspaceDeviceSessionPickerBuilder": "Unable to read existing sessions",
+  "uiWorkspaceDeviceSessionPickerBuilder2": "Loading existing sessions…",
+  "uiWorkspaceDeviceSessionPickerTooltip": "Session actions",
+  "uiWorkspaceDeviceSessionPickerChild": "End process",
+  "uiWorkspaceDeviceSessionPickerChild2": "Close page",
+  "uiWorkspaceFileBrowserContentLoadCurrentPath": "Workspace directory path must be a relative path",
+  "uiWorkspaceFileBrowserContentSubmitEditedPath": "Path must be inside the current workspace",
+  "uiWorkspaceHomeContentBuild": "Workspace overview",
+  "uiWorkspaceHomeContentName": "Chat outputs",
+  "uiWorkspaceHomeContentChildren": "Workspace (optional)",
+  "uiWorkspaceHomeContentChild": "Device UI artifacts",
+  "uiWorkspaceHomeContentTooltip": "Open this device",
+  "uiWorkspaceHomeContentTooltip2": "Device space screens",
+  "uiWorkspaceHomeContentChild2": "No device screens open",
+  "uiWorkspaceHomeContentChild3": "Terminal artifacts",
+  "uiWorkspaceHomeContentTooltip3": "Device space terminals",
+  "uiWorkspaceHomeContentChild4": "No terminal sessions running",
+  "uiWorkspaceHomeContentChild5": "Manage all",
+  "uiWorkspaceHomeContentChild6": "Browser artifacts",
+  "uiWorkspaceHomeContentTooltip4": "New browser page",
+  "uiWorkspaceHomeContentTooltip5": "Device space browser",
+  "uiWorkspaceHomeContentChild7": "No browser pages open",
+  "uiWorkspaceHomeContentChild8": "Folder",
+  "uiWorkspaceHomeContentChildren2": "Loading folders…",
+  "uiWorkspaceHomeContentChildren3": "No mounted folders",
+  "uiWorkspaceHomeContentChild9": "Unbind",
+  "uiWorkspaceHomeContentText": "Reading workspace contributions",
+  "uiWorkspaceHomeContentText2": "Failed to load workspace contributions: {error}",
+  "@uiWorkspaceHomeContentText2": {
+    "description": "UI copy in ui/features/chat/components/workspace/WorkspaceHomeContent.dart",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "uiWorkspaceHomeContentContent": "Contribution preview failed: {error}",
+  "@uiWorkspaceHomeContentContent": {
+    "description": "UI copy in ui/features/chat/components/workspace/WorkspaceHomeContent.dart",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "uiWorkspaceHomeContentBuild2": "{title} · {conversationCount} conversations",
+  "@uiWorkspaceHomeContentBuild2": {
+    "description": "UI copy in ui/features/chat/components/workspace/WorkspaceHomeContent.dart",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "conversationCount": {
+        "type": "String"
+      }
+    }
+  },
+  "uiWorkspaceInlineDiffMessage": "No line-level changes to show",
+  "uiWorkspaceInlineDiffChildren": "{count} unchanged lines",
+  "@uiWorkspaceInlineDiffChildren": {
+    "description": "UI copy in ui/features/chat/components/workspace/WorkspaceInlineDiff.dart",
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "uiWorkspaceInlineDiffChildren2": "No file changes yet",
+  "uiWorkspacePanelOpenBrowserTabAsync": "Failed to open browser: {error}",
+  "@uiWorkspacePanelOpenBrowserTabAsync": {
+    "description": "UI copy in ui/features/chat/components/workspace/WorkspacePanel.dart",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "uiWorkspacePanelOpenDeviceSurface": "Failed to open device UI: {error}",
+  "@uiWorkspacePanelOpenDeviceSurface": {
+    "description": "UI copy in ui/features/chat/components/workspace/WorkspacePanel.dart",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "uiWorkspacePanelManualTerminalWorkingDirectory": "The file directory for the current conversation is not ready yet",
+  "uiWorkspacePanelNextManualTerminalSessionName": "Manual terminal {manualTerminalSequence}",
+  "@uiWorkspacePanelNextManualTerminalSessionName": {
+    "description": "UI copy in ui/features/chat/components/workspace/WorkspacePanel.dart",
+    "placeholders": {
+      "manualTerminalSequence": {
+        "type": "String"
+      }
+    }
+  },
+  "uiWorkspaceTabContentSubtitle": "No terminal session specified.",
+  "uiWorkspaceTabContentSubtitle2": "No visit_web request specified.",
+  "uiWorkspaceTabStripMessage": "Device screen",
+  "uiAIChatScreenTryHandleSubmittedSlashCommand": "Usage: {usage}",
+  "@uiAIChatScreenTryHandleSubmittedSlashCommand": {
+    "description": "UI copy in ui/features/chat/screens/AIChatScreen.dart",
+    "placeholders": {
+      "usage": {
+        "type": "String"
+      }
+    }
+  },
+  "uiAIChatScreenExecuteBuiltinSlashCommand": "Failed to create new chat: {error}",
+  "@uiAIChatScreenExecuteBuiltinSlashCommand": {
+    "description": "UI copy in ui/features/chat/screens/AIChatScreen.dart",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "uiAIChatScreenUndoLastUserMessage": "Finish the active turn before running /undo.",
+  "uiAIChatScreenUndoLastUserMessage2": "Jump to the latest messages before running /undo.",
+  "uiAIChatScreenUndoLastUserMessage3": "No user message to undo.",
+  "uiAIChatScreenCompactCurrentChat": "Finish the active turn before running /compact.",
+  "uiAIChatScreenCompactCurrentChat2": "Conversation compacted.",
+  "uiAIChatScreenCompactCurrentChat3": "Not enough conversation context to compact.",
+  "uiAIChatScreenCompactCurrentChat4": "Compact failed: {error}",
+  "@uiAIChatScreenCompactCurrentChat4": {
+    "description": "UI copy in ui/features/chat/screens/AIChatScreen.dart",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "uiAIChatScreenForkCurrentChat": "Jump to the latest messages before running /fork.",
+  "uiAIChatScreenForkCurrentChat2": "No messages to fork from.",
+  "uiAIChatScreenForkCurrentChat3": "Fork failed: {error}",
+  "@uiAIChatScreenForkCurrentChat3": {
+    "description": "UI copy in ui/features/chat/screens/AIChatScreen.dart",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "uiAIChatScreenExportCurrentChatJson": "Current chat has no exported records yet.",
+  "uiAIChatScreenExportCurrentChatJson2": "Export failed: {error}",
+  "@uiAIChatScreenExportCurrentChatJson2": {
+    "description": "UI copy in ui/features/chat/screens/AIChatScreen.dart",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "uiAIChatScreenExecutePluginSlashCommand": "Executed /{name}.",
+  "@uiAIChatScreenExecutePluginSlashCommand": {
+    "description": "UI copy in ui/features/chat/screens/AIChatScreen.dart",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "uiAIChatScreenExecutePluginSlashCommand2": "Command /{name} failed: {error}",
+  "@uiAIChatScreenExecutePluginSlashCommand2": {
+    "description": "UI copy in ui/features/chat/screens/AIChatScreen.dart",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "uiAIChatScreenAttachWorkspaceFileQuote": "Additional information · Document selection",
+  "uiAIChatScreenAttachWorkspaceFileQuote2": "Could not attach the selection",
+  "uiChatViewModelRequiredCurrentChatId": "No active chat",
+  "uiDeviceSpaceVisualsMessage": "{name} · This device",
+  "@uiDeviceSpaceVisualsMessage": {
+    "description": "UI copy in ui/features/packages/components/DeviceSpaceVisuals.dart",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "uiDeviceSpaceVisualsMessage2": "{name} · {online, select, true{Online} other{Offline}}",
+  "@uiDeviceSpaceVisualsMessage2": {
+    "description": "UI copy in ui/features/packages/components/DeviceSpaceVisuals.dart",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "online": {
+        "type": "String"
+      }
+    }
+  },
+  "uiExtensionEntryTilesLabel": "Visible to AI",
+  "uiExtensionEntryTilesLabel2": "Hidden from AI",
+  "uiExtensionEntryTilesLabel3": "Failed to start",
+  "uiExtensionEntryTilesLabel4": "Configuration error",
+  "uiExtensionEntryTilesLabel5": "Dependency error",
+  "uiExtensionEntryTilesLabel6": "Agent Card not loaded",
+  "uiExtensionEntryTilesLabel7": "Not running",
+  "uiExtensionEntryTilesLabel8": "Disabled",
+  "uiExtensionEntryTilesLabel9": "Enabled",
+  "uiExtensionEntryTilesText": "New version available",
+  "uiExtensionEntryTilesMessage": "Enabled state will sync to other devices in the device space",
+  "uiExtensionEntryTilesChild": "No description",
+  "uiExtensionEntryTilesBuild": "Subpackages: {subpackageCount}",
+  "@uiExtensionEntryTilesBuild": {
+    "description": "UI copy in ui/features/packages/components/ExtensionEntryTiles.dart",
+    "placeholders": {
+      "subpackageCount": {
+        "type": "String"
+      }
+    }
+  },
+  "uiExtensionEntryTilesBuild2": "Interface",
+  "uiExtensionEntryTilesBuild3": "Sidebar",
+  "uiExtensionEntryTilesBuild4": "Tools {toolCount}",
+  "@uiExtensionEntryTilesBuild4": {
+    "description": "UI copy in ui/features/packages/components/ExtensionEntryTiles.dart",
+    "placeholders": {
+      "toolCount": {
+        "type": "String"
+      }
+    }
+  },
+  "uiStoreCardsLabel": "Get",
+  "uiStoreCardsChildren": "Community market",
+  "uiStoreCardsChildren2": "{featured, select, true{Featured} other{Recommended}} · {label}",
+  "@uiStoreCardsChildren2": {
+    "description": "UI copy in ui/features/packages/components/StoreCards.dart",
+    "placeholders": {
+      "featured": {
+        "type": "String"
+      },
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "uiStoreDetailKitChild": "The original comment was deleted or is temporarily unavailable",
+  "uiStoreDetailKitTooltip": "Comment actions",
+  "uiStoreDetailKitChild2": "Edit comment",
+  "uiStoreDetailKitChild3": "Delete comment",
+  "uiStoreDetailKitChild4": "Collapse conversation",
+  "uiStoreDetailKitChild5": "View conversation",
+  "uiStoreVisualsLabel": "Script package",
+  "uiStoreVisualsMessage": "Runs on this device",
+  "uiStoreVisualsMessage2": "Built into Operit",
+  "uiStoreVisualsMessage3": "Operit Official",
+  "uiStoreVisualsMessage4": "From the market",
+  "uiStoreVisualsMessage5": "Manually imported",
+  "uiStoreVisualsMessage6": "{value} × 100M",
+  "@uiStoreVisualsMessage6": {
+    "description": "UI copy in ui/features/packages/components/StoreVisuals.dart",
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "uiStoreVisualsMessage7": "{value} × 10k",
+  "@uiStoreVisualsMessage7": {
+    "description": "UI copy in ui/features/packages/components/StoreVisuals.dart",
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "uiStoreVisualsLabel2": "View all",
+  "uiToolPkgDependencyTreeSourceNames": "Current plugin",
+  "uiToolPkgDependencyTreeChildren": "{required, select, true{Required} other{Optional}} {ready}/{length}",
+  "@uiToolPkgDependencyTreeChildren": {
+    "description": "UI copy in ui/features/packages/components/ToolPkgDependencyTree.dart",
+    "placeholders": {
+      "required": {
+        "type": "String"
+      },
+      "ready": {
+        "type": "String"
+      },
+      "length": {
+        "type": "String"
+      }
+    }
+  },
+  "uiToolPkgDependencyTreeTitle": "Plugin dependencies",
+  "uiToolPkgDependencyTreeSemanticsLabel": "{satisfied} of {length} dependencies satisfied",
+  "@uiToolPkgDependencyTreeSemanticsLabel": {
+    "description": "UI copy in ui/features/packages/components/ToolPkgDependencyTree.dart",
+    "placeholders": {
+      "satisfied": {
+        "type": "String"
+      },
+      "length": {
+        "type": "String"
+      }
+    }
+  },
+  "uiToolPkgDependencyTreeChildren2": "Installed v{version}",
+  "@uiToolPkgDependencyTreeChildren2": {
+    "description": "UI copy in ui/features/packages/components/ToolPkgDependencyTree.dart",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "uiToolPkgDependencyTreeTitle2": "{parentId}{optional, select, true{ (optional)} other{ requires}}",
+  "@uiToolPkgDependencyTreeTitle2": {
+    "description": "UI copy in ui/features/packages/components/ToolPkgDependencyTree.dart",
+    "placeholders": {
+      "parentId": {
+        "type": "String"
+      },
+      "optional": {
+        "type": "String"
+      }
+    }
+  },
+  "uiToolPkgDependencyTreeLabel": "{title}, {label}{repeated, select, true{, shared dependency} other{}}",
+  "@uiToolPkgDependencyTreeLabel": {
+    "description": "UI copy in ui/features/packages/components/ToolPkgDependencyTree.dart",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "label": {
+        "type": "String"
+      },
+      "repeated": {
+        "type": "String"
+      }
+    }
+  },
+  "uiToolPkgDependencyTreeMessage": "Shared dependency, already expanded in the tree",
+  "uiToolPkgDependencyTreeTooltip": "{title} · {label} · View version requirements",
+  "@uiToolPkgDependencyTreeTooltip": {
+    "description": "UI copy in ui/features/packages/components/ToolPkgDependencyTree.dart",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "uiMCPConfigDialogsTitle": "Edit {serverId}",
+  "@uiMCPConfigDialogsTitle": {
+    "description": "UI copy in ui/features/packages/dialogs/MCPConfigDialogs.dart",
+    "placeholders": {
+      "serverId": {
+        "type": "String"
+      }
+    }
+  },
+  "uiMCPConfigDialogsLabelText": "Summary",
+  "uiMCPConfigDialogsLabel": "Remote",
+  "uiMCPConfigDialogsLabelText2": "Transport",
+  "uiMCPConfigDialogsHelperText": "One per line, format: Name: Value",
+  "uiMCPConfigDialogsHelperText2": "One parameter per line",
+  "uiMCPConfigDialogsLabelText3": "Auto-approve tools",
+  "uiMCPConfigDialogsHelperText3": "One tool name per line",
+  "uiMCPConfigDialogsSave": "Configuration not saved. Check the required fields.",
+  "uiMCPConfigDialogsParseMapLines": "Invalid {label} format: {line}",
+  "@uiMCPConfigDialogsParseMapLines": {
+    "description": "UI copy in ui/features/packages/dialogs/MCPConfigDialogs.dart",
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "line": {
+        "type": "String"
+      }
+    }
+  },
+  "uiMCPConfigDialogsParseMapLines2": "{label} name cannot be empty: {line}",
+  "@uiMCPConfigDialogsParseMapLines2": {
+    "description": "UI copy in ui/features/packages/dialogs/MCPConfigDialogs.dart",
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "line": {
+        "type": "String"
+      }
+    }
+  },
+  "uiMCPImportDialogTitle": "Add MCP",
+  "uiMCPImportDialogChildren": "Locally deployed MCP is stored only on this device and does not sync with the space.",
+  "uiMCPImportDialogChildren2": "Remote MCP can use a device space; configs with local commands are limited to this device.",
+  "uiMCPImportDialogLabelText": "GitHub repository URL",
+  "uiMCPImportDialogChildren3": "A description will be generated after it starts and fetches its tools.",
+  "uiMCPImportDialogChild": "Merge",
+  "uiMCPImportDialogChooseConfigScope": "MCP config must contain an mcpServers object",
+  "uiMCPImportDialogChooseConfigScope2": "MCP configuration is empty",
+  "uiMCPImportDialogChooseConfigScope3": "MCP service must be an object",
+  "uiMCPImportDialogChooseConfigScope4": "An MCP service must specify exactly one of command or url",
+  "uiMCPImportDialogContent": "Paste MCP config",
+  "uiMCPImportDialogMergeConfig": "Imported {count} MCP servers",
+  "@uiMCPImportDialogMergeConfig": {
+    "description": "UI copy in ui/features/packages/dialogs/MCPImportDialog.dart",
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "uiMCPImportDialogSuccessMessage": "MCP installed and started",
+  "uiMCPImportDialogServerLifecyclesFromConfig": "MCP configuration must be a JSON object",
+  "uiMCPImportDialogServerLifecyclesFromConfig2": "MCP config is missing mcpServers",
+  "uiMCPImportDialogServerLifecyclesFromConfig3": "The keys in mcpServers must be non-empty strings",
+  "uiMCPImportDialogServerLifecyclesFromConfig4": "{rawServerId} config must be a JSON object",
+  "@uiMCPImportDialogServerLifecyclesFromConfig4": {
+    "description": "UI copy in ui/features/packages/dialogs/MCPImportDialog.dart",
+    "placeholders": {
+      "rawServerId": {
+        "type": "String"
+      }
+    }
+  },
+  "uiMCPImportDialogServerLifecyclesFromConfig5": "{rawServerId} disabled must be a bool",
+  "@uiMCPImportDialogServerLifecyclesFromConfig5": {
+    "description": "UI copy in ui/features/packages/dialogs/MCPImportDialog.dart",
+    "placeholders": {
+      "rawServerId": {
+        "type": "String"
+      }
+    }
+  },
+  "uiMCPImportDialogOptions": "Config",
+  "uiMCPImportDialogOptions2": "Form",
+  "uiMCPImportDialogLabelText2": "MCP config",
+  "uiMCPImportDialogLabelText3": "Service ID",
+  "uiMCPToolRunDialogError": "Missing required parameters: {missing}",
+  "@uiMCPToolRunDialogError": {
+    "description": "UI copy in ui/features/packages/dialogs/MCPToolRunDialog.dart",
+    "placeholders": {
+      "missing": {
+        "type": "String"
+      }
+    }
+  },
+  "uiQuickPluginCreatorDialogConfirm": "Describe the plugin you need first",
+  "uiQuickPluginCreatorDialogTitle": "Quickly create your plugin",
+  "uiQuickPluginCreatorDialogChildren": "Plugin requirements",
+  "uiQuickPluginCreatorDialogChildren2": "After you confirm, this will prepare and make available the Operit Plugin Development Kit Skill, enable the operit_editor platform editor toolkit, then go to chat and fill in a draft request. Development only starts after you send the draft; this action will not automatically generate, install, or publish a plugin.",
+  "uiQuickPluginCreatorDialogHintText": "For example: a tool that batch-organizes images in the Downloads folder and generates an index",
+  "uiQuickPluginCreatorDialogChild": "Prepare and go to chat",
+  "uiArtifactPublishLogoLabelText": "Plugin logo",
+  "uiArtifactPublishLogoBuilder": "Failed to read the logo, so publishing is not possible; check the plugin resources and refresh.",
+  "uiArtifactPublishLogoBuilder2": "The logo type or size does not meet the publishing requirements. Fix it and refresh.",
+  "uiArtifactPublishLogoChild": "This logo will be uploaded with the plugin and shown in the plugin market.",
+  "uiMarketCommentPagerLoad": "Invalid comment page size",
+  "uiMarketCommentPagerLoad2": "The comment list has been updated, please try again",
+  "uiMarketInstallStateStoreBadgeLabel": "Update available",
+  "uiExtensionCatalogControllerRemove": "Failed to remove extension: {id}",
+  "@uiExtensionCatalogControllerRemove": {
+    "description": "UI copy in ui/features/packages/model/ExtensionCatalogController.dart",
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "uiExtensionCatalogControllerRemove2": "Failed to delete skill: {id}",
+  "@uiExtensionCatalogControllerRemove2": {
+    "description": "UI copy in ui/features/packages/model/ExtensionCatalogController.dart",
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "uiExtensionCatalogControllerUpdate": "No update source is available for “{displayName}”.",
+  "@uiExtensionCatalogControllerUpdate": {
+    "description": "UI copy in ui/features/packages/model/ExtensionCatalogController.dart",
+    "placeholders": {
+      "displayName": {
+        "type": "String"
+      }
+    }
+  },
+  "uiExtensionCatalogControllerImportPackageFile": "The selected file is not a ToolPkg: {path}",
+  "@uiExtensionCatalogControllerImportPackageFile": {
+    "description": "UI copy in ui/features/packages/model/ExtensionCatalogController.dart",
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "uiToolPkgDependencyGraphLabel": "Satisfied",
+  "uiToolPkgDependencyGraphLabel2": "Version not satisfied",
+  "uiToolPkgDependencyGraphLabel3": "Dependencies not met",
+  "uiToolPkgDependencyGraphLabel4": "Circular dependency",
+  "uiArtifactProjectNodeTreeDialogChild": "No versions available yet",
+  "uiArtifactPublishScreenPublish": "Select a GitHub Release and its asset file.",
+  "uiArtifactPublishScreenPublish2": "Checking publishing details",
+  "uiArtifactPublishScreenTitle": "Published",
+  "uiArtifactPublishScreenTitle2": "Initialize OperitForge",
+  "uiArtifactPublishScreenContent": "Under @{publisherLogin}, a public repository {forgeRepoName} will be created to store release assets.",
+  "@uiArtifactPublishScreenContent": {
+    "description": "UI copy in ui/features/packages/screens/ArtifactPublishScreen.dart",
+    "placeholders": {
+      "publisherLogin": {
+        "type": "String"
+      },
+      "forgeRepoName": {
+        "type": "String"
+      }
+    }
+  },
+  "uiArtifactPublishScreenChild": "Create and continue",
+  "uiArtifactPublishScreenRetryMarketRegistration": "Re-registering with the market",
+  "uiArtifactPublishScreenTitle3": "Publish updated version",
+  "uiArtifactPublishScreenTitle4": "Publish Artifact",
+  "uiArtifactPublishScreenTitle5": "No matching local Artifact",
+  "uiArtifactPublishScreenTitle6": "No local Artifact to publish",
+  "uiArtifactPublishScreenMessage": "This is a version-based release, but the same runtime package has not been found locally yet.",
+  "uiArtifactPublishScreenMessage2": "Install an external JS/HJSON package or ToolPkg before publishing.",
+  "uiArtifactPublishScreenLabelText": "Local Artifact",
+  "uiArtifactPublishScreenLabelText2": "API version",
+  "uiArtifactPublishScreenChildren": "Release asset source",
+  "uiArtifactPublishScreenLabel": "Publish local plugin directly",
+  "uiArtifactPublishScreenLabel2": "Reference a GitHub Release asset",
+  "uiArtifactPublishScreenLabelText3": "GitHub repository link",
+  "uiArtifactPublishScreenLabel3": "Reading releases",
+  "uiArtifactPublishScreenLabel4": "Load releases",
+  "uiArtifactPublishScreenLabelText4": "Release asset",
+  "uiArtifactPublishScreenLabelText5": "Display name",
+  "uiArtifactPublishScreenHelperText": "When publishing based on a version, the name follows the source version.",
+  "uiArtifactPublishScreenLabelText6": "Details",
+  "uiArtifactPublishScreenTitle7": "Allow everyone to publish new versions",
+  "uiArtifactPublishScreenSubtitle": "When enabled, signed-in users can submit new versions of this plugin.",
+  "uiArtifactPublishScreenTitle8": "Compress and obfuscate plugin scripts",
+  "uiArtifactPublishScreenSubtitle2": "When enabled, executable JavaScript is compressed. The output can still be imported directly.",
+  "uiArtifactPublishScreenLabel5": "Retrying",
+  "uiArtifactPublishScreenLabel6": "Retry market registration",
+  "uiArtifactPublishScreenLabel7": "Publishing",
+  "uiArtifactPublishScreenLabel8": "Publish to market",
+  "uiArtifactPublishScreenChildren2": "Publish a new version for an existing Artifact",
+  "uiArtifactPublishScreenChildren3": "The plugin name will remain {trim}",
+  "@uiArtifactPublishScreenChildren3": {
+    "description": "UI copy in ui/features/packages/screens/ArtifactPublishScreen.dart",
+    "placeholders": {
+      "trim": {
+        "type": "String"
+      }
+    }
+  },
+  "uiArtifactPublishScreenMessage3": "GitHub repository link must use HTTPS.",
+  "uiArtifactPublishScreenMessage4": "The GitHub repository link must point to github.com.",
+  "uiArtifactPublishScreenMessage5": "The GitHub repository link must include owner and repository.",
+  "uiArtifactPublishScreenMessage6": "The GitHub repository link contains an invalid owner or repository.",
+  "uiArtifactPublishScreenMessage7": "The selected GitHub Release asset does not exist.",
+  "uiArtifactPublishScreenMessage8": "Plugin name cannot be empty",
+  "uiArtifactPublishScreenMessage9": "Summary cannot be empty",
+  "uiArtifactPublishScreenMessage10": "Details cannot be empty",
+  "uiArtifactPublishScreenMessage11": "Category cannot be empty",
+  "uiArtifactPublishScreenMessage12": "Reading GitHub account",
+  "uiArtifactPublishScreenMessage13": "Checking name and ID",
+  "uiArtifactPublishScreenMessage14": "Preparing OperitForge",
+  "uiArtifactPublishScreenMessage15": "Creating release",
+  "uiArtifactPublishScreenMessage16": "Compressing and processing plugin scripts",
+  "uiArtifactPublishScreenMessage17": "Processing plugin resources",
+  "uiArtifactPublishScreenMessage18": "Uploading resource files",
+  "uiArtifactPublishScreenMessage19": "Verifying GitHub Release assets",
+  "uiArtifactPublishScreenMessage20": "The selected GitHub Release asset does not match the local plugin file.",
+  "uiArtifactPublishScreenMessage21": "Unknown publishing resource source.",
+  "uiArtifactPublishScreenMessage22": "Registering with the market",
+  "uiArtifactPublishScreenMessage23": "The name \"{displayName}\" already exists.",
+  "@uiArtifactPublishScreenMessage23": {
+    "description": "UI copy in ui/features/packages/screens/ArtifactPublishScreen.dart",
+    "placeholders": {
+      "displayName": {
+        "type": "String"
+      }
+    }
+  },
+  "uiArtifactPublishScreenMessage24": "ID \"{runtimePackageId}\" already exists.",
+  "@uiArtifactPublishScreenMessage24": {
+    "description": "UI copy in ui/features/packages/screens/ArtifactPublishScreen.dart",
+    "placeholders": {
+      "runtimePackageId": {
+        "type": "String"
+      }
+    }
+  },
+  "uiArtifactPublishScreenMessage25": "A stable marketplace item ID cannot be generated from the current package ID “{runtimePackageId}”.",
+  "@uiArtifactPublishScreenMessage25": {
+    "description": "UI copy in ui/features/packages/screens/ArtifactPublishScreen.dart",
+    "placeholders": {
+      "runtimePackageId": {
+        "type": "String"
+      }
+    }
+  },
+  "uiExtensionDetailScreenFetchDetails": "Package details unavailable: {id}",
+  "@uiExtensionDetailScreenFetchDetails": {
+    "description": "UI copy in ui/features/packages/screens/ExtensionDetailScreen.dart",
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "uiExtensionDetailScreenChild": "This extension is no longer in the catalog",
+  "uiExtensionDetailScreenChild2": "Enabled state syncs across all devices in the device space",
+  "uiExtensionDetailScreenTitle": "MCP service failed to start",
+  "uiExtensionDetailScreenText": "No summary yet. Add one manually or have AI generate it.",
+  "uiExtensionDetailScreenTitle2": "Info",
+  "uiExtensionDetailScreenTitle3": "Manage",
+  "uiExtensionDetailScreenLabel": "Customized",
+  "uiExtensionDetailScreenLabel2": "Type",
+  "uiExtensionDetailScreenLabel3": "Location",
+  "uiExtensionDetailScreenStatusLabel": "Error",
+  "uiExtensionDetailScreenAvailability": "This device",
+  "uiExtensionDetailScreenAvailability2": "Syncs to {length} devices in the device space, along with its enabled state and configuration. Chats on each device can use it.",
+  "@uiExtensionDetailScreenAvailability2": {
+    "description": "UI copy in ui/features/packages/screens/ExtensionDetailScreen.dart",
+    "placeholders": {
+      "length": {
+        "type": "String"
+      }
+    }
+  },
+  "uiExtensionDetailScreenAvailability3": "Shared to the device space. Devices that join later will sync it and its config.",
+  "uiExtensionDetailScreenAvailability4": "Only on {here}. Only conversations running here can use it.",
+  "@uiExtensionDetailScreenAvailability4": {
+    "description": "UI copy in ui/features/packages/screens/ExtensionDetailScreen.dart",
+    "placeholders": {
+      "here": {
+        "type": "String"
+      }
+    }
+  },
+  "uiExtensionDetailScreenAvailability5": "MCPs started with a local command can only run on {here} and cannot be shared.",
+  "@uiExtensionDetailScreenAvailability5": {
+    "description": "UI copy in ui/features/packages/screens/ExtensionDetailScreen.dart",
+    "placeholders": {
+      "here": {
+        "type": "String"
+      }
+    }
+  },
+  "uiExtensionDetailScreenAvailability6": "After sharing, {name} will sync to {length} devices in the device space, along with its enabled state and any keys in its configuration.",
+  "@uiExtensionDetailScreenAvailability6": {
+    "description": "UI copy in ui/features/packages/screens/ExtensionDetailScreen.dart",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "length": {
+        "type": "String"
+      }
+    }
+  },
+  "uiExtensionDetailScreenAvailability7": "After sharing, devices that join the device space later will sync {name}, and secrets in its config will sync too.",
+  "@uiExtensionDetailScreenAvailability7": {
+    "description": "UI copy in ui/features/packages/screens/ExtensionDetailScreen.dart",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "uiExtensionDetailScreenAvailability8": "After moving it back to this device, other devices in the device space will remove {name} and its configuration.",
+  "@uiExtensionDetailScreenAvailability8": {
+    "description": "UI copy in ui/features/packages/screens/ExtensionDetailScreen.dart",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "uiExtensionDetailScreenTitle4": "Available on",
+  "uiExtensionDetailScreenConfirmLabel": "Share to device space",
+  "uiExtensionDetailScreenConfirmLabel2": "Move back to this device",
+  "uiExtensionDetailScreenTitle5": "Failed to load details",
+  "uiExtensionDetailScreenItems": "Package name",
+  "uiExtensionDetailScreenItems2": "Not loaded yet. Fetched on first use.",
+  "uiExtensionDetailScreenItems3": "Loaded",
+  "uiExtensionDetailScreenLabel4": "Edit configuration",
+  "uiExtensionDetailScreenLabel5": "Refresh Agent Card",
+  "uiExtensionDetailScreenLabel6": "Test task",
+  "uiExtensionDetailScreenText2": "Agent Card has not provided a capability description yet.",
+  "uiExtensionDetailScreenTitle6": "Package tools",
+  "uiExtensionDetailScreenChild3": "send_message · Send tasks and follow-up messages\nget_task · Check task status and results\ncancel_task · Request task cancellation",
+  "uiExtensionDetailScreenText3": "This plugin has no subpackages.",
+  "uiExtensionDetailScreenSubtitle": "{packageName} · {toolCount} tools",
+  "@uiExtensionDetailScreenSubtitle": {
+    "description": "UI copy in ui/features/packages/screens/ExtensionDetailScreen.dart",
+    "placeholders": {
+      "packageName": {
+        "type": "String"
+      },
+      "toolCount": {
+        "type": "String"
+      }
+    }
+  },
+  "uiExtensionDetailScreenTitle7": "Workspace templates",
+  "uiExtensionDetailScreenTitle8": "Desktop widgets",
+  "uiExtensionDetailScreenTitle9": "Manage home screen widgets",
+  "uiExtensionDetailScreenSubtitle2": "View and add widgets provided by this plugin",
+  "uiExtensionDetailScreenSubtitle3": "Available after enabling the plugin",
+  "uiExtensionDetailScreenTitle10": "Contents",
+  "uiExtensionDetailScreenLabel7": "Resources",
+  "uiExtensionDetailScreenLabel8": "UI modules",
+  "uiExtensionDetailScreenLabel9": "Navigation entries",
+  "uiExtensionDetailScreenLabel10": "AI provider",
+  "uiExtensionDetailScreenSetSubpackageEnabled": "Failed to toggle subpackage: {packageName}",
+  "@uiExtensionDetailScreenSetSubpackageEnabled": {
+    "description": "UI copy in ui/features/packages/screens/ExtensionDetailScreen.dart",
+    "placeholders": {
+      "packageName": {
+        "type": "String"
+      }
+    }
+  },
+  "uiExtensionDetailScreenTitle11": "Select the interface to open",
+  "uiExtensionDetailScreenText4": "This package has no tools.",
+  "uiExtensionDetailScreenSubtitle4": "Condition: {condition}",
+  "@uiExtensionDetailScreenSubtitle4": {
+    "description": "UI copy in ui/features/packages/screens/ExtensionDetailScreen.dart",
+    "placeholders": {
+      "condition": {
+        "type": "String"
+      }
+    }
+  },
+  "uiExtensionDetailScreenSubtitle5": "{length} tools",
+  "@uiExtensionDetailScreenSubtitle5": {
+    "description": "UI copy in ui/features/packages/screens/ExtensionDetailScreen.dart",
+    "placeholders": {
+      "length": {
+        "type": "String"
+      }
+    }
+  },
+  "uiExtensionDetailScreenSubtitle6": "{length} excluded",
+  "@uiExtensionDetailScreenSubtitle6": {
+    "description": "UI copy in ui/features/packages/screens/ExtensionDetailScreen.dart",
+    "placeholders": {
+      "length": {
+        "type": "String"
+      }
+    }
+  },
+  "uiExtensionDetailScreenSubtitle7": "Inherited tools",
+  "uiExtensionDetailScreenText5": "Could not read skill content.",
+  "uiExtensionDetailScreenSubtitle8": "Starts via a local command and runs only on this device.",
+  "uiExtensionDetailScreenSubtitle9": "Connect to a remote service.",
+  "uiExtensionDetailScreenLabel11": "Restart",
+  "uiExtensionDetailScreenLabel12": "Start",
+  "uiExtensionDetailScreenText6": "No configuration to display.",
+  "uiExtensionDetailScreenText7": "No cached tools yet. They will be fetched automatically after the service starts.",
+  "uiExtensionDetailScreenMcpConfigItems": "Auto-approve",
+  "uiExtensionDetailScreenTooltip": "Edit summary",
+  "uiExtensionDetailScreenTooltip2": "Regenerate summary with AI",
+  "uiExtensionDetailScreenInfoItems": "{source} (customized)",
+  "@uiExtensionDetailScreenInfoItems": {
+    "description": "UI copy in ui/features/packages/screens/ExtensionDetailScreen.dart",
+    "placeholders": {
+      "source": {
+        "type": "String"
+      }
+    }
+  },
+  "uiExtensionDetailScreenInfoItems2": "License",
+  "uiExtensionDetailScreenInfoItems3": "Marketplace entry",
+  "uiExtensionDetailScreenText8": "Built-in extensions cannot be removed, but you can disable this one.",
+  "uiExtensionDetailScreenManageCard": "Uninstall the custom version of {name} and go back to the built-in version. Data and config will be kept.",
+  "@uiExtensionDetailScreenManageCard": {
+    "description": "UI copy in ui/features/packages/screens/ExtensionDetailScreen.dart",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "uiExtensionDetailScreenManageCard2": "{name} will be removed from all devices in the device space, along with its files and configuration. This cannot be undone.",
+  "@uiExtensionDetailScreenManageCard2": {
+    "description": "UI copy in ui/features/packages/screens/ExtensionDetailScreen.dart",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "uiExtensionDetailScreenManageCard3": "Delete {name} and its files. After removal, you will need to reinstall it to use it again. This cannot be undone.",
+  "@uiExtensionDetailScreenManageCard3": {
+    "description": "UI copy in ui/features/packages/screens/ExtensionDetailScreen.dart",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "uiExtensionDetailScreenConfirmLabel3": "Uninstall custom version",
+  "uiExtensionDetailScreenTitle12": "Remove extension",
+  "uiExtensionDetailScreenSubtitle10": "Restore the built-in version",
+  "uiExtensionDetailScreenSubtitle11": "Delete this extension and its files",
+  "uiExtensionDetailScreenChild4": "Uninstall",
+  "uiExtensionDetailScreenTitle13": "Reload details",
+  "uiExtensionDetailScreenLabel13": "No internet required",
+  "uiExtensionDetailScreenLabel14": "Can only be installed on {requiredScope}",
+  "@uiExtensionDetailScreenLabel14": {
+    "description": "UI copy in ui/features/packages/screens/ExtensionDetailScreen.dart",
+    "placeholders": {
+      "requiredScope": {
+        "type": "String"
+      }
+    }
+  },
+  "uiExtensionDetailScreenLabel15": "Install to",
+  "uiExtensionDetailScreenTitle14": "Install location",
+  "uiExtensionDetailScreenSubtitle12": "Syncs to all devices in the device space, including enabled state and configuration. Secrets in the configuration are also shared. Conversations on every device can use it.",
+  "uiExtensionDetailScreenSubtitle13": "Install only on this device; only conversations running here can use it. After installation, you can share it from the extension details.",
+  "uiExtensionDetailScreenItems4": "Official Operit offline package",
+  "uiExtensionsPaneSubtitle": "Syncs to all devices in the device space, where conversations can use it",
+  "uiExtensionsPaneSubtitle2": "Only on this device. Only conversations running here can use it",
+  "uiExtensionsPaneSubtitle3": "Local-command MCP, can only run on this device",
+  "uiExtensionsPaneTitle": "Needs attention",
+  "uiExtensionsPaneMcpSummary": "{running} running",
+  "@uiExtensionsPaneMcpSummary": {
+    "description": "UI copy in ui/features/packages/screens/ExtensionsPane.dart",
+    "placeholders": {
+      "running": {
+        "type": "String"
+      }
+    }
+  },
+  "uiExtensionsPaneMcpSummary2": "{failed} not running",
+  "@uiExtensionsPaneMcpSummary2": {
+    "description": "UI copy in ui/features/packages/screens/ExtensionsPane.dart",
+    "placeholders": {
+      "failed": {
+        "type": "String"
+      }
+    }
+  },
+  "uiExtensionsPaneMcpSummary3": "{failed} failed to start",
+  "@uiExtensionsPaneMcpSummary3": {
+    "description": "UI copy in ui/features/packages/screens/ExtensionsPane.dart",
+    "placeholders": {
+      "failed": {
+        "type": "String"
+      }
+    }
+  },
+  "uiExtensionsPaneTitle2": "Failed to load the extension catalog",
+  "uiExtensionsPaneLabel": "By type",
+  "uiExtensionsPaneLabel2": "By location",
+  "uiExtensionsPaneLabel3": "By status",
+  "uiExtensionsPaneChildren": "Loading diagnostics",
+  "uiExtensionsPaneChildren2": "View load errors and duplicate install warnings.",
+  "uiExtensionsPaneChildren3": "Everything has been handled.",
+  "uiExtensionsPaneMessage": "Using the device space version; local copy and data kept",
+  "uiExtensionsPaneMessage2": "Skill scan errors will be recalculated when the catalog refreshes.",
+  "uiExtensionsPaneMessage3": "This load error has no install source that can be deleted",
+  "uiExtensionsPaneTooltip": "Delete failure record",
+  "uiExtensionsPaneTooltip2": "Delete failed source",
+  "uiExtensionsPaneText": " extensions · ",
+  "uiExtensionsPaneText2": " enabled",
+  "uiExtensionsPaneChild": "Found {updates} updates",
+  "@uiExtensionsPaneChild": {
+    "description": "UI copy in ui/features/packages/screens/ExtensionsPane.dart",
+    "placeholders": {
+      "updates": {
+        "type": "String"
+      }
+    }
+  },
+  "uiExtensionsPaneChild2": "No updates found",
+  "uiExtensionsPaneLabel4": "Update all",
+  "uiExtensionsPaneTitle3": "{length} load diagnostics",
+  "@uiExtensionsPaneTitle3": {
+    "description": "UI copy in ui/features/packages/screens/ExtensionsPane.dart",
+    "placeholders": {
+      "length": {
+        "type": "String"
+      }
+    }
+  },
+  "uiExtensionsPaneSubtitle4": "View load errors and duplicate install warnings",
+  "uiExtensionsPaneChildren4": "No extensions installed yet",
+  "uiExtensionsPaneChildren5": "No results for \"{query}\"",
+  "@uiExtensionsPaneChildren5": {
+    "description": "UI copy in ui/features/packages/screens/ExtensionsPane.dart",
+    "placeholders": {
+      "query": {
+        "type": "String"
+      }
+    }
+  },
+  "uiExtensionsPaneChildren6": "Get from the market, or import your own plugins, skills, and MCPs.",
+  "uiExtensionsPaneChildren7": "Try a different keyword.",
+  "uiGitHubOAuthLoginDialogChild": "GitHub login (system browser)",
+  "uiGitHubOAuthLoginDialogChild2": "Sign in to GitHub (built-in browser)",
+  "uiGitHubOAuthLoginDialogTooltip": "Cancel sign-in",
+  "uiGitHubOAuthLoginDialogChildren": "Opening the system default browser…",
+  "uiGitHubOAuthLoginDialogChildren2": "Finishing GitHub sign-in…",
+  "uiGitHubOAuthLoginDialogChildren3": "Complete GitHub sign-in in your system default browser, then return to this window.",
+  "uiGitHubOAuthLoginDialogChildren4": "After the browser completes the callback, sign-in status will sync automatically.",
+  "uiGitHubOAuthLoginDialogTitle": "Choose a GitHub sign-in method",
+  "uiGitHubOAuthLoginDialogTitle2": "System default browser",
+  "uiGitHubOAuthLoginDialogSubtitle": "Use the browser's existing GitHub sign-in",
+  "uiGitHubOAuthLoginDialogTitle3": "Built-in browser",
+  "uiGitHubOAuthLoginDialogSubtitle2": "Complete GitHub sign-in in Operit",
+  "uiMarketCreatorScreenWithdraw": "Removed “{title}”",
+  "@uiMarketCreatorScreenWithdraw": {
+    "description": "UI copy in ui/features/packages/screens/MarketCreatorScreen.dart",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "uiMarketCreatorScreenLabel": "In review",
+  "uiMarketCreatorScreenLabel2": "Changes needed",
+  "uiMarketCreatorScreenTitle": "GitHub sign-in has expired",
+  "uiMarketCreatorScreenMessage": "The marketplace did not accept the saved login credentials; they may have expired or been revoked. Sign in again to continue.",
+  "uiMarketCreatorScreenSubtitle": "Submissions are made public only after review.",
+  "uiMarketCreatorScreenTitle2": "Failed to read GitHub sign-in status",
+  "uiMarketCreatorScreenTitle3": "Published by me",
+  "uiMarketCreatorScreenTitle4": "Failed to load publishing history",
+  "uiMarketCreatorScreenTitle5": "No extensions published yet",
+  "uiMarketCreatorScreenMessage2": "Publish your first extension from the entry above, and review progress will show here.",
+  "uiMarketCreatorScreenText": "Owned by me",
+  "uiMarketCreatorScreenText2": "Co-submitted by me",
+  "uiMarketCreatorScreenTitle6": "Failed to load notifications",
+  "uiMarketCreatorScreenTitle7": "No notifications yet",
+  "uiMarketCreatorScreenMessage3": "Comments, replies, and review results will appear here.",
+  "uiMarketCreatorScreenLabel3": "View all {length} items",
+  "@uiMarketCreatorScreenLabel3": {
+    "description": "UI copy in ui/features/packages/screens/MarketCreatorScreen.dart",
+    "placeholders": {
+      "length": {
+        "type": "String"
+      }
+    }
+  },
+  "uiMarketCreatorScreenMessage4": "Sign in to GitHub to publish",
+  "uiMarketCreatorScreenBuild": "Publish a plugin or script package",
+  "uiMarketCreatorScreenBuild2": "Upload a packaged ToolPkg, script, or runtime resources",
+  "uiMarketCreatorScreenBuild3": "Publish skill",
+  "uiMarketCreatorScreenBuild4": "Submit a skill as a GitHub repository",
+  "uiMarketCreatorScreenBuild5": "Publish MCP",
+  "uiMarketCreatorScreenBuild6": "Submit an MCP service as a GitHub repository",
+  "uiMarketCreatorScreenBuild7": "Publish A2A",
+  "uiMarketCreatorScreenBuild8": "Submit an Agent connection configuration and capability description",
+  "uiMarketCreatorScreenLabel4": "New comment",
+  "uiMarketCreatorScreenLabel5": "Replied to your comment",
+  "uiMarketCreatorScreenLabel6": "Passed review",
+  "uiMarketCreatorScreenLabel7": "Not approved",
+  "uiMarketCreatorScreenLabel8": "Changes needed",
+  "uiMarketCreatorScreenLabel9": "Featured",
+  "uiMarketCreatorScreenMessage5": "Just now",
+  "uiMarketCreatorScreenMessage6": "{seconds} min ago",
+  "@uiMarketCreatorScreenMessage6": {
+    "description": "UI copy in ui/features/packages/screens/MarketCreatorScreen.dart",
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "uiMarketCreatorScreenMessage7": "{seconds} hours ago",
+  "@uiMarketCreatorScreenMessage7": {
+    "description": "UI copy in ui/features/packages/screens/MarketCreatorScreen.dart",
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "uiMarketCreatorScreenMessage8": "{seconds} days ago",
+  "@uiMarketCreatorScreenMessage8": {
+    "description": "UI copy in ui/features/packages/screens/MarketCreatorScreen.dart",
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "uiMarketCreatorScreenMessage9": "{seconds} months ago",
+  "@uiMarketCreatorScreenMessage9": {
+    "description": "UI copy in ui/features/packages/screens/MarketCreatorScreen.dart",
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "uiMarketCreatorScreenMessage10": "{seconds} years ago",
+  "@uiMarketCreatorScreenMessage10": {
+    "description": "UI copy in ui/features/packages/screens/MarketCreatorScreen.dart",
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "uiMarketEntryDetailScreenHintText": "Edit your comment",
+  "uiMarketEntryDetailScreenTitle": "Failed to load market entry",
+  "uiMarketEntryDetailScreenRole": "Publisher",
+  "uiMarketEntryDetailScreenLabel": "Featured",
+  "uiMarketEntryDetailScreenLabel2": "Other versions",
+  "uiMarketEntryDetailScreenLabel3": "Like",
+  "uiMarketEntryDetailScreenLabel4": "Updated",
+  "uiMarketEntryDetailScreenTitle2": "Full description",
+  "uiMarketEntryDetailScreenTitle3": "What's new in this version",
+  "uiMarketEntryDetailScreenTitle4": "Developer",
+  "uiMarketEntryDetailScreenTitle5": "Failed to load comments",
+  "uiMarketEntryDetailScreenChild": "No comments yet. Be the first to write one.",
+  "uiMarketEntryDetailScreenTitle6": "Comments and feedback",
+  "uiMarketEntryDetailScreenLabel5": "Write a comment",
+  "uiMarketEntryDetailScreenChildren": "Next page",
+  "uiMarketEntryDetailScreenLabel6": "Collapse comments",
+  "uiMarketEntryDetailScreenLabel7": "View all {commentTotal} comments",
+  "@uiMarketEntryDetailScreenLabel7": {
+    "description": "UI copy in ui/features/packages/screens/MarketEntryDetailScreen.dart",
+    "placeholders": {
+      "commentTotal": {
+        "type": "String"
+      }
+    }
+  },
+  "uiMarketEntryDetailScreenMessage": "After deletion, this comment will be removed from the public list.",
+  "uiMarketEntryDetailScreenMetadataItems": "Entry ID",
+  "uiMarketEntryDetailScreenMetadataItems2": "Format",
+  "uiMarketEntryDetailScreenMetadataItems3": "First published",
+  "uiMarketEntryDetailScreenChild2": "Reply to @{login}",
+  "@uiMarketEntryDetailScreenChild2": {
+    "description": "UI copy in ui/features/packages/screens/MarketEntryDetailScreen.dart",
+    "placeholders": {
+      "login": {
+        "type": "String"
+      }
+    }
+  },
+  "uiMarketEntryDetailScreenTooltip": "Cancel reply",
+  "uiMarketEntryDetailScreenHintText2": "Share your experience",
+  "uiMarketEntryDetailScreenHintText3": "Write your reply",
+  "uiMarketEntryDetailScreenChild3": "Post",
+  "uiMarketPaneLabel": "Recommended",
+  "uiMarketPaneTitle": "Official extensions",
+  "uiMarketPaneSubtitle": "Included with Operit2, installable offline",
+  "uiMarketPaneTitle2": "Market is temporarily unreachable",
+  "uiMarketPaneSubtitle2": "Extensions recently published or updated by the community",
+  "uiMarketPaneTitle3": "Top downloads",
+  "uiMarketPaneTitle4": "Popular",
+  "uiMarketPaneSubtitle3": "Most liked extensions",
+  "uiMarketPaneTitle5": "Browse by category",
+  "uiMarketPaneChild": "“{trim}” not found in the marketplace",
+  "@uiMarketPaneChild": {
+    "description": "UI copy in ui/features/packages/screens/MarketPane.dart",
+    "placeholders": {
+      "trim": {
+        "type": "String"
+      }
+    }
+  },
+  "uiMarketPaneTooltip": "Creator Center",
+  "uiOfficialExtensionsScreenTitle": "Official extensions cannot be loaded right now",
+  "uiOfficialExtensionsScreenChild": "No official extensions available to install yet",
+  "uiQuickPluginCreatorSetupSupportMessage": "operit_editor is not enabled, so plugin creation setup is incomplete. {packageResult}",
+  "@uiQuickPluginCreatorSetupSupportMessage": {
+    "description": "UI copy in ui/features/packages/screens/QuickPluginCreatorSetupSupport.dart",
+    "placeholders": {
+      "packageResult": {
+        "type": "String"
+      }
+    }
+  },
+  "uiRepoMarketPublishScreenPublish": "GitHub URL",
+  "uiRepoMarketPublishScreenPublish2": "Reference name",
+  "uiRepoMarketPublishScreenPublish3": "Install config",
+  "uiRepoMarketPublishScreenPublish4": "Version number",
+  "uiRepoMarketPublishScreenPublish5": "Format version",
+  "uiRepoMarketPublishScreenContent": "Please fill in: {missing}",
+  "@uiRepoMarketPublishScreenContent": {
+    "description": "UI copy in ui/features/packages/screens/RepoMarketPublishScreen.dart",
+    "placeholders": {
+      "missing": {
+        "type": "String"
+      }
+    }
+  },
+  "uiRepoMarketPublishScreenTitle": "New version submitted",
+  "uiRepoMarketPublishScreenTitle2": "Publication submitted",
+  "uiRepoMarketPublishScreenTitle3": "Publish new {type} version",
+  "@uiRepoMarketPublishScreenTitle3": {
+    "description": "UI copy in ui/features/packages/screens/RepoMarketPublishScreen.dart",
+    "placeholders": {
+      "type": {
+        "type": "String"
+      }
+    }
+  },
+  "uiRepoMarketPublishScreenTitle4": "Publish {type}",
+  "@uiRepoMarketPublishScreenTitle4": {
+    "description": "UI copy in ui/features/packages/screens/RepoMarketPublishScreen.dart",
+    "placeholders": {
+      "type": {
+        "type": "String"
+      }
+    }
+  },
+  "uiRepoMarketPublishScreenLabelText": "Reference type",
+  "uiRepoMarketPublishScreenLabelText2": "Install configuration JSON",
+  "uiRepoMarketPublishScreenLabelText3": "New version number",
+  "uiRepoMarketPublishScreenLabelText4": "Update notes (optional)",
+  "uiRepoMarketPublishScreenLabel": "Submitting",
+  "uiRepoMarketPublishScreenLabel2": "Submit new version",
+  "uiRepoMarketPublishScreenLabel3": "Submit for publishing",
+  "uiRepoMarketPublishScreenChild": "You are the original publisher, so this submission can also update the name, summary, details, category, and public collaboration setting.",
+  "uiRepoMarketPublishScreenChild2": "You will submit version content as a contributor. You cannot change this entry's description, details, category, or collaboration toggle.",
+  "uiStoreBrowseScreenEntrySlivers": "Earlier",
+  "uiStoreBrowseScreenChild": "Nothing matches the filters",
+  "uiToolPkgDesktopWidgetsScreenLabel": "Add to home screen",
+  "uiThemeConfigurationControlSubtitle": "From defaults, current, or plugin packs",
+  "uiThemeConfigurationControlApplyLabel": "Create & Use",
+  "uiThemeCreationDialogHintText": "e.g. Midnight Indigo",
+  "uiThemeGalleryComponentsBuild": "Bubble",
+  "uiThemeGalleryComponentsBuild2": "Cursor",
+  "uiThemeGalleryComponentsBuild3": "Plugin Theme Packs",
+  "uiThemeGalleryComponentsBuild4": "Import .toolpkg",
+  "uiThemeGalleryComponentsBuild5": "Explore Market",
+  "uiThemeGalleryComponentsBuild6": "Theme Studio ↗",
+  "uiThemeGalleryComponentsChildren": "No plugin theme packs installed",
+  "uiThemeLivePreviewDialogBuild": "Desktop",
+  "uiThemeLivePreviewDialogBuild2": "Phone",
+  "uiUsageStatisticsDetailScreenMessage": "Month {month}",
+  "@uiUsageStatisticsDetailScreenMessage": {
+    "description": "UI copy in ui/features/settings/data/UsageStatisticsDetailScreen.dart",
+    "placeholders": {
+      "month": {
+        "type": "String"
+      }
+    }
+  },
+  "uiRuntimeSettingsPanelTooltip": "Space actions",
+  "uiRuntimeSettingsPanelBuild": "Current device space",
+  "uiCollapsedDrawerContentTooltip": "New chat",
+  "uiCollapsedDrawerContentTooltip2": "Switch to light mode",
+  "uiCollapsedDrawerContentTooltip3": "Switch to dark mode",
+  "uiCollapsedDrawerContentHintText": "Search conversations",
+  "uiCollapsedDrawerContentLabel": "Project binding",
+  "uiDrawerContentContent": "Conversation ID is invalid",
+  "uiDrawerContentTitle": "Bind conversation to project",
+  "uiDrawerContentTitle2": "Choose an existing project",
+  "uiDrawerContentSubtitle": "Move the current conversation to an existing project",
+  "uiDrawerContentTitle3": "Bind a local folder",
+  "uiDrawerContentSubtitle2": "Create a project when there is none, and add a folder when one exists",
+  "uiDrawerContentTitle4": "Create a blank project",
+  "uiDrawerContentSubtitle3": "Create an internal project and move the current conversation",
+  "uiDrawerContentWorkspaceLabel": "No linked project",
+  "uiDrawerContentWorkspaceLabel2": "Project record is missing",
+  "uiDrawerContentMatchesHistory": "Ungrouped",
+  "uiDrawerContentMessage": "Collapse child conversations",
+  "uiDrawerContentMessage2": "Expand child conversations ({childCount})",
+  "@uiDrawerContentMessage2": {
+    "description": "UI copy in ui/main/components/DrawerContent.dart",
+    "placeholders": {
+      "childCount": {
+        "type": "String"
+      }
+    }
+  },
+  "uiDrawerContentTooltip": "Collapse conversation list",
+  "uiDrawerContentTooltip2": "Collapse sidebar",
+  "uiDrawerContentTooltip3": "Collapse search",
+  "uiDrawerContentText": "No matching conversations",
+  "uiDrawerContentText2": "No conversations yet",
+  "uiDrawerContentTooltip4": "Project actions",
+  "uiDrawerContentLabel": "New group",
+  "uiDrawerContentLabel2": "Delete workspace",
+  "uiDrawerContentDialogsLabel": "Open in new window",
+  "uiDrawerContentDialogsLabel2": "Move to project",
+  "uiSoftwareDesignCatalogScenarios": "Settings / Section entry",
+  "uiSoftwareDesignCatalogScenarios2": "Settings / {name}",
+  "@uiSoftwareDesignCatalogScenarios2": {
+    "description": "UI copy in ui/main/design/SoftwareDesignCatalog.dart",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "uiSoftwareDesignCatalogScenarios3": "Package management / {name}",
+  "@uiSoftwareDesignCatalogScenarios3": {
+    "description": "UI copy in ui/main/design/SoftwareDesignCatalog.dart",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "uiSoftwareDesignCatalogScenarios4": "Market / Creator Center",
+  "uiOperitMainScreenContent": "Press again to exit the app",
+  "uiOperitScreensTitle": "Extension details",
+  "uiOperitScreensTitle2": "Market details",
+  "uiDataRescueAppTitle": "Operit 3 Data Rescue",
+  "uiDataRescueAppMessage": "Opening the standalone storage maintenance session...",
+  "uiDataRescueAppShowProgress": "Counting data",
+  "uiDataRescueAppShowProgress2": "Reading and packaging data",
+  "uiDataRescueAppShowProgress3": "Finalizing the backup archive",
+  "uiDataRescueAppShowProgress4": "Reading the backup file list",
+  "uiDataRescueAppShowProgress5": "Verifying backup integrity",
+  "uiDataRescueAppShowProgress6": "Preparing the restore location",
+  "uiDataRescueAppShowProgress7": "Extracting and writing restored data",
+  "uiDataRescueAppShowProgress8": "Rechecking restored data",
+  "uiDataRescueAppShowProgress9": "Applying restored data",
+  "uiDataRescueAppShowProgress10": "Keeping the existing data",
+  "uiDataRescueAppShowProgress11": "Saving the backup file",
+  "uiDataRescueAppShowProgress12": "Reading the selected backup",
+  "uiDataRescueAppShowProgress13": "Restoring database binary records",
+  "uiDataRescueAppShowProgress14": "Reading browser data",
+  "uiDataRescueAppShowProgress15": "Organizing runtime data",
+  "uiDataRescueAppShowProgress16": "Reading database records",
+  "uiDataRescueAppShowProgress17": "Checking browser restore data",
+  "uiDataRescueAppShowProgress18": "Restoring database records",
+  "uiDataRescueAppShowProgress19": "Restoring app settings",
+  "uiDataRescueAppShowProgress20": "bytes",
+  "uiDataRescueAppShowProgress21": "files",
+  "uiDataRescueAppShowProgress22": "items",
+  "uiDataRescueAppShowProgress23": "Processed {completed} {unit}, total unknown...",
+  "@uiDataRescueAppShowProgress23": {
+    "description": "UI copy in ui/rescue/DataRescueApp.dart",
+    "placeholders": {
+      "completed": {
+        "type": "String"
+      },
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
+  "uiDataRescueAppOpen": "Opening data rescue. Please close other Operit windows and background processes first...",
+  "uiDataRescueAppOpen2": "Ready. You can export all data or restore from a backup.",
+  "uiDataRescueAppManageFiles": "Opening app files...",
+  "uiDataRescueAppManageFiles2": "The system file manager is open. You can manage Operit 3 app files directly.",
+  "uiDataRescueAppRun": "{diagnostic}\nCannot read the maintenance status: {descriptionError}",
+  "@uiDataRescueAppRun": {
+    "description": "UI copy in ui/rescue/DataRescueApp.dart",
+    "placeholders": {
+      "diagnostic": {
+        "type": "String"
+      },
+      "descriptionError": {
+        "type": "String"
+      }
+    }
+  },
+  "uiDataRescueAppRun2": "The operation did not finish. Please check the error message.",
+  "uiDataRescueAppExport": "Packaging all data. Please keep the device powered...",
+  "uiDataRescueAppOnChooseDestination": "Choose where to save the backup…",
+  "uiDataRescueAppExport2": "Saving was cancelled.",
+  "uiDataRescueAppExport3": "Backup saved: {saved}\nPlease store the backup on another device.",
+  "@uiDataRescueAppExport3": {
+    "description": "UI copy in ui/rescue/DataRescueApp.dart",
+    "placeholders": {
+      "saved": {
+        "type": "String"
+      }
+    }
+  },
+  "uiDataRescueAppInspect": "Please choose a backup file...",
+  "uiDataRescueAppInspect2": "Selection was cancelled.",
+  "uiDataRescueAppInspect3": "Reading and staging the backup",
+  "uiDataRescueAppInspect4": "{sent} / {length} bytes ({progress}%)",
+  "@uiDataRescueAppInspect4": {
+    "description": "UI copy in ui/rescue/DataRescueApp.dart",
+    "placeholders": {
+      "sent": {
+        "type": "String"
+      },
+      "length": {
+        "type": "String"
+      },
+      "progress": {
+        "type": "String"
+      }
+    }
+  },
+  "uiDataRescueAppInspect5": "Verifying the file list and the integrity of all files...",
+  "uiDataRescueAppInspect6": "Integrity check passed. Your current data will not be replaced before you confirm the import.",
+  "uiDataRescueAppTitle2": "Confirm importing all data?",
+  "uiDataRescueAppContent": "This will switch to all identities, settings, chats, attachments, and workspaces in the backup. Your existing data will be kept in the maintenance directory. After importing, please exit the maintenance screen and start the software again.",
+  "uiDataRescueAppRestore": "Importing. Do not close the program or disconnect power...",
+  "uiDataRescueAppRestore2": "Import complete. Please close the maintenance session and restart the software.\n{result}",
+  "@uiDataRescueAppRestore2": {
+    "description": "UI copy in ui/rescue/DataRescueApp.dart",
+    "placeholders": {
+      "result": {
+        "type": "String"
+      }
+    }
+  },
+  "uiDataRescueAppResume": "Finishing the interrupted import...",
+  "uiDataRescueAppResume2": "The interrupted import is complete. Please close the maintenance session and restart the software.\n{result}",
+  "@uiDataRescueAppResume2": {
+    "description": "UI copy in ui/rescue/DataRescueApp.dart",
+    "placeholders": {
+      "result": {
+        "type": "String"
+      }
+    }
+  },
+  "uiDataRescueAppClose": "Closing the maintenance session...",
+  "uiDataRescueAppClose2": "The maintenance session is closed. You can now close this window and start the software normally.",
+  "uiDataRescueAppChildren": "Use this to export or restore data when the app cannot start normally. Please close other Operit windows and background processes first.",
+  "uiDataRescueAppChildren2": "The backup contains data for all identities, workspaces, startup settings, and required keys, with settings exported in plain text. Please keep the backup safe and store it on another device.",
+  "uiDataRescueAppLabel": "Export all data",
+  "uiDataRescueAppLabel2": "Restore from backup",
+  "uiDataRescueAppLabel3": "Manage app files",
+  "uiDataRescueAppLabel4": "Import the {length} verified files",
+  "@uiDataRescueAppLabel4": {
+    "description": "UI copy in ui/rescue/DataRescueApp.dart",
+    "placeholders": {
+      "length": {
+        "type": "String"
+      }
+    }
+  },
+  "uiDataRescueAppChild": "Finish the interrupted import",
+  "uiDataRescueAppSemanticsLabel": "Current stage progress",
+  "uiDataRescueAppSemanticsLabel2": "Current stage completed and total amounts",
+  "uiDataRescueAppChild2": "Reopen the maintenance session",
+  "uiDataRescueAppChild3": "Stop the running processes and try again",
+  "uiDataRescueAppChild4": "Close the maintenance session",
+  "uiOperitThemeMessage": "Reading appearance settings",
+  "uiOperitThemeMessage2": "Please configure the runtime directory and workspace directory in the main window first",
+  "uiFloatingWindowFrameTooltip": "Restore window",
+  "uiFloatingWindowFrameTooltip2": "Full screen",
+  "uiFloatingWindowFrameMessage": "Drag to resize",
+  "uiMediaStageBuild": "Swap main view and inset",
+  "uiMediaStageBuildCameraControl": "Turn camera off",
+  "uiMediaStageBuildCameraControl2": "Turn camera on",
+  "uiMediaStageBuildCameraControl3": "Camera unavailable. Check the device and permissions.",
+  "uiMediaStageBuildCameraControl4": "Opening camera…",
+  "uiTtsSettingsModelsMessage": "System default voice",
+  "uiTtsSettingsModelsMessage2": "{label} must be an array",
+  "@uiTtsSettingsModelsMessage2": {
+    "description": "UI copy in ui/features/settings/tts/TtsSettingsModels.dart",
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "uiTtsSettingsModelsMessage3": "{label} every item must be an object",
+  "@uiTtsSettingsModelsMessage3": {
+    "description": "UI copy in ui/features/settings/tts/TtsSettingsModels.dart",
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "uiTtsSettingsModelsMessage4": "{field} must be a string",
+  "@uiTtsSettingsModelsMessage4": {
+    "description": "UI copy in ui/features/settings/tts/TtsSettingsModels.dart",
+    "placeholders": {
+      "field": {
+        "type": "String"
+      }
+    }
+  },
+  "uiDrawerContentDesktopChild": "Recent conversations",
+  "uiDrawerContentDesktopHintText": "Search conversations in all projects",
+  "uiDrawerContentGroupsLabelText": "Group name",
+  "uiDrawerContentGroupsCheckGroupNameAvailable": "A group named \"{name}\" already exists in this project",
+  "@uiDrawerContentGroupsCheckGroupNameAvailable": {
+    "description": "UI copy in ui/main/components/DrawerContentGroups.dart",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "uiDrawerContentGroupsCreateWorkspaceGroup": "Project record is missing, so a new group cannot be created",
+  "uiDrawerContentGroupsCreateGroupedConversation": "Project record missing. Cannot create a new conversation",
+  "uiDrawerContentGroupsRenameWorkspaceGroup": "Rename group",
+  "uiDrawerContentGroupsTooltip": "Group actions",
+  "uiDrawerContentGroupsLabel": "Dissolve group",
+  "uiDrawerContentListLabel": "Show {length} more",
+  "@uiDrawerContentListLabel": {
+    "description": "UI copy in ui/main/components/DrawerContentList.dart",
+    "placeholders": {
+      "length": {
+        "type": "String"
+      }
+    }
+  },
+  "uiDrawerContentListLabel2": "Show {previewLimit} more",
+  "@uiDrawerContentListLabel2": {
+    "description": "UI copy in ui/main/components/DrawerContentList.dart",
+    "placeholders": {
+      "previewLimit": {
+        "type": "String"
+      }
+    }
+  },
+  "uiAppearanceSettingsPanelChild": "Reset this theme to default appearance parameters?",
+  "uiAppearanceSettingsPanelChild2": "Choose a material for each region. Save to apply; normal mode keeps these choices.",
+  "uiAppearanceSettingsPanelOpacityLabel": "Opacity",
+  "uiAppearanceSettingsPanelBlurLabel": "Blur",
+  "uiAppearanceSettingsPanelChild3": "Interface scale applies app-wide and is not saved per theme.",
+  "uiAppearanceSettingsPanelLabel": "Use wider chat layout",
+  "uiAppearanceSettingsPanelLabel2": "Rounded message cards",
+  "uiAppearanceSettingsPanelLabel3": "Show message avatars",
+  "uiAppearanceSettingsPanelCaption": "Choose user bubble",
+  "uiAppearanceSettingsPanelCaption2": "Choose AI bubble",
+  "uiAppearanceSettingsPanelLabel4": "Show input processing status",
+  "uiAppearanceSettingsPanelChildren": "Sender Identity",
+  "uiAppearanceSettingsPanelLabel5": "Show custom responder names",
+  "uiAppearanceSettingsPanelLabel6": "Show user name",
+  "uiAppearanceSettingsPanelLabel7": "Show model name",
+  "uiAppearanceSettingsPanelChildren2": "Stats & Timestamp",
+  "uiAppearanceSettingsPanelLabel8": "Show timing stats",
+  "uiAppearanceSettingsPanelLabel9": "Show message time",
+  "uiAppearanceSettingsPanelLabel10": "Auto-saved",
+  "uiAppearanceSettingsPanelLabel11": "Web Studio",
+  "uiAppearanceSettingsPanelChild4": "Full palette & .toolpkg studio",
+  "uiAppearanceSettingsPanelLabel12": "Click stage regions to jump",
+  "uiAppearanceSettingsPanelLabel13": "Auto",
+  "uiAppearanceSettingsPanelChild5": "Sidebar",
+  "uiAppearanceSettingsPanelTooltip": "Cycle preview brightness",
+  "uiAppearanceSettingsPanelMessage": "Theme",
+  "uiAppearanceSettingsPanelMessage2": "Background",
+  "uiAppearanceSettingsPanelMessage3": "Fonts",
+  "uiAppearanceSettingsPanelMessage4": "Interaction & Feed",
+  "uiAppearanceSettingsPanelTooltip2": "Reset",
+  "uiAppearanceSettingsPanelChildren3": "Drag to pan · Scroll or pinch to zoom",
+  "uiAppearanceSettingsPanelLabel14": "Preset",
+  "uiAppearanceSettingsPanelBuild": "Follows",
+  "uiAppearanceSettingsPanelBuild2": "Split",
+  "uiAppearanceSettingsPanelBuild3": "Unified",
+  "uiAppearanceSettingsPanelLabel15": "Font",
+  "uiAppearanceSettingsPanelMessage5": "Reset to initial",
+  "uiAppearanceSettingsPanelChild6": "Dark",
+  "uiAppearanceSettingsPanelChild7": "Light",
+  "uiAppearanceSettingsPanelLabel16": "Frosted",
+  "uiAppearanceSettingsPanelLabel17": "Custom",
+  "uiAppearanceSettingsPanelLabel18": "Glass",
+  "uiAppearanceSettingsPanelLabel19": "Replace",
+  "uiAppearanceSettingsPanelChildren4": "Canvas Stage · Image or Looping Video",
+  "uiAppearanceSettingsPanelCaption3": "Crop & fit",
+  "uiAppearanceSettingsPanelLabel20": "Video",
+  "uiAppearanceSettingsPanelLabel21": "Image",
+  "uiAppearanceSettingsPanelLabel22": "Crop",
+  "uiAppearanceSettingsPanelCaption4": "Sidebar · 2:5",
+  "uiAppearanceSettingsPanelChildren5": "Active · Sidebar",
+  "uiAppearanceSettingsPanelChildren6": "Tint #{hex}{hasCustomColor, select, true{ · Custom} other{ · Default}}",
+  "@uiAppearanceSettingsPanelChildren6": {
+    "description": "UI copy in ui/features/settings/appearance/AppearanceSettingsPanel.dart",
+    "placeholders": {
+      "hex": {
+        "type": "String"
+      },
+      "hasCustomColor": {
+        "type": "String"
+      }
+    }
+  },
+  "uiAppearanceSettingsPanelChildren7": " · Custom",
+  "uiAppearanceSettingsPanelChildren8": " · Default",
+  "uiThemeGalleryComponentsBuild7": "Copy",
+  "usageMonthShort": "{month, select, 1{Jan} 2{Feb} 3{Mar} 4{Apr} 5{May} 6{Jun} 7{Jul} 8{Aug} 9{Sep} 10{Oct} 11{Nov} 12{Dec} other{}}",
+  "@usageMonthShort": {
+    "placeholders": {
+      "month": {
+        "type": "String"
+      }
+    }
+  }
 }

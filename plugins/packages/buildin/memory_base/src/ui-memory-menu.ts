@@ -3,6 +3,7 @@ import type { GlobalMemoryPreferences, MemoryAutoSaveStatus, MemoryRecallSetting
 import { MEMORY_RECALL_LIMIT_RANGE } from "./storage/state";
 import { chatIdentity } from "./ui-contributions";
 import { definition } from "./definition";
+import { text, format } from "./lang.js";
 
 /** Calls the same serialized main-runtime service used by the memory editor and scheduler. */
 function request<R extends Request>(input: R): Promise<RequestOutput<R>> {
@@ -11,17 +12,14 @@ function request<R extends Request>(input: R): Promise<RequestOutput<R>> {
 
 /** Preserves the main branch's four exact summaries. */
 export function memorySummary(preferences: GlobalMemoryPreferences): string {
-  if (preferences.userDescriptionEnabled) return preferences.autoUpdateEnabled ? "User profile · Memory library updates" : "User profile";
-  return preferences.autoUpdateEnabled ? "Memory library updates" : "Off";
+  if (preferences.userDescriptionEnabled) return preferences.autoUpdateEnabled ? (text("userProfileMemoryUpdates")) : (text("userProfile"));
+  return preferences.autoUpdateEnabled ? (text("memoryUpdates")) : (text("off"));
 }
 
 /** Preserves the main branch's queue text, including its threshold and error suffix. */
 export function memoryQueueDescription(queue: MemoryAutoSaveStatus | null): string {
-  if (queue === null) return "No queue status yet. Auto extraction checks the current memory library periodically.";
-  return `Pending ${queue.pendingCandidates} · ${queue.pendingChats} chats\n`
-    + `Processing ${queue.processingCandidates} · Failed ${queue.failedCandidates}\n`
-    + `Next check: in about ${queue.minutesUntilNextRun} minutes\n\n`
-    + "Automatic checks need at least 5 candidates; waiting until there are enough. Manual updates are not subject to this threshold."
+  if (queue === null) return text("noQueueStatusYetAutomaticExtractionChecksTheCurrentMemoryStorePe");
+  return (format("pendingChatsProcessingFailedNextCheckInAboutMinutesAutomaticChec", queue.pendingCandidates, queue.pendingChats, queue.processingCandidates, queue.failedCandidates, queue.minutesUntilNextRun))
     + (queue.lastError === "" ? "" : "\n\n" + queue.lastError);
 }
 
@@ -114,9 +112,9 @@ export function renderMemoryMenu(ctx: ComposeDslContext): ComposeNode {
     liveBusy.current = true; setBusy(true);
     try {
       await request({ action: "updateCurrentChatMemory", chatId }); assertOwner(); await refreshQueue();
-      return { type: "toolpkg.ui.message", message: "Memory extraction complete" };
+      return { type: "toolpkg.ui.message", message: text("memoryExtractionComplete") };
     } catch (error) {
-      assertOwner(); return { type: "toolpkg.ui.message", message: "Memory extraction failed: " + String(error) };
+      assertOwner(); return { type: "toolpkg.ui.message", message: (text("memoryExtractionFailed")) + String(error) };
     } finally { liveBusy.current = false; assertOwner(); setBusy(false); }
   }
   /** Returns every failed record to the pending queue and reports the actual requeued count. */
@@ -125,9 +123,9 @@ export function renderMemoryMenu(ctx: ComposeDslContext): ComposeNode {
     liveBusy.current = true; setBusy(true);
     try {
       const result = await request({ action: "retryFailedCandidates", chatId }); assertOwner(); await refreshQueue();
-      return { type: "toolpkg.ui.message", message: "Re-queued " + result.retried + " failed candidates" };
+      return { type: "toolpkg.ui.message", message: format("reQueuedFailedCandidateS", result.retried) };
     } catch (error) {
-      assertOwner(); return { type: "toolpkg.ui.message", message: "Failed to retry failed candidates: " + String(error) };
+      assertOwner(); return { type: "toolpkg.ui.message", message: (text("failedToRetryCandidates")) + String(error) };
     } finally { liveBusy.current = false; assertOwner(); setBusy(false); }
   }
   /** Deletes every terminal failed record and reports the actual cleared count. */
@@ -136,9 +134,9 @@ export function renderMemoryMenu(ctx: ComposeDslContext): ComposeNode {
     liveBusy.current = true; setBusy(true);
     try {
       const result = await request({ action: "clearFailedCandidates", chatId }); assertOwner(); await refreshQueue();
-      return { type: "toolpkg.ui.message", message: "Cleared " + result.cleared + " failed records" };
+      return { type: "toolpkg.ui.message", message: format("clearedFailedRecordS", result.cleared) };
     } catch (error) {
-      assertOwner(); return { type: "toolpkg.ui.message", message: "Failed to clear failed records: " + String(error) };
+      assertOwner(); return { type: "toolpkg.ui.message", message: (text("failedToClearRecords")) + String(error) };
     } finally { liveBusy.current = false; assertOwner(); setBusy(false); }
   }
   /** Creates the compact icon shared by memory menu rows. */
@@ -149,7 +147,7 @@ export function renderMemoryMenu(ctx: ComposeDslContext): ComposeNode {
       modifier: ctx.Modifier.heightIn({ minHeight: 32 }), onClick: () => toggleRow() }, [
       icon(name, checked ? colors.primary : colors.onSurfaceVariant), ctx.UI.Spacer({ width: 12 }),
       ctx.UI.Text({ text: title, style: "bodySmall", color: colors.onSurface, maxLines: 1, overflow: "ellipsis", weight: 1 }),
-      ctx.UI.Text({ text: checked ? "On" : "Off", style: "bodySmall", color: colors.primary, fontWeight: "600" }),
+      ctx.UI.Text({ text: checked ? (text("on")) : (text("off")), style: "bodySmall", color: colors.primary, fontWeight: "600" }),
       ctx.UI.Spacer({ width: 8 }), ctx.UI.Switch({ checked, width: 40, height: 28, onCheckedChange: () => toggleRow() }),
     ]);
   }
@@ -172,24 +170,24 @@ export function renderMemoryMenu(ctx: ComposeDslContext): ComposeNode {
   const children: ComposeNode[] = [ctx.UI.Row({ key: "memory-section-header", fillMaxWidth: true, paddingHorizontal: 12, verticalAlignment: "center",
     modifier: ctx.Modifier.heightIn({ minHeight: 36 }), onClick: () => { assertOwner(); setExpanded(!expanded); } }, [
     icon("DataObjectOutlined", colors.onSurfaceVariant.copy({ alpha: 0.7 })), ctx.UI.Spacer({ width: 12 }),
-    ctx.UI.Text({ text: "Memory", style: "bodySmall" }), ctx.UI.Spacer({ width: 8 }),
+    ctx.UI.Text({ text: text("memory"), style: "bodySmall" }), ctx.UI.Spacer({ width: 8 }),
     ctx.UI.Text({ text: memorySummary(preferences), style: "bodySmall", color: colors.primary, fontWeight: "600", textAlign: "end", maxLines: 1, overflow: "ellipsis", weight: 1 }),
-    ctx.UI.IconButton({ key: "memory-info", tooltip: "Memory status info", width: 24, height: 28, contentPadding: { horizontal: 0, vertical: 0 },
+    ctx.UI.IconButton({ key: "memory-info", tooltip: text("aboutMemoryStatus"), width: 24, height: 28, contentPadding: { horizontal: 0, vertical: 0 },
       onClick: showInfo,
       content: ctx.UI.Icon({ name: "InfoOutline", size: 16, tint: colors.onSurfaceVariant.copy({ alpha: 0.7 }) }) }),
     ctx.UI.Spacer({ width: 6 }), ctx.UI.Icon({ name: expanded ? "KeyboardArrowUp" : "KeyboardArrowDown", size: 20, tint: colors.onSurfaceVariant }),
   ])];
   if (expanded) {
     const sectionChildren: ComposeNode[] = [
-      switchRow("userDescriptionEnabled", "AssignmentIndOutlined", "Provide user profile", preferences.userDescriptionEnabled, () => toggle("userDescriptionEnabled")),
-      switchRow("autoUpdateEnabled", preferences.autoUpdateEnabled ? "Save" : "SaveOutlined", "Auto-update memory library", preferences.autoUpdateEnabled, () => toggle("autoUpdateEnabled")),
-      switchRow("memoryRecall", "AutoAwesome", "Auto-retrieve and inject memories", recall !== null && recall.enabled, toggleRecall),
-      limitInputRow("Memory injection count"),
-      switchRow("memoryRecallRepeat", "Repeat", "Allow repeated hits", recall !== null && recall.allowRepeated, toggleRecallRepeat),
+      switchRow("userDescriptionEnabled", "AssignmentIndOutlined", text("provideUserProfile"), preferences.userDescriptionEnabled, () => toggle("userDescriptionEnabled")),
+      switchRow("autoUpdateEnabled", preferences.autoUpdateEnabled ? "Save" : "SaveOutlined", text("autoUpdateMemoryStore"), preferences.autoUpdateEnabled, () => toggle("autoUpdateEnabled")),
+      switchRow("memoryRecall", "AutoAwesome", text("autoRecallAndInjectMemories"), recall !== null && recall.enabled, toggleRecall),
+      limitInputRow(text("memoriesInjected")),
+      switchRow("memoryRecallRepeat", "Repeat", text("allowRepeatedHits"), recall !== null && recall.allowRepeated, toggleRecallRepeat),
       ctx.UI.Row({ key: "memory-manual", fillMaxWidth: true, paddingHorizontal: 12, verticalAlignment: "center",
         modifier: ctx.Modifier.heightIn({ minHeight: 32 }), ...(!busy && chatId !== null ? { onClick: manual } : {}) }, [
         icon("SaveOutlined"), ctx.UI.Spacer({ width: 12 }),
-        ctx.UI.Text({ text: busy ? "Updating memory…" : "Update memory manually", style: "bodySmall", maxLines: 2, overflow: "ellipsis", weight: 1,
+        ctx.UI.Text({ text: busy ? (text("updatingMemory")) : (text("updateMemoryManually")), style: "bodySmall", maxLines: 2, overflow: "ellipsis", weight: 1,
           color: !busy && chatId !== null ? colors.onSurface : colors.onSurfaceVariant.copy({ alpha: 0.45 }) }),
       ]),
     ];
@@ -200,13 +198,13 @@ export function renderMemoryMenu(ctx: ComposeDslContext): ComposeNode {
         ctx.UI.Row({ key: "memory-retry-failed", fillMaxWidth: true, paddingHorizontal: 12, verticalAlignment: "center",
           modifier: ctx.Modifier.heightIn({ minHeight: 32 }), ...(enabled ? { onClick: retryFailed } : {}) }, [
           icon("Refresh"), ctx.UI.Spacer({ width: 12 }),
-          ctx.UI.Text({ text: "Retry failed candidates (" + queue.failedCandidates + ")", style: "bodySmall", maxLines: 1, overflow: "ellipsis", weight: 1,
+          ctx.UI.Text({ text: format("retryFailedCandidates", queue.failedCandidates), style: "bodySmall", maxLines: 1, overflow: "ellipsis", weight: 1,
             color: enabled ? colors.onSurface : colors.onSurfaceVariant.copy({ alpha: 0.45 }) }),
         ]),
         ctx.UI.Row({ key: "memory-clear-failed", fillMaxWidth: true, paddingHorizontal: 12, verticalAlignment: "center",
           modifier: ctx.Modifier.heightIn({ minHeight: 32 }), ...(enabled ? { onClick: clearFailed } : {}) }, [
           icon("DeleteOutline"), ctx.UI.Spacer({ width: 12 }),
-          ctx.UI.Text({ text: "Clear failed records (" + queue.failedCandidates + ")", style: "bodySmall", maxLines: 1, overflow: "ellipsis", weight: 1,
+          ctx.UI.Text({ text: format("clearFailedRecords", queue.failedCandidates), style: "bodySmall", maxLines: 1, overflow: "ellipsis", weight: 1,
             color: enabled ? colors.onSurface : colors.onSurfaceVariant.copy({ alpha: 0.45 }) }),
         ]),
       );

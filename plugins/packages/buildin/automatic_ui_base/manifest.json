@@ -12,11 +12,10 @@
     "zh": "Lets the AI read and operate device interfaces with an activity overlay. complete_ui_operation releases hosted screens, viewing windows and the overlay.",
     "en": "Lets the AI read and operate device interfaces with an activity overlay. complete_ui_operation releases hosted screens, viewing windows and the overlay."
   },
+  "logo": "package_logo",
   "enabled_by_default": false,
-  "subpackages": [
-    {
-      "id": "Automatic_ui_base",
-      "entry": "dist/tools.js"
-    }
+  "subpackages": [{ "id": "Automatic_ui_base", "entry": "dist/tools.js" }],
+  "resources": [
+    { "key": "package_logo", "path": "resources/logo.svg", "mime": "image/svg+xml" }
   ]
 }

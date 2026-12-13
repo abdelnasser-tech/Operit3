@@ -1,8 +1,10 @@
+import 'package:operit2/l10n/AppLocalization.dart';
 // ignore_for_file: file_names
 
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:operit_ui/operit_ui.dart' show OperitFontWeight;
 
 import '../../../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../model/ToolPkgDependencyGraph.dart';
@@ -79,7 +81,7 @@ class ToolPkgDependencyTree extends StatelessWidget {
             sourceNames: {
               for (final source in node.sources)
                 source.parentId: source.parentId == rootId
-                    ? 'Current plugin'
+                    ? context.l10n.uiToolPkgDependencyTreeSourceNames
                     : name(source.parentId),
             },
           ),
@@ -126,7 +128,11 @@ class ToolPkgDependencyTree extends StatelessWidget {
           ),
           const SizedBox(width: 6),
           Text(
-            '${required ? 'Required' : 'Optional'} $ready/${group.length}',
+            context.l10n.uiToolPkgDependencyTreeChildren(
+              (required).toString(),
+              (ready).toString(),
+              (group.length).toString(),
+            ),
             style: Theme.of(context).textTheme.labelMedium,
           ),
         ],
@@ -134,7 +140,7 @@ class ToolPkgDependencyTree extends StatelessWidget {
     }
 
     return StoreDetailSection(
-      title: 'Plugin dependencies',
+      title: context.l10n.uiToolPkgDependencyTreeTitle,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -150,7 +156,10 @@ class ToolPkgDependencyTree extends StatelessWidget {
           const SizedBox(width: 5),
           Text(
             '$satisfied/${nodes.length}',
-            semanticsLabel: 'Satisfied $satisfied, of ${nodes.length} dependencies',
+            semanticsLabel: context.l10n.uiToolPkgDependencyTreeSemanticsLabel(
+              (satisfied).toString(),
+              (nodes.length).toString(),
+            ),
           ),
         ],
       ),
@@ -235,7 +244,12 @@ class _DependencyTreeRow extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Text(node.state.label),
-              if (node.entry != null) Text('Installed v${node.entry!.version}'),
+              if (node.entry != null)
+                Text(
+                  context.l10n.uiToolPkgDependencyTreeChildren2(
+                    (node.entry!.version).toString(),
+                  ),
+                ),
               for (final source in node.sources)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
@@ -245,9 +259,10 @@ class _DependencyTreeRow extends StatelessWidget {
                         : Icons.account_tree_outlined,
                   ),
                   title: Text(
-                    source.optional
-                        ? 'Optional for ${sourceNames[source.parentId]}'
-                        : 'Required by ${sourceNames[source.parentId]}',
+                    context.l10n.uiToolPkgDependencyTreeTitle2(
+                      (sourceNames[source.parentId]).toString(),
+                      (source.optional).toString(),
+                    ),
                   ),
                   subtitle: Text(
                     [
@@ -278,7 +293,11 @@ class _DependencyTreeRow extends StatelessWidget {
     final title = entry?.displayName ?? node.id;
     final depth = math.min(ancestors.length, maxDepth);
     return Semantics(
-      label: '$title, ${node.state.label}${repeated ? ', shared dependency' : ''}',
+      label: context.l10n.uiToolPkgDependencyTreeLabel(
+        (title).toString(),
+        (node.state.label).toString(),
+        (repeated).toString(),
+      ),
       child: InkWell(
         onTap: entry == null
             ? () => _showInfo(context)
@@ -323,7 +342,7 @@ class _DependencyTreeRow extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
+                          fontWeight: OperitFontWeight.bold,
                         ),
                       ),
                       Text(
@@ -343,7 +362,7 @@ class _DependencyTreeRow extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(left: 4),
                     child: Text(
-                      'Optional',
+                      context.l10n.packageEnvironmentOptional,
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -351,7 +370,7 @@ class _DependencyTreeRow extends StatelessWidget {
                   ),
                 if (repeated)
                   Tooltip(
-                    message: 'Shared dependency, already expanded in the tree',
+                    message: context.l10n.uiToolPkgDependencyTreeMessage,
                     child: Icon(
                       Icons.link_rounded,
                       size: 15,
@@ -359,7 +378,10 @@ class _DependencyTreeRow extends StatelessWidget {
                     ),
                   ),
                 IconButton(
-                  tooltip: '$title · ${node.state.label} · View version requirements',
+                  tooltip: context.l10n.uiToolPkgDependencyTreeTooltip(
+                    (title).toString(),
+                    (node.state.label).toString(),
+                  ),
                   onPressed: () => _showInfo(context),
                   visualDensity: VisualDensity.compact,
                   constraints: const BoxConstraints(

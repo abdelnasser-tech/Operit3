@@ -2,7 +2,7 @@
 
 import 'package:flutter/material.dart';
 
-import '../../../../l10n/generated/app_localizations.dart';
+import 'package:operit2/l10n/AppLocalization.dart';
 
 /// One settings entry that matched a search query, with its section label.
 class SettingsSearchMatch {

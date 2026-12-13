@@ -2,10 +2,10 @@
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:operit_folder_access/operit_folder_access.dart';
+import 'package:operit_ui/operit_ui.dart' show OperitFontWeight;
 import '../../../../common/markdown/StreamMarkdownRenderer.dart';
 
-import '../../../../../l10n/generated/app_localizations.dart';
+import 'package:operit2/l10n/AppLocalization.dart';
 import '../../../../theme/OperitGlassSurface.dart';
 import '../../viewmodel/WorkspaceFileModels.dart';
 import 'browser/WorkspaceBrowserContent.dart';
@@ -47,6 +47,7 @@ class WorkspaceTabContent extends StatelessWidget {
     required this.onOpenWorkspaceFile,
     required this.onOpenFile,
     required this.onOpenFolder,
+    this.onUnmountFolder,
     required this.onAddFolder,
     required this.filesListingRevision,
     required this.onOpenTerminal,
@@ -98,7 +99,8 @@ class WorkspaceTabContent extends StatelessWidget {
   final Future<void> Function(String path) onOpenWorkspaceFile;
   final Future<void> Function(WorkspaceFileEntry entry) onOpenFile;
   final ValueChanged<WorkspaceMountedFolder> onOpenFolder;
-  final VoidCallback onAddFolder;
+  final ValueChanged<WorkspaceMountedFolder>? onUnmountFolder;
+  final ValueChanged<WorkspaceFolderAction> onAddFolder;
   final int filesListingRevision;
   final VoidCallback onOpenTerminal;
   final VoidCallback? onChooseTerminal;
@@ -133,7 +135,7 @@ class WorkspaceTabContent extends StatelessWidget {
   /// Builds the selected tab with shared workspace capability callbacks.
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     switch (tab.kind) {
       case WorkspaceTabKind.home:
         return WorkspaceHomeContent(
@@ -144,6 +146,7 @@ class WorkspaceTabContent extends StatelessWidget {
           browserSessionCountListenable: browserSessionCountListenable,
           terminalSessionsListenable: terminalSessionsListenable,
           onOpenFolder: onOpenFolder,
+          onUnmountFolder: onUnmountFolder,
           onAddFolder: onAddFolder,
           onCreateWorkspace: onOpenWorkspaceCreator,
           onChooseExistingWorkspace: onChooseExistingWorkspace,
@@ -171,12 +174,6 @@ class WorkspaceTabContent extends StatelessWidget {
           onListWorkspaceFiles: onListWorkspaceBindingDirectories,
           onOpenFile: onOpenFile,
           onSelectCurrentDirectory: onBindWorkspace,
-          onPickLocalDirectory: () async {
-            final source = await OperitFolderAccess.pickWorkspaceDirectory();
-            if (source != null) {
-              await onBindWorkspace(source.encode());
-            }
-          },
         );
       case WorkspaceTabKind.files:
         final initialRelativePath = tab.filePath?.trim() ?? '';
@@ -224,7 +221,7 @@ class WorkspaceTabContent extends StatelessWidget {
           return _WorkspaceSimplePane(
             icon: Icons.terminal,
             title: l10n.terminal,
-            subtitle: 'No terminal session specified.',
+            subtitle: context.l10n.uiWorkspaceTabContentSubtitle,
           );
         }
         return WorkspaceTerminalContent(
@@ -269,7 +266,7 @@ class WorkspaceTabContent extends StatelessWidget {
           return _WorkspaceSimplePane(
             icon: Icons.travel_explore,
             title: 'visit_web',
-            subtitle: 'No visit_web request specified.',
+            subtitle: context.l10n.uiWorkspaceTabContentSubtitle2,
           );
         }
         return WorkspaceWebVisitContent(request: request);
@@ -282,7 +279,7 @@ class WorkspaceTabContent extends StatelessWidget {
             unavailable: Center(
               child: TextButton(
                 onPressed: onChooseFileOpener,
-                child: Text(AppLocalizations.of(context)!.workspaceOpenWith),
+                child: Text(context.l10n.workspaceOpenWith),
               ),
             ),
             onActionResult: (result) {
@@ -343,7 +340,7 @@ class _WorkspaceSyncedFolderNotice extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     return ColoredBox(
       color: colors.secondaryContainer,
       child: Padding(
@@ -404,7 +401,7 @@ class _WorkspaceSimplePane extends StatelessWidget {
                   title,
                   style: theme.textTheme.titleMedium?.copyWith(
                     color: theme.colorScheme.onSurface,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: OperitFontWeight.bold,
                   ),
                 ),
                 const SizedBox(height: 6),

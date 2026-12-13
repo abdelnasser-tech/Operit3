@@ -22,11 +22,11 @@ class EmbeddedShizukuLockedBootService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(
-            NotificationChannel("operit_shell_restore", "System service recovery", NotificationManager.IMPORTANCE_LOW))
+            NotificationChannel("operit_shell_restore", getString(app.operit.R.string.operit_restore_channel), NotificationManager.IMPORTANCE_LOW))
         val notification = NotificationCompat.Builder(this, "operit_shell_restore")
             .setSmallIcon(android.R.drawable.stat_notify_sync)
-            .setContentTitle("Operit is restoring the built-in system service")
-            .setContentText("Auto-activated via paired ADB, no Root needed").setOngoing(true).build()
+            .setContentTitle(getString(app.operit.R.string.operit_restoring_service))
+            .setContentText(getString(app.operit.R.string.operit_restore_using_adb)).setOngoing(true).build()
         if (Build.VERSION.SDK_INT >= 34) startForeground(4319, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         else startForeground(4319, notification)
         if (worker?.isAlive == true) return START_NOT_STICKY

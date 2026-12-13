@@ -9,10 +9,13 @@
     "en": "Coding Suite"
   },
   "description": {
-    "zh": "可编辑编码指令、项目指令文件、验证与文件范围设置，以及项目时间线。",
+    "zh": "Editable coding instructions, project instructions file, verification and file scope settings, and a project timeline. Runs alongside character cards; both add instructions to the system prompt.",
     "en": "Editable coding instructions, project instructions file, verification and file scope settings, and a project timeline. Runs alongside character cards; both add instructions to the system prompt."
   },
   "enabled_by_default": false,
+  "logo": "package_logo",
   "subpackages": [],
-  "resources": []
+  "resources": [
+    { "key": "package_logo", "path": "resources/logo.svg", "mime": "image/svg+xml" }
+  ]
 }

@@ -15,7 +15,7 @@ import 'package:operit2/ui/features/settings/models/SettingsModels.dart';
 import '../../../../../../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../../../../../../core/proxy/generated/CoreProxyModels.g.dart'
     as core_proxy;
-import '../../../../../../../l10n/generated/app_localizations.dart';
+import 'package:operit2/l10n/AppLocalization.dart';
 import '../../../../../../common/ThinkingLevelText.dart';
 import '../../../../../../common/ModelDisplayName.dart';
 import '../../../../../../common/contributions/ChatModelSelection.dart';
@@ -97,7 +97,8 @@ class _AgentModelSelectorPopupState extends State<AgentModelSelectorPopup> {
     final targetChanged =
         oldWidget.currentChatId != widget.currentChatId ||
         oldWidget.viewModel != widget.viewModel;
-    if (targetChanged || oldWidget.settingsRevision != widget.settingsRevision) {
+    if (targetChanged ||
+        oldWidget.settingsRevision != widget.settingsRevision) {
       _thinking = null;
       if (targetChanged) {
         _cachedData = _cachedAgentModelSelectorData(
@@ -118,9 +119,7 @@ class _AgentModelSelectorPopupState extends State<AgentModelSelectorPopup> {
     final chatId = widget.currentChatId;
     if (_isDisallowedChatModel(model.id)) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('autoglm cannot be used as the main chat model. The chat model and the UI control model are separate. Please choose another capable model.'),
-        ),
+        SnackBar(content: Text(context.l10n.uiAgentModelSelectorPopupContent)),
       );
       return;
     }
@@ -139,7 +138,11 @@ class _AgentModelSelectorPopupState extends State<AgentModelSelectorPopup> {
       return;
     }
     await _setChatModel(viewModel, chatId, provider, model);
-    prewarmAgentModelSelectorData(viewModel.clients, chatId, forceRefresh: true);
+    prewarmAgentModelSelectorData(
+      viewModel.clients,
+      chatId,
+      forceRefresh: true,
+    );
     if (!mounted) return;
     widget.onModelChanged(
       model.id,
@@ -212,10 +215,10 @@ class _AgentModelSelectorPopupState extends State<AgentModelSelectorPopup> {
             builder: (context, snapshot) {
               final Widget body;
               if (snapshot.hasError && snapshot.data == null) {
-                body = const Padding(
-                  key: ValueKey<String>('error'),
-                  padding: EdgeInsets.all(12),
-                  child: Text('Model configuration is unavailable. Please check the model binding for the current conversation.'),
+                body = Padding(
+                  key: const ValueKey<String>('error'),
+                  padding: const EdgeInsets.all(12),
+                  child: Text(context.l10n.uiAgentModelSelectorPopupChild),
                 );
               } else if (snapshot.data == null) {
                 body = const _DelayedLoadingSpinner(
@@ -385,9 +388,7 @@ class _AgentModelMenuSectionState extends State<AgentModelMenuSection> {
     final chatId = widget.currentChatId;
     if (_isDisallowedChatModel(model.id)) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('autoglm cannot be used as the main chat model. The chat model and the UI control model are separate. Please choose another capable model.'),
-        ),
+        SnackBar(content: Text(context.l10n.uiAgentModelSelectorPopupContent)),
       );
       return;
     }
@@ -406,7 +407,11 @@ class _AgentModelMenuSectionState extends State<AgentModelMenuSection> {
       return;
     }
     await _setChatModel(viewModel, chatId, provider, model);
-    prewarmAgentModelSelectorData(viewModel.clients, chatId, forceRefresh: true);
+    prewarmAgentModelSelectorData(
+      viewModel.clients,
+      chatId,
+      forceRefresh: true,
+    );
     if (!mounted) return;
     widget.onDismiss();
   }
@@ -463,17 +468,17 @@ class _AgentModelMenuSectionState extends State<AgentModelMenuSection> {
       initialData: _cachedData,
       builder: (context, snapshot) {
         if (snapshot.hasError && snapshot.data == null) {
-          return const Padding(
+          return Padding(
             padding: EdgeInsets.all(12),
-            child: Text('Model configuration is unavailable. Please check the model binding for the current conversation.'),
+            child: Text(context.l10n.uiAgentModelSelectorPopupChild),
           );
         }
         final data = snapshot.data;
         if (data == null) {
           return _SettingsHeaderRow(
             icon: Icons.data_object_outlined,
-            title: 'Model',
-            value: 'Loading...',
+            title: context.l10n.model,
+            value: context.l10n.uiAgentChatInputSectionMessage,
             expanded: _modelSectionExpanded,
             onTap: () {
               setState(() {
@@ -517,7 +522,7 @@ class _AgentModelMenuSectionState extends State<AgentModelMenuSection> {
           children: <Widget>[
             _SettingsHeaderRow(
               icon: Icons.data_object_outlined,
-              title: 'Model',
+              title: context.l10n.model,
               value: modelDisplayName(
                 data.currentBinding.modelId,
                 listedName: listedNameInSummaries(
@@ -554,7 +559,8 @@ class _AgentModelMenuSectionState extends State<AgentModelMenuSection> {
                           clients: _clients,
                           popupContainerColor: embeddedPanelColor,
                           headerIcon: Icons.tune_outlined,
-                          headerTitle: 'Select model',
+                          headerTitle:
+                              context.l10n.uiAgentModelSelectorPopupHeaderTitle,
                           providers: data.providers,
                           summaries: data.summaries,
                           currentBinding: data.currentBinding,
@@ -802,7 +808,7 @@ class _AgentThinkingSliderRowState extends State<AgentThinkingSliderRow>
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final on = _on;
     final last = widget.stops.length - 1;
     return Padding(
@@ -825,7 +831,9 @@ class _AgentThinkingSliderRowState extends State<AgentThinkingSliderRow>
               duration: _morphDuration,
               style: textTheme.bodySmall!.copyWith(
                 color: on ? colorScheme.primary : colorScheme.onSurfaceVariant,
-                fontWeight: on ? FontWeight.bold : FontWeight.normal,
+                fontWeight: on
+                    ? OperitFontWeight.bold
+                    : OperitFontWeight.regular,
               ),
               child: SizedBox(
                 width: 64,
@@ -1051,11 +1059,17 @@ class _BoundModelSelection extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Text('Current conversation model', style: TextStyle(fontWeight: FontWeight.w600)),
+          const Text(
+            'Current conversation model',
+            style: TextStyle(fontWeight: OperitFontWeight.bold),
+          ),
           for (final participant in selection.participants) ...[
             const SizedBox(height: 8),
             Text(
-              '${participant.name} · ${participant.followsGlobal ? 'Follow global' : 'Pinned model'}',
+              context.l10n.uiAgentModelSelectorPopupChildren(
+                (participant.name).toString(),
+                (participant.followsGlobal).toString(),
+              ),
             ),
             Text(
               modelDisplayName(
@@ -1079,7 +1093,7 @@ class _BoundModelSelection extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 8),
-          const Text('This conversation has a pinned model. Change the binding in the character card settings, or switch to "Follow global model".'),
+          Text(context.l10n.uiAgentModelSelectorPopupChildren2),
         ],
       ),
     );
@@ -1189,7 +1203,7 @@ class ModelPickerFlatList extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: textTheme.labelSmall?.copyWith(
                   color: colorScheme.onSurfaceVariant,
-                  fontWeight: entry.saved ? FontWeight.w600 : null,
+                  fontWeight: entry.saved ? OperitFontWeight.bold : null,
                 ),
               ),
             ),
@@ -1234,7 +1248,7 @@ class AgentThinkingLevelRow extends StatelessWidget {
   /// Builds the control that fits the levels the model offers.
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final levels = settings.levels;
     if (levels.isEmpty) {
       return thinkingAlwaysOn(settings.spec)
@@ -1278,7 +1292,7 @@ class _ChatModelParametersRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12),
       child: SizedBox(
@@ -1318,7 +1332,7 @@ class _ThinkingNoteRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12),
       child: SizedBox(
@@ -1333,7 +1347,7 @@ class _ThinkingNoteRow extends StatelessWidget {
               text,
               style: textTheme.bodySmall!.copyWith(
                 color: colorScheme.primary,
-                fontWeight: FontWeight.bold,
+                fontWeight: OperitFontWeight.bold,
               ),
             ),
           ],
@@ -1353,7 +1367,7 @@ Future<core_proxy.ModelThinkingSettings?> _setChatThinkingLevel(
   String? chatId,
 ) async {
   final messenger = ScaffoldMessenger.of(context);
-  final failed = AppLocalizations.of(context)!.failed;
+  final failed = context.l10n.failed;
   try {
     final current = await ToolPkgChatUiCatalog(
       clients: clients,
@@ -1362,7 +1376,9 @@ Future<core_proxy.ModelThinkingSettings?> _setChatThinkingLevel(
     if (binding == null ||
         binding.providerId != data.currentBinding.providerId ||
         binding.modelId != data.currentBinding.modelId) {
-      throw StateError('The current conversation model has changed. Please select a thinking level again.');
+      throw StateError(
+        AppLocalizationContext.current.uiAgentModelSelectorPopupMessage,
+      );
     }
     return await clients.preferencesModelConfigManager.setThinkingLevelForModel(
       providerId: data.currentBinding.providerId,
@@ -1380,7 +1396,7 @@ class _ModelSelectorItem extends StatefulWidget {
     required this.clients,
     required this.popupContainerColor,
     this.headerIcon = Icons.data_object_outlined,
-    this.headerTitle = 'Model:',
+    this.headerTitle,
     required this.providers,
     required this.summaries,
     required this.currentBinding,
@@ -1402,7 +1418,7 @@ class _ModelSelectorItem extends StatefulWidget {
   final GeneratedCoreProxyClients clients;
   final Color popupContainerColor;
   final IconData headerIcon;
-  final String headerTitle;
+  final String? headerTitle;
   final List<core_proxy.ProviderProfile> providers;
   final List<core_proxy.ProviderModelSummary> summaries;
   final core_proxy.FunctionModelBinding currentBinding;
@@ -1854,8 +1870,8 @@ class _ModelSelectorItemState extends State<_ModelSelectorItem> {
           )
         else
           _SettingsHeaderRow(
-            icon: widget.headerIcon,
-            title: widget.headerTitle,
+            icon: headerIcon,
+            title: (headerTitle ?? context.l10n.uiAgentModelSelectorPopupTitle),
             value: modelDisplayName(
               widget.currentBinding.modelId,
               listedName: listedNameInSummaries(
@@ -1883,7 +1899,7 @@ class _ModelSelectorItemState extends State<_ModelSelectorItem> {
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 4),
                     child: Text(
-                      'No models available',
+                      context.l10n.uiAgentModelSelectorPopupChild2,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: colorScheme.onSurfaceVariant,
                       ),
@@ -1962,7 +1978,9 @@ class _ModelSelectorItemState extends State<_ModelSelectorItem> {
                         mouseCursor: SystemMouseCursors.click,
                         borderRadius: BorderRadius.circular(4),
                         hoverColor: colorScheme.primary.withValues(alpha: 0.08),
-                        splashColor: colorScheme.primary.withValues(alpha: 0.12),
+                        splashColor: colorScheme.primary.withValues(
+                          alpha: 0.12,
+                        ),
                         highlightColor: colorScheme.primary.withValues(
                           alpha: 0.06,
                         ),
@@ -1976,10 +1994,10 @@ class _ModelSelectorItemState extends State<_ModelSelectorItem> {
                             vertical: 4,
                           ),
                           child: Text(
-                            'Manage configurations',
+                            context.l10n.uiAgentModelSelectorPopupChild3,
                             style: textTheme.bodySmall?.copyWith(
                               color: colorScheme.primary,
-                              fontWeight: FontWeight.w600,
+                              fontWeight: OperitFontWeight.bold,
                             ),
                           ),
                         ),
@@ -2150,7 +2168,7 @@ class AgentModelProviderRow extends StatelessWidget {
                           color: selected
                               ? colorScheme.primary
                               : colorScheme.onSurface,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: OperitFontWeight.bold,
                         ),
                       ),
                     ),
@@ -2166,7 +2184,7 @@ class AgentModelProviderRow extends StatelessWidget {
                         '${_savedModels.length} saved',
                         style: textTheme.labelSmall!.copyWith(
                           color: colorScheme.primary,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: OperitFontWeight.bold,
                         ),
                       ),
                       const SizedBox(width: 4),
@@ -2179,8 +2197,8 @@ class AgentModelProviderRow extends StatelessWidget {
                               ? colorScheme.primary
                               : colorScheme.onSurfaceVariant,
                           fontWeight: expanded
-                              ? FontWeight.w600
-                              : FontWeight.normal,
+                              ? OperitFontWeight.bold
+                              : OperitFontWeight.regular,
                         ),
                       ),
                       const SizedBox(width: 2),
@@ -2272,7 +2290,7 @@ class AgentModelProviderRow extends StatelessWidget {
           'Saved list · ${saved.length}',
           style: Theme.of(context).textTheme.labelSmall?.copyWith(
             color: Theme.of(context).colorScheme.primary,
-            fontWeight: FontWeight.w700,
+            fontWeight: OperitFontWeight.bold,
           ),
         ),
       ),
@@ -2463,7 +2481,7 @@ class _ShowAllRow extends StatelessWidget {
                 'Show all',
                 style: Theme.of(context).textTheme.labelSmall?.copyWith(
                   color: colorScheme.primary,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: OperitFontWeight.bold,
                 ),
               ),
             ],
@@ -2522,7 +2540,7 @@ class _ModelFamilyRow extends StatelessWidget {
                   label,
                   style: textTheme.labelSmall!.copyWith(
                     color: open ? colorScheme.primary : colorScheme.onSurface,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: OperitFontWeight.bold,
                   ),
                 ),
                 const Spacer(),
@@ -2532,7 +2550,9 @@ class _ModelFamilyRow extends StatelessWidget {
                     color: open
                         ? colorScheme.primary
                         : colorScheme.onSurfaceVariant,
-                    fontWeight: open ? FontWeight.w600 : FontWeight.normal,
+                    fontWeight: open
+                        ? OperitFontWeight.bold
+                        : OperitFontWeight.regular,
                   ),
                 ),
                 const SizedBox(width: 2),
@@ -2581,7 +2601,9 @@ List<(String, List<core_proxy.ModelProfile>)> _modelFamilies(
 ) {
   final families = <String, List<core_proxy.ModelProfile>>{};
   for (final model in models) {
-    final family = _modelFamilyOf(model.id) ?? 'Other';
+    final family =
+        _modelFamilyOf(model.id) ??
+        AppLocalizationContext.current.messageSenderOther;
     families.putIfAbsent(family, () => <core_proxy.ModelProfile>[]).add(model);
   }
   return families.entries.map((entry) => (entry.key, entry.value)).toList();
@@ -2611,7 +2633,7 @@ class _CurrentModelLine extends StatelessWidget {
         child: Row(
           children: <Widget>[
             Text(
-              'Model',
+              context.l10n.model,
               style: textTheme.labelSmall!.copyWith(
                 color: colorScheme.onSurfaceVariant,
               ),
@@ -2623,12 +2645,15 @@ class _CurrentModelLine extends StatelessWidget {
                   Flexible(
                     flex: 3,
                     child: Text(
-                      modelDisplayName(model.id, listedName: model.listed?.name),
+                      modelDisplayName(
+                        model.id,
+                        listedName: model.listed?.name,
+                      ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: textTheme.bodySmall!.copyWith(
                         color: colorScheme.primary,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: OperitFontWeight.bold,
                       ),
                     ),
                   ),
@@ -2676,10 +2701,10 @@ class _CurrentModelLine extends StatelessWidget {
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(
-                    'Configuration management',
+                    context.l10n.uiAgentModelSelectorPopupChild4,
                     style: textTheme.labelSmall!.copyWith(
                       color: colorScheme.primary,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: OperitFontWeight.bold,
                     ),
                   ),
                 ),
@@ -2744,7 +2769,9 @@ class _ModelNameRow extends StatelessWidget {
                     color: selected
                         ? colorScheme.primary
                         : colorScheme.onSurface,
-                    fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+                    fontWeight: selected
+                        ? OperitFontWeight.bold
+                        : OperitFontWeight.regular,
                   ),
                 ),
               ),
@@ -2803,12 +2830,12 @@ List<Widget> _modelMetaChips(
   final contextLabel = _formatContextChip(summary?.context.maxContextTokens);
   final chips = <Widget>[
     if (summary?.capabilities.directImage == true)
-      const _ModelMetaChip(label: 'Vision', outlined: true),
-    if (summary?.thinking.supported == true)
       _ModelMetaChip(
-        label: AppLocalizations.of(context)!.thinkingChip,
+        label: AppLocalizationContext.current.uiAgentModelSelectorPopupLabel,
         outlined: true,
       ),
+    if (summary?.thinking.supported == true)
+      _ModelMetaChip(label: context.l10n.thinkingChip, outlined: true),
     if (contextLabel != null) _ModelMetaChip(label: contextLabel),
   ];
   if (chips.isEmpty) {
@@ -2893,7 +2920,7 @@ class _SettingsHeaderRow extends StatelessWidget {
                     textAlign: TextAlign.end,
                     style: textTheme.bodySmall!.copyWith(
                       color: colorScheme.primary,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: OperitFontWeight.bold,
                     ),
                   ),
                 ),
@@ -2928,7 +2955,7 @@ class _ManageIconButton extends StatelessWidget {
         onPressed: onPressed,
         padding: EdgeInsets.zero,
         iconSize: 14,
-        tooltip: 'Manage configurations',
+        tooltip: context.l10n.uiAgentModelSelectorPopupChild3,
         visualDensity: VisualDensity.compact,
         icon: Icon(
           Icons.settings_outlined,
@@ -3341,4 +3368,3 @@ class _AnimatedChevron extends StatelessWidget {
     );
   }
 }
-

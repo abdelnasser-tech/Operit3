@@ -13,7 +13,7 @@ use operit_host_api::HostManager::HostManager;
 use operit_link::{CoreCallRequest, CoreEventStream, CoreWatchRequest};
 use operit_plugin_sdk::javascript::{
     JsEnvironmentOwner, JsExecutionHost, JsToolCallRequest, JsToolCallResult, JsToolCallResultData,
-    JsToolNameResolutionRequest, JsToolPkgIpcCompletion, JsToolPkgIpcRequest,
+    JsToolNameResolutionRequest, JsToolPkgIpcRequest,
     JsToolPkgResourceRequest, JsToolPkgWasmRequest, JsToolPkgWasmResult, ToolPkgConfigScope,
 };
 use operit_plugin_sdk::js_sdk::chat::ChatSendEvent;
@@ -2185,51 +2185,13 @@ impl JsExecutionHost for AIToolHandler {
         crate::tools::ToolJsRuntime::resolveJsToolName(self, request)
     }
 
-    /// Submits one ToolPkg IPC request to the host scheduler.
-    fn invoke_toolpkg_ipc_async(
+    /// Executes IPC in the selected package runtime under the caller's Host task.
+    fn invoke_toolpkg_ipc(
         &self,
         request: JsToolPkgIpcRequest,
-        completion: JsToolPkgIpcCompletion,
-    ) -> Result<(), String> {
-        let packageTarget = request.package_target.clone();
-        let channel = request.channel.clone();
-        let targetContextKey = request.target_context_key.clone().unwrap_or_default();
-        let targetRuntime = request.target_runtime.clone().unwrap_or_default();
+    ) -> operit_plugin_sdk::javascript::JsExecutionFuture<Result<Value, String>> {
         let toolHandler = self.clone();
-        let scheduler = self
-            .getContext()
-            .hostRuntimeTaskSchedulerHost
-            .clone()
-            .ok_or_else(|| {
-                "HostRuntimeTaskSchedulerHost is required for ToolPkg IPC".to_string()
-            })?;
-        scheduler
-            .scheduleHostRuntimeAsyncTask(
-                "operit-toolpkg-ipc",
-                Box::new(move || {
-                    Box::pin(async move {
-                        let result =
-                            crate::tools::ToolJsRuntime::invokeToolPkgIpc(&toolHandler, request)
-                                .await;
-                        if let Err(error) = &result {
-                            ChainLogger::error(
-                                TOOL_CHAIN,
-                                "toolpkg.ipc.target_finish",
-                                &[
-                                    ("package", packageTarget),
-                                    ("channel", channel),
-                                    ("targetContext", targetContextKey),
-                                    ("targetRuntime", targetRuntime),
-                                    ("outcome", "error".to_string()),
-                                    ("error", error.clone()),
-                                ],
-                            );
-                        }
-                        completion(result);
-                    })
-                }),
-            )
-            .map_err(|error| error.to_string())
+        Box::pin(async move { crate::tools::ToolJsRuntime::invokeToolPkgIpc(&toolHandler, request).await })
     }
 
     /// Resolves the package installation and delegates the Binding decision to the Rust route runtime.
@@ -4108,7 +4070,7 @@ mod tests {
         let invocations = (0..3).map(|index| crate::ToolExecutionManager::ToolInvocation {
             tool: AITool { name: "pipeline_probe".into(), parameters: vec![ToolParameter {
                 name: "index".into(), value: index.to_string(),
-            }] }, rawText: String::new(), responseLocation: (0, 0),
+            }] }, callId: "test-call".into(), partId: "test-part".into(),
         }).collect::<Vec<_>>();
         let mut batch = Box::pin(ToolExecutionManager::executeInvocations(
             &invocations, &mut fixture.handler, None, Some("chat".into()), None,
@@ -4164,7 +4126,7 @@ mod tests {
                 ToolParameter { name: "tool_name".into(), value: "fixture:ordered".into() },
                 ToolParameter { name: "params".into(), value: json!({"label": label}).to_string() },
                 ToolParameter { name: "timeout_ms".into(), value: timeout.into() },
-            ] }, rawText: String::new(), responseLocation: (0, 0),
+            ] }, callId: "test-call".into(), partId: "test-part".into(),
         };
         let first = hostTimeout(5_000, ToolExecutionManager::executeInvocations(
             &[invocation("a0", "0"), invocation("a1", "20000")], &fixture.handler,
@@ -4184,7 +4146,7 @@ mod tests {
         let wait = crate::ToolExecutionManager::ToolInvocation {
             tool: AITool { name: "package_wait".into(), parameters: vec![ToolParameter {
                 name: "execution_id".into(), value: running["execution_id"].as_str().unwrap().into(),
-            }] }, rawText: String::new(), responseLocation: (0, 0),
+            }] }, callId: "test-call".into(), partId: "test-part".into(),
         };
         let finalBatch = hostTimeout(5_000, ToolExecutionManager::executeInvocations(
             &[wait], &fixture.handler,
@@ -4300,7 +4262,7 @@ mod tests {
         let invocations = |group: &str| (0..2).map(|index| crate::ToolExecutionManager::ToolInvocation {
             tool: AITool { name: "parallel_probe:run".into(), parameters: vec![ToolParameter {
                 name: "label".into(), value: format!("{group}{index}"),
-            }] }, rawText: String::new(), responseLocation: (0, 0),
+            }] }, callId: "test-call".into(), partId: "test-part".into(),
         }).collect::<Vec<_>>();
         let first = invocations("a");
         let second = invocations("b");
@@ -4824,8 +4786,8 @@ mod tests {
                             ToolParameter { name: "params".into(), value: params },
                         ],
                     },
-                    rawText: String::new(),
-                    responseLocation: (0, 0),
+                    callId: "test-call".into(),
+                    partId: "test-part".into(),
                 }
             }).collect::<Vec<_>>();
             let batch = ToolExecutionManager::executeInvocations(
@@ -4840,8 +4802,8 @@ mod tests {
                 let error = result.error.as_deref().unwrap();
                 assert!(error.starts_with("Invalid tool invocation:"), "{error}");
             }
-            assert!(batch.message.contains("status=\"error\""));
-            assert!(batch.message.contains("Invalid tool invocation:"));
+            assert_eq!(batch.parts[0].attributes["status"], "error");
+            assert!(batch.parts[0].content.contains("Invalid tool invocation:"));
             assert!(batch.results[2].success);
             let result: Value = serde_json::from_str(&batch.results[2].result.toString()).unwrap();
             assert_eq!(result["parameters"]["command"], command);

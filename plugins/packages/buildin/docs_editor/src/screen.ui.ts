@@ -88,7 +88,8 @@ export default function screen(ctx: ComposeDslContext): ComposeNode {
       await controller.addJavascriptInterface("OfficeHost", {
         async bootstrap() {
           original = await readWorkingCopy();
-          return { info, locale, length: original.length, chunkSize };
+          const padding = original.endsWith("==") ? 2 : original.endsWith("=") ? 1 : 0;
+          return { info, locale, length: original.length, byteLength: original.length / 4 * 3 - padding, chunkSize };
         },
         readPart(...args: unknown[]) {
           const [offset] = args[0] as unknown[];
@@ -168,3 +169,4 @@ export default function screen(ctx: ComposeDslContext): ComposeNode {
     },
   }) : ctx.UI.Text({ text: error || "Opening document…" }));
 }
+

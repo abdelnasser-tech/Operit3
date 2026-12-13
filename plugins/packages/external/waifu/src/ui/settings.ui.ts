@@ -2,8 +2,7 @@ import type { ComposeDslContext, ComposeNode } from "../../../../../types/v200/c
 import { callAdmin } from "../admin.js";
 import type { Mode, ModeContext } from "../mode.js";
 import type { Settings } from "../api.js";
-
-const emotions: Record<string, string> = { crying: "Crying", like_you: "Love you", happy: "Happy", surprised: "Surprised", miss_you: "Miss you", speechless: "Speechless", angry: "Angry", confused: "Confused", sad: "Sad" };
+import { emotionNames, format, list, text } from "../lang.js";
 
 /** Recreates the role-bound Operit1 settings with native cards and direct manipulation. */
 export default function screen(ctx: ComposeDslContext): ComposeNode {
@@ -18,6 +17,7 @@ export default function screen(ctx: ComposeDslContext): ComposeNode {
   const [imageUrl, setImageUrl] = ctx.useState("imageUrl", "");
   const [previews, setPreviews] = ctx.useState<Record<string, string[]>>("previews", {});
   const colors = ctx.MaterialTheme.colorScheme;
+  const emotions = emotionNames();
 
   /** Loads the current character binding through the authoritative settings channel. */
   async function load(): Promise<void> {
@@ -31,11 +31,11 @@ export default function screen(ctx: ComposeDslContext): ComposeNode {
     if (previous === null) throw new Error("Waifu settings are not loaded");
     const mode = { ...previous.mode, ...changes, settings: { ...previous.mode.settings, ...settings } };
     const next = { ...previous, mode };
-    current.current = next; setContext(next); setError(""); setStatus("Saving...");
+    current.current = next; setContext(next); setError(""); setStatus(text("saving"));
     const version = ++revision.current;
     saves.current = saves.current.then(async () => {
       await callAdmin({ action: "mode.set", selection: next.target.selection, mode });
-      if (version === revision.current) setStatus("Auto-saved");
+      if (version === revision.current) setStatus(text("saved"));
     }).catch(failure => { setStatus(""); setError(failure instanceof Error ? failure.message : String(failure)); });
   }
 
@@ -61,7 +61,7 @@ export default function screen(ctx: ComposeDslContext): ComposeNode {
       const picked = await ctx.openFilePicker({ picker: "image", allowMultiple: true, mimeTypes: ["image/*"] });
       if (picked.cancelled) return;
       const files = picked.files.map(file => {
-        if (file.name === undefined) throw new Error("The file picker returned no image file name");
+        if (file.name === undefined) throw new Error(text("missingFileName"));
         return { path: file.path, name: file.name };
       });
       const paths = await callAdmin({ action: "emoji.import", files });
@@ -89,7 +89,7 @@ export default function screen(ctx: ComposeDslContext): ComposeNode {
     ]);
   }
 
-  if (context === null) return ctx.UI.Column({ fillMaxSize: true, padding: 24, spacing: 16, onLoad: load }, [description("Reading Waifu settings for the current character..."), ctx.UI.Text({ text: error, color: colors.error })]);
+  if (context === null) return ctx.UI.Column({ fillMaxSize: true, padding: 24, spacing: 16, onLoad: load }, [description(text("loading")), ctx.UI.Text({ text: error, color: colors.error })]);
   const { mode, target } = context, settings = mode.settings;
   const feedback = [ctx.UI.Text({ text: error, color: colors.error }), description(status)];
 
@@ -98,46 +98,46 @@ export default function screen(ctx: ComposeDslContext): ComposeNode {
     const sources = images === undefined ? [] : images;
     const previewImages = previews[category];
     return ctx.UI.LazyColumn({ fillMaxSize: true, padding: 16, spacing: 12 }, [
-      ctx.UI.Row({ spacing: 8, verticalAlignment: "center" }, [ctx.UI.IconButton({ icon: "ArrowBack", onClick: () => setPage("settings") }), ctx.UI.Text({ text: "Manage custom emoji packs", style: "headlineSmall" })]),
-      description(`Manage emoji images for "${target.name}". The AI picks images from the matching category by emotion.`),
+      ctx.UI.Row({ spacing: 8, verticalAlignment: "center" }, [ctx.UI.IconButton({ icon: "ArrowBack", onClick: () => setPage("settings") }), ctx.UI.Text({ text: text("manageStickers"), style: "headlineSmall" })]),
+      description(format("stickersForTarget", target.name)),
       ctx.UI.FlowRow({ spacing: 8, fillMaxWidth: true }, Object.entries(emotions).map(([key, title]) => (key === category ? ctx.UI.Button : ctx.UI.OutlinedButton)({ text: title, onClick: () => setCategory(key) }))),
-      card("EmojiEmotions", `${emotions[category]} - ${sources.length} images`, [
-        ctx.UI.Button({ text: "Import images from device", onClick: importImages }),
-        ctx.UI.TextField({ label: "Image URL", value: imageUrl, onValueChange: setImageUrl, singleLine: true, fillMaxWidth: true }),
-        ctx.UI.Button({ text: "Add image URL", enabled: imageUrl.trim() !== "", onClick: async () => {
+      card("EmojiEmotions", format("categoryImageCount", emotions[category], sources.length), [
+        ctx.UI.Button({ text: text("importFromDevice"), onClick: importImages }),
+        ctx.UI.TextField({ label: text("imageUrlLabel"), value: imageUrl, onValueChange: setImageUrl, singleLine: true, fillMaxWidth: true }),
+        ctx.UI.Button({ text: text("addImageUrl"), enabled: imageUrl.trim() !== "", onClick: async () => {
           try {
             const url = imageUrl.trim();
-            if (!/^https?:\/\/[^\s<>]+$/u.test(url)) throw new Error("Enter an HTTP or HTTPS image URL");
+            if (!/^https?:\/\/[^\s<>]+$/u.test(url)) throw new Error(text("invalidImageUrl"));
             await imagesChanged([...sources, url]); setImageUrl("");
           } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); }
         } }),
       ]),
       ctx.UI.FlowRow({ spacing: 12, fillMaxWidth: true }, sources.map((_source, index) => ctx.UI.Card({ width: 140 }, ctx.UI.Column({ padding: 8, spacing: 4 }, [
-        ctx.UI.Image({ uri: previewImages![index], width: 124, height: 124, contentScale: "fit", contentDescription: `${emotions[category]} emoji ${index + 1}` }),
-        ctx.UI.TextButton({ text: "Remove", onClick: () => imagesChanged(sources.filter((_image, position) => position !== index)) }),
+        ctx.UI.Image({ uri: previewImages![index], width: 124, height: 124, contentScale: "fit", contentDescription: format("emojiImageAlt", emotions[category], index + 1) }),
+        ctx.UI.TextButton({ text: text("remove"), onClick: () => imagesChanged(sources.filter((_image, position) => position !== index)) }),
       ])))), ...feedback,
     ]);
   }
 
   return ctx.UI.LazyColumn({ fillMaxSize: true, padding: 16, spacing: 12 }, [
-    card("Face", "Waifu Mode", [description("Split AI replies into sentence bubbles with typing rhythm and emoji packs for a more natural conversation.")], true),
-    card("Link", "Bound to character card", [ctx.UI.Text({ text: target.name, style: "titleMedium", color: colors.primary }), description("Settings follow the current character card or group and apply in ordinary chat.")], true),
-    card("ChatBubbleOutline", "Chat mode", [toggle("Enable Waifu Mode", "AI replies are sent by sentence, each sentence as its own bubble.", mode.enabled, enabled => update({ enabled }))]),
-    card("Forum", "Merged sending", [toggle("Merge consecutive messages", "When short messages are sent consecutively, they merge into one message for the AI after a pause; continuous sending waits at most 15 seconds.", mode.mergeSend, mergeSend => update({ mergeSend })),
-      ...(mode.mergeSend ? [description(`Send after waiting ${(mode.mergeDelayMs / 1000).toFixed(1)} seconds`), ctx.UI.Slider({ min: 500, max: 10000, divisions: 95, value: mode.mergeDelayMs, label: `${mode.mergeDelayMs} ms`, onValueChange: value => update({ mergeDelayMs: Math.round(value) }) })] : []),
+    card("Face", text("waifuMode"), [description(text("waifuModeDescription"))], true),
+    card("Link", text("bindToCharacter"), [ctx.UI.Text({ text: target.name, style: "titleMedium", color: colors.primary }), description(text("bindToCharacterDescription"))], true),
+    card("ChatBubbleOutline", text("chatMode"), [toggle(text("enableWaifu"), text("enableWaifuDescription"), mode.enabled, enabled => update({ enabled }))]),
+    card("Forum", text("mergeSending"), [toggle(text("mergeConsecutive"), text("mergeConsecutiveDescription"), mode.mergeSend, mergeSend => update({ mergeSend })),
+      ...(mode.mergeSend ? [description(format("mergeWait", (mode.mergeDelayMs / 1000).toFixed(1))), ctx.UI.Slider({ min: 500, max: 10000, divisions: 95, value: mode.mergeDelayMs, label: `${mode.mergeDelayMs} ms`, onValueChange: value => update({ mergeDelayMs: Math.round(value) }) })] : []),
     ]),
-    card("Speed", "Typing speed", [description(`About ${(1000 / settings.charDelayMs).toFixed(1)} characters per second`),
-      ctx.UI.Row({ verticalAlignment: "center", spacing: 8 }, [description("Fast"), ctx.UI.Slider({ weight: 1, min: 200, max: 1000, divisions: 40, value: settings.charDelayMs, label: `${settings.charDelayMs} ms`, onValueChange: value => update({}, { charDelayMs: Math.round(value) }) }), description("Slow")]),
-      description(`Per-character delay ${settings.charDelayMs} milliseconds. The first sentence shows immediately; later sentences wait by length, at most 3 seconds each.`),
+    card("Speed", text("typingSpeed"), [description(format("typingRate", (1000 / settings.charDelayMs).toFixed(1))),
+      ctx.UI.Row({ verticalAlignment: "center", spacing: 8 }, [description(text("fast")), ctx.UI.Slider({ weight: 1, min: 200, max: 1000, divisions: 40, value: settings.charDelayMs, label: `${settings.charDelayMs} ms`, onValueChange: value => update({}, { charDelayMs: Math.round(value) }) }), description(text("slow"))]),
+      description(format("charDelayDetail", settings.charDelayMs)),
     ]),
-    card("TextFields", "Remove sentence-final punctuation", [toggle("Remove punctuation", "Remove periods, question marks and exclamation marks at the end of each sentence, keeping links and code.", settings.removePunctuation, removePunctuation => update({}, { removePunctuation }))]),
-    card("EditNote", "Custom Waifu prompt", [description("Custom extra prompt for Waifu Mode."), ctx.UI.TextField({ label: "Extra prompt", value: settings.customPrompt, onValueChange: customPrompt => update({}, { customPrompt }), singleLine: false, minLines: 4, maxLines: 8, fillMaxWidth: true }), description("This content is appended to the system prompt as extra Waifu Mode rules.")]),
-    card("EmojiEmotions", "Emoji packs", [toggle("Enable emoji packs", "Insert emoji images by emotion during conversation to strengthen expression.", settings.enableEmoticons, enableEmoticons => update({}, { enableEmoticons })), description(`Available emotions: ${Object.entries(emotions).filter(([key]) => settings.emojis[key] !== undefined).map(([, title]) => title).join(", ")}`)]),
-    ctx.UI.Card({ fillMaxWidth: true, modifier: ctx.Modifier.clickable(showEmojis) }, ctx.UI.Row({ padding: 16, spacing: 12, verticalAlignment: "center" }, [ctx.UI.Icon({ name: "PhotoLibrary", tint: colors.primary }), ctx.UI.Column({ weight: 1, spacing: 4 }, [ctx.UI.Text({ text: "Manage custom emoji packs", style: "titleMedium" }), description("Preview, import or remove images for each emotion category")]), ctx.UI.Icon({ name: "ChevronRight" })])),
-    card("PhotoCamera", "Selfie", [toggle("Enable selfie", "Allow the AI to use the configured drawing tool when you ask for a selfie.", settings.enableSelfie, enableSelfie => update({}, { enableSelfie })),
-      ...(settings.enableSelfie ? [ctx.UI.TextField({ label: "Character appearance keywords", value: settings.selfiePrompt, onValueChange: selfiePrompt => update({}, { selfiePrompt }), singleLine: false, minLines: 4, maxLines: 8, fillMaxWidth: true }), description("These keywords keep the character appearance consistent in selfies. The drawing service is configured in tools.")] : []),
+    card("TextFields", text("removeTrailingPunctuation"), [toggle(text("removePunctuation"), text("removePunctuationDescription"), settings.removePunctuation, removePunctuation => update({}, { removePunctuation }))]),
+    card("EditNote", text("customPrompt"), [description(text("customPromptDescription")), ctx.UI.TextField({ label: text("additionalPromptLabel"), value: settings.customPrompt, onValueChange: customPrompt => update({}, { customPrompt }), singleLine: false, minLines: 4, maxLines: 8, fillMaxWidth: true }), description(text("additionalPromptDescription"))]),
+    card("EmojiEmotions", text("stickers"), [toggle(text("enableStickers"), text("enableStickersDescription"), settings.enableEmoticons, enableEmoticons => update({}, { enableEmoticons })), description(format("availableEmotions", list(Object.entries(emotions).filter(([key]) => settings.emojis[key] !== undefined).map(([, title]) => title))))]),
+    ctx.UI.Card({ fillMaxWidth: true, modifier: ctx.Modifier.clickable(showEmojis) }, ctx.UI.Row({ padding: 16, spacing: 12, verticalAlignment: "center" }, [ctx.UI.Icon({ name: "PhotoLibrary", tint: colors.primary }), ctx.UI.Column({ weight: 1, spacing: 4 }, [ctx.UI.Text({ text: text("manageStickers"), style: "titleMedium" }), description(text("manageStickersDescription"))]), ctx.UI.Icon({ name: "ChevronRight" })])),
+    card("PhotoCamera", text("selfie"), [toggle(text("enableSelfie"), text("enableSelfieDescription"), settings.enableSelfie, enableSelfie => update({}, { enableSelfie })),
+      ...(settings.enableSelfie ? [ctx.UI.TextField({ label: text("selfiePromptLabel"), value: settings.selfiePrompt, onValueChange: selfiePrompt => update({}, { selfiePrompt }), singleLine: false, minLines: 4, maxLines: 8, fillMaxWidth: true }), description(text("selfiePromptDescription"))] : []),
     ]),
-    card("Info", "Mode notes", [description("Ordinary mode shows the full reply at once; Waifu Mode shows sentence bubbles.\nSmart delay is computed from sentence length, and consecutive input can merge after a pause.\nEmotion tags become emoji images automatically; thinking and tool results keep their own display.\nSettings save automatically and apply to the next reply.")]),
+    card("Info", text("modeGuide"), [description(text("modeGuideDescription"))]),
     ...feedback,
   ]);
 }

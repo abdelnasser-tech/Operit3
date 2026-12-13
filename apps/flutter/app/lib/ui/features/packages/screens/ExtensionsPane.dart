@@ -1,8 +1,10 @@
+import 'package:operit2/l10n/AppLocalization.dart';
 // ignore_for_file: file_names
 
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:operit_ui/operit_ui.dart' show OperitFontWeight;
 
 import '../../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
 import '../../settings/components/SettingsControlStyles.dart';
@@ -116,36 +118,34 @@ class _ExtensionsPaneState extends State<ExtensionsPane> {
           id: 'space',
           title: storeScopeLabel('space'),
           icon: storeScopeIcon('space'),
-          subtitle:
-              'Synced to all devices in the device space; conversations there can use it',
+          subtitle: context.l10n.uiExtensionsPaneSubtitle,
           entries: where((entry) => entry.scope == 'space'),
         ),
         _Group(
           id: 'device',
           title: storeScopeLabel('device'),
           icon: storeScopeIcon('device'),
-          subtitle:
-              'Only on this device; only conversations running here can use it',
+          subtitle: context.l10n.uiExtensionsPaneSubtitle2,
           entries: where((entry) => entry.scope == 'device'),
         ),
         _Group(
           id: 'localOnly',
           title: storeScopeLabel('localOnly'),
           icon: storeScopeIcon('localOnly'),
-          subtitle: 'Local-command MCP; it can only run on this device',
+          subtitle: context.l10n.uiExtensionsPaneSubtitle3,
           entries: where((entry) => entry.scope == 'localOnly'),
         ),
       ],
       ExtensionGrouping.status => <_Group>[
         _Group(
           id: 'problem',
-          title: 'Needs attention',
+          title: context.l10n.uiExtensionsPaneTitle,
           icon: Icons.error_outline_rounded,
           entries: where(ExtensionCatalogController.hasProblem),
         ),
         _Group(
           id: 'enabled',
-          title: 'Enabled',
+          title: context.l10n.uiExtensionEntryTilesLabel9,
           icon: Icons.toggle_on_outlined,
           entries: where(
             (entry) =>
@@ -155,7 +155,7 @@ class _ExtensionsPaneState extends State<ExtensionsPane> {
         ),
         _Group(
           id: 'disabled',
-          title: 'Disabled',
+          title: context.l10n.uiExtensionEntryTilesLabel8,
           icon: Icons.toggle_off_outlined,
           entries: where(
             (entry) =>
@@ -177,10 +177,17 @@ class _ExtensionsPaneState extends State<ExtensionsPane> {
         .where((entry) => entry.runtimeState.startsWith('error:'))
         .length;
     return <String>[
-      '$running running',
+      AppLocalizationContext.current.uiExtensionsPaneMcpSummary(
+        (running).toString(),
+      ),
       if (servers.length - running - failed > 0)
-        '${servers.length - running - failed} not running',
-      if (failed > 0) '$failed failed to start',
+        AppLocalizationContext.current.uiExtensionsPaneMcpSummary2(
+          (servers.length - running - failed).toString(),
+        ),
+      if (failed > 0)
+        AppLocalizationContext.current.uiExtensionsPaneMcpSummary3(
+          (failed).toString(),
+        ),
     ].join(' · ');
   }
 
@@ -198,11 +205,11 @@ class _ExtensionsPaneState extends State<ExtensionsPane> {
               child: StoreNoticeCard(
                 icon: Icons.error_outline_rounded,
                 tone: StoreNoticeTone.error,
-                title: 'Failed to load the extension catalog',
+                title: context.l10n.uiExtensionsPaneTitle2,
                 message: error,
                 action: TextButton(
                   onPressed: _controller.refresh,
-                  child: const Text('Retry'),
+                  child: Text(context.l10n.retry),
                 ),
               ),
             ),
@@ -319,21 +326,21 @@ class _ExtensionsPaneState extends State<ExtensionsPane> {
                       child: SettingsSegmentedSelector<ExtensionGrouping>(
                         value: _grouping,
                         onChanged: _setGrouping,
-                        segments: const <ButtonSegment<ExtensionGrouping>>[
+                        segments: <ButtonSegment<ExtensionGrouping>>[
                           ButtonSegment<ExtensionGrouping>(
                             value: ExtensionGrouping.kind,
                             icon: Icon(Icons.category_outlined, size: 16),
-                            label: Text('By type'),
+                            label: Text(context.l10n.uiExtensionsPaneLabel),
                           ),
                           ButtonSegment<ExtensionGrouping>(
                             value: ExtensionGrouping.location,
                             icon: Icon(Icons.hub_outlined, size: 16),
-                            label: Text('By location'),
+                            label: Text(context.l10n.uiExtensionsPaneLabel2),
                           ),
                           ButtonSegment<ExtensionGrouping>(
                             value: ExtensionGrouping.status,
                             icon: Icon(Icons.toggle_on_outlined, size: 16),
-                            label: Text('By status'),
+                            label: Text(context.l10n.uiExtensionsPaneLabel3),
                           ),
                         ],
                       ),
@@ -481,12 +488,12 @@ class _ExtensionsPaneState extends State<ExtensionsPane> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Text(
-                    'Load diagnostics',
+                    context.l10n.uiExtensionsPaneChildren,
                     style: SettingsControlStyles.sectionTitleTextStyle(context),
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'View load errors and duplicate installation warnings.',
+                    context.l10n.uiExtensionsPaneChildren2,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
@@ -494,7 +501,7 @@ class _ExtensionsPaneState extends State<ExtensionsPane> {
                   const SizedBox(height: 14),
                   if (diagnostics.isEmpty)
                     Text(
-                      'Everything has been handled.',
+                      context.l10n.uiExtensionsPaneChildren3,
                       style: theme.textTheme.bodyMedium,
                     )
                   else
@@ -535,10 +542,10 @@ class _ExtensionsPaneState extends State<ExtensionsPane> {
     if (!diagnostic.canDelete) {
       return Tooltip(
         message: diagnostic.code == 'duplicate_scope'
-            ? 'Using the device space version; the local copy and data are kept'
+            ? context.l10n.uiExtensionsPaneMessage
             : diagnostic.packageKind == 'skill'
-            ? 'Skill scan errors are recalculated when the catalog refreshes'
-            : 'This load error has no deletable installation source',
+            ? context.l10n.uiExtensionsPaneMessage2
+            : context.l10n.uiExtensionsPaneMessage3,
         child: const Icon(Icons.info_outline_rounded),
       );
     }
@@ -550,8 +557,9 @@ class _ExtensionsPaneState extends State<ExtensionsPane> {
     }
     return IconButton(
       tooltip: switch (diagnostic.code) {
-        'import_failed' || 'market_import_failed' => 'Delete failed record',
-        _ => 'Delete failed source',
+        'import_failed' ||
+        'market_import_failed' => context.l10n.uiExtensionsPaneTooltip,
+        _ => context.l10n.uiExtensionsPaneTooltip2,
       },
       onPressed: () => _run(() => _controller.deleteDiagnostic(diagnostic)),
       icon: const Icon(Icons.delete_outline_rounded),
@@ -604,19 +612,19 @@ class _SummaryBar extends StatelessWidget {
               TextSpan(
                 text: '$total',
                 style: theme.textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
+                  fontWeight: OperitFontWeight.bold,
                   color: colorScheme.onSurface,
                 ),
               ),
-              const TextSpan(text: ' extensions · '),
+              TextSpan(text: context.l10n.uiExtensionsPaneText),
               TextSpan(
                 text: '$enabled',
                 style: TextStyle(
                   color: colorScheme.primary,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: OperitFontWeight.bold,
                 ),
               ),
-              const TextSpan(text: ' enabled'),
+              TextSpan(text: context.l10n.uiExtensionsPaneText2),
             ],
           ),
           style: theme.textTheme.bodyMedium?.copyWith(
@@ -642,7 +650,9 @@ class _SummaryBar extends StatelessWidget {
                         : 'Subpackages',
                     style: TextStyle(
                       color: subpackagesOff > 0 ? colorScheme.error : null,
-                      fontWeight: subpackagesOff > 0 ? FontWeight.w600 : null,
+                      fontWeight: subpackagesOff > 0
+                          ? OperitFontWeight.bold
+                          : null,
                     ),
                   ),
                 ),
@@ -662,15 +672,15 @@ class _SummaryBar extends StatelessWidget {
                 padding: const EdgeInsets.only(right: 8),
                 child: Text(
                   updates > 0
-                      ? 'Found $updates updates'
-                      : 'No updates available',
+                      ? context.l10n.uiExtensionsPaneChild((updates).toString())
+                      : context.l10n.uiExtensionsPaneChild2,
                   style: theme.textTheme.labelSmall?.copyWith(
                     color: colorScheme.onSurfaceVariant,
                   ),
                 ),
               ),
             StoreGetButton(
-              label: 'Check for updates',
+              label: context.l10n.extensionsCheckUpdates,
               icon: Icons.refresh_rounded,
               busy: checking,
               onPressed: onCheck,
@@ -714,14 +724,14 @@ class _AttentionBlock extends StatelessWidget {
       children: <Widget>[
         StoreSectionHeader(
           icon: Icons.notifications_active_outlined,
-          title: 'Needs attention',
+          title: context.l10n.uiExtensionsPaneTitle,
           count: count,
           trailing: updates.length > 1
               ? TextButton.icon(
                   onPressed: updating ? null : onUpdateAll,
                   style: SettingsControlStyles.sectionTextButton(),
                   icon: const Icon(Icons.system_update_alt_rounded, size: 18),
-                  label: const Text('Update all'),
+                  label: Text(context.l10n.uiExtensionsPaneLabel4),
                 )
               : null,
         ),
@@ -741,7 +751,7 @@ class _AttentionBlock extends StatelessWidget {
                 controller: controller,
                 entry: entry,
                 trailing: StoreGetButton(
-                  label: 'Update',
+                  label: context.l10n.settingsModelCatalogRetry,
                   prominent: true,
                   busy: controller.isBusy(
                     ExtensionCatalogController.entryKey(entry),
@@ -755,9 +765,10 @@ class _AttentionBlock extends StatelessWidget {
                   icon: Icons.report_gmailerrorred_rounded,
                   color: theme.colorScheme.tertiary,
                 ),
-                title: '${diagnostics.length} load diagnostics',
-                subtitle:
-                    'View load errors and duplicate installation warnings',
+                title: context.l10n.uiExtensionsPaneTitle3(
+                  (diagnostics.length).toString(),
+                ),
+                subtitle: context.l10n.uiExtensionsPaneSubtitle4,
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: onShowDiagnostics,
               ),
@@ -789,17 +800,17 @@ class _EmptyLibrary extends StatelessWidget {
           const SizedBox(height: 12),
           Text(
             query.isEmpty
-                ? 'No extensions installed yet'
-                : 'No match for "$query"',
+                ? context.l10n.uiExtensionsPaneChildren4
+                : context.l10n.uiExtensionsPaneChildren5((query).toString()),
             style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w600,
+              fontWeight: OperitFontWeight.bold,
             ),
           ),
           const SizedBox(height: 4),
           Text(
             query.isEmpty
-                ? 'Get them from the market, or import your own plugins, skills, and MCPs.'
-                : 'Try a different keyword.',
+                ? context.l10n.uiExtensionsPaneChildren6
+                : context.l10n.uiExtensionsPaneChildren7,
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
@@ -810,7 +821,7 @@ class _EmptyLibrary extends StatelessWidget {
               onPressed: onAdd,
               style: SettingsControlStyles.sectionFilledButton(),
               icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text('Add extension'),
+              label: Text(context.l10n.extensionsAdd),
             ),
           ],
         ],

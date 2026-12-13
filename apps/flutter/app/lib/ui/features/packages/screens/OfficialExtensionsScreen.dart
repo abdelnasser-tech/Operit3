@@ -1,3 +1,4 @@
+import 'package:operit2/l10n/AppLocalization.dart';
 // ignore_for_file: file_names
 
 import 'package:flutter/material.dart';
@@ -90,9 +91,9 @@ class _OfficialExtensionsScreenState extends State<OfficialExtensionsScreen>
                   padding: padding.copyWith(bottom: 0),
                   sliver: SliverToBoxAdapter(
                     child: StoreSectionHeader(
-                      title: 'Official Extensions',
+                      title: context.l10n.uiMarketPaneTitle,
                       count: _candidates.length,
-                      subtitle: 'Included with Operit 3; installable without internet',
+                      subtitle: context.l10n.uiMarketPaneSubtitle,
                     ),
                   ),
                 ),
@@ -111,19 +112,21 @@ class _OfficialExtensionsScreenState extends State<OfficialExtensionsScreen>
                       child: StoreNoticeCard(
                         icon: Icons.error_outline_rounded,
                         tone: StoreNoticeTone.error,
-                        title: 'Official extensions are temporarily unavailable',
+                        title: context.l10n.uiOfficialExtensionsScreenTitle,
                         message: _controller.error,
                         action: TextButton(
                           onPressed: _controller.refresh,
-                          child: const Text('Retry'),
+                          child: Text(context.l10n.retry),
                         ),
                       ),
                     ),
                   )
                 else if (_candidates.isEmpty)
-                  const SliverFillRemaining(
+                  SliverFillRemaining(
                     hasScrollBody: false,
-                    child: Center(child: Text('No official extensions available to install')),
+                    child: Center(
+                      child: Text(context.l10n.uiOfficialExtensionsScreenChild),
+                    ),
                   )
                 else
                   SliverPadding(

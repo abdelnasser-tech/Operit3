@@ -1,5 +1,6 @@
 import type { ComposeDslContext, ComposeNode } from "../../../../types/v201/compose-dsl";
 import type { InitializationInspection, InitializationRecoveryRequest } from "./storage/initialization";
+import { text, format } from "./lang.js";
 
 interface RecoveryUiState {
   failure: string;
@@ -49,24 +50,24 @@ export function initializationRecoveryUi(ctx: ComposeDslContext, onRecovered: ()
   const inspection = state.inspection;
   const repairable = inspection?.status === "repairable" || inspection?.status === "planned";
   const lines: ComposeNode[] = [
-    ctx.UI.Text({ text: "Character card initialization incomplete", style: "titleLarge" }),
+    ctx.UI.Text({ text: text("characterCardInitializationIsIncomplete"), style: "titleLarge" }),
     ctx.UI.Text({ text: state.failure, style: "bodyMedium" }),
-    ctx.UI.TextButton({ key: "initialization-inspect", text: state.busy ? "Processing…" : "Inspect initialization data", enabled: !state.busy, onClick: () => run(false) }),
+    ctx.UI.TextButton({ key: "initialization-inspect", text: state.busy ? (text("working")) : (text("inspectInitializationData")), enabled: !state.busy, onClick: () => run(false) }),
   ];
-  if (inspection?.status === "ready") lines.push(ctx.UI.Text({ text: "Initialization metadata already exists. The current error is not missing first-install information, so no existing data will be changed." }));
+  if (inspection?.status === "ready") lines.push(ctx.UI.Text({ text: text("initializationMetadataAlreadyExistsThisErrorIsNotCausedByMissing") }));
   if (inspection?.status === "repairable") lines.push(
-    ctx.UI.Text({ text: "Detected an interrupted first install from an older version. This character’s ID and all content will be kept, and it will be set as the current character:" }),
+    ctx.UI.Text({ text: text("anInterruptedFirstInstallationFromAnOlderVersionWasDetectedThisC") }),
     ctx.UI.Text({ text: inspection.source.card.name, fontWeight: "700" }),
     ctx.UI.Text({ text: inspection.source.card.id, style: "bodySmall" }),
-    ctx.UI.Text({ text: "Only the missing initialization info will be added. No character card will be deleted or reset." }),
+    ctx.UI.Text({ text: text("onlyTheMissingInitializationDataMemorySpaceAndUserMdWillBeAddedE") }),
   );
-  if (inspection?.status === "planned") lines.push(ctx.UI.Text({ text: `There is already an initialization plan for “${inspection.cardName}”. That plan will continue, keeping the original ID and existing files, without reinstalling.` }));
+  if (inspection?.status === "planned") lines.push(ctx.UI.Text({ text: format("anInitializationPlanForAlreadyExistsThisPlanWillContinueKeepingT", inspection.cardName) }));
   if (repairable) lines.push(
     ctx.UI.Row({ spacing: 8, verticalAlignment: "center" }, [
       ctx.UI.Checkbox({ key: "initialization-confirm", checked: state.confirmed, enabled: !state.busy, onCheckedChange: checked => update({ confirmed: checked }) }),
-      ctx.UI.Text({ text: "I have checked the character above and confirm repairing initialization as described", weight: 1 }),
+      ctx.UI.Text({ text: text("iHaveVerifiedTheCharacterAboveAndConfirmRepairingTheInitializati"), weight: 1 }),
     ]),
-    ctx.UI.Button({ key: "initialization-repair", text: "Repair initialization", enabled: state.confirmed && !state.busy, onClick: () => run(true) }),
+    ctx.UI.Button({ key: "initialization-repair", text: text("repairInitialization"), enabled: state.confirmed && !state.busy, onClick: () => run(true) }),
   );
   return { panel: ctx.UI.Column({ key: "initialization-recovery-panel", fillMaxSize: true, padding: 20, spacing: 16 }, lines), reportFailure };
 }

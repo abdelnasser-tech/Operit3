@@ -1,3 +1,4 @@
+import 'package:operit2/l10n/AppLocalization.dart';
 // ignore_for_file: file_names
 
 import '../../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
@@ -41,8 +42,8 @@ class ArtifactPublishLogoPreview extends StatelessWidget {
   /// Shows declared logos, read errors and instructions for packages without logos.
   @override
   Widget build(BuildContext context) => InputDecorator(
-    decoration: const InputDecoration(
-      labelText: 'Plugin Logo',
+    decoration: InputDecoration(
+      labelText: context.l10n.uiArtifactPublishLogoLabelText,
       border: OutlineInputBorder(),
     ),
     child: FutureBuilder<core_proxy.ToolPkgLogoBytes?>(
@@ -56,19 +57,19 @@ class ArtifactPublishLogoPreview extends StatelessWidget {
           );
         }
         if (snapshot.hasError) {
-          return const Text('Failed to read the logo, so it cannot be published. Check the plugin resources and refresh.');
+          return Text(context.l10n.uiArtifactPublishLogoBuilder);
         }
         final logo = snapshot.data;
         if (logo == null) {
-          return const Text(
-            'No logo declared yet. In the manifest, set logo to the key of an image resource,'
-            'and declare an SVG, PNG, JPEG, or WebP image in resources (no larger than 512 KiB).',
+          return Text(
+            '+expr+'
+            '+expr+',
           );
         }
         try {
           validatePublishLogo(logo);
         } on StateError {
-          return const Text('The logo type or size does not meet the publication requirements. Change it and refresh.');
+          return Text(context.l10n.uiArtifactPublishLogoBuilder2);
         }
         return Row(
           children: [
@@ -77,7 +78,7 @@ class ArtifactPublishLogoPreview extends StatelessWidget {
               child: ExtensionLogoImage(logo: logo),
             ),
             const SizedBox(width: 12),
-            const Expanded(child: Text('This logo will be uploaded with the plugin and shown in the plugin market.')),
+            Expanded(child: Text(context.l10n.uiArtifactPublishLogoChild)),
           ],
         );
       },

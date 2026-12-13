@@ -4,12 +4,13 @@ import 'dart:async';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
+import 'package:operit_ui/operit_ui.dart' show OperitFontWeight;
 
 import '../../../../core/bridge/ProxyCoreRuntimeBridge.dart';
 import '../../../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
 import '../../../../core/runtime/RuntimeBootstrapManager.dart';
-import '../../../../l10n/generated/app_localizations.dart';
+import 'package:operit2/l10n/AppLocalization.dart';
 import '../../../theme/OperitGlassSurface.dart';
 import '../../../theme/OperitTheme.dart';
 import '../../../theme/OperitThemeAssets.dart';
@@ -64,7 +65,7 @@ class _UserProfileSettingsPanelState extends State<UserProfileSettingsPanel> {
   /// Builds the standalone profile, identity, and GitHub settings page.
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final manager = RuntimeBootstrapManager.instance;
     final activeIdentity = manager.activeIdentity;
     final avatarUri = OperitTheme.of(
@@ -159,7 +160,7 @@ class _UserProfileSettingsPanelState extends State<UserProfileSettingsPanel> {
     bool isCurrent = false,
     bool hasAvatar = false,
   }) {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final scheme = Theme.of(context).colorScheme;
     return PopupMenuButton<_IdentityAction>(
       key: ValueKey<String>('identity-actions-${identity.id}'),
@@ -323,7 +324,7 @@ class _UserProfileSettingsPanelState extends State<UserProfileSettingsPanel> {
 
   /// Creates a new isolated identity with an optional display name.
   Future<void> _createIdentity() async {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final name = await _IdentityNameDialog.show(
       context: context,
       title: l10n.runtimeIdentityCreateTitle,
@@ -342,7 +343,7 @@ class _UserProfileSettingsPanelState extends State<UserProfileSettingsPanel> {
 
   /// Renames one identity without moving its isolated storage directories.
   Future<void> _renameIdentity(RuntimeIdentity identity) async {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final name = await _IdentityNameDialog.show(
       context: context,
       title: l10n.runtimeIdentityRenameTitle,
@@ -367,7 +368,7 @@ class _UserProfileSettingsPanelState extends State<UserProfileSettingsPanel> {
 
   /// Confirms and activates another identity through the bootstrap manager.
   Future<void> _switchIdentity(RuntimeIdentity identity) async {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final confirmed = await showDialog<bool>(
       context: context,
       useRootNavigator: true,
@@ -402,7 +403,7 @@ class _UserProfileSettingsPanelState extends State<UserProfileSettingsPanel> {
 
   /// Confirms removal of an inactive identity from this installation.
   Future<void> _deleteIdentity(RuntimeIdentity identity) async {
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -584,7 +585,7 @@ class _ProfileRow extends StatelessWidget {
                   Text(
                     title,
                     style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
+                      fontWeight: OperitFontWeight.bold,
                     ),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,

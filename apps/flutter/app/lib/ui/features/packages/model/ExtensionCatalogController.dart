@@ -1,3 +1,4 @@
+import 'package:operit2/l10n/AppLocalization.dart';
 // ignore_for_file: file_names
 
 import 'dart:async';
@@ -329,14 +330,21 @@ class ExtensionCatalogController extends ChangeNotifier {
               .packageManager()
               .deletePackage(packageName: entry.id);
           if (!packageDeleted) {
-            throw StateError('Failed to remove extension: ${entry.id}');
+            throw StateError(
+              AppLocalizationContext.current.uiExtensionCatalogControllerRemove(
+                (entry.id).toString(),
+              ),
+            );
           }
         case 'skill':
           final deleted = await clients.application
               .skillRepository()
               .deleteSkill(skillName: entry.id);
           if (!deleted) {
-            throw StateError('Failed to delete skill: ${entry.id}');
+            throw StateError(
+              AppLocalizationContext.current
+                  .uiExtensionCatalogControllerRemove2((entry.id).toString()),
+            );
           }
         case 'a2a':
           await clients.application.deleteA2A(id: entry.id);
@@ -422,7 +430,9 @@ class ExtensionCatalogController extends ChangeNotifier {
       final marketEntryId = entry.marketEntryId;
       if (marketEntryId == null || marketEntryId.trim().isEmpty) {
         throw StateError(
-          '"${entry.displayName}"has no available update source.',
+          AppLocalizationContext.current.uiExtensionCatalogControllerUpdate(
+            (entry.displayName).toString(),
+          ),
         );
       }
       await MarketGate.requireAgreementAccepted();
@@ -464,7 +474,10 @@ class ExtensionCatalogController extends ChangeNotifier {
           .packageManager()
           .addPackageFileFromExternalStorageResult(filePath: path);
       if (requireToolPkg && !result.packageFormat.contains('toolpkg')) {
-        throw StateError('The selected file is not a ToolPkg: $path');
+        throw StateError(
+          AppLocalizationContext.current
+              .uiExtensionCatalogControllerImportPackageFile((path).toString()),
+        );
       }
       if (result.packageFormat != 'toolpkg') {
         await clients.application.setExtensionScope(

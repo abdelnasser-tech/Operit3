@@ -10,7 +10,8 @@ import '../../l10n/generated/app_localizations.dart';
 enum AppLanguage {
   system(null, null),
   english('en', 'English'),
-  french('fr', 'Français');
+  french('fr', 'Français'),
+  russian('ru', 'Русский');
 
   /// Creates a language choice with a stable storage code and native name.
   const AppLanguage(this.code, this.nativeName);

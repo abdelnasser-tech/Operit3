@@ -5,7 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:webview_all/webview_all.dart';
 
-import '../../../../../../l10n/generated/app_localizations.dart';
+import 'package:operit2/l10n/AppLocalization.dart';
 import 'WorkspaceHtmlPreviewServer.dart';
 
 class WorkspaceHtmlPreviewWidget extends StatefulWidget {
@@ -206,7 +206,7 @@ class _WorkspaceHtmlPreviewToolbar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final l10n = AppLocalizations.of(context)!;
+    final l10n = context.l10n;
     // Opaque themed toolbar, matching the browser chrome. The old
     // translucent glass bar washed out to white over a white page.
     return Material(

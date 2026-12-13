@@ -1,9 +1,11 @@
+import 'package:operit2/l10n/AppLocalization.dart';
 // ignore_for_file: file_names
 
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:operit_ui/operit_ui.dart' show OperitFontWeight;
 
 import '../../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
 import '../market/MarketEntryTranslator.dart';
@@ -22,32 +24,60 @@ import 'StoreVisuals.dart';
   final enabled = ExtensionCatalogController.isEnabled(entry);
   if (entry.kind == 'skill') {
     return (
-      label: enabled ? 'Visible to AI' : 'Not visible to AI',
+      label: enabled
+          ? AppLocalizationContext.current.uiExtensionEntryTilesLabel
+          : AppLocalizationContext.current.uiExtensionEntryTilesLabel2,
       restatesSwitch: true,
     );
   }
   if (entry.runtimeState.startsWith('error:')) {
-    return (label: 'Failed to start', restatesSwitch: false);
+    return (
+      label: AppLocalizationContext.current.uiExtensionEntryTilesLabel3,
+      restatesSwitch: false,
+    );
   }
   if (entry.runtimeState == 'error') {
     return (
-      label: entry.kind == 'a2a' ? 'Configuration error' : 'Dependency error',
+      label: entry.kind == 'a2a'
+          ? AppLocalizationContext.current.uiExtensionEntryTilesLabel4
+          : AppLocalizationContext.current.uiExtensionEntryTilesLabel5,
       restatesSwitch: false,
     );
   }
   if (entry.kind == 'a2a' && entry.runtimeState == 'unconfigured') {
-    return (label: 'Agent Card not read', restatesSwitch: false);
+    return (
+      label: AppLocalizationContext.current.uiExtensionEntryTilesLabel6,
+      restatesSwitch: false,
+    );
   }
   if (entry.kind == 'mcp') {
     return switch (entry.runtimeState) {
-      'running' => (label: 'Running', restatesSwitch: false),
+      'running' => (
+        label: AppLocalizationContext
+            .current
+            .uiTopBarCapsuleModelsExecutionActivityLabel5,
+        restatesSwitch: false,
+      ),
       _ =>
         enabled
-            ? (label: 'Not running', restatesSwitch: false)
-            : (label: 'Disabled', restatesSwitch: true),
+            ? (
+                label:
+                    AppLocalizationContext.current.uiExtensionEntryTilesLabel7,
+                restatesSwitch: false,
+              )
+            : (
+                label:
+                    AppLocalizationContext.current.uiExtensionEntryTilesLabel8,
+                restatesSwitch: true,
+              ),
     };
   }
-  return (label: enabled ? 'Enabled' : 'Disabled', restatesSwitch: true);
+  return (
+    label: enabled
+        ? AppLocalizationContext.current.uiExtensionEntryTilesLabel9
+        : AppLocalizationContext.current.uiExtensionEntryTilesLabel8,
+    restatesSwitch: true,
+  );
 }
 
 /// Subpackage status for a ToolPkg row, at a glance: how many subpackages
@@ -146,7 +176,7 @@ class ExtensionEntrySummary extends StatelessWidget {
                 : running
                 ? colorScheme.primary
                 : null,
-            fontWeight: problem || running ? FontWeight.w600 : null,
+            fontWeight: problem || running ? OperitFontWeight.bold : null,
           ),
         ),
       if (facts.isNotEmpty) TextSpan(text: facts),
@@ -155,15 +185,15 @@ class ExtensionEntrySummary extends StatelessWidget {
           text: subpackageStatus,
           style: TextStyle(
             color: subpackagesOff ? colorScheme.error : null,
-            fontWeight: subpackagesOff ? FontWeight.w600 : null,
+            fontWeight: subpackagesOff ? OperitFontWeight.bold : null,
           ),
         ),
       if (update)
         TextSpan(
-          text: 'New version available',
+          text: context.l10n.uiExtensionEntryTilesText,
           style: TextStyle(
             color: colorScheme.primary,
-            fontWeight: FontWeight.w600,
+            fontWeight: OperitFontWeight.bold,
           ),
         ),
     ];
@@ -196,7 +226,7 @@ class ExtensionEntrySummary extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
+                    fontWeight: OperitFontWeight.bold,
                     color: colorScheme.onSurface,
                   ),
                 ),
@@ -305,7 +335,7 @@ class ExtensionEnableSwitch extends StatelessWidget {
       return toggle;
     }
     return Tooltip(
-      message: 'Enabled state syncs to other devices in the device space',
+      message: context.l10n.uiExtensionEntryTilesMessage,
       child: toggle,
     );
   }
@@ -464,7 +494,7 @@ class ExtensionCard extends StatelessWidget {
                 child: TranslatedMarketText(
                   clients: controller.clients,
                   original: description.isEmpty
-                      ? 'No description'
+                      ? context.l10n.uiExtensionEntryTilesChild
                       : description,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
@@ -504,14 +534,31 @@ class _CapabilityTags extends StatelessWidget {
           (
             Icons.inventory_2_outlined,
             subpackageStatusText(entry) ??
-                'Subpackages ${entry.subpackageCount}',
+                context.l10n.uiExtensionEntryTilesBuild(
+                  (entry.subpackageCount).toString(),
+                ),
             subpackagesOff,
           ),
-        if (entry.hasUi) (Icons.dashboard_customize_outlined, 'UI', false),
+        if (entry.hasUi)
+          (
+            Icons.dashboard_customize_outlined,
+            context.l10n.uiExtensionEntryTilesBuild2,
+            false,
+          ),
         if (entry.chatSidebarEntryIds.isNotEmpty)
-          (Icons.view_sidebar_outlined, 'Sidebar', false),
+          (
+            Icons.view_sidebar_outlined,
+            context.l10n.uiExtensionEntryTilesBuild3,
+            false,
+          ),
       ] else if (entry.kind != 'skill' && entry.toolCount > 0)
-        (Icons.build_outlined, 'Tools ${entry.toolCount}', false),
+        (
+          Icons.build_outlined,
+          context.l10n.uiExtensionEntryTilesBuild4(
+            (entry.toolCount).toString(),
+          ),
+          false,
+        ),
     ];
     if (tags.isEmpty) {
       return const SizedBox(height: 22);

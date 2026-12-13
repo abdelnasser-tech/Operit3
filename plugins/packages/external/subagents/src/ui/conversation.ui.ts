@@ -1,7 +1,7 @@
 import type { ComposeDslContext, ComposeNode } from "../../../../../types/v200/compose-dsl.js";
 import { Agents } from "../client.js";
 import { DEFAULT_WAIT_MS, errorText, isActive, requireText, type Agent } from "../model.js";
-import { labels } from "./shared.js";
+import { format, text } from "../lang.js";
 
 /** Owns the selected child's presentation; closing this tab only releases its observers. */
 export default function Conversation(ctx: ComposeDslContext): ComposeNode {
@@ -71,7 +71,7 @@ export default function Conversation(ctx: ComposeDslContext): ComposeNode {
     setError(null);
     try {
       const result = await Agents.wait(chatId, [target], DEFAULT_WAIT_MS);
-      if (selectedRef.current === target) setNotice(result.timed_out ? "Waited 30 seconds; the task is still running and you can keep waiting." : "The observed round has ended.");
+      if (selectedRef.current === target) setNotice(result.timed_out ? text("waitNotice") : text("waitEnded"));
     } catch (failure) {
       if (selectedRef.current === target) { setError(errorText(failure)); ctx.reportError(failure); }
     } finally { setWaiting(false); }
@@ -80,11 +80,11 @@ export default function Conversation(ctx: ComposeDslContext): ComposeNode {
   const editable = agent !== null && agent.status !== "closed" && agent.status !== "closing";
   const active = agent !== null && isActive(agent.status);
   const canSend = editable && !busy && message.trim() !== "";
-  const sendLabel = busy ? "Processing..." : !editable ? (agent === null ? "Reading..." : labels[agent.status]) : active ? "Interrupt and send" : "Send new instruction";
+  const sendLabel = busy ? text("processing") : !editable ? (agent === null ? text("reading") : text(agent.status)) : active ? text("interruptSend") : text("sendNew");
   return ctx.UI.Column({ key: "subagents.conversation", fillMaxWidth: true, fillMaxHeight: true, padding: 12, spacing: 8 }, [
-    ctx.UI.Text({ text: agent === null ? "Subagent conversation" : agent.name, style: "titleMedium", maxLines: 1, overflow: "ellipsis" }),
-    ...(agent === null ? [ctx.UI.Text({ text: "Reading subagent..." })] : [
-      ctx.UI.Text({ text: labels[agent.status] + " - Round " + agent.runNumber + "", style: "labelMedium" }),
+    ctx.UI.Text({ text: agent === null ? text("conversationTitle") : agent.name, style: "titleMedium", maxLines: 1, overflow: "ellipsis" }),
+    ...(agent === null ? [ctx.UI.Text({ text: text("readingDetail") })] : [
+      ctx.UI.Text({ text: text(agent.status) + " · " + format("turn", agent.runNumber), style: "labelMedium" }),
       ctx.UI.AiChat({ key: "subagents.execution", chatId: agent.chatId, showInput: false, weight: 1, fillMaxWidth: true }),
       ...(agent.error === null ? [] : [ctx.UI.Text({ text: agent.error, color: ctx.MaterialTheme.colorScheme.error })]),
     ]),
@@ -93,25 +93,25 @@ export default function Conversation(ctx: ComposeDslContext): ComposeNode {
     ctx.UI.Card({ key: "subagents.input-surface", fillMaxWidth: true, containerColor: "surfaceContainer", themeSurface: "card", shape: { cornerRadius: 22 }, elevation: 0 },
       ctx.UI.Column({ fillMaxWidth: true, padding: { start: 12, top: 14, end: 12, bottom: 8 }, spacing: 8 }, [
         ctx.UI.Row({ fillMaxWidth: true, verticalAlignment: "topStart" }, [
-          ctx.UI.TextField({ key: "subagents.followup", weight: 1, placeholder: editable ? "Send a new instruction to the subagent" : sendLabel,
+          ctx.UI.TextField({ key: "subagents.followup", weight: 1, placeholder: editable ? text("followup") : sendLabel,
             value: message, onValueChange: setMessage, minLines: expanded ? 5 : 1, maxLines: expanded ? 12 : 6,
             readOnly: busy || !editable, style: { fontSize: 14 },
             decoration: { borderless: true, filled: false, contentPadding: { start: 16, top: 10, end: 8, bottom: 8 }, hintStyle: { color: "onSurfaceVariant" } } }),
           ctx.UI.IconButton({ key: "subagents.input-expand", width: 32, height: 32,
             content: ctx.UI.Icon({ name: expanded ? "fullscreenExit" : "fullscreen", size: 18, tint: "onSurfaceVariant" }),
-            tooltip: expanded ? "Collapse input box" : "Expand input box",
+            tooltip: expanded ? text("collapseInput") : text("expandInput"),
             onClick: () => { setExpanded(!expanded); } }),
         ]),
         ctx.UI.Row({ key: "subagents.input-actions", fillMaxWidth: true, spacing: 4, verticalAlignment: "center" }, [
           ctx.UI.IconButton({ key: "subagents.wait", width: 32, height: 32,
             content: ctx.UI.Icon({ name: "hourglassEmpty", size: 18 }),
-            tooltip: waiting ? "Waiting..." : "Wait 30 seconds", enabled: !waiting && active, onClick: wait }),
+            tooltip: waiting ? text("waiting") : text("waitSeconds"), enabled: !waiting && active, onClick: wait }),
           ctx.UI.IconButton({ key: "subagents.close", width: 32, height: 32,
             content: ctx.UI.Icon({ name: "close", size: 18 }),
-            tooltip: "Close subagent", enabled: editable && !busy,
+            tooltip: text("close"), enabled: editable && !busy,
             onClick: () => close(selectedId) }),
           ctx.UI.Text({ key: "subagents.send-label", text: sendLabel, style: "labelMedium", color: "onSurfaceVariant", weight: 1, maxLines: 1, overflow: "ellipsis" }),
-          ctx.UI.Tooltip({ message: active ? "Interrupt current task and send new instruction" : "Send new instruction" },
+          ctx.UI.Tooltip({ message: active ? text("interruptHint") : text("sendHint") },
             ctx.UI.FilledIconButton({ key: active ? "subagents.interrupt" : "subagents.send", width: 40, height: 40,
               content: ctx.UI.Icon({ name: "arrowUpward", size: 20 }), shape: { cornerRadius: 20 }, enabled: canSend,
               onClick: () => send(active) })),

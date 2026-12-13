@@ -205,8 +205,7 @@ async fn key_pool_discovery_switches_after_transport_and_quota_failures() {
             request.clone(),
             session.clone(),
             KeyAuthentication::Bearer,
-        )
-        .await
+        ).await
         .unwrap();
         assert_eq!(response.statusCode, 200);
     }

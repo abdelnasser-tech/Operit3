@@ -1,3 +1,4 @@
+import 'package:operit2/l10n/AppLocalization.dart';
 // ignore_for_file: file_names
 
 import 'package:pub_semver/pub_semver.dart';
@@ -6,15 +7,23 @@ import '../../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
 import 'ExtensionCatalogController.dart';
 
 enum ToolPkgDependencyState {
-  satisfied('Satisfied'),
-  missing('Not installed'),
-  incompatible('Version not satisfied'),
-  disabled('Not enabled'),
-  blocked('Dependencies not satisfied'),
-  cycle('Circular dependency');
+  satisfied,
+  missing,
+  incompatible,
+  disabled,
+  blocked,
+  cycle;
 
-  const ToolPkgDependencyState(this.label);
-  final String label;
+  /// Resolves dependency status without treating translated copy as state.
+  String get label => switch (this) {
+    satisfied => AppLocalizationContext.current.uiToolPkgDependencyGraphLabel,
+    missing => AppLocalizationContext.current.extensionDependencyMissing,
+    incompatible =>
+      AppLocalizationContext.current.uiToolPkgDependencyGraphLabel2,
+    disabled => AppLocalizationContext.current.extensionDependencyDisabled,
+    blocked => AppLocalizationContext.current.uiToolPkgDependencyGraphLabel3,
+    cycle => AppLocalizationContext.current.uiToolPkgDependencyGraphLabel4,
+  };
 }
 
 class ToolPkgDependencySource {
