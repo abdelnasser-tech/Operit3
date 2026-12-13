@@ -231,6 +231,41 @@ class _Slider extends StatelessWidget {
   }
 }
 
+/// Numeric setting with a floor and no ceiling, for counts, rounds,
+/// retries, and sizes that must not be capped by a slider range.
+/// Invalid text is rejected with a message, never silently clamped.
+class _NumberField extends StatelessWidget {
+  const _NumberField({
+    required this.title,
+    required this.help,
+    required this.value,
+    required this.min,
+    required this.onSaved,
+  });
+
+  final String title;
+  final String help;
+  final int value;
+  final int min;
+  final ValueChanged<int> onSaved;
+
+  @override
+  Widget build(BuildContext context) {
+    return _TextField(
+      title: title,
+      help: help,
+      value: '$value',
+      validator: (raw) {
+        final parsed = int.tryParse(raw.trim());
+        if (parsed == null) return 'Enter a whole number.';
+        if (parsed < min) return 'Enter $min or more. No upper limit.';
+        return null;
+      },
+      onSaved: (raw) => onSaved(int.parse(raw.trim())),
+    );
+  }
+}
+
 class _TextField extends StatefulWidget {
   const _TextField({
     super.key,
@@ -240,7 +275,6 @@ class _TextField extends StatefulWidget {
     required this.onSaved,
     this.validator,
     this.maxLines = 1,
-    this.maxLength,
     this.obscureText = false,
     this.trimValue = true,
   });
@@ -251,7 +285,6 @@ class _TextField extends StatefulWidget {
   final ValueChanged<String> onSaved;
   final String? Function(String value)? validator;
   final int maxLines;
-  final int? maxLength;
   final bool obscureText;
   final bool trimValue;
 
@@ -295,7 +328,6 @@ class _TextFieldState extends State<_TextField> {
         controller: _controller,
         obscureText: widget.obscureText,
         maxLines: widget.maxLines,
-        maxLength: widget.maxLength,
         decoration: InputDecoration(
           labelText: widget.title,
           helperText: widget.help,
@@ -411,9 +443,8 @@ class BrowserSettingsPanel extends StatelessWidget {
                 if (browser.userAgentMode == BrowserUserAgentMode.custom)
                   _TextField(
                     title: 'Custom user agent',
-                    help: 'Exact User-Agent header value, 512 characters max.',
+                    help: 'Exact User-Agent header value. No length limit.',
                     value: browser.customUserAgent,
-                    maxLength: 512,
                     validator: (value) => value.isEmpty
                         ? 'Enter a user agent, or choose System above.'
                         : null,
@@ -915,14 +946,13 @@ class FloatingSettingsPanel extends StatelessWidget {
                   onChanged: (value) =>
                       update(floating.copyWith(defaultMode: value)),
                 ),
-                _Slider(
+                _NumberField(
                   title: 'Ball size',
-                  help: 'Floating ball diameter, 40 to 96 dp.',
+                  help:
+                      'Floating ball diameter in dp, 40 or more, no upper limit.',
                   value: floating.ballSizeDp,
                   min: 40,
-                  max: 96,
-                  valueText: '${floating.ballSizeDp} dp',
-                  onChanged: (value) =>
+                  onSaved: (value) =>
                       update(floating.copyWith(ballSizeDp: value)),
                 ),
                 _Switch(
@@ -941,15 +971,13 @@ class FloatingSettingsPanel extends StatelessWidget {
                   onChanged: (value) =>
                       update(floating.copyWith(saveWindowState: value)),
                 ),
-                _Slider(
+                _NumberField(
                   title: 'Startup timeout',
                   help:
-                      'How long starting the floating service may take, 1 to 120 seconds.',
+                      'How long starting the floating service may take, in seconds, 1 or more, no upper limit.',
                   value: floating.timeoutMs ~/ 1000,
                   min: 1,
-                  max: 120,
-                  valueText: '${floating.timeoutMs ~/ 1000} s',
-                  onChanged: (value) =>
+                  onSaved: (value) =>
                       update(floating.copyWith(timeoutMs: value * 1000)),
                 ),
                 _Switch(
@@ -969,7 +997,6 @@ class FloatingSettingsPanel extends StatelessWidget {
                   title: 'Widget title',
                   help: 'Title shown on the home screen widget.',
                   value: floating.widgetTitle,
-                  maxLength: 80,
                   validator: (value) => value.isEmpty
                       ? 'The widget title cannot be empty.'
                       : null,
@@ -980,7 +1007,6 @@ class FloatingSettingsPanel extends StatelessWidget {
                   title: 'Widget subtitle',
                   help: 'Subtitle shown under the widget title.',
                   value: floating.widgetSubtitle,
-                  maxLength: 120,
                   onSaved: (value) {
                     final next = floating.copyWith(widgetSubtitle: value);
                     update(next);
@@ -1016,11 +1042,13 @@ class SchedulerSettingsPanel extends StatelessWidget {
       builder: (context, settings) {
         void update(List<ScheduledAutomation> next) {
           unawaited(
-            _save(context, settings.copyWith(schedules: next)).then(
-              (_) => ScheduledAutomationService.instance.syncToNative(),
-            ),
+            _save(
+              context,
+              settings.copyWith(schedules: next),
+            ).then((_) => ScheduledAutomationService.instance.syncToNative()),
           );
         }
+
         return Column(
           children: <Widget>[
             _Card(
@@ -1192,13 +1220,11 @@ class _ScheduleDialogState extends State<_ScheduleDialog> {
           children: <Widget>[
             TextField(
               controller: _title,
-              maxLength: 120,
               decoration: const InputDecoration(labelText: 'Title'),
             ),
             TextField(
               controller: _prompt,
               maxLines: 3,
-              maxLength: 8000,
               decoration: const InputDecoration(
                 labelText: 'Prompt',
                 helperText:
@@ -1260,7 +1286,8 @@ class _ScheduleDialogState extends State<_ScheduleDialog> {
               controller: _cron,
               decoration: const InputDecoration(
                 labelText: 'Cron, cron kind only',
-                helperText: 'Minute hour day month weekday, for example 0 9 * * 1-5.',
+                helperText:
+                    'Minute hour day month weekday, for example 0 9 * * 1-5.',
               ),
             ),
             TextField(
@@ -1768,7 +1795,6 @@ class PromptSettingsPanel extends StatelessWidget {
                   help:
                       'Name of the active prompt profile. Blank means no named profile.',
                   value: prompt.activePromptName,
-                  maxLength: 120,
                   onSaved: (value) =>
                       update(prompt.copyWith(activePromptName: value)),
                 ),
@@ -1782,11 +1808,9 @@ class PromptSettingsPanel extends StatelessWidget {
                 ),
                 _TextField(
                   title: 'Chat instructions',
-                  help:
-                      'Instructions added to every chat, 4000 characters max.',
+                  help: 'Instructions added to every chat. No length limit.',
                   value: prompt.chatInstructions,
                   maxLines: 5,
-                  maxLength: 4000,
                   onSaved: (value) =>
                       update(prompt.copyWith(chatInstructions: value)),
                 ),
@@ -1796,7 +1820,6 @@ class PromptSettingsPanel extends StatelessWidget {
                       'Replaces the built-in system prompt template. Blank keeps the built-in template. The introduction section placeholder keeps working the same way.',
                   value: prompt.customSystemPromptTemplate,
                   maxLines: 8,
-                  maxLength: 32000,
                   onSaved: (value) => update(
                     prompt.copyWith(customSystemPromptTemplate: value),
                   ),
@@ -1815,14 +1838,13 @@ class PromptSettingsPanel extends StatelessWidget {
                     prompt.copyWith(enableSummaryByMessageCount: value),
                   ),
                 ),
-                _Slider(
+                _NumberField(
                   title: 'Message count threshold',
-                  help: 'Messages before summarizing, 2 to 200. Default 16.',
+                  help:
+                      'Messages before summarizing, 2 or more, no upper limit. Default 16.',
                   value: prompt.summaryMessageCountThreshold,
                   min: 2,
-                  max: 200,
-                  valueText: '${prompt.summaryMessageCountThreshold}',
-                  onChanged: (value) => update(
+                  onSaved: (value) => update(
                     prompt.copyWith(summaryMessageCountThreshold: value),
                   ),
                 ),
@@ -1831,7 +1853,6 @@ class PromptSettingsPanel extends StatelessWidget {
                   help: 'Extra rules appended to the summary prompt.',
                   value: prompt.customSummaryRules,
                   maxLines: 5,
-                  maxLength: 8000,
                   onSaved: (value) =>
                       update(prompt.copyWith(customSummaryRules: value)),
                 ),
@@ -1846,30 +1867,25 @@ class PromptSettingsPanel extends StatelessWidget {
                   title: 'Dialogue review title',
                   help: 'Title used for the dialogue review section.',
                   value: prompt.dialogueReviewTitle,
-                  maxLength: 120,
                   onSaved: (value) =>
                       update(prompt.copyWith(dialogueReviewTitle: value)),
                 ),
-                _Slider(
+                _NumberField(
                   title: 'Image history turns kept',
                   help:
-                      'User turns whose images stay in context, 0 to 20. Default 2.',
+                      'User turns whose images stay in context, 0 or more, no upper limit. Default 2.',
                   value: prompt.maxImageHistoryUserTurns,
                   min: 0,
-                  max: 20,
-                  valueText: '${prompt.maxImageHistoryUserTurns}',
-                  onChanged: (value) =>
+                  onSaved: (value) =>
                       update(prompt.copyWith(maxImageHistoryUserTurns: value)),
                 ),
-                _Slider(
+                _NumberField(
                   title: 'Media history turns kept',
                   help:
-                      'User turns whose media stays in context, 0 to 20. Default 1.',
+                      'User turns whose media stays in context, 0 or more, no upper limit. Default 1.',
                   value: prompt.maxMediaHistoryUserTurns,
                   min: 0,
-                  max: 20,
-                  valueText: '${prompt.maxMediaHistoryUserTurns}',
-                  onChanged: (value) =>
+                  onSaved: (value) =>
                       update(prompt.copyWith(maxMediaHistoryUserTurns: value)),
                 ),
               ],
@@ -1935,7 +1951,6 @@ class PromptSettingsPanel extends StatelessWidget {
                     title: 'Rule name',
                     help: 'Label only, shown in this list.',
                     value: thinking.rules[i].name,
-                    maxLength: 120,
                     onSaved: (value) {
                       final rules = <ThinkingRule>[...thinking.rules];
                       rules[i] = rules[i].copyWith(name: value);
@@ -1950,7 +1965,6 @@ class PromptSettingsPanel extends StatelessWidget {
                     help:
                         'Exact provider profile id. Blank matches every provider.',
                     value: thinking.rules[i].providerId,
-                    maxLength: 200,
                     onSaved: (value) {
                       final rules = <ThinkingRule>[...thinking.rules];
                       rules[i] = rules[i].copyWith(providerId: value);
@@ -1964,7 +1978,6 @@ class PromptSettingsPanel extends StatelessWidget {
                     title: 'Model pattern',
                     help: 'Glob over the model id. Blank matches every model.',
                     value: thinking.rules[i].modelPattern,
-                    maxLength: 200,
                     onSaved: (value) {
                       final rules = <ThinkingRule>[...thinking.rules];
                       rules[i] = rules[i].copyWith(modelPattern: value);
@@ -2007,7 +2020,7 @@ class PromptSettingsPanel extends StatelessWidget {
                   ),
                 ],
                 _ListControls(
-                  canAdd: thinking.rules.length < 64,
+                  canAdd: true,
                   addLabel: 'Add thinking rule',
                   onAdd: () => updateThinking(
                     thinking.copyWith(
@@ -2067,15 +2080,13 @@ class PromptSettingsPanel extends StatelessWidget {
                   onChanged: (mode) =>
                       updateFallback(fallback.copyWith(mode: mode)),
                 ),
-                _Slider(
+                _NumberField(
                   title: 'Retries per target',
                   help:
-                      'Repeat the same target before moving to the next, 0 to 5. Applies in Default and Custom modes.',
+                      'Repeat the same target before moving to the next, 0 or more, no upper limit. Applies in Default and Custom modes.',
                   value: fallback.retries,
                   min: 0,
-                  max: 5,
-                  valueText: '${fallback.retries}',
-                  onChanged: (value) =>
+                  onSaved: (value) =>
                       updateFallback(fallback.copyWith(retries: value)),
                 ),
                 _Switch(
@@ -2088,7 +2099,7 @@ class PromptSettingsPanel extends StatelessWidget {
                   ),
                 ),
                 const Text(
-                  'Custom chain, at most four targets, tried in order. '
+                  'Custom chain, unlimited targets, tried in order. '
                   'Provider id is the provider profile id, model id is '
                   'the model on that provider.',
                 ),
@@ -2122,7 +2133,6 @@ class PromptSettingsPanel extends StatelessWidget {
                     title: 'Provider id',
                     help: 'Provider profile id for this target.',
                     value: fallback.chain[i].providerId,
-                    maxLength: 200,
                     onSaved: (value) {
                       final chain = <FallbackTarget>[...fallback.chain];
                       chain[i] = chain[i].copyWith(providerId: value);
@@ -2134,7 +2144,6 @@ class PromptSettingsPanel extends StatelessWidget {
                     title: 'Model id',
                     help: 'Model id on that provider.',
                     value: fallback.chain[i].modelId,
-                    maxLength: 200,
                     onSaved: (value) {
                       final chain = <FallbackTarget>[...fallback.chain];
                       chain[i] = chain[i].copyWith(modelId: value);
@@ -2143,7 +2152,7 @@ class PromptSettingsPanel extends StatelessWidget {
                   ),
                 ],
                 _ListControls(
-                  canAdd: fallback.chain.length < 4,
+                  canAdd: true,
                   addLabel: 'Add fallback target',
                   onAdd: () => updateFallback(
                     fallback.copyWith(
@@ -2197,7 +2206,6 @@ class PromptSettingsPanel extends StatelessWidget {
                     title: 'Provider id',
                     help: 'Provider profile id this override applies to.',
                     value: network.providers[i].providerId,
-                    maxLength: 200,
                     onSaved: (value) {
                       final providers = <ProviderNetworkOverride>[
                         ...network.providers,
@@ -2262,7 +2270,6 @@ class PromptSettingsPanel extends StatelessWidget {
                       title: 'Header name',
                       help: 'HTTP header name, for example X-Custom-Auth.',
                       value: network.providers[i].headers[h].name,
-                      maxLength: 200,
                       validator: (name) => validateStructuredHeader(
                         name,
                         network.providers[i].headers[h].value,
@@ -2284,7 +2291,6 @@ class PromptSettingsPanel extends StatelessWidget {
                       title: 'Header value',
                       help: 'Stored in the encrypted provider network file.',
                       value: network.providers[i].headers[h].value,
-                      maxLength: 4096,
                       obscureText: true,
                       trimValue: false,
                       validator: (value) => validateStructuredHeader(
@@ -2305,7 +2311,7 @@ class PromptSettingsPanel extends StatelessWidget {
                     ),
                   ],
                   _ListControls(
-                    canAdd: network.providers[i].headers.length < 64,
+                    canAdd: true,
                     addLabel: 'Add header',
                     onAdd: () {
                       final providers = <ProviderNetworkOverride>[
@@ -2322,7 +2328,7 @@ class PromptSettingsPanel extends StatelessWidget {
                   ),
                 ],
                 _ListControls(
-                  canAdd: network.providers.length < 256,
+                  canAdd: true,
                   addLabel: 'Add provider override',
                   onAdd: () => updateNetwork(
                     network.copyWith(
@@ -2432,7 +2438,6 @@ class _PlanningCard extends StatelessWidget {
           title: 'Planning provider id',
           help: 'Provider profile id for the planning phase.',
           value: planning.planningProviderId,
-          maxLength: 200,
           onSaved: (value) =>
               update(planning.copyWith(planningProviderId: value)),
         ),
@@ -2440,14 +2445,12 @@ class _PlanningCard extends StatelessWidget {
           title: 'Planning model id',
           help: 'Model id for the planning phase.',
           value: planning.planningModelId,
-          maxLength: 200,
           onSaved: (value) => update(planning.copyWith(planningModelId: value)),
         ),
         _TextField(
           title: 'Execution provider id',
           help: 'Provider profile id for tool-result rounds.',
           value: planning.executionProviderId,
-          maxLength: 200,
           onSaved: (value) =>
               update(planning.copyWith(executionProviderId: value)),
         ),
@@ -2455,19 +2458,16 @@ class _PlanningCard extends StatelessWidget {
           title: 'Execution model id',
           help: 'Model id for tool-result rounds.',
           value: planning.executionModelId,
-          maxLength: 200,
           onSaved: (value) =>
               update(planning.copyWith(executionModelId: value)),
         ),
-        _Slider(
+        _NumberField(
           title: 'Planning rounds',
-          help: 'Model rounds on the planning model, 1 to 10. Default 1.',
+          help:
+              'Model rounds on the planning model, 1 or more, no upper limit. Default 1.',
           value: planning.planningRounds,
           min: 1,
-          max: 10,
-          valueText: '${planning.planningRounds}',
-          onChanged: (value) =>
-              update(planning.copyWith(planningRounds: value)),
+          onSaved: (value) => update(planning.copyWith(planningRounds: value)),
         ),
         _Switch(
           title: 'Apply to subtasks',
@@ -2539,7 +2539,6 @@ class _SafBookmarksCard extends StatelessWidget {
             title: 'Bookmark name',
             help: 'Name the model uses for this folder.',
             value: bookmarks[i].name,
-            maxLength: 120,
             validator: (value) => validateSafBookmark(value, bookmarks[i].uri),
             onSaved: (value) {
               final next = <SafBookmarkSetting>[...bookmarks];
@@ -2553,7 +2552,6 @@ class _SafBookmarksCard extends StatelessWidget {
             help:
                 'content:// tree URI from the folder picker, or an absolute path.',
             value: bookmarks[i].uri,
-            maxLength: 2048,
             validator: (value) => validateSafBookmark(bookmarks[i].name, value),
             onSaved: (value) {
               final next = <SafBookmarkSetting>[...bookmarks];
@@ -2570,7 +2568,10 @@ class _SafBookmarksCard extends StatelessWidget {
                   ? null
                   : () => update(<SafBookmarkSetting>[
                       ...bookmarks,
-                      const SafBookmarkSetting(name: 'Folder', uri: '/sdcard/Download/Operit'),
+                      const SafBookmarkSetting(
+                        name: 'Folder',
+                        uri: '/sdcard/Download/Operit',
+                      ),
                     ]),
               icon: const Icon(Icons.add),
               label: const Text('Add SAF bookmark'),

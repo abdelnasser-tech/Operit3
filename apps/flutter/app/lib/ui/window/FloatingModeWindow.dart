@@ -40,8 +40,8 @@ class _FloatingModeWindowState extends State<FloatingModeWindow> {
   Map<String, Object?> get _payload => widget.launch.payload;
   String get _mode => _payload['mode'] as String? ?? 'BALL';
   bool get _isBall => _mode == 'BALL' && !_expanded;
-  double get _ballSize =>
-      ((_payload['ballSizeDp'] as num?)?.toDouble() ?? 56).clamp(40, 96);
+  double get _ballSize => ((_payload['ballSizeDp'] as num?)?.toDouble() ?? 56)
+      .clamp(40, double.infinity);
   String get _title => _payload['widgetTitle'] as String? ?? 'Operit 3';
   String get _subtitle =>
       _payload['widgetSubtitle'] as String? ?? 'Floating chat and screen OCR';

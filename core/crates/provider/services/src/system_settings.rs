@@ -4,9 +4,11 @@
 //! `extra_settings.preferences.json` (see SystemSettings.dart) and the
 //! per-provider proxy and structured header secrets under
 //! `provider_network_v1` in the encrypted `provider_network.preferences.json`.
-//! This module is the single parser for both shapes. Every clamp and default
-//! here mirrors the Dart model so a hand-edited or synced value can never
-//! widen a range the UI enforces. Unknown fields are ignored so older and
+//! This module is the single parser for both shapes. Every floor and default
+//! here mirrors the Dart model. Counts, rounds, retries, chain length,
+//! and text length have no ceiling: silent truncation corrupts prompts,
+//! passwords, and ids, and invented caps made Operit 3 more limited
+//! than Operit 1 and AndroidHarness. Unknown fields are ignored so older and
 //! newer builds can share the same stored object.
 
 use serde_json::Value;
@@ -163,7 +165,7 @@ fn target(provider_id: &str, model_id: &str) -> Option<(String, String)> {
 /// Custom system prompt, chat instructions and context summary rules.
 /// Defaults and ranges match PromptSettings in SystemSettings.dart, which
 /// ported Operit 1 ApiPreferences and ContextSummarySettingsScreen and the
-/// AndroidHarness 4000 character chatInstructions cap.
+/// AndroidHarness chatInstructions, with no length cap.
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PromptSystemSettings {
@@ -270,7 +272,7 @@ pub enum FallbackMode {
     Off,
     /// Other configured models, same provider first, resolved at send time.
     Default,
-    /// The user ordered chain below, at most four models.
+    /// The user ordered chain below, unlimited length.
     Custom,
 }
 
@@ -282,7 +284,7 @@ pub struct FallbackTarget {
 }
 
 /// Provider fallback chain settings. Retries repeat the same target before
-/// moving to the next one, 0 to 5 as in AndroidHarness.
+/// moving to the next one, 0 or more, no upper limit.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FallbackSystemSettings {
     pub mode: FallbackMode,
@@ -304,7 +306,7 @@ impl Default for FallbackSystemSettings {
 
 impl FallbackSystemSettings {
     /// The custom chain cleaned for one send: blanks, the primary target and
-    /// duplicates removed, same-provider filter applied, capped at four.
+    /// duplicates removed, same-provider filter applied, no length cap.
     pub fn custom_chain_for(
         &self,
         primary_provider_id: &str,
@@ -366,9 +368,6 @@ pub fn clean_chain(
         };
         if !chain.contains(&target) {
             chain.push(target);
-        }
-        if chain.len() >= 4 {
-            break;
         }
     }
     chain
@@ -720,11 +719,10 @@ fn object(value: &Value) -> Option<&serde_json::Map<String, Value>> {
     value.as_object()
 }
 
-fn text(value: Option<&Value>, max_chars: usize) -> String {
-    let Some(value) = value.and_then(Value::as_str) else {
-        return String::new();
-    };
-    value.chars().take(max_chars).collect()
+/// Stored text verbatim, never truncated. Explicit validators
+/// reject bad values with a message instead of a silent cut.
+fn text(value: Option<&Value>) -> String {
+    value.and_then(Value::as_str).unwrap_or_default().to_string()
 }
 
 fn boolean(value: Option<&Value>, fallback: bool) -> bool {
@@ -748,13 +746,13 @@ fn parse_prompt(value: &Value) -> PromptSystemSettings {
     };
     let defaults = PromptSystemSettings::default();
     PromptSystemSettings {
-        custom_system_prompt_template: text(json.get("customSystemPromptTemplate"), 32000),
-        chat_instructions: text(json.get("chatInstructions"), 4000),
+        custom_system_prompt_template: text(json.get("customSystemPromptTemplate")),
+        chat_instructions: text(json.get("chatInstructions")),
         personalization_enabled: boolean(
             json.get("personalizationEnabled"),
             defaults.personalization_enabled,
         ),
-        active_prompt_name: text(json.get("activePromptName"), 120),
+        active_prompt_name: text(json.get("activePromptName")),
         enable_summary_by_message_count: boolean(
             json.get("enableSummaryByMessageCount"),
             defaults.enable_summary_by_message_count,
@@ -763,14 +761,14 @@ fn parse_prompt(value: &Value) -> PromptSystemSettings {
             json.get("summaryMessageCountThreshold"),
             defaults.summary_message_count_threshold as i64,
             2,
-            200,
+            i64::MAX,
         ) as usize,
-        custom_summary_rules: text(json.get("customSummaryRules"), 8000),
+        custom_summary_rules: text(json.get("customSummaryRules")),
         dialogue_review_enabled: boolean(json.get("dialogueReviewEnabled"), false),
-        dialogue_review_title: text(json.get("dialogueReviewTitle"), 120),
-        max_image_history_user_turns: integer(json.get("maxImageHistoryUserTurns"), 2, 0, 20)
+        dialogue_review_title: text(json.get("dialogueReviewTitle")),
+        max_image_history_user_turns: integer(json.get("maxImageHistoryUserTurns"), 2, 0, i64::MAX)
             as usize,
-        max_media_history_user_turns: integer(json.get("maxMediaHistoryUserTurns"), 1, 0, 20)
+        max_media_history_user_turns: integer(json.get("maxMediaHistoryUserTurns"), 1, 0, i64::MAX)
             as usize,
     }
 }
@@ -778,11 +776,11 @@ fn parse_prompt(value: &Value) -> PromptSystemSettings {
 fn name_list(value: Option<&Value>) -> Vec<String> {
     let mut names = Vec::new();
     if let Some(entries) = value.and_then(Value::as_array) {
-        for entry in entries.iter().take(512) {
+        for entry in entries.iter() {
             let Some(name) = entry.as_str().map(str::trim) else {
                 continue;
             };
-            if name.is_empty() || name.chars().count() > 200 {
+            if name.is_empty() {
                 continue;
             }
             if !names.iter().any(|existing: &String| existing == name) {
@@ -807,11 +805,11 @@ fn parse_prompt_order(value: &Value) -> PromptOrderSettings {
 fn parse_saf_bookmarks(value: &Value) -> Vec<SafBookmarkSetting> {
     let mut bookmarks = Vec::new();
     if let Some(entries) = value.as_array() {
-        for entry in entries.iter().take(128) {
+        for entry in entries.iter() {
             let Some(entry) = object(entry) else { continue };
             let bookmark = SafBookmarkSetting {
-                name: text(entry.get("name"), 120),
-                uri: text(entry.get("uri"), 2048),
+                name: text(entry.get("name")),
+                uri: text(entry.get("uri")),
                 enabled: boolean(entry.get("enabled"), true),
             };
             if bookmark.is_usable() {
@@ -828,11 +826,11 @@ fn parse_planning(value: &Value) -> PlanningSettings {
     };
     PlanningSettings {
         enabled: boolean(json.get("enabled"), false),
-        planning_provider_id: text(json.get("planningProviderId"), 200),
-        planning_model_id: text(json.get("planningModelId"), 200),
-        execution_provider_id: text(json.get("executionProviderId"), 200),
-        execution_model_id: text(json.get("executionModelId"), 200),
-        planning_rounds: integer(json.get("planningRounds"), 1, 1, 10) as usize,
+        planning_provider_id: text(json.get("planningProviderId")),
+        planning_model_id: text(json.get("planningModelId")),
+        execution_provider_id: text(json.get("executionProviderId")),
+        execution_model_id: text(json.get("executionModelId")),
+        planning_rounds: integer(json.get("planningRounds"), 1, 1, i64::MAX) as usize,
         apply_to_subtasks: boolean(json.get("applyToSubtasks"), false),
     }
 }
@@ -847,19 +845,19 @@ fn parse_thinking(value: &Value) -> ThinkingSystemSettings {
         ..ThinkingSystemSettings::default()
     };
     if let Some(rules) = json.get("rules").and_then(Value::as_array) {
-        for entry in rules.iter().take(64) {
+        for entry in rules.iter() {
             let Some(rule) = object(entry) else { continue };
-            let Some(level) = ThinkingLevel::fromName(&text(rule.get("level"), 16)) else {
+            let Some(level) = ThinkingLevel::fromName(&text(rule.get("level"))) else {
                 continue;
             };
             settings.rules.push(ThinkingRule {
-                id: text(rule.get("id"), 128),
-                name: text(rule.get("name"), 120),
+                id: text(rule.get("id")),
+                name: text(rule.get("name")),
                 enabled: boolean(rule.get("enabled"), true),
-                provider_id: text(rule.get("providerId"), 256),
-                model_pattern: text(rule.get("modelPattern"), 256),
+                provider_id: text(rule.get("providerId")),
+                model_pattern: text(rule.get("modelPattern")),
                 level,
-                budget_tokens: integer(rule.get("budgetTokens"), 0, 0, 1_000_000),
+                budget_tokens: integer(rule.get("budgetTokens"), 0, 0, i64::MAX),
             });
         }
     }
@@ -883,24 +881,24 @@ fn parse_fallback(value: &Value) -> FallbackSystemSettings {
     let Some(json) = object(value) else {
         return FallbackSystemSettings::default();
     };
-    let mode = match text(json.get("mode"), 16).as_str() {
+    let mode = match text(json.get("mode")).as_str() {
         "default" => FallbackMode::Default,
         "custom" => FallbackMode::Custom,
         _ => FallbackMode::Off,
     };
     let mut chain = Vec::new();
     if let Some(entries) = json.get("chain").and_then(Value::as_array) {
-        for entry in entries.iter().take(64) {
+        for entry in entries.iter() {
             let Some(entry) = object(entry) else { continue };
             chain.push(FallbackTarget {
-                provider_id: text(entry.get("providerId"), 256),
-                model_id: text(entry.get("modelId"), 256),
+                provider_id: text(entry.get("providerId")),
+                model_id: text(entry.get("modelId")),
             });
         }
     }
     FallbackSystemSettings {
         mode,
-        retries: integer(json.get("retries"), 0, 0, 5) as usize,
+        retries: integer(json.get("retries"), 0, 0, i64::MAX) as usize,
         same_provider_only: boolean(json.get("sameProviderOnly"), false),
         chain,
     }
@@ -913,12 +911,12 @@ fn parse_proxy(value: Option<&Value>, default_mode: ProxyMode) -> ProxySettings 
             ..ProxySettings::default()
         };
     };
-    let mode = match text(json.get("mode"), 16).as_str() {
+    let mode = match text(json.get("mode")).as_str() {
         "direct" => ProxyMode::Direct,
         "custom" => ProxyMode::Custom,
         _ => ProxyMode::Inherit,
     };
-    let scheme = text(json.get("scheme"), 16).to_ascii_lowercase();
+    let scheme = text(json.get("scheme")).to_ascii_lowercase();
     ProxySettings {
         mode,
         scheme: if scheme.is_empty() {
@@ -926,10 +924,10 @@ fn parse_proxy(value: Option<&Value>, default_mode: ProxyMode) -> ProxySettings 
         } else {
             scheme
         },
-        host: text(json.get("host"), 253),
+        host: text(json.get("host")),
         port: integer(json.get("port"), 0, 0, 65535) as u16,
-        username: text(json.get("username"), 256),
-        password: text(json.get("password"), 1024),
+        username: text(json.get("username")),
+        password: text(json.get("password")),
     }
 }
 
@@ -947,19 +945,19 @@ fn parse_provider_network(value: &Value) -> ProviderNetworkSettings {
         settings.global_proxy.mode = ProxyMode::Direct;
     }
     if let Some(entries) = json.get("providers").and_then(Value::as_array) {
-        for entry in entries.iter().take(256) {
+        for entry in entries.iter() {
             let Some(entry) = object(entry) else { continue };
-            let provider_id = text(entry.get("providerId"), 256);
+            let provider_id = text(entry.get("providerId"));
             if provider_id.trim().is_empty() {
                 continue;
             }
             let mut headers = Vec::new();
             if let Some(rows) = entry.get("headers").and_then(Value::as_array) {
-                for row in rows.iter().take(64) {
+                for row in rows.iter() {
                     let Some(row) = object(row) else { continue };
                     headers.push(StructuredHeader {
-                        name: text(row.get("name"), 256),
-                        value: text(row.get("value"), 8192),
+                        name: text(row.get("name")),
+                        value: text(row.get("value")),
                         enabled: boolean(row.get("enabled"), true),
                     });
                 }
@@ -992,7 +990,7 @@ mod tests {
     }
 
     #[test]
-    fn prompt_ranges_clamp_like_dart() {
+    fn prompt_floors_apply_and_text_is_never_truncated() {
         let stored = json!({"prompt": {
             "summaryMessageCountThreshold": 1,
             "chatInstructions": "x".repeat(5000),
@@ -1000,8 +998,8 @@ mod tests {
         }});
         let settings = ProviderSystemSettings::from_stored(Some(&stored), None);
         assert_eq!(settings.prompt.summary_message_count_threshold, 2);
-        assert_eq!(settings.prompt.chat_instructions.chars().count(), 4000);
-        assert_eq!(settings.prompt.max_image_history_user_turns, 20);
+        assert_eq!(settings.prompt.chat_instructions.chars().count(), 5000);
+        assert_eq!(settings.prompt.max_image_history_user_turns, 99);
     }
 
     #[test]
@@ -1045,7 +1043,7 @@ mod tests {
     }
 
     #[test]
-    fn fallback_chain_cleans_primary_duplicates_and_cap() {
+    fn fallback_chain_cleans_primary_duplicates_without_cap() {
         let stored = json!({"fallback": {
             "mode": "custom", "retries": 99, "sameProviderOnly": false,
             "chain": [
@@ -1059,7 +1057,7 @@ mod tests {
             ]
         }});
         let settings = ProviderSystemSettings::from_stored(Some(&stored), None);
-        assert_eq!(settings.fallback.retries, 5);
+        assert_eq!(settings.fallback.retries, 99);
         let chain = settings.fallback.custom_chain_for("p1", "m1");
         assert_eq!(chain.len(), 4);
         assert_eq!(chain[0].provider_id, "p2");

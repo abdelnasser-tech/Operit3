@@ -17,7 +17,7 @@
 // make the gate green. Fix the app, or fix the wiring.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -325,4 +325,69 @@ test("gate the gates: this file blocks the build and runs in the test job", () =
   const occurrences = yaml.split("systematic-bug-gate.test.mjs").length - 1;
   assert.ok(occurrences >= 2,
     "systematic bug gate must run in both the build job and the test job");
+});
+
+test("limits: no invented ceiling or silent truncation in system settings", () => {
+  const settings = read(
+    "apps/flutter/app/lib/data/preferences/SystemSettings.dart");
+  assert.ok(!/\.take\(\d+\)/.test(settings),
+    "SystemSettings silently caps a list with take(N). "
+    + "Fix: keep every entry, floors only.");
+  assert.ok(!/substring\(0, maxLength\)/.test(settings),
+    "SystemSettings truncates stored text on decode. "
+    + "Fix: keep text verbatim, validate explicitly.");
+  const panel = read(
+    "apps/flutter/app/lib/ui/features/settings/system/SystemSettingsPanels.dart");
+  assert.ok(!/maxLength: \d+/.test(panel),
+    "a system settings field caps text length. Fix: remove maxLength.");
+  assert.ok(!/canAdd: [^t]/.test(panel.replace(/canAdd: true,/g, "")),
+    "a system settings list stops adding at a cap. Fix: canAdd true.");
+  const rust = read("core/crates/provider/services/src/system_settings.rs");
+  assert.ok(!/\.take\(\d+\)|chain\.len\(\) >= \d+/.test(rust),
+    "Rust system settings caps a list or the fallback chain.");
+  assert.ok(workflow().includes(
+    "cargo test -p operit-providers --lib system_settings"),
+    "CI does not run the Rust system settings tests");
+  const params = read(
+    "apps/flutter/app/lib/ui/features/settings/model/ModelParameters.dart");
+  assert.ok(!/\.take\(4\)/.test(params),
+    "stop sequences silently drop past four in the editor.");
+});
+
+test("nav inset: every bottom sheet clears the navigation bar", () => {
+  const roots = ["apps/flutter/app/lib"];
+  const offenders = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(join(repoRoot, dir),
+        { withFileTypes: true })) {
+      const rel = dir + "/" + entry.name;
+      if (entry.isDirectory()) walk(rel);
+      else if (entry.name.endsWith(".dart")) {
+        const text = read(rel);
+        for (const match of text.matchAll(/showModalBottomSheet/g)) {
+          const head = text.slice(match.index, match.index + 900)
+            .split("builder")[0];
+          if (!head.includes("useSafeArea: true")) {
+            offenders.push(rel);
+          }
+        }
+      }
+    }
+  };
+  roots.forEach(walk);
+  assert.deepEqual(offenders, [],
+    "bottom sheet without useSafeArea clips under the nav bar: "
+    + offenders.join(", "));
+});
+
+test("duplicate entry: settings search index has no repeated control", () => {
+  const models = settingsModels();
+  const index = models.split("settingsControlIndex")[1]
+    .split("settingsListGroups")[0];
+  const titles = [...index.matchAll(/'([^']+)'/g)]
+    .map((match) => match[1].toLowerCase());
+  assert.ok(titles.length > 100, "settings control index scan looks empty");
+  assert.deepEqual(duplicates(titles), [],
+    "settings search index lists a control twice, search shows "
+    + "duplicate results for one screen");
 });

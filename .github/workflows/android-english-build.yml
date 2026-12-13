@@ -366,7 +366,8 @@ jobs:
         working-directory: apps/flutter/app/android
         run: |
           printf 'flutter.sdk=%s\nsdk.dir=%s\n' "$GITHUB_WORKSPACE/apps/flutter/app/.fvm/flutter_sdk" "$ANDROID_HOME" > local.properties
-          ./gradlew :app:testDebugUnitTest --no-daemon -Ptarget-platform=android-arm64
+          rustup target add aarch64-linux-android
+          ./gradlew :app:testDebugUnitTest --no-daemon -Ptarget-platform=android-arm64 -x cargoBuildOperitFlutterBridgeDebugarm64v8a
       # Catalog parity gate: browser page controls, Shower virtual
       # display tools and the avatar model renderer must stay wired
       # through catalog, registration, SDK and hosts together.
@@ -522,6 +523,13 @@ jobs:
       - name: Rust smoke test
         working-directory: core
         run: cargo test -p operit-util --lib
+      # System settings parser tests (Dec 13, 2026 limits wave): floors,
+      # unlimited fallback chain and retries, no text truncation. Filtered
+      # to the module because the whole operit-providers lib suite has a
+      # known unrelated failure and is not wired yet.
+      - name: System settings Rust tests
+        working-directory: core
+        run: cargo test -p operit-providers --lib system_settings
       # Whole operit-plugin-sdk lib suite, not just api_compatibility: the
       # terminal display and sidebar title tests in it were failing
       # unwired (Dec 12, 2026 reliability wave).

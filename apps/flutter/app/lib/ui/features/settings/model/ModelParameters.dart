@@ -110,6 +110,23 @@ class ModelParameterData {
         isCustom: isCustom,
       );
 
+  /// Same parameter with the range of [definition].
+  ModelParameterData withRangeOf(ModelParameterData definition) =>
+      ModelParameterData(
+        id: id,
+        name: name,
+        apiName: apiName,
+        description: description,
+        defaultValue: defaultValue,
+        currentValue: currentValue,
+        isEnabled: isEnabled,
+        valueType: valueType,
+        minValue: definition.minValue,
+        maxValue: definition.maxValue,
+        category: category,
+        isCustom: isCustom,
+      );
+
   bool get isFloat => valueType == 'FLOAT';
   bool get isInt => valueType == 'INT';
   bool get isStop => id == 'stop';
@@ -140,7 +157,9 @@ class ModelParameterData {
     return null;
   }
 
-  /// Stop sequences as a list of non-empty strings, at most four.
+  /// Stop sequences as a list of non-empty strings, unlimited.
+  /// Providers that cap the count reject the request with their
+  /// own error instead of this editor silently dropping entries.
   List<String> get stopSequences {
     final value = currentValue;
     if (value is List) {
@@ -148,7 +167,6 @@ class ModelParameterData {
           .whereType<String>()
           .map((sequence) => sequence.trim())
           .where((sequence) => sequence.isNotEmpty)
-          .take(4)
           .toList(growable: false);
     }
     if (value is String && value.trim().isNotEmpty) {
@@ -220,7 +238,7 @@ class ModelParameterData {
       isEnabled: false,
       valueType: 'FLOAT',
       minValue: 0.0,
-      maxValue: 2.0,
+      maxValue: null,
       category: 'CREATIVITY',
       isCustom: false,
     ),
@@ -248,7 +266,7 @@ class ModelParameterData {
       isEnabled: false,
       valueType: 'INT',
       minValue: 0,
-      maxValue: 100,
+      maxValue: null,
       category: 'CREATIVITY',
       isCustom: false,
     ),
@@ -261,8 +279,8 @@ class ModelParameterData {
       currentValue: 0.0,
       isEnabled: false,
       valueType: 'FLOAT',
-      minValue: -2.0,
-      maxValue: 2.0,
+      minValue: null,
+      maxValue: null,
       category: 'REPETITION',
       isCustom: false,
     ),
@@ -275,8 +293,8 @@ class ModelParameterData {
       currentValue: 0.0,
       isEnabled: false,
       valueType: 'FLOAT',
-      minValue: -2.0,
-      maxValue: 2.0,
+      minValue: null,
+      maxValue: null,
       category: 'REPETITION',
       isCustom: false,
     ),
@@ -290,7 +308,7 @@ class ModelParameterData {
       isEnabled: false,
       valueType: 'FLOAT',
       minValue: 0.0,
-      maxValue: 2.0,
+      maxValue: null,
       category: 'REPETITION',
       isCustom: false,
     ),
@@ -332,10 +350,15 @@ class ModelParameterData {
     final defaults = ModelParameterData.defaults();
     final merged = <ModelParameterData>[
       for (final definition in defaults)
+        // Stored JSON carries the min/max from the build that wrote
+        // it. Ranges come from the current definition, or an old
+        // invented ceiling (top_k 100, temperature 2) would keep
+        // clamping after upgrade.
         stored
                 .where((parameter) => parameter.id == definition.id)
                 .firstOrNull
-                ?.clamped() ??
+                ?.withRangeOf(definition)
+                .clamped() ??
             definition,
     ];
     for (final parameter in stored) {
@@ -656,9 +679,9 @@ class _ModelParametersEditorState extends State<ModelParametersEditor> {
   static String _customJson(List<ModelParameterData> parameters) {
     final custom = parameters.where((parameter) => parameter.isCustom);
     if (custom.isEmpty) return '';
-    return const JsonEncoder.withIndent('  ').convert(
-      custom.map((parameter) => parameter.toJson()).toList(),
-    );
+    return const JsonEncoder.withIndent(
+      '  ',
+    ).convert(custom.map((parameter) => parameter.toJson()).toList());
   }
 
   void _commit(List<ModelParameterData> updated) {
@@ -694,7 +717,6 @@ class _ModelParametersEditorState extends State<ModelParametersEditor> {
         .split(',')
         .map((sequence) => sequence.trim())
         .where((sequence) => sequence.isNotEmpty)
-        .take(4)
         .toList(growable: false);
     final index = _indexOf(parameter);
     setState(() {
@@ -732,8 +754,7 @@ class _ModelParametersEditorState extends State<ModelParametersEditor> {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final dropped = droppedModelParameterApiNames(widget.providerTypeId);
-    final providerName =
-        widget.providerName ?? widget.providerTypeId ?? '';
+    final providerName = widget.providerName ?? widget.providerTypeId ?? '';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -753,12 +774,10 @@ class _ModelParametersEditorState extends State<ModelParametersEditor> {
             description: _descriptionFor(l10n, parameter),
             droppedWarning:
                 parameter.isEnabled &&
-                        !parameter.isCustom &&
-                        dropped.contains(parameter.apiName)
-                    ? l10n.settingsModelParameterDroppedByProvider(
-                        providerName,
-                      )
-                    : null,
+                    !parameter.isCustom &&
+                    dropped.contains(parameter.apiName)
+                ? l10n.settingsModelParameterDroppedByProvider(providerName)
+                : null,
             numberError: _numberErrorId == parameter.id
                 ? l10n.settingsModelParametersInvalidNumber
                 : null,
@@ -784,9 +803,7 @@ class _ModelParametersEditorState extends State<ModelParametersEditor> {
             onIntCommitted: (value) {
               final index = _indexOf(parameter);
               if (index < 0) return;
-              final clamped = parameter
-                  .copyWith(currentValue: value)
-                  .clamped();
+              final clamped = parameter.copyWith(currentValue: value).clamped();
               setState(() {
                 _numberErrorId = null;
                 _updateAt(index, clamped);
@@ -943,13 +960,11 @@ class _StandardParameterRowState extends State<_StandardParameterRow> {
   @override
   void didUpdateWidget(covariant _StandardParameterRow oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.parameter.currentValue !=
-            widget.parameter.currentValue &&
+    if (oldWidget.parameter.currentValue != widget.parameter.currentValue &&
         !_numberFocus.hasFocus) {
       _numberController.text = _numberText;
     }
-    if (oldWidget.parameter.currentValue !=
-            widget.parameter.currentValue &&
+    if (oldWidget.parameter.currentValue != widget.parameter.currentValue &&
         !_floatFocus.hasFocus) {
       _floatController.text = _floatText;
     }
@@ -968,9 +983,7 @@ class _StandardParameterRowState extends State<_StandardParameterRow> {
 
   String get _numberText {
     final value = widget.parameter.intValue;
-    return value?.toString() ??
-        widget.parameter.doubleValue?.toString() ??
-        '';
+    return value?.toString() ?? widget.parameter.doubleValue?.toString() ?? '';
   }
 
   /// The float value as typed text, up to four decimals with trailing zeros
@@ -1086,10 +1099,7 @@ class _StandardParameterRowState extends State<_StandardParameterRow> {
                   ],
                 ),
               ),
-              Switch(
-                value: enabled,
-                onChanged: widget.onToggle,
-              ),
+              Switch(value: enabled, onChanged: widget.onToggle),
             ],
           ),
           if (control != null) ...<Widget>[
@@ -1120,8 +1130,19 @@ class _StandardParameterRowState extends State<_StandardParameterRow> {
       );
     }
     if (parameter.isFloat) {
-      final min = parameter.minDouble;
-      final max = parameter.maxDouble;
+      // Slider range is a convenience only. Typed and stored values
+      // outside it are kept as entered, because providers differ:
+      // temperature past 2, penalties past 2, and repetition past 2
+      // are valid on some APIs, and clamping silently changed the
+      // request. Only top_p keeps a hard 0 to 1 definition.
+      final (sliderMin, sliderMax) = switch (parameter.id) {
+        'temperature' => (0.0, 2.0),
+        'presence_penalty' || 'frequency_penalty' => (-2.0, 2.0),
+        'repetition_penalty' => (0.0, 2.0),
+        _ => (parameter.minDouble, parameter.maxDouble),
+      };
+      final min = sliderMin;
+      final max = sliderMax;
       final value = parameter.doubleValue;
       if (min == null || max == null || value == null) return null;
       final divisions = _divisionsFor(parameter.id, min, max);
@@ -1227,10 +1248,8 @@ Future<void> showChatModelParametersSheet({
     // Without this the sheet runs under the system navigation bar and
     // its bottom row (reset, use defaults, save) is clipped by it.
     useSafeArea: true,
-    builder: (sheetContext) => _ChatParametersSheetLoader(
-      clients: clients,
-      chatId: chatId,
-    ),
+    builder: (sheetContext) =>
+        _ChatParametersSheetLoader(clients: clients, chatId: chatId),
   );
   if (!context.mounted) return;
 }

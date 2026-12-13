@@ -16,9 +16,9 @@
 // - test fixtures and Rust #[cfg(test)] modules: test data, not UI copy.
 // - OCR and font tables (paths matching ocr/font-table rules below):
 //   glyph and recognition data, not copy.
-// - browser, chat export, Discord/WhatsApp import, and inventory files:
-//   owned by parallel workstreams, except error strings, which are
-//   scanned where they live in shared files.
+// Browser, Visible Browser, chat export, Discord/WhatsApp import,
+// and windows_control were once excluded as parallel-owned. They are
+// clean and scanned now, so Chinese copy cannot regress there.
 // - comment-only lines and zh locale table entries paired with English:
 //   not copy that can surface. Resolvers that pick between locale tables
 //   are pinned to English by the guard test below.
@@ -139,6 +139,31 @@ const ALLOWLIST = [
     pattern: /"path":/,
     reason: "upstream asset file paths in provenance data",
   },
+  {
+    file: "apps/flutter/app/assets/operit/plugins/external/12306.js",
+    pattern: /./,
+    reason: "bundled copy of 12306.ts: Chinese station data and API response matching",
+  },
+  {
+    file: "apps/flutter/app/assets/operit/plugins/external/baidu_map.js",
+    pattern: /./,
+    reason: "bundled copy of baidu_map.ts: Chinese city name lookup keys for the Baidu Map API",
+  },
+  {
+    file: "apps/flutter/app/assets/operit/plugins/external/douyin_download.js",
+    pattern: /testUrl/,
+    reason: "bundled copy: sample Douyin share text used to exercise link parsing",
+  },
+  {
+    file: "apps/flutter/app/assets/operit/plugins/external/google_search.js",
+    pattern: /人机身份验证/,
+    reason: "bundled copy: captcha page detection string, never displayed",
+  },
+  {
+    file: "apps/flutter/app/assets/operit/plugins/external/zhipu_search.js",
+    pattern: /"author":/,
+    reason: "bundled copy: plugin author name in metadata",
+  },
 ];
 
 const GENERATED_ASSETS = "core/crates/runtime/application/assets/";
@@ -146,6 +171,8 @@ const SCAN_ROOTS = [
   "apps/flutter/app/lib",
   "apps/flutter/app/android/app/src/main",
   "apps/flutter/packages",
+  // Bundled plugin assets ship in the APK exactly as written here.
+  "apps/flutter/app/assets/operit/plugins",
   "core/crates",
   "plugins/packages/buildin",
   "plugins/packages/external",
@@ -166,10 +193,6 @@ function isExcluded(relPath) {
   if (/\.tests\.(rs|dart|ts|js)$/.test(p) || p.endsWith("/tests.rs")) return true;
   if (p.includes("/examples/")) return true;
   if (/ocr|font[-_]?table|glyph[-_]?table/i.test(p)) return true;
-  // Parallel-owned surfaces are out of scope for this gate.
-  if (p.includes("/browser/") || /Browser[A-Za-z]*\.dart$/.test(p)) return true;
-  if (p.includes("/chat_export/") || p.includes("/discord_whatsapp_import/")) return true;
-  if (p.includes("/visible_browser/") || p.includes("/windows_control/")) return true;
   if (p.includes("/node_modules/") || p.includes("/dist/") || p.includes("/tests-dist/")) return true;
   if (p.includes("/target/") || p.includes("/build/") || p.includes("/temp/")) return true;
   // READMEs are documentation, except workspace template READMEs, which
@@ -185,7 +208,7 @@ function collectFiles(root) {
   if (statSync(abs).isFile()) return [abs];
   const out = [];
   for (const entry of readdirSync(abs, { withFileTypes: true })) {
-    if (["node_modules", "target", "dist", "tests-dist", "build", "temp", "chat_export", "discord_whatsapp_import", "visible_browser", "windows_control"].includes(entry.name)) continue;
+    if (["node_modules", "target", "dist", "tests-dist", "build", "temp"].includes(entry.name)) continue;
     const child = join(abs, entry.name);
     if (entry.isDirectory()) out.push(...collectFiles(relative(repoRoot, child)));
     else if ([...SCAN_EXTENSIONS].some(ext => entry.name.endsWith(ext))) out.push(child);

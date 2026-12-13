@@ -91,15 +91,15 @@ void main() {
     });
 
     test('clamped keeps numbers inside their definition ranges', () {
-      expect(_stored('temperature', 5.0).clamped().currentValue, 2.0);
+      expect(_stored('temperature', 5.0).clamped().currentValue, 5.0);
       expect(_stored('top_p', -0.5).clamped().currentValue, 0.0);
       expect(_stored('max_tokens', 0).clamped().currentValue, 1);
-      expect(_stored('top_k', 250).clamped().currentValue, 100);
+      expect(_stored('top_k', 250).clamped().currentValue, 250);
       expect(_stored('seed', -1).clamped().currentValue, 0);
       expect(_stored('temperature', '0.7').clamped().currentValue, 0.7);
     });
 
-    test('clamped normalizes stop sequences to at most four strings', () {
+    test('clamped normalizes stop sequences without dropping any', () {
       final parameter = _stored('stop', [
         'a',
         '',
@@ -109,7 +109,7 @@ void main() {
         'd',
         'e',
       ]);
-      expect(parameter.clamped().currentValue, ['a', 'b', 'c', 'd']);
+      expect(parameter.clamped().currentValue, ['a', 'b', 'c', 'd', 'e']);
       expect(_stored('stop', 'END').clamped().currentValue, ['END']);
     });
 
@@ -310,7 +310,7 @@ void main() {
       }
       expect(
         find.textContaining(
-          '${l10n.settingsModelTemperatureDescription} (0 – 2)',
+          '${l10n.settingsModelTemperatureDescription} (0 – …)',
         ),
         findsOneWidget,
       );

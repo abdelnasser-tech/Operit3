@@ -16,7 +16,7 @@
 /// AndroidPermissionPreferences (access modes, root execution modes).
 /// AndroidHarness sources: FEATURES.md scheduled automations
 /// (once, daily, hourly, manual, pause, resume, cancel, no double
-/// send), chatInstructions 4000 character cap, encrypted backup
+/// send), chatInstructions, encrypted backup
 /// password minimum 6 characters, thinking rules and reasoning
 /// mapping, provider fallback chain, per-provider proxy and
 /// structured custom headers. The Rust consumer is
@@ -82,9 +82,18 @@ int _int(Object? value, int fallback, int min, int max) {
   return parsed.clamp(min, max);
 }
 
-String _string(Object? value, String fallback, {int maxLength = 8192}) {
-  if (value is! String) return fallback;
-  return value.length <= maxLength ? value : value.substring(0, maxLength);
+/// Stored text is never truncated on decode. A silent cut corrupts
+/// prompts, passwords, URLs, and ids; explicit validators reject bad
+/// values with a message instead.
+String _string(Object? value, String fallback) =>
+    value is String ? value : fallback;
+
+/// Integer with a floor and no ceiling. Upper caps on counts, rounds,
+/// retries, and sizes were invented limits, not Operit 1 or
+/// AndroidHarness behavior, so they are not reapplied here.
+int _intMin(Object? value, int fallback, int min) {
+  final parsed = value is num ? value.round() : fallback;
+  return parsed < min ? min : parsed;
 }
 
 Map<String, Object?> _map(Object? value) =>
@@ -153,14 +162,14 @@ class BrowserSettings {
   factory BrowserSettings.fromJson(Object? value) {
     final json = _map(value);
     return BrowserSettings(
-      homepageUrl: _string(json['homepageUrl'], '', maxLength: 2048),
-      newTabUrl: _string(json['newTabUrl'], '', maxLength: 2048),
+      homepageUrl: _string(json['homepageUrl'], ''),
+      newTabUrl: _string(json['newTabUrl'], ''),
       searchEngine: _enum(
         BrowserSearchEngine.values,
         json['searchEngine'],
         BrowserSearchEngine.bing,
       ),
-      customSearchUrl: _string(json['customSearchUrl'], '', maxLength: 2048),
+      customSearchUrl: _string(json['customSearchUrl'], ''),
       javaScriptEnabled: _bool(json['javaScriptEnabled'], true),
       cookiePolicy: _enum(
         BrowserCookiePolicy.values,
@@ -172,15 +181,11 @@ class BrowserSettings {
         json['userAgentMode'],
         BrowserUserAgentMode.system,
       ),
-      customUserAgent: _string(json['customUserAgent'], '', maxLength: 512),
+      customUserAgent: _string(json['customUserAgent'], ''),
       desktopModeDefault: _bool(json['desktopModeDefault'], true),
       zoomEnabled: _bool(json['zoomEnabled'], true),
       downloadAskWhereToSave: _bool(json['downloadAskWhereToSave'], false),
-      downloadDirectory: _string(
-        json['downloadDirectory'],
-        '',
-        maxLength: 1024,
-      ),
+      downloadDirectory: _string(json['downloadDirectory'], ''),
       clearCookiesOnExit: _bool(json['clearCookiesOnExit'], false),
       clearCacheOnExit: _bool(json['clearCacheOnExit'], false),
       visitWebWaitSeconds: _int(json['visitWebWaitSeconds'], 0, 0, 10),
@@ -546,16 +551,15 @@ class FloatingSettings {
         json['defaultMode'],
         FloatingModeKind.ball,
       ),
-      ballSizeDp: _int(json['ballSizeDp'], 56, 40, 96),
+      ballSizeDp: _intMin(json['ballSizeDp'], 56, 40),
       snapToEdge: _bool(json['snapToEdge'], true),
       saveWindowState: _bool(json['saveWindowState'], true),
-      timeoutMs: _int(json['timeoutMs'], 30000, 1000, 120000),
+      timeoutMs: _intMin(json['timeoutMs'], 30000, 1000),
       keepIfExists: _bool(json['keepIfExists'], true),
-      widgetTitle: _string(json['widgetTitle'], 'Operit 3', maxLength: 80),
+      widgetTitle: _string(json['widgetTitle'], 'Operit 3'),
       widgetSubtitle: _string(
         json['widgetSubtitle'],
         'Floating chat and screen OCR',
-        maxLength: 120,
       ),
       widgetMode: _enum(
         FloatingModeKind.values,
@@ -564,8 +568,8 @@ class FloatingSettings {
       ),
       savedX: json['savedX'] is num ? (json['savedX'] as num).toDouble() : null,
       savedY: json['savedY'] is num ? (json['savedY'] as num).toDouble() : null,
-      savedWidth: _int(json['savedWidth'], 0, 0, 4096).toDouble(),
-      savedHeight: _int(json['savedHeight'], 0, 0, 4096).toDouble(),
+      savedWidth: _intMin(json['savedWidth'], 0, 0).toDouble(),
+      savedHeight: _intMin(json['savedHeight'], 0, 0).toDouble(),
     );
   }
 
@@ -613,10 +617,14 @@ class FloatingSettings {
   }) {
     return FloatingSettings(
       defaultMode: defaultMode ?? this.defaultMode,
-      ballSizeDp: (ballSizeDp ?? this.ballSizeDp).clamp(40, 96),
+      ballSizeDp: (ballSizeDp ?? this.ballSizeDp) < 40
+          ? 40
+          : (ballSizeDp ?? this.ballSizeDp),
       snapToEdge: snapToEdge ?? this.snapToEdge,
       saveWindowState: saveWindowState ?? this.saveWindowState,
-      timeoutMs: (timeoutMs ?? this.timeoutMs).clamp(1000, 120000),
+      timeoutMs: (timeoutMs ?? this.timeoutMs) < 1000
+          ? 1000
+          : (timeoutMs ?? this.timeoutMs),
       keepIfExists: keepIfExists ?? this.keepIfExists,
       widgetTitle: widgetTitle ?? this.widgetTitle,
       widgetSubtitle: widgetSubtitle ?? this.widgetSubtitle,
@@ -674,9 +682,9 @@ class ScheduledAutomation {
   factory ScheduledAutomation.fromJson(Object? value) {
     final json = _map(value);
     return ScheduledAutomation(
-      id: _string(json['id'], '', maxLength: 128),
-      title: _string(json['title'], '', maxLength: 120),
-      prompt: _string(json['prompt'], '', maxLength: 8000),
+      id: _string(json['id'], ''),
+      title: _string(json['title'], ''),
+      prompt: _string(json['prompt'], ''),
       kind: _enum(ScheduleKind.values, json['kind'], ScheduleKind.daily),
       hour: _int(json['hour'], 9, 0, 23),
       minute: _int(json['minute'], 0, 0, 59),
@@ -691,11 +699,11 @@ class ScheduledAutomation {
       snoozedUntilMs: _int(json['snoozedUntilMs'], 0, 0, 1 << 62),
       doneAtMs: _int(json['doneAtMs'], 0, 0, 1 << 62),
       intervalSeconds: _int(json['intervalSeconds'], 3600, 5, 1 << 40),
-      cron: _string(json['cron'], '', maxLength: 128),
+      cron: _string(json['cron'], ''),
       exact: _bool(json['exact'], true),
-      missedPolicy: _string(json['missedPolicy'], 'catch_up_once', maxLength: 32),
-      maxCatchUp: _int(json['maxCatchUp'], 10, 1, 100000),
-      retryCount: _int(json['retryCount'], 0, 0, 100000),
+      missedPolicy: _string(json['missedPolicy'], 'catch_up_once'),
+      maxCatchUp: _intMin(json['maxCatchUp'], 10, 1),
+      retryCount: _intMin(json['retryCount'], 0, 0),
       retryDelaySeconds: _int(json['retryDelaySeconds'], 60, 5, 1 << 40),
       openApp: _bool(json['openApp'], false),
       floating: _bool(json['floating'], false),
@@ -912,7 +920,7 @@ class DeviceSettings {
 
   factory DeviceSettings.fromJson(Object? value) {
     final json = _map(value);
-    final scope = _string(json['rootScope'], 'session', maxLength: 32);
+    final scope = _string(json['rootScope'], 'session');
     return DeviceSettings(
       accessMode: _enum(
         DeviceAccessMode.values,
@@ -925,7 +933,7 @@ class DeviceSettings {
         json['rootExecutionMode'],
         RootExecutionMode.auto,
       ),
-      customSuCommand: _string(json['customSuCommand'], 'su', maxLength: 128),
+      customSuCommand: _string(json['customSuCommand'], 'su'),
       rootScope:
           const <String>{
             'session',
@@ -994,44 +1002,24 @@ class PromptSettings {
       customSystemPromptTemplate: _string(
         json['customSystemPromptTemplate'],
         '',
-        maxLength: 32000,
       ),
-      chatInstructions: _string(json['chatInstructions'], '', maxLength: 4000),
+      chatInstructions: _string(json['chatInstructions'], ''),
       personalizationEnabled: _bool(json['personalizationEnabled'], true),
-      activePromptName: _string(json['activePromptName'], '', maxLength: 120),
+      activePromptName: _string(json['activePromptName'], ''),
       enableSummaryByMessageCount: _bool(
         json['enableSummaryByMessageCount'],
         true,
       ),
-      summaryMessageCountThreshold: _int(
+      summaryMessageCountThreshold: _intMin(
         json['summaryMessageCountThreshold'],
         16,
         2,
-        200,
       ),
-      customSummaryRules: _string(
-        json['customSummaryRules'],
-        '',
-        maxLength: 8000,
-      ),
+      customSummaryRules: _string(json['customSummaryRules'], ''),
       dialogueReviewEnabled: _bool(json['dialogueReviewEnabled'], false),
-      dialogueReviewTitle: _string(
-        json['dialogueReviewTitle'],
-        '',
-        maxLength: 120,
-      ),
-      maxImageHistoryUserTurns: _int(
-        json['maxImageHistoryUserTurns'],
-        2,
-        0,
-        20,
-      ),
-      maxMediaHistoryUserTurns: _int(
-        json['maxMediaHistoryUserTurns'],
-        1,
-        0,
-        20,
-      ),
+      dialogueReviewTitle: _string(json['dialogueReviewTitle'], ''),
+      maxImageHistoryUserTurns: _intMin(json['maxImageHistoryUserTurns'], 2, 0),
+      maxMediaHistoryUserTurns: _intMin(json['maxMediaHistoryUserTurns'], 1, 0),
     );
   }
 
@@ -1040,7 +1028,7 @@ class PromptSettings {
   /// because Rust replaces the introduction section the same way.
   final String customSystemPromptTemplate;
 
-  /// AndroidHarness chatInstructions, capped at 4000 characters.
+  /// AndroidHarness chatInstructions, no length cap.
   final String chatInstructions;
   final bool personalizationEnabled;
   final String activePromptName;
@@ -1075,22 +1063,22 @@ class PromptSettings {
       enableSummaryByMessageCount:
           enableSummaryByMessageCount ?? this.enableSummaryByMessageCount,
       summaryMessageCountThreshold:
-          (summaryMessageCountThreshold ?? this.summaryMessageCountThreshold)
-              .clamp(2, 200),
+          (summaryMessageCountThreshold ?? this.summaryMessageCountThreshold) <
+              2
+          ? 2
+          : (summaryMessageCountThreshold ?? this.summaryMessageCountThreshold),
       customSummaryRules: customSummaryRules ?? this.customSummaryRules,
       dialogueReviewEnabled:
           dialogueReviewEnabled ?? this.dialogueReviewEnabled,
       dialogueReviewTitle: dialogueReviewTitle ?? this.dialogueReviewTitle,
       maxImageHistoryUserTurns:
-          (maxImageHistoryUserTurns ?? this.maxImageHistoryUserTurns).clamp(
-            0,
-            20,
-          ),
+          (maxImageHistoryUserTurns ?? this.maxImageHistoryUserTurns) < 0
+          ? 0
+          : (maxImageHistoryUserTurns ?? this.maxImageHistoryUserTurns),
       maxMediaHistoryUserTurns:
-          (maxMediaHistoryUserTurns ?? this.maxMediaHistoryUserTurns).clamp(
-            0,
-            20,
-          ),
+          (maxMediaHistoryUserTurns ?? this.maxMediaHistoryUserTurns) < 0
+          ? 0
+          : (maxMediaHistoryUserTurns ?? this.maxMediaHistoryUserTurns),
     );
   }
 
@@ -1140,15 +1128,15 @@ class ThinkingRule {
 
   factory ThinkingRule.fromJson(Object? value) {
     final json = _map(value);
-    final level = _string(json['level'], 'high', maxLength: 16);
+    final level = _string(json['level'], 'high');
     return ThinkingRule(
-      id: _string(json['id'], '', maxLength: 120),
-      name: _string(json['name'], '', maxLength: 120),
+      id: _string(json['id'], ''),
+      name: _string(json['name'], ''),
       enabled: _bool(json['enabled'], true),
-      providerId: _string(json['providerId'], '', maxLength: 200),
-      modelPattern: _string(json['modelPattern'], '', maxLength: 200),
+      providerId: _string(json['providerId'], ''),
+      modelPattern: _string(json['modelPattern'], ''),
       level: thinkingLevelNames.contains(level) ? level : 'high',
-      budgetTokens: _int(json['budgetTokens'], 0, 0, 1000000),
+      budgetTokens: _intMin(json['budgetTokens'], 0, 0),
     );
   }
 
@@ -1179,7 +1167,9 @@ class ThinkingRule {
       providerId: providerId ?? this.providerId,
       modelPattern: modelPattern ?? this.modelPattern,
       level: level ?? this.level,
-      budgetTokens: (budgetTokens ?? this.budgetTokens).clamp(0, 1000000),
+      budgetTokens: (budgetTokens ?? this.budgetTokens) < 0
+          ? 0
+          : (budgetTokens ?? this.budgetTokens),
     );
   }
 
@@ -1222,7 +1212,7 @@ class ThinkingSettings {
       rules: <ThinkingRule>[
         for (final entry in (json['rules'] as List? ?? const <Object?>[]))
           if (entry is Map) ThinkingRule.fromJson(entry),
-      ].take(64).toList(),
+      ].toList(),
       reasoningMapping: mapping,
     );
   }
@@ -1238,7 +1228,7 @@ class ThinkingSettings {
   }) {
     return ThinkingSettings(
       globalEnabled: globalEnabled ?? this.globalEnabled,
-      rules: (rules ?? this.rules).take(64).toList(),
+      rules: rules ?? this.rules,
       reasoningMapping: reasoningMapping ?? this.reasoningMapping,
     );
   }
@@ -1273,8 +1263,8 @@ class FallbackTarget {
   factory FallbackTarget.fromJson(Object? value) {
     final json = _map(value);
     return FallbackTarget(
-      providerId: _string(json['providerId'], '', maxLength: 200),
-      modelId: _string(json['modelId'], '', maxLength: 200),
+      providerId: _string(json['providerId'], ''),
+      modelId: _string(json['modelId'], ''),
     );
   }
 
@@ -1295,9 +1285,9 @@ class FallbackTarget {
 }
 
 /// Provider fallback chain. A failed send retries the same target
-/// [retries] times, 0 to 5, then moves to the next target, but only
-/// while no output has reached the chat. Custom chain holds at
-/// most four targets. Default mode uses other configured models,
+/// [retries] times, then moves to the next target, but only
+/// while no output has reached the chat. Custom chain length is
+/// unlimited. Default mode uses other configured models,
 /// same provider first.
 class FallbackSettings {
   const FallbackSettings({
@@ -1311,12 +1301,12 @@ class FallbackSettings {
     final json = _map(value);
     return FallbackSettings(
       mode: fallbackModeFromStoredName(json['mode']),
-      retries: _int(json['retries'], 0, 0, 5),
+      retries: _intMin(json['retries'], 0, 0),
       sameProviderOnly: _bool(json['sameProviderOnly'], false),
       chain: <FallbackTarget>[
         for (final entry in (json['chain'] as List? ?? const <Object?>[]))
           if (entry is Map) FallbackTarget.fromJson(entry),
-      ].take(4).toList(),
+      ].toList(),
     );
   }
 
@@ -1333,9 +1323,9 @@ class FallbackSettings {
   }) {
     return FallbackSettings(
       mode: mode ?? this.mode,
-      retries: (retries ?? this.retries).clamp(0, 5),
+      retries: (retries ?? this.retries) < 0 ? 0 : (retries ?? this.retries),
       sameProviderOnly: sameProviderOnly ?? this.sameProviderOnly,
-      chain: (chain ?? this.chain).take(4).toList(),
+      chain: chain ?? this.chain,
     );
   }
 
@@ -1370,14 +1360,14 @@ class ProxySettings {
 
   factory ProxySettings.fromJson(Object? value) {
     final json = _map(value);
-    final scheme = _string(json['scheme'], 'http', maxLength: 16);
+    final scheme = _string(json['scheme'], 'http');
     return ProxySettings(
       mode: _enum(ProxyMode.values, json['mode'], ProxyMode.inherit),
       scheme: proxySchemes.contains(scheme) ? scheme : 'http',
-      host: _string(json['host'], '', maxLength: 253),
+      host: _string(json['host'], ''),
       port: _int(json['port'], 0, 0, 65535),
-      username: _string(json['username'], '', maxLength: 512),
-      password: _string(json['password'], '', maxLength: 512),
+      username: _string(json['username'], ''),
+      password: _string(json['password'], ''),
     );
   }
 
@@ -1464,8 +1454,8 @@ class StructuredHeader {
   factory StructuredHeader.fromJson(Object? value) {
     final json = _map(value);
     return StructuredHeader(
-      name: _string(json['name'], '', maxLength: 200),
-      value: _string(json['value'], '', maxLength: 4096),
+      name: _string(json['name'], ''),
+      value: _string(json['value'], ''),
       enabled: _bool(json['enabled'], true),
     );
   }
@@ -1499,12 +1489,12 @@ class ProviderNetworkOverride {
   factory ProviderNetworkOverride.fromJson(Object? value) {
     final json = _map(value);
     return ProviderNetworkOverride(
-      providerId: _string(json['providerId'], '', maxLength: 200),
+      providerId: _string(json['providerId'], ''),
       proxy: ProxySettings.fromJson(json['proxy']),
       headers: <StructuredHeader>[
         for (final entry in (json['headers'] as List? ?? const <Object?>[]))
           if (entry is Map) StructuredHeader.fromJson(entry),
-      ].take(64).toList(),
+      ].toList(),
     );
   }
 
@@ -1520,7 +1510,7 @@ class ProviderNetworkOverride {
     return ProviderNetworkOverride(
       providerId: providerId ?? this.providerId,
       proxy: proxy ?? this.proxy,
-      headers: (headers ?? this.headers).take(64).toList(),
+      headers: headers ?? this.headers,
     );
   }
 
@@ -1552,7 +1542,7 @@ class ProviderNetworkSettings {
       providers: <ProviderNetworkOverride>[
         for (final entry in (json['providers'] as List? ?? const <Object?>[]))
           if (entry is Map) ProviderNetworkOverride.fromJson(entry),
-      ].take(256).toList(),
+      ].toList(),
     );
   }
 
@@ -1565,7 +1555,7 @@ class ProviderNetworkSettings {
   }) {
     return ProviderNetworkSettings(
       globalProxy: globalProxy ?? this.globalProxy,
-      providers: (providers ?? this.providers).take(256).toList(),
+      providers: providers ?? this.providers,
     );
   }
 
@@ -1590,8 +1580,8 @@ class SafBookmarkSetting {
   factory SafBookmarkSetting.fromJson(Object? value) {
     final json = _map(value);
     return SafBookmarkSetting(
-      name: _string(json['name'], '', maxLength: 120),
-      uri: _string(json['uri'], '', maxLength: 2048),
+      name: _string(json['name'], ''),
+      uri: _string(json['uri'], ''),
       enabled: _bool(json['enabled'], true),
     );
   }
@@ -1735,19 +1725,11 @@ class PlanningSettings {
     final json = _map(value);
     return PlanningSettings(
       enabled: _bool(json['enabled'], false),
-      planningProviderId: _string(
-        json['planningProviderId'],
-        '',
-        maxLength: 200,
-      ),
-      planningModelId: _string(json['planningModelId'], '', maxLength: 200),
-      executionProviderId: _string(
-        json['executionProviderId'],
-        '',
-        maxLength: 200,
-      ),
-      executionModelId: _string(json['executionModelId'], '', maxLength: 200),
-      planningRounds: _int(json['planningRounds'], 1, 1, 10),
+      planningProviderId: _string(json['planningProviderId'], ''),
+      planningModelId: _string(json['planningModelId'], ''),
+      executionProviderId: _string(json['executionProviderId'], ''),
+      executionModelId: _string(json['executionModelId'], ''),
+      planningRounds: _intMin(json['planningRounds'], 1, 1),
       applyToSubtasks: _bool(json['applyToSubtasks'], false),
     );
   }
@@ -1759,7 +1741,7 @@ class PlanningSettings {
   final String executionModelId;
 
   /// Model rounds on the planning model before execution takes
-  /// over, 1 to 10. Default 1, the AndroidHarness shape.
+  /// over, 1 or more, no upper limit. Default 1.
   final int planningRounds;
   final bool applyToSubtasks;
 
@@ -1800,7 +1782,9 @@ class PlanningSettings {
       planningModelId: planningModelId ?? this.planningModelId,
       executionProviderId: executionProviderId ?? this.executionProviderId,
       executionModelId: executionModelId ?? this.executionModelId,
-      planningRounds: (planningRounds ?? this.planningRounds).clamp(1, 10),
+      planningRounds: (planningRounds ?? this.planningRounds) < 1
+          ? 1
+          : (planningRounds ?? this.planningRounds),
       applyToSubtasks: applyToSubtasks ?? this.applyToSubtasks,
     );
   }
@@ -1836,9 +1820,9 @@ class PluginDenylistEntry {
   factory PluginDenylistEntry.fromJson(Object? value) {
     final json = _map(value);
     return PluginDenylistEntry(
-      sha256: _string(json['sha256'], '', maxLength: 64).toLowerCase(),
-      packageName: _string(json['packageName'], '', maxLength: 200),
-      reason: _string(json['reason'], '', maxLength: 500),
+      sha256: _string(json['sha256'], '').toLowerCase(),
+      packageName: _string(json['packageName'], ''),
+      reason: _string(json['reason'], ''),
     );
   }
 
@@ -1877,29 +1861,20 @@ class MarketSettings {
   factory MarketSettings.fromJson(Object? value) {
     final json = _map(value);
     return MarketSettings(
-      acceptedAgreementVersion: _string(
-        json['acceptedAgreementVersion'],
-        '',
-        maxLength: 64,
-      ),
+      acceptedAgreementVersion: _string(json['acceptedAgreementVersion'], ''),
       agreementAcceptedAtMs: _int(json['agreementAcceptedAtMs'], 0, 0, 1 << 62),
       denylistEnabled: _bool(json['denylistEnabled'], true),
-      denylistPointerUrl: _string(
-        json['denylistPointerUrl'],
-        '',
-        maxLength: 2048,
-      ),
+      denylistPointerUrl: _string(json['denylistPointerUrl'], ''),
       denylistEntries: <PluginDenylistEntry>[
         for (final entry
             in (json['denylistEntries'] as List? ?? const <Object?>[]))
           if (entry is Map) PluginDenylistEntry.fromJson(entry),
-      ].where((entry) => entry.isUsable).take(4096).toList(),
+      ].where((entry) => entry.isUsable).toList(),
       denylistLastRefreshMs: _int(json['denylistLastRefreshMs'], 0, 0, 1 << 62),
-      denylistRefreshIntervalHours: _int(
+      denylistRefreshIntervalHours: _intMin(
         json['denylistRefreshIntervalHours'],
         24,
         1,
-        168,
       ),
       denylistFailOpen: _bool(json['denylistFailOpen'], true),
     );
@@ -1912,7 +1887,7 @@ class MarketSettings {
   final List<PluginDenylistEntry> denylistEntries;
   final int denylistLastRefreshMs;
 
-  /// Hours between automatic denylist refreshes, 1 to 168.
+  /// Hours between automatic denylist refreshes, 1 or more, no upper limit.
   final int denylistRefreshIntervalHours;
 
   /// When a refresh fails, imports continue with the cached list
@@ -1969,13 +1944,14 @@ class MarketSettings {
       denylistPointerUrl: denylistPointerUrl ?? this.denylistPointerUrl,
       denylistEntries: (denylistEntries ?? this.denylistEntries)
           .where((entry) => entry.isUsable)
-          .take(4096)
           .toList(),
       denylistLastRefreshMs:
           denylistLastRefreshMs ?? this.denylistLastRefreshMs,
       denylistRefreshIntervalHours:
-          (denylistRefreshIntervalHours ?? this.denylistRefreshIntervalHours)
-              .clamp(1, 168),
+          (denylistRefreshIntervalHours ?? this.denylistRefreshIntervalHours) <
+              1
+          ? 1
+          : (denylistRefreshIntervalHours ?? this.denylistRefreshIntervalHours),
       denylistFailOpen: denylistFailOpen ?? this.denylistFailOpen,
     );
   }
@@ -2258,7 +2234,7 @@ class SystemSettings {
         for (final entry
             in (json['safBookmarks'] as List? ?? const <Object?>[]))
           if (entry is Map) SafBookmarkSetting.fromJson(entry),
-      ].take(128).toList(),
+      ].toList(),
       promptOrder: PromptOrderSettings.fromJson(json['promptOrder']),
       planning: PlanningSettings.fromJson(json['planning']),
       market: MarketSettings.fromJson(json['market']),
@@ -2313,7 +2289,7 @@ class SystemSettings {
       fallback: fallback ?? this.fallback,
       providerNetwork: providerNetwork ?? this.providerNetwork,
       schedules: schedules ?? this.schedules,
-      safBookmarks: (safBookmarks ?? this.safBookmarks).take(128).toList(),
+      safBookmarks: safBookmarks ?? this.safBookmarks,
       promptOrder: promptOrder ?? this.promptOrder,
       planning: planning ?? this.planning,
       market: market ?? this.market,

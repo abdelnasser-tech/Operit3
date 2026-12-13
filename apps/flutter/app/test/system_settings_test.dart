@@ -31,7 +31,7 @@ void main() {
       expect(const PromptSettings().summaryMessageCountThreshold, 16);
     });
 
-    test('ranges clamp on decode and copy', () {
+    test('floors apply, ceilings and text truncation do not', () {
       final settings = SystemSettings.fromJson(<String, Object?>{
         'browser': <String, Object?>{'visitWebWaitSeconds': 99},
         'display': <String, Object?>{
@@ -49,10 +49,10 @@ void main() {
       expect(settings.display.screenshotQuality, 10);
       expect(settings.display.screenshotScalePercent, 100);
       expect(settings.display.virtualDisplayBitrateKbps, 500);
-      expect(settings.floating.ballSizeDp, 96);
+      expect(settings.floating.ballSizeDp, 500);
       expect(settings.floating.timeoutMs, 1000);
       expect(settings.prompt.summaryMessageCountThreshold, 2);
-      expect(settings.prompt.chatInstructions.length, 4000);
+      expect(settings.prompt.chatInstructions.length, 5000);
     });
 
     test('JSON round trip preserves every category', () {
@@ -405,7 +405,7 @@ void main() {
       expect(settings.toJson().containsKey('providerNetwork'), isTrue);
     });
 
-    test('clamps and invalid values decode safely', () {
+    test('invalid values decode safely, counts stay uncapped', () {
       final settings = SystemSettings.fromJson(<String, Object?>{
         'thinking': <String, Object?>{
           'rules': <Object?>[
@@ -434,13 +434,13 @@ void main() {
         },
       });
       expect(settings.thinking.rules.single.level, 'high');
-      expect(settings.thinking.rules.single.budgetTokens, 1000000);
+      expect(settings.thinking.rules.single.budgetTokens, 99999999);
       expect(settings.thinking.reasoningMapping, <String, String>{
         'medium': 'low',
       });
       expect(settings.fallback.mode, FallbackMode.defaultChain);
-      expect(settings.fallback.retries, 5);
-      expect(settings.fallback.chain.length, 4);
+      expect(settings.fallback.retries, 99);
+      expect(settings.fallback.chain.length, 6);
       expect(settings.providerNetwork.globalProxy.mode, ProxyMode.direct);
       expect(settings.providerNetwork.globalProxy.scheme, 'http');
       expect(settings.providerNetwork.globalProxy.port, 65535);

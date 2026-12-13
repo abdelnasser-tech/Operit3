@@ -200,7 +200,7 @@ class _WorkspaceUserscriptSheetState extends State<WorkspaceUserscriptSheet> {
                         style: Theme.of(context).textTheme.labelLarge,
                       ),
                     ),
-                    for (final log in logs.take(20))
+                    for (final log in logs)
                       ListTile(
                         dense: true,
                         leading: const Icon(Icons.notes, size: 18),
@@ -389,7 +389,7 @@ class _UserscriptPageRunSection extends StatelessWidget {
                   ),
                 )
               else
-                for (final run in pageRuns.take(8))
+                for (final run in pageRuns)
                   ListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,

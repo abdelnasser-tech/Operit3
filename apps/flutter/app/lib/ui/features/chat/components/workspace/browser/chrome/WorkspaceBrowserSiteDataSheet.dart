@@ -236,7 +236,7 @@ class _StorageSection extends StatelessWidget {
             iconColor: theme.colorScheme.onSurfaceVariant,
           )
         else
-          for (final entry in entries.entries.take(30))
+          for (final entry in entries.entries)
             WorkspaceBrowserPopupRow(
               icon: Icons.data_object_outlined,
               title: entry.key,

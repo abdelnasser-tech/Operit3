@@ -73,8 +73,8 @@ class WorkspaceBrowserViewStore extends ChangeNotifier {
   static const String _homeUrl = 'about:blank';
   // Keep the workspace UI aligned with the host-owned WebView default.
   static const double _defaultZoomFactor = 0.4;
-  static const double _minZoomFactor = 0.1;
-  static const double _maxZoomFactor = 2.0;
+  static const double _minZoomFactor = 0.05;
+  static const double _maxZoomFactor = 5.0;
   static const double _zoomStep = 0.1;
   static const String _mobileUserAgent =
       'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 '
