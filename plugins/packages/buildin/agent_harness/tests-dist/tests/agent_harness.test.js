@@ -6,10 +6,10 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const node_test_1 = require("node:test");
 const strict_1 = __importDefault(require("node:assert/strict"));
 const core_js_1 = require("../src/core.js");
-(0, node_test_1.test)("config defaults and clamping", () => {
+(0, node_test_1.test)("config defaults and no artificial caps", () => {
     const cfg = (0, core_js_1.normalizeAgentHarnessConfig)({ minHillClimbScore: 999, hashlineLength: 1, maxGoals: 0 });
     strict_1.default.equal(cfg.minHillClimbScore, 100);
-    strict_1.default.equal(cfg.hashlineLength, 4);
+    strict_1.default.equal(cfg.hashlineLength, 1);
     strict_1.default.equal(cfg.maxGoals, 1);
     strict_1.default.equal((0, core_js_1.defaultAgentHarnessConfig)().enforceConfidenceStepping, true);
 });

@@ -119,10 +119,10 @@ function fakeDeps(overrides = {}, env = {}, deviceOverrides = {}) {
         createIfNone: "yes", allowRemoteToolCall: false,
     });
     strict_1.default.equal(normalized.nodeId, "node-1");
-    strict_1.default.equal(normalized.timeoutMs, 1000);
+    strict_1.default.equal(normalized.timeoutMs, 5);
     strict_1.default.equal(normalized.floatingMode, "WINDOW");
     strict_1.default.equal(normalized.autoExitAfterMs, -1);
-    strict_1.default.equal(normalized.catalogNameLimit, 500);
+    strict_1.default.equal(normalized.catalogNameLimit, 9999);
     strict_1.default.equal(normalized.maxMessageChars, 0);
     strict_1.default.equal(normalized.createIfNone, true);
     strict_1.default.equal(normalized.allowRemoteToolCall, false);

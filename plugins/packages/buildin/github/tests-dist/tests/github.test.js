@@ -75,7 +75,7 @@ function fakeDeps(handler, configOverrides = {}, env = {}) {
         timeoutMs: 5, defaultPerPage: 500, mergeMethod: "nope",
         apiBaseUrl: "https://ghe.example.com/api/v3///", token: "  abc  ",
     });
-    strict_1.default.equal(cfg.timeoutMs, 1000);
+    strict_1.default.equal(cfg.timeoutMs, 5);
     strict_1.default.equal(cfg.defaultPerPage, 100);
     strict_1.default.equal(cfg.mergeMethod, "merge");
     strict_1.default.equal(cfg.apiBaseUrl, "https://ghe.example.com/api/v3");

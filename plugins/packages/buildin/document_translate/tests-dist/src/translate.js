@@ -181,15 +181,18 @@ function parseDeeplResponse(body) {
         sourceLanguage: typeof first.detected_source_language === "string" ? first.detected_source_language.toLowerCase() : "auto",
     };
 }
+function encodeFormEntries(entries) {
+    return entries.map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`).join("&");
+}
 async function translateGoogleChunk(chunk, source, target, runtime) {
-    const params = new URLSearchParams({
-        client: "gtx",
-        sl: source === "auto" ? "auto" : source,
-        tl: target,
-        dt: "t",
-        q: chunk,
-    });
-    const response = await runtime.http({ url: `${exports.GOOGLE_TRANSLATE_URL}?${params.toString()}`, method: "GET" });
+    const params = encodeFormEntries([
+        ["client", "gtx"],
+        ["sl", source === "auto" ? "auto" : source],
+        ["tl", target],
+        ["dt", "t"],
+        ["q", chunk],
+    ]);
+    const response = await runtime.http({ url: `${exports.GOOGLE_TRANSLATE_URL}?${params}`, method: "GET" });
     if (!response.ok)
         throw new Error(`Google Translate failed with HTTP ${response.status}.`);
     return parseGoogleResponse(response.body);
@@ -197,9 +200,10 @@ async function translateGoogleChunk(chunk, source, target, runtime) {
 async function translateDeeplChunk(chunk, source, target, key, runtime) {
     const isFreeKey = key.endsWith(":fx");
     const url = isFreeKey ? exports.DEEPL_FREE_URL : exports.DEEPL_PRO_URL;
-    const body = new URLSearchParams({ text: chunk, target_lang: (0, languages_1.deeplTargetCode)(target) });
+    const formEntries = [["text", chunk], ["target_lang", (0, languages_1.deeplTargetCode)(target)]];
     if (source !== "auto")
-        body.set("source_lang", source.toUpperCase());
+        formEntries.push(["source_lang", source.toUpperCase()]);
+    const body = encodeFormEntries(formEntries);
     const response = await runtime.http({
         url,
         method: "POST",

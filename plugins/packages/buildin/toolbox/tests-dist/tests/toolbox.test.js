@@ -185,7 +185,7 @@ function close(actual, expected, tolerance = 1e-9) {
     strict_1.default.throws(() => (0, toolbox_js_1.buildFfmpegCommand)({ preset: "convert", input: "a", output: "b", videoCodec: "x; rm -rf" }), /plain token/);
     strict_1.default.equal((0, toolbox_js_1.buildFfprobeCommand)("ffprobe", "a b.mp4"), "ffprobe -v error -show_format -show_streams -of json 'a b.mp4'");
 });
-(0, node_test_1.test)("config normalization clamps and rejects bad enum values", () => {
+(0, node_test_1.test)("config normalization keeps large values and rejects bad enum values", () => {
     const cfg = (0, config_js_1.normalizeToolboxConfig)({
         angleUnit: "parsecs",
         decimalPlaces: 99,
@@ -199,11 +199,11 @@ function close(actual, expected, tolerance = 1e-9) {
     strict_1.default.equal(cfg.angleUnit, "deg");
     strict_1.default.equal(cfg.decimalPlaces, 15);
     strict_1.default.equal(cfg.hexBytesPerLine, 16);
-    strict_1.default.equal(cfg.hexMaxBytes, 1024);
+    strict_1.default.equal(cfg.hexMaxBytes, 10);
     strict_1.default.equal(cfg.convertDelimiter, ",");
-    strict_1.default.equal(cfg.readerMaxChars, 1000);
+    strict_1.default.equal(cfg.readerMaxChars, 5);
     strict_1.default.equal(cfg.ffmpegBinary, "ffmpeg");
-    strict_1.default.equal(cfg.ffmpegTimeoutMs, 3600000);
+    strict_1.default.equal(cfg.ffmpegTimeoutMs, 99999999);
     strict_1.default.deepEqual((0, config_js_1.normalizeToolboxConfig)(null), (0, config_js_1.defaultToolboxConfig)());
     strict_1.default.deepEqual((0, config_js_1.normalizeToolboxConfig)("junk"), (0, config_js_1.defaultToolboxConfig)());
 });

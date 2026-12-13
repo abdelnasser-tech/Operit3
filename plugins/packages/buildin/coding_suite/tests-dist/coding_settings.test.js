@@ -54,7 +54,7 @@ const { DEFAULT_SETTINGS, normalizeSettings, validateSettings, isValidRelativePa
         memoryPathLeaf: "/absolute.md",
         promptPosition: "sideways",
     });
-    strict_1.default.equal(clamped.checkTimeoutSeconds, 3600);
+    strict_1.default.equal(clamped.checkTimeoutSeconds, 99999);
     strict_1.default.equal(clamped.memoryHistoryLimit, 1);
     strict_1.default.equal(clamped.agentsMdPath, "AGENTS.md");
     strict_1.default.equal(clamped.memoryPathLeaf, ".operit/coding-memory.md");
@@ -73,7 +73,7 @@ const { DEFAULT_SETTINGS, normalizeSettings, validateSettings, isValidRelativePa
     const manyOverrides = {};
     for (let index = 0; index < 51; index += 1)
         manyOverrides[`/ws/${index}`] = "prompt";
-    strict_1.default.throws(() => validateSettings({ ...DEFAULT_SETTINGS, projectPromptOverrides: manyOverrides }), /at most 50/);
+    strict_1.default.equal(Object.keys(validateSettings({ ...DEFAULT_SETTINGS, projectPromptOverrides: manyOverrides }).projectPromptOverrides).length, 51);
 });
 (0, node_test_1.test)("memoryPath uses the configured leaf and falls back on invalid leaves", () => {
     const binding = { base: "/ws", workspace: "/ws" };

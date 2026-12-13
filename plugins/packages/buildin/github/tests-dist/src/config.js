@@ -48,8 +48,8 @@ function oneOf(value, allowed, fallback) {
         ? value
         : fallback;
 }
-function text(value, fallback, maxLength) {
-    return typeof value === "string" ? value.slice(0, maxLength) : fallback;
+function text(value, fallback) {
+    return typeof value === "string" ? value : fallback;
 }
 function normalizeGithubConfig(input) {
     const base = defaultGithubConfig();
@@ -57,19 +57,19 @@ function normalizeGithubConfig(input) {
         return base;
     const c = input;
     return {
-        token: text(c.token, base.token, 4096).trim(),
-        apiBaseUrl: text(c.apiBaseUrl, base.apiBaseUrl, 2048).trim().replace(/\/+$/, ""),
-        userAgent: text(c.userAgent, base.userAgent, 512).trim() || base.userAgent,
-        apiVersion: text(c.apiVersion, base.apiVersion, 64).trim() || base.apiVersion,
-        timeoutMs: clampInt(c.timeoutMs, 1000, 300000, base.timeoutMs),
+        token: text(c.token, base.token).trim(),
+        apiBaseUrl: text(c.apiBaseUrl, base.apiBaseUrl).trim().replace(/\/+$/, ""),
+        userAgent: text(c.userAgent, base.userAgent).trim() || base.userAgent,
+        apiVersion: text(c.apiVersion, base.apiVersion).trim() || base.apiVersion,
+        timeoutMs: clampInt(c.timeoutMs, 1, 2147483647, base.timeoutMs),
         defaultPerPage: clampInt(c.defaultPerPage, 1, 100, base.defaultPerPage),
-        defaultOwner: text(c.defaultOwner, base.defaultOwner, 256).trim(),
-        defaultRepo: text(c.defaultRepo, base.defaultRepo, 256).trim(),
+        defaultOwner: text(c.defaultOwner, base.defaultOwner).trim(),
+        defaultRepo: text(c.defaultRepo, base.defaultRepo).trim(),
         includePullRequests: c.includePullRequests === true,
         mergeMethod: oneOf(c.mergeMethod, ["merge", "squash", "rebase"], base.mergeMethod),
         pullRequestDraft: c.pullRequestDraft === true,
-        terminalSessionName: text(c.terminalSessionName, base.terminalSessionName, 256).trim() || base.terminalSessionName,
-        terminalTimeoutMs: clampInt(c.terminalTimeoutMs, 1000, 3600000, base.terminalTimeoutMs),
+        terminalSessionName: text(c.terminalSessionName, base.terminalSessionName).trim() || base.terminalSessionName,
+        terminalTimeoutMs: clampInt(c.terminalTimeoutMs, 1, 2147483647, base.terminalTimeoutMs),
         localEnvironment: oneOf(c.localEnvironment, ["android", "linux"], base.localEnvironment),
     };
 }

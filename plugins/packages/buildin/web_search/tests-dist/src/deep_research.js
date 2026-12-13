@@ -272,12 +272,12 @@ async function deepResearch(options, ctx, chat, fileDeps) {
         });
     }
     const cfg = ctx.config;
-    const maxSubQueries = clampInt(options.maxSubQueries, 1, 12, cfg.deepMaxSubQueries);
-    const resultsPerQuery = clampInt(options.resultsPerQuery, 1, 20, cfg.deepResultsPerQuery);
-    const maxSources = clampInt(options.maxSources, 1, 30, cfg.deepMaxSources);
-    const fetchTopSources = clampInt(options.fetchTopSources, 0, 20, cfg.deepFetchTopSources);
-    const maxSourceChars = clampInt(options.maxSourceChars, 500, 20000, cfg.deepMaxSourceChars);
-    const rounds = clampInt(options.rounds, 1, 3, cfg.deepRounds);
+    const maxSubQueries = clampInt(options.maxSubQueries, 1, Number.MAX_SAFE_INTEGER, cfg.deepMaxSubQueries);
+    const resultsPerQuery = clampInt(options.resultsPerQuery, 1, Number.MAX_SAFE_INTEGER, cfg.deepResultsPerQuery);
+    const maxSources = clampInt(options.maxSources, 1, Number.MAX_SAFE_INTEGER, cfg.deepMaxSources);
+    const fetchTopSources = clampInt(options.fetchTopSources, 0, Number.MAX_SAFE_INTEGER, cfg.deepFetchTopSources);
+    const maxSourceChars = clampInt(options.maxSourceChars, 1, Number.MAX_SAFE_INTEGER, cfg.deepMaxSourceChars);
+    const rounds = clampInt(options.rounds, 1, Number.MAX_SAFE_INTEGER, cfg.deepRounds);
     const planWithModel = options.planWithModel ?? cfg.deepPlanWithModel;
     const synthesize = options.synthesize ?? cfg.deepSynthesize;
     const functionType = (0, config_1.parseDeepFunctionType)(options.functionType ?? cfg.deepFunctionType);
@@ -353,7 +353,7 @@ async function deepResearch(options, ctx, chat, fileDeps) {
         try {
             const alreadyRun = new Set(plan.flat().map((q) => q.toLowerCase()));
             const followUps = (await modelQueries(chat, functionType, "You plan follow-up web research. Reply with only a JSON array of search query strings, no prose. " +
-                "Target gaps, contradictions, and missing primary sources in the evidence. Do not repeat queries already run.", `Research question: ${query}\nQueries already run: ${plan.flat().join(" | ")}\nEvidence so far:\n${evidenceBlock(sources.slice(0, 8))}\nWrite at most ${maxSubQueries} follow-up queries, or an empty array if the evidence already covers the question.`, maxSubQueries)).filter((q) => !alreadyRun.has(q.toLowerCase()));
+                "Target gaps, contradictions, and missing primary sources in the evidence. Do not repeat queries already run.", `Research question: ${query}\nQueries already run: ${plan.flat().join(" | ")}\nEvidence so far:\n${evidenceBlock(sources)}\nWrite at most ${maxSubQueries} follow-up queries, or an empty array if the evidence already covers the question.`, maxSubQueries)).filter((q) => !alreadyRun.has(q.toLowerCase()));
             if (followUps.length === 0) {
                 warnings.push(`Stopped after round ${round}: the planner found no follow-up queries worth running.`);
                 break;

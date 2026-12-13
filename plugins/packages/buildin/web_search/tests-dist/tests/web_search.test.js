@@ -196,8 +196,8 @@ const SERPER_BODY = JSON.stringify({
 (0, node_test_1.test)("config normalizes out-of-range values and unknown providers", () => {
     const config = (0, config_js_1.normalizeWebSearchConfig)({ provider: "nope", maxResults: 999, timeoutMs: 5, safeSearch: "weird", fallbackOrder: ["duckduckgo", "nope"], keys: { tavily: "  tvly-x ", nope: "y" } });
     strict_1.default.equal(config.provider, "auto");
-    strict_1.default.equal(config.maxResults, 50);
-    strict_1.default.equal(config.timeoutMs, 1000);
+    strict_1.default.equal(config.maxResults, 999);
+    strict_1.default.equal(config.timeoutMs, 5);
     strict_1.default.equal(config.safeSearch, "moderate");
     strict_1.default.deepEqual(config.fallbackOrder, ["duckduckgo"]);
     strict_1.default.deepEqual(config.keys, { tavily: "tvly-x" });

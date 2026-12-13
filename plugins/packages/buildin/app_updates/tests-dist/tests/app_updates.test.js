@@ -168,10 +168,10 @@ function makeFileDeps(dir) {
     const runtime = new fake_runtime_js_1.FakeUpdateRuntime();
     await strict_1.default.rejects(() => (0, updates_js_1.installDownloadedApk)((0, config_js_1.defaultAppUpdateConfig)(), deps, runtime), /No APK has been downloaded/);
 });
-(0, node_test_1.test)("config normalization rejects bad repos and clamps the interval", () => {
+(0, node_test_1.test)("config normalization rejects bad repos and keeps large intervals", () => {
     strict_1.default.equal((0, config_js_1.normalizeRepo)("not a repo", "fallback/repo"), "fallback/repo");
     strict_1.default.equal((0, config_js_1.normalizeRepo)("owner/repo", "fallback/repo"), "owner/repo");
     const normalized = (0, config_js_1.normalizeAppUpdateConfig)({ checkIntervalHours: 9999, autoInstall: "yes" });
-    strict_1.default.equal(normalized.checkIntervalHours, 168);
+    strict_1.default.equal(normalized.checkIntervalHours, 9999);
     strict_1.default.equal(normalized.autoInstall, false);
 });

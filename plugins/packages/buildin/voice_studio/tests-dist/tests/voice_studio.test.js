@@ -40,7 +40,7 @@ const separation_js_1 = require("../src/separation.js");
     strict_1.default.throws(() => (0, inflate_js_1.inflateRaw)(new Uint8Array([0xff, 0xff, 0xff])), /DEFLATE/);
 });
 /* ---------- config ---------- */
-(0, node_test_1.test)("config normalize clamps every option and never leaks keys through the public view", () => {
+(0, node_test_1.test)("config normalize keeps large values and never leaks keys through the public view", () => {
     const cfg = (0, config_js_1.normalizeVoiceStudioConfig)({
         defaultProvider: "nope",
         elevenlabsApiKey: "  sk-secret  ",
@@ -59,10 +59,10 @@ const separation_js_1 = require("../src/separation.js");
     strict_1.default.equal(cfg.elevenlabsApiKey, "sk-secret");
     strict_1.default.equal(cfg.elevenlabsStability, 1);
     strict_1.default.equal(cfg.elevenlabsSimilarity, 0);
-    strict_1.default.equal(cfg.defaultSpeed, 4);
-    strict_1.default.equal(cfg.defaultPitch, 0.5);
-    strict_1.default.equal(cfg.chunkChars, 200);
-    strict_1.default.equal(cfg.audiobookMaxChapters, 500);
+    strict_1.default.equal(cfg.defaultSpeed, 99);
+    strict_1.default.equal(cfg.defaultPitch, 0.01);
+    strict_1.default.equal(cfg.chunkChars, 1);
+    strict_1.default.equal(cfg.audiobookMaxChapters, 9999);
     strict_1.default.equal(cfg.outputFormat, "mp3");
     strict_1.default.equal(cfg.fishLatency, "normal");
     strict_1.default.equal(cfg.separationMode, "lalal");

@@ -52,9 +52,9 @@ function violations(input) {
   const intercept = region(input.lifecycle, "fn onToolCallInterceptAsync<'a>(", "fn onToolPermissionChecked");
   const prompt = region(input.prompt, "impl ToolPromptComposeHook for BridgeToolCompose", "/// Strictly decodes an invoked tool policy");
   const timeout = region(input.timeout, "pub async fn runHook(", "/// Returns the timeout milliseconds");
-  if (!/remainingForHook\([\s\S]*?\?;/.test(timeout)
+  if (!/\.remainingTimeoutMillis\(\)\s*\.ok_or_else\(\|\| manager\.reportToolPkgHookTimeout\(packageName, hookId, stage\)\)\?/.test(timeout)
     || !/runToolPkgMainHookWithTimeoutMillis\([\s\S]*?\)\s*\.await\?/.test(timeout)
-    || !/hasExpired\(\)[\s\S]*?return Err\(/.test(timeout)) failures.push("shared pre-hook deadline and failure propagation");
+    || !/budget\.remainingTimeoutMillis\(\)\.is_none\(\)[\s\S]*?return Err\(manager\.reportToolPkgHookTimeout/.test(timeout)) failures.push("shared pre-hook deadline and failure propagation");
   for (const [name, text] of [["intercept", intercept], ["prompt", prompt]]) {
     if (!/currentToolRuntimeContext\(\)/.test(text) || !/readySnapshot\([\s\S]*?\)\s*\.await\?/.test(text)
       || !/validateExecutionContext\([\s\S]*?\)\?/.test(text)
@@ -101,9 +101,9 @@ test("static negative: removing batch failure propagation is a red item", () => 
 /** Rejects removal of either shared deadline enforcement or propagation of the invoked handler failure. */
 test("static negative: shared pre-hook execution must enforce its deadline and propagate errors", () => {
   for (const [before, after] of [
-    ["budget.remainingForHook(manager, packageName, hookId, stage)?", "unboundedTimeout()"],
+    [".remainingTimeoutMillis()", ".unboundedTimeoutMillis()"],
     [".await?;", ".await;"],
-    ["if budget.hasExpired()", "if false"],
+    ["if budget.remainingTimeoutMillis().is_none()", "if false"],
   ]) {
     const input = sources(), original = input.timeout;
     input.timeout = input.timeout.replace(before, after);

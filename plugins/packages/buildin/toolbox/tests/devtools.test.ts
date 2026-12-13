@@ -386,7 +386,7 @@ test("new config defaults normalize and clamp", () => {
     sqliteMaxRows: 999999, sqliteOutputFormat: "yaml", toolTestRepeat: 0,
     uiMaxNodes: -5, avatarEmotionFallback: "calm", intentDryRun: true,
   });
-  assert.equal(normalized.sqliteMaxRows, 100000);
+  assert.equal(normalized.sqliteMaxRows, 999999); // no upper cap
   assert.equal(normalized.sqliteOutputFormat, "json");
   assert.equal(normalized.toolTestRepeat, 1);
   assert.equal(normalized.uiMaxNodes, 1);

@@ -132,7 +132,7 @@ function Settings(ctx) {
             textRow("apiBaseUrl", "API base URL", "Empty means api.github.com or GITHUB_API_BASE_URL. GitHub Enterprise: https://HOST/api/v3."),
             textRow("userAgent", "User agent", "User-Agent header on every request."),
             textRow("apiVersion", "API version", "X-GitHub-Api-Version header value."),
-            textRow("timeoutMs", "Timeout ms (1000-300000)", "Connect and read timeout for API requests."),
+            textRow("timeoutMs", "Timeout ms (1 or more)", "Connect and read timeout for API requests."),
         ]), section("Defaults", [
             textRow("defaultOwner", "Default owner", "Used when a tool call omits owner. Empty means owner is required."),
             textRow("defaultRepo", "Default repo", "Used when a tool call omits repo. Empty means repo is required."),
@@ -142,7 +142,7 @@ function Settings(ctx) {
             toggleRow("pullRequestDraft", "Draft pull requests by default", "create_pull_request opens drafts unless told otherwise."),
         ]), section("Local side", [
             textRow("terminalSessionName", "Terminal session name", "Persistent session terminal_exec runs in."),
-            textRow("terminalTimeoutMs", "Terminal timeout ms (1000-3600000)", "Foreground wait for terminal_exec."),
+            textRow("terminalTimeoutMs", "Terminal timeout ms (1 or more)", "Foreground wait for terminal_exec."),
             choiceRow("localEnvironment", "Local file environment", "Default for apply_local_replace, apply_local_delete, and overwrite_local_file.", ["android", "linux"]),
         ]), UI.Button({
             modifier: M.fillMaxWidth(),

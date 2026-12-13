@@ -64,8 +64,8 @@ function clampInt(value, min, max, fallback) {
     const n = typeof value === "number" && Number.isFinite(value) ? Math.floor(value) : fallback;
     return Math.min(max, Math.max(min, n));
 }
-function text(value, fallback, maxLength) {
-    return typeof value === "string" ? value.slice(0, maxLength) : fallback;
+function text(value, fallback) {
+    return typeof value === "string" ? value : fallback;
 }
 function bool(value, fallback) {
     return typeof value === "boolean" ? value : fallback;
@@ -81,28 +81,28 @@ function normalizeWindowsControlConfig(input) {
         return base;
     const c = input;
     return {
-        baseUrl: text(c.baseUrl, base.baseUrl, 2048).trim(),
-        token: text(c.token, base.token, 4096).trim(),
+        baseUrl: text(c.baseUrl, base.baseUrl).trim(),
+        token: text(c.token, base.token).trim(),
         defaultShell: choice(c.defaultShell, exports.SHELL_MODES, base.defaultShell),
-        timeoutMs: clampInt(c.timeoutMs, 1000, 600000, base.timeoutMs),
-        connectionTestTimeoutMs: clampInt(c.connectionTestTimeoutMs, 1000, 120000, base.connectionTestTimeoutMs),
-        connectionTestPreset: text(c.connectionTestPreset, base.connectionTestPreset, 128).trim() || base.connectionTestPreset,
+        timeoutMs: clampInt(c.timeoutMs, 1, 2147483647, base.timeoutMs),
+        connectionTestTimeoutMs: clampInt(c.connectionTestTimeoutMs, 1, 2147483647, base.connectionTestTimeoutMs),
+        connectionTestPreset: text(c.connectionTestPreset, base.connectionTestPreset).trim() || base.connectionTestPreset,
         verifyVersion: bool(c.verifyVersion, base.verifyVersion),
         authMode: choice(c.authMode, exports.AUTH_MODES, base.authMode),
         allowInsecureHttp: bool(c.allowInsecureHttp, base.allowInsecureHttp),
-        maxInlineOutputChars: clampInt(c.maxInlineOutputChars, 0, 10000000, base.maxInlineOutputChars),
+        maxInlineOutputChars: clampInt(c.maxInlineOutputChars, 0, Number.MAX_SAFE_INTEGER, base.maxInlineOutputChars),
         largeOutputMode: choice(c.largeOutputMode, exports.LARGE_OUTPUT_MODES, base.largeOutputMode),
         defaultEncoding: choice(c.defaultEncoding, exports.TEXT_ENCODINGS, base.defaultEncoding),
         defaultViewMode: choice(c.defaultViewMode, exports.PROCESS_VIEW_MODES, base.defaultViewMode),
-        defaultCols: clampInt(c.defaultCols, 1, 400, base.defaultCols),
-        defaultRows: clampInt(c.defaultRows, 1, 200, base.defaultRows),
-        defaultMaxChars: clampInt(c.defaultMaxChars, 1, 204800, base.defaultMaxChars),
-        defaultMaxRuntimeMs: clampInt(c.defaultMaxRuntimeMs, 0, 86400000, base.defaultMaxRuntimeMs),
+        defaultCols: clampInt(c.defaultCols, 1, Number.MAX_SAFE_INTEGER, base.defaultCols),
+        defaultRows: clampInt(c.defaultRows, 1, Number.MAX_SAFE_INTEGER, base.defaultRows),
+        defaultMaxChars: clampInt(c.defaultMaxChars, 1, Number.MAX_SAFE_INTEGER, base.defaultMaxChars),
+        defaultMaxRuntimeMs: clampInt(c.defaultMaxRuntimeMs, 0, 2147483647, base.defaultMaxRuntimeMs),
         includeExitedDefault: bool(c.includeExitedDefault, base.includeExitedDefault),
         removeOnTerminateDefault: bool(c.removeOnTerminateDefault, base.removeOnTerminateDefault),
-        defaultListDepth: clampInt(c.defaultListDepth, 1, 5, base.defaultListDepth),
-        defaultSegmentLength: clampInt(c.defaultSegmentLength, 1, 2097152, base.defaultSegmentLength),
-        defaultBase64Length: clampInt(c.defaultBase64Length, 0, 16777216, base.defaultBase64Length),
+        defaultListDepth: clampInt(c.defaultListDepth, 1, Number.MAX_SAFE_INTEGER, base.defaultListDepth),
+        defaultSegmentLength: clampInt(c.defaultSegmentLength, 1, Number.MAX_SAFE_INTEGER, base.defaultSegmentLength),
+        defaultBase64Length: clampInt(c.defaultBase64Length, 0, Number.MAX_SAFE_INTEGER, base.defaultBase64Length),
     };
 }
 /**

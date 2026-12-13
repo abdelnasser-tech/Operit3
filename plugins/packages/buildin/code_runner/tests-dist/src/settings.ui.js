@@ -140,11 +140,11 @@ function Settings(ctx) {
     ];
     if (loaded) {
         content.push(section("Execution", [
-            textRow("timeoutMs", "Timeout ms (1000-3600000)", "Default run and compile timeout."),
+            textRow("timeoutMs", "Timeout ms (1 or more)", "Default run and compile timeout."),
             textRow("executorKey", "Executor key", "Hidden executor login context shared by commands."),
             textRow("tempDir", "Temp directory", "Temporary script and build files."),
             toggleRow("keepTempFiles", "Keep temp files", "Leave temporary files after runs, for debugging."),
-            textRow("maxOutputChars", "Max output characters (1000-1000000)", "Truncation is always marked in the result."),
+            textRow("maxOutputChars", "Max output characters (1 or more)", "Truncation is always marked in the result."),
         ]), section("JavaScript and Node", [
             textRow("nodeBinary", "Node binary", "Name or path in the terminal environment."),
             textRow("nodeFlags", "Node flags", "Default interpreter flags, empty for none."),

@@ -56,42 +56,42 @@ function oneOf(value, allowed, fallback) {
         ? value
         : fallback;
 }
-function text(value, fallback, maxLength) {
-    return typeof value === "string" ? value.slice(0, maxLength) : fallback;
+function text(value, fallback) {
+    return typeof value === "string" ? value : fallback;
 }
 function normalizeCodeRunnerConfig(input) {
     const base = defaultCodeRunnerConfig();
     if (input === null || typeof input !== "object" || Array.isArray(input))
         return base;
     const c = input;
-    const nonEmpty = (value, fallback, max) => text(value, fallback, max).trim() || fallback;
+    const nonEmpty = (value, fallback) => text(value, fallback).trim() || fallback;
     return {
-        timeoutMs: clampInt(c.timeoutMs, 1000, 3600000, base.timeoutMs),
-        executorKey: nonEmpty(c.executorKey, base.executorKey, 256),
-        tempDir: nonEmpty(c.tempDir, base.tempDir, 1024).replace(/\/+$/, ""),
-        nodeWorkspaceDir: nonEmpty(c.nodeWorkspaceDir, base.nodeWorkspaceDir, 1024).replace(/\/+$/, ""),
-        pythonVenvDir: nonEmpty(c.pythonVenvDir, base.pythonVenvDir, 1024).replace(/\/+$/, ""),
+        timeoutMs: clampInt(c.timeoutMs, 1, 2147483647, base.timeoutMs),
+        executorKey: nonEmpty(c.executorKey, base.executorKey),
+        tempDir: nonEmpty(c.tempDir, base.tempDir).replace(/\/+$/, ""),
+        nodeWorkspaceDir: nonEmpty(c.nodeWorkspaceDir, base.nodeWorkspaceDir).replace(/\/+$/, ""),
+        pythonVenvDir: nonEmpty(c.pythonVenvDir, base.pythonVenvDir).replace(/\/+$/, ""),
         keepTempFiles: c.keepTempFiles === true,
-        maxOutputChars: clampInt(c.maxOutputChars, 1000, 1000000, base.maxOutputChars),
-        nodeBinary: nonEmpty(c.nodeBinary, base.nodeBinary, 512),
-        nodeFlags: text(c.nodeFlags, base.nodeFlags, 4096),
+        maxOutputChars: clampInt(c.maxOutputChars, 1, Number.MAX_SAFE_INTEGER, base.maxOutputChars),
+        nodeBinary: nonEmpty(c.nodeBinary, base.nodeBinary),
+        nodeFlags: text(c.nodeFlags, base.nodeFlags),
         nodePackageManager: oneOf(c.nodePackageManager, ["pnpm", "npm", "yarn", "bun"], base.nodePackageManager),
-        pythonBinary: nonEmpty(c.pythonBinary, base.pythonBinary, 512),
-        pythonFlags: text(c.pythonFlags, base.pythonFlags, 4096),
-        rubyBinary: nonEmpty(c.rubyBinary, base.rubyBinary, 512),
-        rubyFlags: text(c.rubyFlags, base.rubyFlags, 4096),
-        goBinary: nonEmpty(c.goBinary, base.goBinary, 512),
-        goBuildFlags: text(c.goBuildFlags, base.goBuildFlags, 4096),
-        cargoBinary: nonEmpty(c.cargoBinary, base.cargoBinary, 512),
-        cargoFlags: text(c.cargoFlags, base.cargoFlags, 4096),
+        pythonBinary: nonEmpty(c.pythonBinary, base.pythonBinary),
+        pythonFlags: text(c.pythonFlags, base.pythonFlags),
+        rubyBinary: nonEmpty(c.rubyBinary, base.rubyBinary),
+        rubyFlags: text(c.rubyFlags, base.rubyFlags),
+        goBinary: nonEmpty(c.goBinary, base.goBinary),
+        goBuildFlags: text(c.goBuildFlags, base.goBuildFlags),
+        cargoBinary: nonEmpty(c.cargoBinary, base.cargoBinary),
+        cargoFlags: text(c.cargoFlags, base.cargoFlags),
         rustEdition: oneOf(c.rustEdition, ["2015", "2018", "2021", "2024"], base.rustEdition),
         cargoMirror: oneOf(c.cargoMirror, ["none", "ustc", "custom"], base.cargoMirror),
-        cargoMirrorIndex: text(c.cargoMirrorIndex, base.cargoMirrorIndex, 2048).trim(),
+        cargoMirrorIndex: text(c.cargoMirrorIndex, base.cargoMirrorIndex).trim(),
         rustupAutoDefault: c.rustupAutoDefault !== false,
-        cCompiler: nonEmpty(c.cCompiler, base.cCompiler, 512),
-        cCompileFlags: text(c.cCompileFlags, base.cCompileFlags, 4096),
-        cppCompiler: nonEmpty(c.cppCompiler, base.cppCompiler, 512),
-        cppCompileFlags: text(c.cppCompileFlags, base.cppCompileFlags, 4096),
+        cCompiler: nonEmpty(c.cCompiler, base.cCompiler),
+        cCompileFlags: text(c.cCompileFlags, base.cCompileFlags),
+        cppCompiler: nonEmpty(c.cppCompiler, base.cppCompiler),
+        cppCompileFlags: text(c.cppCompileFlags, base.cppCompileFlags),
     };
 }
 function configPath(deps) {

@@ -7,6 +7,11 @@ function button(page, text) {
   return page.nodes().find(node => ['Button', 'OutlinedButton', 'TextButton'].includes(node.type) && (node.props.text === text || [...node.children, ...Object.values(node.slots).flat()].some(child => child.props.text === text)));
 }
 
+/** Finds the full-width start action; its label now matches the mode choice. */
+function startButton(page, text) {
+  return page.nodes().find(node => node.type === 'Button' && node.props.fillMaxWidth === true && node.props.text === text);
+}
+
 /** Sends a controlled text edit through the actual compiled input callback. */
 async function edit(page, label, value) {
   const node = page.nodes().find(node => node.type === 'TextField' && node.props.label === label);
@@ -36,7 +41,7 @@ test('workbench uses the real unified tool service and renders its saved VFS ima
     return tools.generate_image(input);
   });
   await edit(page, 'Prompt', 'a garden');
-  await page.dispatch(button(page, 'Start generating image'));
+  await page.dispatch(startButton(page, 'Generate image'));
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0].input, { provider: 'openai', prompt: 'a garden', model: 'gpt-image-1' });
   assert.ok(page.nodes().some(node => node.type === 'Image' && node.props.uri === io.writes[0].path));
@@ -47,14 +52,14 @@ test('workbench uses the real unified tool service and renders its saved VFS ima
 
 test('settings write the unified namespace and generation failures remain visible without an image', async () => {
   const io = host([]), page = await screen(io, {}, async () => { throw new Error('service rejected this request'); });
-  await page.dispatch(button(page, 'Configure API key and endpoint'));
+  await page.dispatch(button(page, 'Configure API Key and endpoint'));
   const secret = page.nodes().find(node => node.type === 'TextField' && node.props.label === 'OpenAI API Key');
   assert.equal(secret.props.isPassword, true);
   await edit(page, 'OpenAI API Key', 'saved-key');
   await page.dispatch(button(page, 'Save configuration'));
   assert.equal(io.environment.OPENAI_API_KEY, 'saved-key');
   await edit(page, 'Prompt', 'a garden');
-  await page.dispatch(button(page, 'Start generating image'));
+  await page.dispatch(startButton(page, 'Generate image'));
   assert.ok(page.nodes().some(node => node.props.text?.endsWith('service rejected this request')));
   assert.equal(page.nodes().some(node => node.type === 'Image'), false);
 });
@@ -69,7 +74,7 @@ test('video mode lists all ten video providers and keeps their form state separa
   await page.dispatch(button(page, 'PixVerse'));
   assert.ok(page.nodes().some(node => node.type === 'TextField' && node.props.value === 'v6'));
   await page.dispatch(button(page, 'Generate image'));
-  assert.ok(button(page, 'Start generating image'));
+  assert.ok(startButton(page, 'Generate image'));
   assert.equal(page.fixture.errors.length, 0);
 });
 
@@ -80,11 +85,11 @@ test('xAI video controls invoke the video tool and switching providers restores 
   await page.dispatch(button(page, 'Generate video'));
   await edit(page, 'Prompt', 'a garden');
   await edit(page, 'Video duration (seconds)', '6');
-  await page.dispatch(button(page, 'Start generating video'));
+  await page.dispatch(startButton(page, 'Generate video'));
   assert.equal(calls[0].name, 'image_workbench:generate_video');
   assert.equal(calls[0].input.duration, 6);
   await page.dispatch(button(page, 'Generate image'));
-  assert.ok(button(page, 'Start generating image'));
+  assert.ok(startButton(page, 'Generate image'));
   assert.equal(page.nodes().some(node => node.type === 'TextField' && node.props.label === 'Video duration (seconds)'), false);
 });
 
@@ -93,10 +98,10 @@ test('workbench renders English labels when the host language is not Chinese', a
   assert.ok(page.nodes().some(node => node.props.text === 'Image Workbench'));
   for (const title of ['OpenAI', 'Qwen', 'Zhipu', 'xAI / Grok', 'MiniMax', 'Nano Banana']) assert.ok(button(page, title), title);
   await page.dispatch(button(page, 'MiniMax'));
-  assert.ok(page.nodes().some(node => node.props.text?.includes('Local reference images are uploaded to Beeimg')));
+  assert.ok(page.nodes().some(node => node.props.text?.includes('Local reference images upload to Beeimg')));
   await page.dispatch(button(page, 'OpenAI'));
   await edit(page, 'Prompt', 'a garden');
   assert.equal(page.nodes().some(node => node.type === 'TextField' && node.props.label === 'Model'), true);
-  assert.ok(button(page, 'Generate image'));
+  assert.ok(startButton(page, 'Generate image'));
   assert.equal(page.fixture.errors.length, 0);
 });

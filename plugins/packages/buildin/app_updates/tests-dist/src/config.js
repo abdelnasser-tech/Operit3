@@ -49,7 +49,7 @@ function normalizeAppUpdateConfig(input) {
         downloadDir: typeof c.downloadDir === "string" ? c.downloadDir.trim() : "",
         autoCheck: c.autoCheck === undefined ? true : c.autoCheck === true,
         autoInstall: c.autoInstall === true,
-        checkIntervalHours: clampInt(c.checkIntervalHours, 1, 168, base.checkIntervalHours),
+        checkIntervalHours: clampInt(c.checkIntervalHours, 1, Number.MAX_SAFE_INTEGER, base.checkIntervalHours),
     };
 }
 function configPath(deps) {

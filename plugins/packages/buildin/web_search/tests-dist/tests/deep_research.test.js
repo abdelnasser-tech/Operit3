@@ -139,19 +139,19 @@ function fakeChat(handler) {
     strict_1.default.ok(saved.includes(result.savedReportPath), "saved copy names its own path");
     node_fs_1.default.rmSync(dir, { recursive: true, force: true });
 });
-(0, node_test_1.test)("deep research options clamp to their ranges and function type validates", async () => {
+(0, node_test_1.test)("deep research options have no upper caps and function type validates", async () => {
     (0, search_js_1.clearSearchCache)();
     const runtime = researchRuntime();
     const { ctx } = (0, fake_runtime_js_1.fakeContext)({ provider: "duckduckgo" }, runtime);
     const { chat, calls } = fakeChat((system) => system.includes("plan") ? '["a","b","c","d","e","f","g","h","i","j","k","l","m","n"]' : "Answer [1].");
     const result = await (0, deep_research_js_1.deepResearch)({ query: "clamp topic", rounds: 9, maxSubQueries: 99, maxSources: 2, functionType: "summary" }, ctx, chat);
-    strict_1.default.ok(result.plan[0].length <= 13, "main query plus at most 12 sub-queries");
+    strict_1.default.equal(result.plan[0].length, 15, "main query plus every planned sub-query, no cap");
     strict_1.default.ok(result.sources.length <= 2);
     strict_1.default.ok(calls.every((c) => c.functionType === "SUMMARY"));
     strict_1.default.equal((0, config_js_1.parseDeepFunctionType)("nonsense"), "CHAT");
     strict_1.default.equal((0, config_js_1.parseDeepFunctionType)(" grep "), "GREP");
 });
-(0, node_test_1.test)("deep research settings round-trip and normalize with clamps", async () => {
+(0, node_test_1.test)("deep research settings round-trip and normalize without upper caps", async () => {
     const dir = (0, fake_runtime_js_1.tempDir)();
     const deps = (0, fake_runtime_js_1.makeFileDeps)(dir);
     const config = (0, config_js_1.defaultWebSearchConfig)();
@@ -168,7 +168,7 @@ function fakeChat(handler) {
     strict_1.default.equal(loaded.deepFunctionType, "SUMMARY");
     strict_1.default.equal(loaded.deepSaveReports, true);
     const clamped = (0, config_js_1.normalizeWebSearchConfig)({ deepRounds: 99, deepFetchTopSources: -5, deepFunctionType: "bogus" });
-    strict_1.default.equal(clamped.deepRounds, 3);
+    strict_1.default.equal(clamped.deepRounds, 99);
     strict_1.default.equal(clamped.deepFetchTopSources, 0);
     strict_1.default.equal(clamped.deepFunctionType, "CHAT");
     strict_1.default.ok(node_fs_1.default.existsSync(node_path_1.default.join(dir, "web_search_config.json")));

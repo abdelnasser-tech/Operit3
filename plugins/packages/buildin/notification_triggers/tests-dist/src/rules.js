@@ -33,8 +33,8 @@ exports.renderTemplate = renderTemplate;
 exports.matchNotifications = matchNotifications;
 exports.applyPoll = applyPoll;
 exports.validateState = validateState;
-exports.MAX_SEEN = 500;
-exports.MAX_EVENTS = 200;
+exports.MAX_SEEN = 100000;
+exports.MAX_EVENTS = 10000;
 function defaultTriggerState() {
     return { version: 1, rules: [], seen: [], events: [], lastFiredByRule: {} };
 }
@@ -73,7 +73,7 @@ function validateAction(action, index) {
         if (!isNonEmptyString(a.command))
             throw new Error(`actions[${index}].command is required for run_command`);
         out.command = a.command;
-        out.waitMs = clampInt(a.waitMs, 0, 120000, 20000);
+        out.waitMs = clampInt(a.waitMs, 0, 2147483647, 20000);
     }
     return out;
 }
@@ -112,7 +112,7 @@ function validateRule(input) {
         matchKind,
         matchText: r.matchText,
         includeOngoing: r.includeOngoing === true,
-        cooldownSeconds: clampInt(r.cooldownSeconds, 0, 86400, 0),
+        cooldownSeconds: clampInt(r.cooldownSeconds, 0, Number.MAX_SAFE_INTEGER, 0),
         actions: r.actions.map((a, i) => validateAction(a, i)),
     };
 }

@@ -54,7 +54,7 @@
         ] },
         { "name": "compress_tool_output", "description": { "en": "Compress long tool output (9Router RTK style): keep the head and tail, replace the middle with an omission marker, and report tokens saved as a percent of characters." }, "parameters": [
             { "name": "text", "description": { "en": "Tool output to compress." }, "type": "string", "required": true },
-            { "name": "keep_chars", "description": { "en": "Characters to keep, 200-100000. Default is the configured value (4000)." }, "type": "number", "required": false }
+            { "name": "keep_chars", "description": { "en": "Characters to keep, 1 or more, no upper limit. Default is the configured value (4000)." }, "type": "number", "required": false }
         ] },
         { "name": "hashline_anchors", "description": { "en": "omp hashline: a content hash anchor per line, so an edit can prove the line it targets has not shifted. Returns line number, hash, and text." }, "parameters": [
             { "name": "text", "description": { "en": "File text to anchor." }, "type": "string", "required": true },
@@ -83,13 +83,13 @@
         { "name": "update_agent_harness_settings", "description": { "en": "Change Agent Harness settings. Only the fields given are changed." }, "parameters": [
             { "name": "enforce_confidence_stepping", "description": { "en": "Warn on confidence jumps over one step." }, "type": "boolean", "required": false },
             { "name": "min_hill_climb_score", "description": { "en": "Minimum hill-climbability before a reframe warning, 0-100." }, "type": "number", "required": false },
-            { "name": "max_goals", "description": { "en": "Max goals kept, 1-500." }, "type": "number", "required": false },
-            { "name": "max_usage_records", "description": { "en": "Max usage records kept, 10-100000." }, "type": "number", "required": false },
+            { "name": "max_goals", "description": { "en": "Max goals kept, 1 or more, no upper limit." }, "type": "number", "required": false },
+            { "name": "max_usage_records", "description": { "en": "Max usage records kept, 1 or more, no upper limit." }, "type": "number", "required": false },
             { "name": "default_input_price_per_million", "description": { "en": "Default USD per million input tokens. 0 means unknown." }, "type": "number", "required": false },
             { "name": "default_output_price_per_million", "description": { "en": "Default USD per million output tokens. 0 means unknown." }, "type": "number", "required": false },
-            { "name": "compress_keep_chars", "description": { "en": "Default characters kept by compress_tool_output, 200-100000." }, "type": "number", "required": false },
-            { "name": "hashline_length", "description": { "en": "Hashline anchor length in hex chars, 4-16." }, "type": "number", "required": false },
-            { "name": "review_max_line_chars", "description": { "en": "Diff review long-line limit, 40-1000." }, "type": "number", "required": false }
+            { "name": "compress_keep_chars", "description": { "en": "Default characters kept by compress_tool_output, 1 or more, no upper limit." }, "type": "number", "required": false },
+            { "name": "hashline_length", "description": { "en": "Hashline anchor length in hex chars, 1-64." }, "type": "number", "required": false },
+            { "name": "review_max_line_chars", "description": { "en": "Diff review long-line limit, 1 or more, no upper limit." }, "type": "number", "required": false }
         ] }
     ]
 }*/
@@ -277,14 +277,14 @@ async function compressTool(params) {
     const text = typeof params.text === "string" ? params.text : "";
     if (text === "")
         throw new Error("text is required");
-    const keep = Math.min(100000, Math.max(200, Math.floor(optNum(params.keep_chars, cfg.compressKeepChars))));
+    const keep = Math.max(1, Math.floor(optNum(params.keep_chars, cfg.compressKeepChars)));
     const result = (0, core_js_1.compressToolOutput)(text, keep);
     return { success: true, results: result.text, ...result };
 }
 async function anchorsTool(params) {
     const cfg = await (0, core_js_1.loadConfig)(deps());
     const text = typeof params.text === "string" ? params.text : "";
-    const maxLines = Math.min(2000, Math.max(1, Math.floor(optNum(params.max_lines, 500))));
+    const maxLines = Math.max(1, Math.floor(optNum(params.max_lines, 500)));
     const anchors = (0, core_js_1.hashlineAnchors)(text, cfg.hashlineLength).slice(0, maxLines);
     return { success: true, results: anchors.map((a) => a.line + ":" + a.hash + " " + a.text).join("\n"), anchors };
 }
@@ -321,7 +321,7 @@ async function diffPromptTool(params) {
     if (diff.trim() === "")
         throw new Error("diff is required");
     const mode = params.mode === "describe" || params.mode === "ask" ? params.mode : "review";
-    const maxChars = Math.min(200000, Math.max(1000, Math.floor(optNum(params.max_chars, 60000))));
+    const maxChars = Math.max(1, Math.floor(optNum(params.max_chars, 60000)));
     const prompt = (0, core_js_1.buildReviewPrompt)(mode, diff, optText(params.question), maxChars);
     return { success: true, results: prompt, mode, prompt };
 }

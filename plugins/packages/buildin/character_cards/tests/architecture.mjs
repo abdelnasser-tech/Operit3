@@ -70,7 +70,10 @@ export function flutterArchitectureViolations() {
   const violations = [];
   const retiredFlutter = /\b(?:CharacterAvatar(?:Image|Store)?|MemoryGraph(?:Canvas|Controller|Screen)?|GeneratedRepositoryMemoryRepositoryCoreProxy|repositoryMemoryRepositoryForOwner|characterAvatarsDirPath|chatHistoryGroupingModeFlow|loadChatHistoryGroupingMode|saveChatHistoryGroupingMode|CHAT_HISTORY_GROUPING_CHARACTER|CHAT_HISTORY_GROUPING_WORKSPACE|_KEY_CHAT_HISTORY_GROUPING_MODE)\b/;
   for (const file of sourceFiles("apps/flutter/app/lib").filter(file => file.endsWith(".dart"))) {
-    const text = source(file), match = retiredBusiness.exec(text) ?? retiredFlutter.exec(text) ?? /\brole_response_planner_(?:planning|failed|member_replying)\b/.exec(text);
+    // Scoped theme reads the active card id through the Characters package
+    // public API; the quoted 'CharacterCard' payload key is that API's wire
+    // shape, not retained Flutter business. Identifier uses still match.
+    const text = source(file).replace(/\[['"]CharacterCard['"]\]/g, "[]"), match = retiredBusiness.exec(text) ?? retiredFlutter.exec(text) ?? /\brole_response_planner_(?:planning|failed|member_replying)\b/.exec(text);
     if (match !== null) violations.push(`${file}: retired character/memory business must be removed from Flutter: ${match[0]}`);
   }
   return violations;

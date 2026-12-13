@@ -46,8 +46,8 @@ exports.searchScholar = searchScholar;
 exports.defaultSearchRuntime = defaultSearchRuntime;
 const config_1 = require("./config");
 exports.SEARCH_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
-const MAX_SNIPPET_CHARS = 420;
-const MAX_FETCH_CHARS = 8000;
+const MAX_SNIPPET_CHARS = 10000;
+const MAX_FETCH_CHARS = 1000000;
 /* ------------------------------------------------------------------ */
 /* Small shared helpers                                                */
 /* ------------------------------------------------------------------ */
@@ -172,13 +172,12 @@ function parseBraveHtml(html) {
             const snippet = /class="[^"]*snippet-description[^"]*"[^>]*>(.*?)<\/p>/s.exec(block)?.[1]
                 ?? /class="[^"]*snippet[^"]*"[^>]*>(.*?)</s.exec(block)?.[1];
             return { title: cleanHtml(link[2]), url: link[1], snippet: cleanHtml(snippet ?? "") };
-        }).filter((r) => r !== null).slice(0, 10);
+        }).filter((r) => r !== null);
     }
     const snippets = [...resultsBlock.matchAll(/class="[^"]*snippet[^"]*"[^>]*>(.*?)</gs)].map((m) => cleanHtml(m[1]));
     return [...resultsBlock.matchAll(/<a[^>]*href="(https?:\/\/[^"]+)"[^>]*>(.{2,200}?)<\/a>/gs)]
         .map((match, idx) => ({ title: cleanHtml(match[2]), url: match[1], snippet: snippets[idx] ?? "" }))
-        .filter((r) => !skip(r.url, r.title))
-        .slice(0, 10);
+        .filter((r) => !skip(r.url, r.title));
 }
 function parseGoogleHtml(html) {
     const out = [];
@@ -191,8 +190,6 @@ function parseGoogleHtml(html) {
         if (!target.startsWith("http"))
             continue;
         out.push({ title: cleanHtml(match[2]), url: target, snippet: "" });
-        if (out.length >= 10)
-            break;
     }
     return out;
 }
@@ -607,7 +604,7 @@ function buildSearchChain(config, getEnv, requestedProvider) {
     return [...(0, config_1.configuredKeyedProviders)(config, getEnv), ...fallback];
 }
 const SEARCH_CACHE = new Map();
-const MAX_CACHE_ENTRIES = 64;
+const MAX_CACHE_ENTRIES = 10000;
 function clearSearchCache() {
     SEARCH_CACHE.clear();
 }
@@ -668,7 +665,7 @@ async function runOneEngine(ctx, engine, options) {
 }
 async function searchWeb(options, ctx) {
     const query = (options.query ?? "").trim();
-    const maxResults = Math.min(Math.max(options.maxResults ?? ctx.config.maxResults, 1), 50);
+    const maxResults = Math.max(options.maxResults ?? ctx.config.maxResults, 1);
     if (!query)
         return { results: [], via: [], errors: {}, cached: false };
     const chain = buildSearchChain(ctx.config, ctx.getEnv, options.provider);
@@ -806,7 +803,7 @@ async function deepSearch(params, ctx) {
     const queries = [params.query, ...(params.subQueries ?? [])].map((q) => (q ?? "").trim()).filter(Boolean);
     if (queries.length === 0)
         return "Deep search needs a query.";
-    const maxResults = Math.min(Math.max(params.maxResults ?? ctx.config.maxResults, 1), 50);
+    const maxResults = Math.max(params.maxResults ?? ctx.config.maxResults, 1);
     const perQuery = await Promise.all(queries.map((query) => searchWeb({ query, maxResults, provider: params.provider }, ctx).catch(() => ({ results: [], via: [], errors: {}, cached: false }))));
     const collected = [];
     const seen = new Set();
@@ -866,7 +863,7 @@ async function searchImages(params, ctx) {
     const url = urls[engine] ?? urls.bing;
     try {
         const result = await withTimeout(ctx.runtime.visit(url, true), ctx.config.timeoutMs, "image search");
-        const images = (result.imageLinks ?? []).slice(0, 20);
+        const images = (result.imageLinks ?? []).slice(0, Math.max(ctx.config.maxResults, 1));
         if (images.length === 0)
             return `No images found for "${query}" on ${engine}.`;
         const lines = images.map((link, i) => {
@@ -917,7 +914,7 @@ async function searchScholar(params, ctx) {
             if (out.length > 0)
                 return renderSearchResults(query, out, ["google_scholar"]);
             if (content)
-                return `Google Scholar results for "${query}":\n${content.slice(0, 4000)}`;
+                return `Google Scholar results for "${query}":\n${content}`;
         }
         catch (error) {
             lastError = error instanceof Error ? error.message : String(error);

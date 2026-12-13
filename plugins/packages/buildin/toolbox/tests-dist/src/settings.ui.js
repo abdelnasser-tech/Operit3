@@ -177,17 +177,17 @@ function Settings(ctx) {
             choiceRow("hexBytesPerLine", "Bytes per line", "Hex dump row width.", ["8", "16", "32"]),
             toggleRow("hexUppercase", "Uppercase hex", "Hex dump and search output in uppercase."),
             toggleRow("hexShowAscii", "Show ASCII gutter", "Printable bytes shown beside the hex dump."),
-            textRow("hexMaxBytes", "Max file bytes (1024-16777216)", "Largest file the hex tools will load. Bigger files are refused, never truncated silently."),
+            textRow("hexMaxBytes", "Max file bytes (1 or more)", "Largest file the hex tools will load. Bigger files are refused, never truncated silently."),
         ]), section("Table conversion", [
             choiceRow("convertFromFormat", "Default from format", "Used when file_convert does not name from_format.", ["csv", "tsv", "json", "markdown"]),
             choiceRow("convertToFormat", "Default to format", "Used when file_convert does not name to_format.", ["csv", "tsv", "json", "markdown"]),
             choiceRow("convertDelimiter", "csv delimiter", "Ignored for tsv, which is always tab.", [",", ";", "|", "tab"]),
             toggleRow("convertHeaderRow", "Header row", "First row of csv, tsv, and markdown tables is a header."),
             toggleRow("convertInferTypes", "Infer cell types", "Numbers, booleans, and null are inferred from table cells."),
-            textRow("convertJsonIndent", "JSON indent (0-8)", "Spaces per level in json output."),
+            textRow("convertJsonIndent", "JSON indent (0-10)", "Spaces per level in json output."),
         ]), section("Reader", [
             choiceRow("readerMode", "Fetch mode", "raw fetches HTML and extracts locally, visit uses the host page visit.", ["raw", "visit"]),
-            textRow("readerMaxChars", "Max characters (1000-200000)", "Readable text cap. Truncation is always marked."),
+            textRow("readerMaxChars", "Max characters (1 or more)", "Readable text cap. Truncation is always marked."),
             toggleRow("readerIncludeLinks", "Include links", "Append the page link list."),
             toggleRow("readerIncludeImageLinks", "Include image links", "Append image URLs."),
             textRow("readerUserAgent", "User agent", "Empty means host default."),
@@ -195,15 +195,15 @@ function Settings(ctx) {
         ]), section("ffmpeg", [
             textRow("ffmpegBinary", "ffmpeg binary", "Name or path in the terminal environment."),
             textRow("ffprobeBinary", "ffprobe binary", "Name or path in the terminal environment."),
-            textRow("ffmpegTimeoutMs", "Timeout ms (1000-3600000)", "ffmpeg and ffprobe timeout."),
+            textRow("ffmpegTimeoutMs", "Timeout ms (1 or more)", "ffmpeg and ffprobe timeout."),
             toggleRow("ffmpegOverwrite", "Overwrite output", "On passes -y, off passes -n so existing files are never clobbered silently."),
             textRow("ffmpegExtraArgs", "Extra arguments", "Raw ffmpeg arguments appended before the output path. Empty for none."),
         ]), section("SQL viewer", [
             textRow("sqliteBinary", "sqlite3 binary", "Name or path in the terminal environment."),
             toggleRow("sqliteReadonly", "Read-only by default", "One SELECT, WITH, EXPLAIN, or PRAGMA statement, write keywords rejected, -readonly passed to sqlite3."),
-            textRow("sqliteMaxRows", "Max rows (1-100000)", "Row cap added to SELECT without LIMIT."),
+            textRow("sqliteMaxRows", "Max rows (1 or more)", "Row cap added to SELECT without LIMIT."),
             choiceRow("sqliteOutputFormat", "Output format", "sqlite3 CLI output mode.", ["json", "table", "csv", "list"]),
-            textRow("sqliteTimeoutMs", "Timeout ms (1000-600000)", "sqlite3 timeout."),
+            textRow("sqliteTimeoutMs", "Timeout ms (1 or more)", "sqlite3 timeout."),
         ]), section("HTML packager", [
             toggleRow("htmlInlineCss", "Inline stylesheets", "Local stylesheet links become style blocks."),
             toggleRow("htmlInlineJs", "Inline scripts", "Local script files become inline scripts."),
@@ -215,18 +215,18 @@ function Settings(ctx) {
         ]), section("Android intent and broadcast", [
             toggleRow("intentDryRun", "Dry run by default", "Print the exact am command without running it."),
             textRow("intentUser", "Default user", "current, all, foreground, or a numeric user id."),
-            textRow("intentTimeoutMs", "Timeout ms (1000-600000)", "am command timeout."),
+            textRow("intentTimeoutMs", "Timeout ms (1 or more)", "am command timeout."),
         ]), section("Performance monitor", [
             textRow("perfSections", "Default sections", "Comma separated: cpu, memory, battery, thermal, storage, uptime, load."),
-            textRow("perfTimeoutMs", "Timeout ms (1000-600000)", "Collection command timeout."),
+            textRow("perfTimeoutMs", "Timeout ms (1 or more)", "Collection command timeout."),
         ]), section("UI debugger", [
             textRow("uiDumpPath", "Dump path", "Device path uiautomator writes the hierarchy XML to."),
             toggleRow("uiOnlyClickable", "Clickable only", "Show clickable and long-clickable nodes only."),
             toggleRow("uiOnlyWithText", "Text only", "Show nodes with text or a content description only."),
-            textRow("uiMaxNodes", "Max nodes (1-10000)", "Node cap in the parsed result. Truncation is always marked."),
-            textRow("uiTimeoutMs", "Timeout ms (1000-600000)", "uiautomator dump timeout."),
+            textRow("uiMaxNodes", "Max nodes (1 or more)", "Node cap in the parsed result. Truncation is always marked."),
+            textRow("uiTimeoutMs", "Timeout ms (1 or more)", "uiautomator dump timeout."),
         ]), section("Tool tester and avatar", [
-            textRow("toolTestRepeat", "Tool test repeats (1-20)", "How many times tool_test runs the tool by default."),
+            textRow("toolTestRepeat", "Tool test repeats (1 or more)", "How many times tool_test runs the tool by default."),
             textRow("avatarMaxBytes", "Avatar max bytes", "Largest avatar file avatar_inspect will load."),
             textRow("avatarEmotionFallback", "Emotion fallback chain", "Comma separated animation names tried in order when an emotion has no match."),
         ]), UI.Button({

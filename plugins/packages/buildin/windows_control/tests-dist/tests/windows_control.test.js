@@ -73,15 +73,15 @@ function makeDeps(overrides = {}, responder, env = {}) {
     strict_1.default.throws(() => (0, config_1.parsePastedAgentConfig)("{nope"), /parse failed/);
     strict_1.default.throws(() => (0, config_1.parsePastedAgentConfig)("{}"), /no WINDOWS_AGENT/);
 });
-(0, node_test_1.test)("config normalization clamps every option and effective view hides the token", () => {
+(0, node_test_1.test)("config normalization keeps large values and effective view hides the token", () => {
     const config = (0, config_1.normalizeWindowsControlConfig)({
         timeoutMs: 5, defaultCols: 9999, defaultRows: 0, defaultListDepth: 99,
         authMode: "nope", defaultShell: "fish", token: "secret-token", baseUrl: "192.168.1.10",
     });
-    strict_1.default.equal(config.timeoutMs, 1000);
-    strict_1.default.equal(config.defaultCols, 400);
+    strict_1.default.equal(config.timeoutMs, 5);
+    strict_1.default.equal(config.defaultCols, 9999);
     strict_1.default.equal(config.defaultRows, 1);
-    strict_1.default.equal(config.defaultListDepth, 5);
+    strict_1.default.equal(config.defaultListDepth, 99);
     strict_1.default.equal(config.authMode, "both");
     strict_1.default.equal(config.defaultShell, "powershell");
     const effective = (0, config_1.effectiveWindowsControlConfig)(config, () => undefined);

@@ -72,7 +72,7 @@ test('workspace mounts the original review controls with plugin-owned diff and s
   ] } });
   assert.ok(page.nodes().some(node => node.type === 'CodeText' && node.props.text === 'new'));
   assert.ok(page.nodes().some(node => node.type === 'MenuAnchor'));
-  assert.ok(page.nodes().some(node => node.type === 'Tooltip' && node.props.message === 'Split view (Split)'));
+  assert.ok(page.nodes().some(node => node.type === 'Tooltip' && node.props.message === 'Split view'));
 });
 
 test('equal filenames from different mounts retain distinct selections and branch bases', async () => {
@@ -84,7 +84,7 @@ test('equal filenames from different mounts retain distinct selections and branc
   await page.click(second); await page.settle();
   assert.ok(page.nodes().some(node => node.type === 'CodeText' && node.props.text === 'repo-b'));
   assert.ok(!page.nodes().some(node => node.type === 'CodeText' && node.props.text === 'repo-a'));
-  const sourceMenu = page.nodes().find(node => node.type === 'MenuAnchor' && node.props.tooltip === 'Switch change comparison source');
+  const sourceMenu = page.nodes().find(node => node.type === 'MenuAnchor' && node.props.tooltip === 'Switch comparison source');
   await dispatch(page, sourceMenu, 'onSelect', 1);
   const diffs = native.calls.filter(args => args.includes('--unified=3'));
   assert.ok(diffs.at(-1).includes('refs/heads/main...HEAD'));
@@ -127,7 +127,7 @@ test('a node-qualified Linux workspace loads Git, untracked content and external
   await page.settle();
   assert.ok(page.nodes().some(node => node.type === 'CodeText' && node.props.text === 'owner-content'));
   assert.equal(reads.length, 1);
-  assert.ok(!page.nodes().some(node => node.props.text === 'Could not load file changes'));
+  assert.ok(!page.nodes().some(node => node.props.text === 'Unable to load file changes'));
   await dispatch(page, page.nodes().find(node => node.type === 'MenuAnchor' && node.props.tooltip === 'Choose how to open'), 'onSelect', 2);
   assert.deepEqual(calls.at(-1), ['--json', 'workspace', 'open-path', '/virtual/linux/home/harmoon/projects/Operit2/new.ts', 'program', 'code', '-g']);
   assert.deepEqual(page.errors, []);
@@ -138,7 +138,7 @@ test('a catalog failure is shown as a load failure instead of an empty Git catal
   native.tools.SoftwareSettings.exec = async () => { throw new Error('Device is currently unreachable'); };
   const page = await screen('../src/ui/workspace.ui.ts', { workspacePath: '/workspace', input: { files: [] } }, { tools: native.tools });
   await page.settle();
-  assert.ok(page.nodes().some(node => node.props.text === 'Could not load file changes'));
+  assert.ok(page.nodes().some(node => node.props.text === 'Unable to load file changes'));
   assert.ok(page.nodes().some(node => node.type === 'Text' && node.props.text.includes('Device is currently unreachable')));
   assert.ok(!page.nodes().some(node => node.props.text === 'No file changes yet'));
 });
@@ -188,9 +188,9 @@ test('new review input switches the source without resetting layout choices', as
   const native = host();
   const page = await screen('../src/ui/workspace.ui.ts', { workspacePath: '/workspace', input: { files: [] } }, { tools: native.tools });
   await page.settle();
-  await page.click(control(page, 'Split view (Split)')); await page.settle();
+  await page.click(control(page, 'Split view')); await page.settle();
   await page.update({ input: { files: [review] } }); await page.settle();
-  assert.ok(page.nodes().some(node => node.props.text === 'Previous round changes'));
+  assert.ok(page.nodes().some(node => node.props.text === 'Last Turn Changes'));
   assert.ok(page.nodes().some(node => node.type === 'CodeText' && node.props.text === 'new'));
   assert.ok(!page.nodes().some(node => node.type === 'CodeText' && node.props.text === 'repo-a'));
   assert.equal(page.nodes().find(node => node.type === 'LazyColumn' && node.props.viewport)?.props.viewport.variableExtent, true);
@@ -220,7 +220,7 @@ test('all external opener choices dispatch generic host intents and copy actual 
   assert.deepEqual(opened.map(args => args.slice(4)), [['reveal'], ['program', 'code', '-g'], ['terminal']]);
   assert.deepEqual(native.clipboard, ['/workspace/src/a.ts']);
   assert.deepEqual(page.errors, []);
-  assert.match(page.toasts[0], /Path copied/);
+  assert.match(page.toasts[0], /Copied path:/);
 });
 
 test('absolute message resources remain usable without a bound workspace', async () => {
@@ -253,12 +253,12 @@ test('filter, file navigation, sidebar restoration and width drag retain plugin 
   assert.ok(page.nodes().some(node => node.type === 'CodeText' && node.props.text === 'second-file'));
   await drag(page, 'sidebar-splitter', 70);
   assert.ok(page.nodes().some(node => node.type === 'Column' && node.props.width === 290));
-  assert.ok(!page.nodes().some(node => node.props.message === 'Close file panel'));
-  const collapse = page.nodes().filter(node => node.type === 'IconButton' && node.props.tooltip === 'Collapse file panel');
+  assert.ok(!page.nodes().some(node => node.props.message === 'Hide file pane'));
+  const collapse = page.nodes().filter(node => node.type === 'IconButton' && node.props.tooltip === 'Hide file pane');
   assert.equal(collapse.length, 1, 'Only the preview toolbar owns the sidebar toggle');
   await page.click(collapse[0]);
   assert.ok(!page.nodes().some(node => node.type === 'TextField'));
-  await page.click(page.nodes().find(node => node.type === 'IconButton' && node.props.tooltip === 'Expand file panel'));
+  await page.click(page.nodes().find(node => node.type === 'IconButton' && node.props.tooltip === 'Show file pane'));
   assert.equal(page.nodes().find(node => node.type === 'TextField').props.value, 'b.ts');
   assert.ok(page.nodes().some(node => node.type === 'Column' && node.props.width === 290));
   assert.deepEqual(page.errors, []);
@@ -354,7 +354,7 @@ test('tree directories are cached and ordinary previews stay plugin-owned', asyn
   };
   const page = await screen('../src/ui/workspace.ui.ts', { workspacePath: '/workspace', input: { files: [review] } }, { tools: native.tools });
   await page.settle();
-  await page.click(control(page, 'Switch to project work tree')); await page.settle();
+  await page.click(control(page, 'Switch to the project tree')); await page.settle();
   assert.ok(!page.nodes().some(node => node.props.text === '.hidden'));
   for (let index = 0; index < 3; index++) {
     await page.click(page.nodes().find(node => node.type === 'InkWell' && node.props.key === '/workspace/src')); await page.settle();
@@ -374,7 +374,7 @@ test('tree previews use selectable syntax text with the selected file grammar', 
   ] });
   const page = await screen('../src/ui/workspace.ui.ts', { workspacePath: '/workspace', input: { files: [review] } }, { tools: native.tools });
   await page.settle();
-  await page.click(control(page, 'Switch to project work tree')); await page.settle();
+  await page.click(control(page, 'Switch to the project tree')); await page.settle();
   for (const [name, content] of [['index.html', html], ['main.ts', script]]) {
     await page.click(page.nodes().find(node => node.type === 'InkWell' && node.props.key === `/workspace/${name}`));
     await page.settle();
@@ -383,7 +383,7 @@ test('tree previews use selectable syntax text with the selected file grammar', 
     assert.equal(selection.props.filePath, `/workspace/${name}`);
     assert.equal(selection.props.text, content);
   }
-  await page.click(control(page, 'Switch to changed files list')); await page.settle();
+  await page.click(control(page, 'Switch to the changed files list')); await page.settle();
   await page.click(page.nodes().find(node => node.type === 'InkWell' && node.props.key === review.path));
   await page.settle();
   assert.ok(page.nodes().some(node => node.type === 'CodeText' && node.props.text === 'new'));
@@ -399,15 +399,15 @@ test('late previews cannot reopen over a newly selected diff, and read errors re
   native.tools.Files.list = async () => ({ entries: [{ name: 'slow.ts', isDirectory: false }, { name: 'denied.ts', isDirectory: false }] });
   const page = await screen('../src/ui/workspace.ui.ts', { workspacePath: '/workspace', input: { files: [review] } }, { tools: native.tools });
   await page.settle();
-  await page.click(control(page, 'Switch to project work tree')); await page.settle();
+  await page.click(control(page, 'Switch to the project tree')); await page.settle();
   const pending = page.click(page.nodes().find(node => node.type === 'InkWell' && node.props.key === '/workspace/slow.ts'));
   await new Promise(resolve => setImmediate(resolve));
-  await page.click(control(page, 'Switch to changed files list')); await page.settle();
+  await page.click(control(page, 'Switch to the changed files list')); await page.settle();
   await page.click(page.nodes().find(node => node.type === 'InkWell' && node.props.key === review.path));
   release(); await pending; await page.settle();
   assert.ok(!page.nodes().some(node => node.props.text === 'obsolete-preview'));
   assert.ok(page.nodes().some(node => node.type === 'CodeText' && node.props.text === 'new'));
-  await page.click(control(page, 'Switch to project work tree')); await page.settle();
+  await page.click(control(page, 'Switch to the project tree')); await page.settle();
   await page.click(page.nodes().find(node => node.type === 'InkWell' && node.props.key === '/workspace/denied.ts')); await page.settle();
   assert.ok(page.nodes().some(node => node.type === 'Text' && node.props.text.includes('preview read denied')));
   assert.deepEqual(page.errors, []);
@@ -448,22 +448,22 @@ test('review workspace reverses the reviewed turn by diff without workspace back
   turn.undoChanges = [{ diffContent: turn.diffContent, created: false }];
   const page = await screen('../src/ui/workspace.ui.ts', { workspacePath: '/workspace', input: { files: [turn] } }, { tools: native.tools });
   await page.settle();
-  const undo = page.nodes().find(node => node.type === 'IconButton' && node.props.tooltip === '按变更记录撤销本轮改动');
+  const undo = page.nodes().find(node => node.type === 'IconButton' && node.props.tooltip === 'Undo this turn from the recorded changes');
   assert.ok(undo, 'lastTurn source exposes the diff-based undo action');
   await dispatch(page, undo, 'onClick');
   const dialog = page.nodes().find(node => node.type === 'AlertDialog');
   assert.ok(dialog);
-  assert.equal(dialog.props.title, '撤销这些变更？');
+  assert.equal(dialog.props.title, 'Undo these changes?');
   await dispatch(page, dialog, 'onConfirm');
   assert.equal(fileStore['/workspace/src/a.ts'], 'old\n');
-  assert.deepEqual(JSON.parse(JSON.stringify(page.toasts)), ['已撤销 1 个文件的变更']);
+  assert.deepEqual(JSON.parse(JSON.stringify(page.toasts)), ['Undid 1 file change(s)']);
 });
 
 test('review workspace keeps undo disabled for git and branch sources', async () => {
   const native = host();
   const page = await screen('../src/ui/workspace.ui.ts', { workspacePath: '/workspace', input: { files: [] } }, { tools: native.tools });
   await page.settle();
-  const undo = page.nodes().find(node => node.type === 'IconButton' && node.props.tooltip === '切换到“上一轮变更”后可撤销');
+  const undo = page.nodes().find(node => node.type === 'IconButton' && node.props.tooltip === 'Switch to "Last Turn Changes" to undo');
   assert.ok(undo, 'undo stays visible but disabled without a reviewed turn');
   assert.equal(undo.props.enabled, false);
 });

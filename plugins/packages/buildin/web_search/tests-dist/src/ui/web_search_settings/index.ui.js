@@ -281,9 +281,9 @@ function Settings(ctx) {
             ]));
         }
         content.push(section([
-            fieldLabel("Results and timeout", "How many results each search returns, and how long one engine gets before the next one is tried. Results: 1-50, default 10. Timeout: 1-60 seconds, default 10."),
-            UI.TextField({ value: maxResults, onValueChange: setMaxResults, placeholder: "10", singleLine: true, label: "Default results (1-50)" }),
-            UI.TextField({ value: timeoutSeconds, onValueChange: setTimeoutSeconds, placeholder: "10", singleLine: true, label: "Timeout per engine (seconds, 1-60)" }),
+            fieldLabel("Results and timeout", "How many results each search returns, and how long one engine gets before the next one is tried. Results: 1 or more, no upper limit, default 10. Timeout: 1 second or more, no upper limit, default 10."),
+            UI.TextField({ value: maxResults, onValueChange: setMaxResults, placeholder: "10", singleLine: true, label: "Default results (1 or more)" }),
+            UI.TextField({ value: timeoutSeconds, onValueChange: setTimeoutSeconds, placeholder: "10", singleLine: true, label: "Timeout per engine (seconds, 1 or more)" }),
         ]));
         content.push(section([
             fieldLabel("Safe search, region, language, freshness", "Safe search is a picker now, Off, Moderate, or Strict, so a typed value can never be silently changed on save. Region: country code such as us. Language: code such as en. Freshness: any time, past day, week, month, or year."),
@@ -305,13 +305,13 @@ function Settings(ctx) {
             toggleRow("Include page text", "Exa and Tavily also return full page text with results, so pages do not need a second fetch.", includeRawContent, setIncludeRawContent),
         ]));
         content.push(section([
-            fieldLabel("Deep research (deepsearching)", "deep_research plans sub-queries, searches them, ranks sources, fetches the top pages, runs follow-up rounds from the gaps, then writes a synthesis citing sources as [n]. Every value here can also be overridden per call. Ranges: sub-queries 1-12, results per query 1-20, sources 1-30, fetch top 0-20 (0 is snippets only), characters per source 500-20000, rounds 1-3."),
-            UI.TextField({ value: deepMaxSubQueries, onValueChange: setDeepMaxSubQueries, placeholder: "6", singleLine: true, label: "Sub-queries per round (1-12)" }),
-            UI.TextField({ value: deepResultsPerQuery, onValueChange: setDeepResultsPerQuery, placeholder: "8", singleLine: true, label: "Results per query (1-20)" }),
-            UI.TextField({ value: deepMaxSources, onValueChange: setDeepMaxSources, placeholder: "12", singleLine: true, label: "Sources kept (1-30)" }),
-            UI.TextField({ value: deepFetchTopSources, onValueChange: setDeepFetchTopSources, placeholder: "6", singleLine: true, label: "Fetch full text for top sources (0-20)" }),
-            UI.TextField({ value: deepMaxSourceChars, onValueChange: setDeepMaxSourceChars, placeholder: "4000", singleLine: true, label: "Characters kept per source (500-20000)" }),
-            UI.TextField({ value: deepRounds, onValueChange: setDeepRounds, placeholder: "2", singleLine: true, label: "Search rounds (1-3)" }),
+            fieldLabel("Deep research (deepsearching)", "deep_research plans sub-queries, searches them, ranks sources, fetches the top pages, runs follow-up rounds from the gaps, then writes a synthesis citing sources as [n]. Every value here can also be overridden per call. Ranges: every value is 1 or more with no upper limit, except fetch top which may be 0 for snippets only."),
+            UI.TextField({ value: deepMaxSubQueries, onValueChange: setDeepMaxSubQueries, placeholder: "6", singleLine: true, label: "Sub-queries per round (1 or more)" }),
+            UI.TextField({ value: deepResultsPerQuery, onValueChange: setDeepResultsPerQuery, placeholder: "8", singleLine: true, label: "Results per query (1 or more)" }),
+            UI.TextField({ value: deepMaxSources, onValueChange: setDeepMaxSources, placeholder: "12", singleLine: true, label: "Sources kept (1 or more)" }),
+            UI.TextField({ value: deepFetchTopSources, onValueChange: setDeepFetchTopSources, placeholder: "6", singleLine: true, label: "Fetch full text for top sources (0 or more)" }),
+            UI.TextField({ value: deepMaxSourceChars, onValueChange: setDeepMaxSourceChars, placeholder: "4000", singleLine: true, label: "Characters kept per source (1 or more)" }),
+            UI.TextField({ value: deepRounds, onValueChange: setDeepRounds, placeholder: "2", singleLine: true, label: "Search rounds (1 or more)" }),
             UI.Divider({ color: colors.outlineVariant }),
             toggleRow("Plan with model", "Ask the model to write the sub-queries. Off, or a model failure, uses a fixed facet plan (evidence, latest, limitations, comparison, official documentation) and the report says so.", deepPlanWithModel, setDeepPlanWithModel),
             UI.Divider({ color: colors.outlineVariant }),

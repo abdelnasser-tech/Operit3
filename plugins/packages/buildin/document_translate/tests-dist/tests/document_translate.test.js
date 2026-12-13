@@ -116,9 +116,9 @@ function ctx(overrides = {}) {
     strict_1.default.throws(() => (0, translate_js_1.parseSrt)("not srt at all"), /valid SRT/);
     strict_1.default.equal((0, translate_js_1.renderSrt)((0, translate_js_1.parseSrt)(srt)), srt + "\n");
 });
-(0, node_test_1.test)("config normalization clamps chunk size and rejects bad providers", () => {
+(0, node_test_1.test)("config normalization keeps large chunk size and rejects bad providers", () => {
     const normalized = (0, config_js_1.normalizeDocumentTranslateConfig)({ chunkChars: 99999, provider: "bogus", targetLanguage: "XX" });
-    strict_1.default.equal(normalized.chunkChars, 4500);
+    strict_1.default.equal(normalized.chunkChars, 99999);
     strict_1.default.equal(normalized.provider, "auto");
     strict_1.default.equal(normalized.targetLanguage, "en");
     strict_1.default.equal(normalized.preserveMarkdown, true);

@@ -169,7 +169,7 @@ function Settings(ctx) {
         content.push(section("Connection Config", [
             textRow("nodeId", "Paired device node ID", "Exact device ID from Settings, Runtime, Device Space on the paired device list. Empty means use the REMOTE_OPERIT_NODE_ID env value."),
             textRow("deviceLabel", "Device label", "Human name shown in tool results, for example Tablet. Empty means use REMOTE_OPERIT_DEVICE_LABEL."),
-            textRow("timeoutMs", "Request timeout ms (1000-86400000)", "Peer-link call timeout, including connection and permission checks. Default 60000, the Operit 1 default."),
+            textRow("timeoutMs", "Request timeout ms (1 or more)", "Peer-link call timeout, including connection and permission checks. Default 60000, the Operit 1 default."),
         ]), section("Chat Defaults", [
             textRow("group", "Chat group", "Remote chat group (folder) applied to the target chat. Empty means leave the group alone."),
             toggleRow("createNewChat", "Create new chat by default", "remote_operit_chat starts a fresh remote chat unless told otherwise."),
@@ -184,12 +184,12 @@ function Settings(ctx) {
             choiceRow("floatingMode", "Floating mode", "Window mode used when the floating service starts.", config_1.FLOATING_MODES),
             toggleRow("autoEnterVoiceChat", "Auto enter voice chat", "Enter voice chat right after the floating service starts."),
             toggleRow("keepFloatingIfExists", "Keep existing floating service", "Reuse a running floating service instead of replacing it."),
-            textRow("floatingStartTimeoutMs", "Floating start timeout ms (1000-120000)", "Maximum wait for the floating service to start. Default 10000."),
+            textRow("floatingStartTimeoutMs", "Floating start timeout ms (1 or more)", "Maximum wait for the floating service to start. Default 10000."),
             textRow("autoExitAfterMs", "Auto exit after ms (-1 = never)", "Stop the floating service this long after each chat. -1 disables auto exit, the Operit 1 default."),
             toggleRow("stopAfter", "Stop service after request", "Stop the remote chat service right after each chat finishes."),
         ]), section("Remote Tools", [
             toggleRow("includeCatalogNames", "Include tool names in test", "Connection test and catalog listings return tool names, not just counts."),
-            textRow("catalogNameLimit", "Catalog name limit (0-500)", "Cap on tool names returned by catalog listings. Default 50."),
+            textRow("catalogNameLimit", "Catalog name limit (0 or more)", "Cap on tool names returned by catalog listings. Default 50."),
             toggleRow("allowRemoteToolCall", "Allow remote tool calls", "remote_operit_call_tool runs a named tool on the paired device. Off makes that tool refuse."),
             textRow("allowedToolPrefixes", "Allowed tool prefixes", "Comma-separated tool name prefixes allowed for remote tool calls. Empty means all tools allowed."),
             textRow("blockedToolPrefixes", "Blocked tool prefixes", "Comma-separated tool name prefixes blocked for remote tool calls. Empty means none blocked."),

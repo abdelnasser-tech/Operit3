@@ -354,7 +354,7 @@ const UI_XML = `<?xml version="1.0" encoding="UTF-8"?>
         sqliteMaxRows: 999999, sqliteOutputFormat: "yaml", toolTestRepeat: 0,
         uiMaxNodes: -5, avatarEmotionFallback: "calm", intentDryRun: true,
     });
-    strict_1.default.equal(normalized.sqliteMaxRows, 100000);
+    strict_1.default.equal(normalized.sqliteMaxRows, 999999); // no upper cap
     strict_1.default.equal(normalized.sqliteOutputFormat, "json");
     strict_1.default.equal(normalized.toolTestRepeat, 1);
     strict_1.default.equal(normalized.uiMaxNodes, 1);

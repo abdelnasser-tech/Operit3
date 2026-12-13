@@ -77,7 +77,7 @@ function rule(overrides = {}) {
     strict_1.default.throws(() => (0, rules_js_1.validateRule)(rule({ actions: [] })), /non-empty list/);
     strict_1.default.throws(() => (0, rules_js_1.validateRule)(rule({ actions: [{ kind: "post_to_chat" }] })), /chatId is required/);
     strict_1.default.throws(() => (0, rules_js_1.validateRule)(rule({ actions: [{ kind: "run_command" }] })), /command is required/);
-    strict_1.default.equal((0, rules_js_1.validateRule)(rule({ cooldownSeconds: 99999 })).cooldownSeconds, 86400);
+    strict_1.default.equal((0, rules_js_1.validateRule)(rule({ cooldownSeconds: 99999 })).cooldownSeconds, 99999);
 });
 (0, node_test_1.test)("matchNotifications dedupes seen notifications and respects cooldown", () => {
     const state = (0, rules_js_1.validateState)({ version: 1, rules: [rule({ cooldownSeconds: 60 })], seen: [], events: [], lastFiredByRule: {} });

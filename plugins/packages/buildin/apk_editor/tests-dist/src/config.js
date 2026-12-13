@@ -53,13 +53,13 @@ function normalizeApkEditorConfig(input) {
     if (input === null || typeof input !== "object" || Array.isArray(input))
         return base;
     const c = input;
-    const alignment = clampInt(c.alignmentBytes, 1, 65536, base.alignmentBytes);
+    const alignment = clampInt(c.alignmentBytes, 1, 16777216, base.alignmentBytes);
     return {
-        maxApkBytes: clampInt(c.maxApkBytes, 1024, 4294967296, base.maxApkBytes),
-        maxEntryBytes: clampInt(c.maxEntryBytes, 1024, 1073741824, base.maxEntryBytes),
-        maxExtractTotalBytes: clampInt(c.maxExtractTotalBytes, 1024, 4294967296, base.maxExtractTotalBytes),
-        maxResults: clampInt(c.maxResults, 1, 100000, base.maxResults),
-        entryFilter: typeof c.entryFilter === "string" ? c.entryFilter.slice(0, 512) : base.entryFilter,
+        maxApkBytes: clampInt(c.maxApkBytes, 1, Number.MAX_SAFE_INTEGER, base.maxApkBytes),
+        maxEntryBytes: clampInt(c.maxEntryBytes, 1, Number.MAX_SAFE_INTEGER, base.maxEntryBytes),
+        maxExtractTotalBytes: clampInt(c.maxExtractTotalBytes, 1, Number.MAX_SAFE_INTEGER, base.maxExtractTotalBytes),
+        maxResults: clampInt(c.maxResults, 1, Number.MAX_SAFE_INTEGER, base.maxResults),
+        entryFilter: typeof c.entryFilter === "string" ? c.entryFilter : base.entryFilter,
         filterCaseInsensitive: c.filterCaseInsensitive === true,
         entrySort: oneOf(c.entrySort, ["name", "size", "compressed", "offset"], base.entrySort),
         includeEntryDetail: c.includeEntryDetail !== false,
@@ -67,7 +67,7 @@ function normalizeApkEditorConfig(input) {
         resolveResourceRefs: c.resolveResourceRefs !== false,
         includeIntentFilters: c.includeIntentFilters !== false,
         includeMetaData: c.includeMetaData !== false,
-        stringPreviewChars: clampInt(c.stringPreviewChars, 0, 100000, base.stringPreviewChars),
+        stringPreviewChars: clampInt(c.stringPreviewChars, 0, Number.MAX_SAFE_INTEGER, base.stringPreviewChars),
         fingerprintFormat: oneOf(c.fingerprintFormat, ["sha256", "sha1", "both"], base.fingerprintFormat),
         includeCertificateDetail: c.includeCertificateDetail !== false,
         verifyCrc: c.verifyCrc !== false,

@@ -66,13 +66,13 @@ function normalizeAgentHarnessConfig(input) {
     return {
         enforceConfidenceStepping: c.enforceConfidenceStepping !== false,
         minHillClimbScore: clampInt(c.minHillClimbScore, 0, 100, base.minHillClimbScore),
-        maxGoals: clampInt(c.maxGoals, 1, 500, base.maxGoals),
-        maxUsageRecords: clampInt(c.maxUsageRecords, 10, 100000, base.maxUsageRecords),
-        defaultInputPricePerMillion: clampNum(c.defaultInputPricePerMillion, 0, 10000, base.defaultInputPricePerMillion),
-        defaultOutputPricePerMillion: clampNum(c.defaultOutputPricePerMillion, 0, 10000, base.defaultOutputPricePerMillion),
-        compressKeepChars: clampInt(c.compressKeepChars, 200, 100000, base.compressKeepChars),
-        hashlineLength: clampInt(c.hashlineLength, 4, 16, base.hashlineLength),
-        reviewMaxLineChars: clampInt(c.reviewMaxLineChars, 40, 1000, base.reviewMaxLineChars),
+        maxGoals: clampInt(c.maxGoals, 1, Number.MAX_SAFE_INTEGER, base.maxGoals),
+        maxUsageRecords: clampInt(c.maxUsageRecords, 1, Number.MAX_SAFE_INTEGER, base.maxUsageRecords),
+        defaultInputPricePerMillion: clampNum(c.defaultInputPricePerMillion, 0, Number.MAX_SAFE_INTEGER, base.defaultInputPricePerMillion),
+        defaultOutputPricePerMillion: clampNum(c.defaultOutputPricePerMillion, 0, Number.MAX_SAFE_INTEGER, base.defaultOutputPricePerMillion),
+        compressKeepChars: clampInt(c.compressKeepChars, 1, Number.MAX_SAFE_INTEGER, base.compressKeepChars),
+        hashlineLength: clampInt(c.hashlineLength, 1, 64, base.hashlineLength),
+        reviewMaxLineChars: clampInt(c.reviewMaxLineChars, 1, Number.MAX_SAFE_INTEGER, base.reviewMaxLineChars),
     };
 }
 function pathIn(deps, name) {
@@ -253,7 +253,7 @@ function compressToolOutput(text, keepChars) {
 }
 /* Hashline anchors (omp edit by content hash) */
 function lineHash(line, length) {
-    // FNV-1a 32-bit, doubled with a second seed for up to 16 hex chars.
+    // FNV-1a 32-bit with successive seeds, 8 hex chars per seed, any length.
     const hash = (seed) => {
         let h = seed >>> 0;
         for (let i = 0; i < line.length; i++) {
@@ -262,7 +262,14 @@ function lineHash(line, length) {
         }
         return h.toString(16).padStart(8, "0");
     };
-    return (hash(0x811c9dc5) + hash(0x01000193)).slice(0, Math.min(16, Math.max(4, length)));
+    const wanted = Math.max(1, Math.floor(length));
+    let out = hash(0x811c9dc5) + hash(0x01000193);
+    let seed = 0x01000193;
+    while (out.length < wanted) {
+        seed = (Math.imul(seed, 0x01000193) ^ 0x811c9dc5) >>> 0;
+        out += hash(seed);
+    }
+    return out.slice(0, wanted);
 }
 function hashlineAnchors(text, length) {
     return text.split("\n").map((line, i) => ({ line: i + 1, hash: lineHash(line, length), text: line }));
