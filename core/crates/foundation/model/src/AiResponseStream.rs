@@ -39,6 +39,18 @@ pub enum AiResponseEvent {
     Timing { partId: String, atMs: i64, completed: bool },
 }
 
+impl From<&str> for AiResponseEvent {
+    fn from(text: &str) -> Self {
+        Self::Text { kind: MessagePartKind::Markdown, text: text.to_string() }
+    }
+}
+
+impl From<String> for AiResponseEvent {
+    fn from(text: String) -> Self {
+        Self::Text { kind: MessagePartKind::Markdown, text }
+    }
+}
+
 /// Reduces the same events for provider rounds, persistence and presentation.
 #[derive(Clone, Debug)]
 pub struct AiResponseState {
