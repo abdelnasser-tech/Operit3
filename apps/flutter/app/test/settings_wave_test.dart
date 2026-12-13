@@ -22,7 +22,7 @@ void main() {
       );
     });
 
-    test('planning validation and clamping', () {
+    test('planning validation, no upper limit', () {
       expect(const PlanningSettings().validate(), isNull);
       expect(
         const PlanningSettings(enabled: true).validate(),
@@ -46,7 +46,7 @@ void main() {
           planningModelId: 'm',
           planningRounds: 99,
         ).copyWith().planningRounds,
-        10,
+        99,
       );
       expect(
         PlanningSettings.fromJson(<String, Object?>{

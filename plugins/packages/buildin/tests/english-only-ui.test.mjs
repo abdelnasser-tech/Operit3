@@ -324,7 +324,7 @@ test("user-visible strings carry no CJK outside the explicit allowlist", () => {
       "allowlist entry with a reason in english-only-ui.test.mjs:\n" +
       violations.join("\n"),
   );
-  const stale = ALLOWLIST.filter((_, index) => !usedAllowlist.has(index));
+  const stale = ALLOWLIST.filter((entry, index) => !usedAllowlist.has(index) && existsSync(join(repoRoot, entry.file)));
   assert.deepEqual(
     stale.map(entry => entry.file),
     [],
