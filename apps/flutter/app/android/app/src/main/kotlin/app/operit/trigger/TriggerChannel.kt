@@ -1,0 +1,197 @@
+package app.operit.trigger
+
+import android.content.Context
+import android.content.Intent
+import android.util.Log
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.MethodChannel
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Dart bridge for the Scheduler panel. Dart owns the schedule definitions,
+ * native code owns firing them with the process dead, after reboot, at the
+ * exact time, as agent execution. Sync replaces only scheduler-owned
+ * schedules, identified by the scheduler: prefix. Webhook routes, polls and
+ * agent-created schedules are untouched.
+ */
+class TriggerChannel(
+    private val context: Context,
+    messenger: BinaryMessenger,
+) {
+    private val channel = MethodChannel(messenger, CHANNEL_NAME)
+
+    init {
+        channel.setMethodCallHandler { call, result ->
+            try {
+                when (call.method) {
+                    "syncScheduler" -> {
+                        val json = call.argument<String>("schedules") ?: "[]"
+                        result.success(syncScheduler(context, json))
+                    }
+                    "status" -> result.success(statusJson(context))
+                    "openSettings" -> {
+                        context.startActivity(
+                            Intent(context, TriggerSettingsActivity::class.java)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                        result.success(true)
+                    }
+                    "testDelivery" -> {
+                        val routeId = call.argument<String>("routeId") ?: "generic"
+                        result.success(testDelivery(context, routeId))
+                    }
+                    "ensureStarted" -> {
+                        TriggerEngine.clearExited(context)
+                        val started = TriggerEngine.ensureStarted(context, "dart")
+                        TriggerService.start(context)
+                        result.success(started)
+                    }
+                    else -> result.notImplemented()
+                }
+            } catch (error: Exception) {
+                Log.e(TAG, "trigger channel ${call.method} failed", error)
+                result.error("TRIGGER_ERROR", error.message, null)
+            }
+        }
+    }
+
+    fun clear() = channel.setMethodCallHandler(null)
+
+    companion object {
+        private const val TAG = "TriggerChannel"
+        const val CHANNEL_NAME = "operit/background_triggers"
+        const val SCHEDULER_PREFIX = "scheduler:"
+
+        fun statusJson(context: Context): String {
+            val config = TriggerStore.load(context)
+            return JSONObject()
+                .put("enabled", config.enabled)
+                .put("exited", config.exited)
+                .put("running", TriggerEngine.isRunning())
+                .put("port", config.port)
+                .put("bindMode", config.bindMode.name)
+                .put("exactAlarmsAllowed", TriggerEngine.canExact(context))
+                .put("batteryExempt", TriggerEngine.isBatteryExempt(context))
+                .put("pendingCount", TriggerStore.pending(context).size)
+                .put("addresses", JSONArray(TriggerNetwork.addresses().map {
+                    JSONObject().put("interface", it.first).put("address", it.second)
+                        .put("tailscale", TriggerNetwork.isTailscale(it.second))
+                }))
+                .put("unifiedPushEndpoint", config.unifiedPushEndpoint)
+                .put("unifiedPushDistributors",
+                    JSONArray(UnifiedPushReceiver.installedDistributors(context)))
+                .toString()
+        }
+
+        fun testDelivery(context: Context, routeId: String): Boolean {
+            val config = TriggerStore.load(context)
+            val route = config.route(routeId) ?: return false
+            TriggerEngine.clearExited(context)
+            TriggerService.start(context)
+            TriggerEngine.ensureStarted(context, "test")
+            return TriggerEngine.dispatch(context, TriggerEngine.makeEvent(
+                routeId = route.id, kind = "test", event = "test_delivery",
+                chatId = route.chatId, template = route.promptTemplate,
+                payload = JSONObject()
+                    .put("test", true)
+                    .put("message", "Test delivery from Operit 3 background triggers")
+                    .toString(),
+                wake = route.wake,
+            ))
+        }
+
+        /**
+         * Converts Scheduler panel entries to native schedules. Every kind
+         * executes the agent. Notify and reminder also post a notification.
+         * Manual entries get no alarm and fire only from Run now or a test.
+         */
+        fun syncScheduler(context: Context, schedulesJson: String): Int {
+            val entries = JSONArray(schedulesJson)
+            val converted = mutableListOf<ScheduleTarget>()
+            for (index in 0 until entries.length()) {
+                val entry = entries.getJSONObject(index)
+                val id = SCHEDULER_PREFIX + entry.optString("id")
+                val kind = entry.optString("kind", "daily")
+                val action = entry.optString("action", "notify")
+                val hour = entry.optInt("hour", 9).coerceIn(0, 23)
+                val minute = entry.optInt("minute", 0).coerceIn(0, 59)
+                val prompt = entry.optString("prompt")
+                val title = entry.optString("title")
+                val template = buildString {
+                    if (title.isNotBlank()) append("Scheduled automation: $title\n")
+                    append(prompt)
+                    append("\n\nSchedule {route} fired at {time}. Delivery id: {deliveryId}.")
+                    append(" Execute this now with your tools in the background.")
+                }
+                val base = ScheduleTarget(
+                    id = id,
+                    enabled = entry.optBoolean("enabled", true) && kind != "manual",
+                    exact = entry.optBoolean("exact", true),
+                    chatId = entry.optString("chatId", ""),
+                    promptTemplate = template,
+                    wake = WakeOptions(
+                        notify = action != "executeInChat",
+                        openApp = entry.optBoolean("openApp", false),
+                        floating = entry.optBoolean("floating", false),
+                        notifyReply = entry.optBoolean("notifyReply", true),
+                    ),
+                    missedPolicy = entry.optString("missedPolicy", "catch_up_once"),
+                    maxCatchUp = entry.optInt("maxCatchUp", 10),
+                    retryCount = entry.optInt("retryCount", 0),
+                    retryDelaySeconds = entry.optLong("retryDelaySeconds", 60),
+                    cron = entry.optString("cron", ""),
+                )
+                val snoozedUntil = entry.optLong("snoozedUntilMs", 0)
+                val target = when {
+                    snoozedUntil > System.currentTimeMillis() ->
+                        base.copy(atMillis = snoozedUntil)
+                    base.cron.isNotBlank() -> base
+                    kind == "interval" -> base.copy(
+                        intervalSeconds = entry.optLong("intervalSeconds", 3600)
+                            .coerceAtLeast(5),
+                    )
+                    kind == "once" -> {
+                        val at = entry.optLong("atMillis", 0)
+                        if (at > 0) base.copy(atMillis = at)
+                        else base.copy(
+                            atMillis = TriggerCron.nextDaily(
+                                "%02d:%02d".format(hour, minute),
+                                System.currentTimeMillis(),
+                            ),
+                        )
+                    }
+                    kind == "hourly" -> base.copy(cron = "$minute * * * *")
+                    kind == "daily" -> base.copy(
+                        dailyTime = "%02d:%02d".format(hour, minute),
+                    )
+                    else -> base.copy(enabled = false)
+                }
+                converted.add(target)
+            }
+            val config = TriggerStore.load(context)
+            val kept = config.schedules.filter { !it.id.startsWith(SCHEDULER_PREFIX) }
+            val removed = config.schedules
+                .filter { it.id.startsWith(SCHEDULER_PREFIX) }
+                .map { it.id }.toSet() - converted.map { it.id }.toSet()
+            for (id in removed) TriggerEngine.cancelScheduleAlarm(context, id)
+            // Preserve next fire and last fired for unchanged definitions so a
+            // sync on every app open never pushes a slot out or refires it.
+            val merged = converted.map { target ->
+                val old = config.schedules.firstOrNull { it.id == target.id }
+                if (old == null) target else target.copy(
+                    nextFireAtMillis = old.nextFireAtMillis,
+                    lastFiredAtMillis = old.lastFiredAtMillis,
+                )
+            }
+            TriggerStore.update(context) { it.copy(schedules = kept + merged) }
+            for (target in merged) TriggerEngine.armSchedule(context, target)
+            if (merged.any { it.enabled }) {
+                TriggerWorker.enqueueUnique(context)
+                TriggerService.start(context)
+            }
+            Log.i(TAG, "scheduler synced count=${merged.size} armed=${merged.count { it.enabled }}")
+            return merged.size
+        }
+    }
+}

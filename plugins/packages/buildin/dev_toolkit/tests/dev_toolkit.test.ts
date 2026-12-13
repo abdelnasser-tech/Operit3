@@ -205,7 +205,7 @@ test("dev toolkit config defaults and normalization clamp invalid values", () =>
     defaultHashAlgorithm: "md5", defaultUuidVersion: "v7", jsonIndent: 99,
     jsonSortKeys: true, timestampDefaultUnit: "ns", base64UrlSafe: true, colorDefaultFormat: "rgb",
   });
-  assert.equal(normalized.jsonIndent, 8);
+  assert.equal(normalized.jsonIndent, 10);
   assert.equal(normalized.defaultHashAlgorithm, "md5");
   assert.equal(normalized.timestampDefaultUnit, "ns");
   assert.deepEqual(normalizeDevToolkitConfig({ defaultHashAlgorithm: "sha1", jsonIndent: -1 }), { ...defaults, jsonIndent: 0 });

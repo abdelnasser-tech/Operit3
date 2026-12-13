@@ -108,8 +108,8 @@ function clampInt(value: unknown, min: number, max: number, fallback: number): n
   return Math.min(max, Math.max(min, n));
 }
 
-function text(value: unknown, fallback: string, maxLength: number): string {
-  return typeof value === "string" ? value.slice(0, maxLength) : fallback;
+function text(value: unknown, fallback: string): string {
+  return typeof value === "string" ? value : fallback;
 }
 
 function bool(value: unknown, fallback: boolean): boolean {
@@ -128,29 +128,29 @@ export function normalizeRemoteOperitConfig(input: unknown): RemoteOperitConfig 
     ? Math.max(-1, Math.floor(c.autoExitAfterMs))
     : base.autoExitAfterMs;
   return {
-    nodeId: text(c.nodeId, base.nodeId, 256).trim(),
-    deviceLabel: text(c.deviceLabel, base.deviceLabel, 256).trim(),
-    timeoutMs: clampInt(c.timeoutMs, 1000, 86400000, base.timeoutMs),
-    group: text(c.group, base.group, 256).trim(),
+    nodeId: text(c.nodeId, base.nodeId).trim(),
+    deviceLabel: text(c.deviceLabel, base.deviceLabel).trim(),
+    timeoutMs: clampInt(c.timeoutMs, 1, 2147483647, base.timeoutMs),
+    group: text(c.group, base.group).trim(),
     createNewChat: bool(c.createNewChat, base.createNewChat),
-    chatId: text(c.chatId, base.chatId, 512).trim(),
+    chatId: text(c.chatId, base.chatId).trim(),
     createIfNone: bool(c.createIfNone, base.createIfNone),
     showFloating: bool(c.showFloating, base.showFloating),
     floatingMode,
     autoEnterVoiceChat: bool(c.autoEnterVoiceChat, base.autoEnterVoiceChat),
     keepFloatingIfExists: bool(c.keepFloatingIfExists, base.keepFloatingIfExists),
-    floatingStartTimeoutMs: clampInt(c.floatingStartTimeoutMs, 1000, 120000, base.floatingStartTimeoutMs),
+    floatingStartTimeoutMs: clampInt(c.floatingStartTimeoutMs, 1, 2147483647, base.floatingStartTimeoutMs),
     autoExitAfterMs: autoExit,
     stopAfter: bool(c.stopAfter, base.stopAfter),
     notifyReply: bool(c.notifyReply, base.notifyReply),
     setAsCurrentChat: bool(c.setAsCurrentChat, base.setAsCurrentChat),
     includeCatalogNames: bool(c.includeCatalogNames, base.includeCatalogNames),
-    catalogNameLimit: clampInt(c.catalogNameLimit, 0, 500, base.catalogNameLimit),
+    catalogNameLimit: clampInt(c.catalogNameLimit, 0, Number.MAX_SAFE_INTEGER, base.catalogNameLimit),
     allowRemoteToolCall: bool(c.allowRemoteToolCall, base.allowRemoteToolCall),
-    allowedToolPrefixes: text(c.allowedToolPrefixes, base.allowedToolPrefixes, 2048).trim(),
-    blockedToolPrefixes: text(c.blockedToolPrefixes, base.blockedToolPrefixes, 2048).trim(),
-    maxMessageChars: clampInt(c.maxMessageChars, 0, 10000000, base.maxMessageChars),
-    resultMaxChars: clampInt(c.resultMaxChars, 0, 10000000, base.resultMaxChars),
+    allowedToolPrefixes: text(c.allowedToolPrefixes, base.allowedToolPrefixes).trim(),
+    blockedToolPrefixes: text(c.blockedToolPrefixes, base.blockedToolPrefixes).trim(),
+    maxMessageChars: clampInt(c.maxMessageChars, 0, Number.MAX_SAFE_INTEGER, base.maxMessageChars),
+    resultMaxChars: clampInt(c.resultMaxChars, 0, Number.MAX_SAFE_INTEGER, base.resultMaxChars),
   };
 }
 

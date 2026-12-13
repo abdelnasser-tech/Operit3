@@ -202,7 +202,7 @@ pub fn logMessageTiming(stage: &str, startTimeMs: MessageTiming, details: Option
         .unwrap_or_default();
     AppLogger::v_with_level(
         MESSAGE_PROCESS_TIMING_TAG,
-        &format!("{stage} 耗时={elapsed}ms{suffix}"),
+        &format!("{stage} elapsed={elapsed}ms{suffix}"),
         operit_util::AppLogger::VERBOSE_LEVEL_2,
     );
 }
@@ -1268,15 +1268,12 @@ fn remove_status_tags(input: &str) -> String {
 
 /// Keeps the earliest context and the latest exchanges, omitting the middle of long reviews.
 #[allow(non_snake_case)]
-fn appendConversationReview(summary: &mut String, entries: &[(String, String)], useEnglish: bool) {
+fn appendConversationReview(summary: &mut String, entries: &[(String, String)], _useEnglish: bool) {
     if entries.is_empty() {
         return;
     }
-    summary.push_str(if useEnglish {
-        "\n\n【Conversation Review】\n"
-    } else {
-        "\n\n【对话回顾】\n"
-    });
+    // English-only build: a false flag must not select Chinese review copy.
+    summary.push_str("\n\n[Conversation Review]\n");
     let appendEntries = |summary: &mut String, entries: &[(String, String)]| {
         for (speaker, content) in entries {
             summary.push_str("- ");
@@ -1293,13 +1290,9 @@ fn appendConversationReview(summary: &mut String, entries: &[(String, String)], 
     let tailCount = MAX_CONVERSATION_REVIEW_ENTRIES - CONVERSATION_REVIEW_HEAD_ENTRIES;
     appendEntries(summary, &entries[..CONVERSATION_REVIEW_HEAD_ENTRIES]);
     let omittedCount = entries.len() - MAX_CONVERSATION_REVIEW_ENTRIES;
-    if useEnglish {
-        summary.push_str(&format!(
-            "- [...Middle messages omitted: {omittedCount}...]\n"
-        ));
-    } else {
-        summary.push_str(&format!("- [...中间省略 {omittedCount} 条消息...]\n"));
-    }
+    summary.push_str(&format!(
+        "- [...Middle messages omitted: {omittedCount}...]\n"
+    ));
     appendEntries(summary, &entries[entries.len() - tailCount..]);
 }
 
@@ -1361,8 +1354,8 @@ fn condenseAssistantMessageForReview(message: &ChatMessage) -> String {
             MessagePartKind::Thinking => None,
             MessagePartKind::ToolCall => {
                 let tool_label = match &part.toolName {
-                    Some(name) => format!("工具: {name}"),
-                    None => "工具".to_string(),
+                    Some(name) => format!("Tool: {name}"),
+                    None => "Tool".to_string(),
                 };
                 let params = part
                     .attributes
@@ -1389,15 +1382,15 @@ fn condenseAssistantMessageForReview(message: &ChatMessage) -> String {
             }
             MessagePartKind::ToolResult => {
                 let tool_label = match &part.toolName {
-                    Some(name) => format!("结果: {name}"),
-                    None => "结果".to_string(),
+                    Some(name) => format!("Result: {name}"),
+                    None => "Result".to_string(),
                 };
                 let status = part
                     .attributes
                     .get("status")
                     .map(|value| match value.to_ascii_lowercase().as_str() {
-                        "success" => "成功",
-                        "error" => "失败",
+                        "success" => "success",
+                        "error" => "error",
                         _ => value.as_str(),
                     })
                     .unwrap_or("");
@@ -1426,7 +1419,7 @@ fn condenseAssistantMessageForReview(message: &ChatMessage) -> String {
     if segments.len() > 25 {
         let omitted = segments.len() - 22;
         let mut bounded = segments[..12].to_vec();
-        bounded.push(format!("[...省略{omitted}段...]"));
+        bounded.push(format!("[...{omitted} segments omitted...]"));
         bounded.extend_from_slice(&segments[segments.len() - 10..]);
         segments = bounded;
     }
@@ -1897,9 +1890,9 @@ mod tests {
             if count == 0 {
                 assert_eq!(summary, "Model summary");
             } else if count <= 100 {
-                assert!(!summary.contains("中间省略"));
+                assert!(!summary.contains("Middle messages omitted"));
             } else {
-                assert!(summary.contains(&format!("中间省略 {} 条消息", count - 100)));
+                assert!(summary.contains(&format!("Middle messages omitted: {}", count - 100)));
                 assert!(
                     summary.len() < 3000,
                     "the review must stay bounded at {count} entries"
@@ -1909,13 +1902,13 @@ mod tests {
     }
 
     #[test]
-    fn summary_review_localizes_the_omission_marker() {
+    fn summary_review_omission_marker_is_english_even_when_flag_is_false() {
         let entries = vec![("AI".to_string(), "reply".to_string()); 101];
         let mut summary = String::new();
-        appendConversationReview(&mut summary, &entries, true);
-        assert!(summary.contains("【Conversation Review】"));
+        appendConversationReview(&mut summary, &entries, false);
+        assert!(summary.contains("[Conversation Review]"));
         assert!(summary.contains("Middle messages omitted: 1"));
-        assert!(!summary.contains("对话回顾"));
+        assert!(!summary.contains("对话"));
         assert!(!summary.contains("省略"));
     }
 
@@ -1985,7 +1978,7 @@ mod tests {
 
         let review = condenseAssistantMessageForReview(&message);
 
-        assert!(review.contains("[结果: system_info 成功]"));
+        assert!(review.contains("[Result: system_info success]"));
         assert!(review.contains("..."));
         assert!(review.len() < 500);
     }

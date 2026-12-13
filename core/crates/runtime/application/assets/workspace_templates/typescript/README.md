@@ -1,68 +1,42 @@
-# Operit TypeScript 项目
+# Operit TypeScript Project
 
-这是一个使用 Operit 创建的 TypeScript + pnpm 项目。
+A TypeScript and pnpm project created with Operit.
 
-## 快速开始
+## Quick start
 
-### 1. 安装依赖
-```bash
-点击 "pnpm install" 按钮
-```
+1. Install dependencies: tap the "pnpm install" button
+2. Development mode (live compile): tap the "tsc watch" button
+3. Build: tap the "pnpm build" button
+4. Run: tap the "pnpm start" button, then open the browser preview
 
-### 2. 开发模式（实时编译）
-```bash
-点击 "tsc watch" 按钮
-# TypeScript 会自动监听文件变化并编译
-```
-
-### 3. 编译项目
-```bash
-点击 "pnpm build" 按钮
-```
-
-### 4. 运行项目
-```bash
-点击 "pnpm start" 按钮
-然后点击 "浏览器预览" 查看效果
-```
-
-## 项目结构
+## Project structure
 
 ```
 .
 ├── src/
-│   └── index.ts          # TypeScript 源代码
-├── dist/                 # 编译输出目录
-├── package.json          # 项目配置
-├── tsconfig.json         # TypeScript 配置
-└── .operit/config.json   # Operit 工作区配置
+│   └── index.ts          # TypeScript source
+├── dist/                 # Compiled output
+├── package.json          # Project configuration
+├── tsconfig.json         # TypeScript configuration
+└── .operit/config.json   # Operit workspace configuration
 ```
 
-## 技术栈
+## Stack
 
-- 🔷 **TypeScript** - 类型安全的 JavaScript 超集
-- 📦 **pnpm** - 快速、节省磁盘空间的包管理器
-- 🟢 **Node.js** - JavaScript 运行时
+- TypeScript, a type-safe JavaScript superset
+- pnpm, a fast, disk-efficient package manager
+- Node.js runtime
 
-## 为什么选择 pnpm？
+## Common commands
 
-- ⚡ 更快的安装速度
-- 💾 节省磁盘空间（硬链接共享依赖）
-- 🔒 严格的依赖管理
-- 🎯 与 npm/yarn 命令兼容
+- `pnpm install` - install dependencies
+- `pnpm build` - compile TypeScript
+- `tsc watch` - watch mode compile
+- `pnpm start` - run the compiled code
 
-## 常用命令
+## Tips
 
-- `pnpm install` - 安装依赖
-- `pnpm build` - 编译 TypeScript
-- `tsc watch` - 监听模式编译
-- `pnpm start` - 运行编译后的代码
+- TypeScript source lives in `src/`, compiled JavaScript in `dist/`
+- Recompile after editing code, or use watch mode
 
-## 开发提示
-
-- TypeScript 源代码放在 `src/` 目录
-- 编译后的 JavaScript 在 `dist/` 目录
-- 修改代码后需要重新编译
-- 使用 watch 模式可以自动编译
-
-Happy Coding with TypeScript! 🎉
+Happy coding with TypeScript!

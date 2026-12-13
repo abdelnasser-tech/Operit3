@@ -39,13 +39,13 @@ pub const VERBOSE_LEVEL_6: i32 = 6;
 const TOOLPKG_LOG_TAG: &str = "ToolPkg";
 
 /// Size cap for one log file; crossing it evicts the oldest records.
-const LOG_FILE_MAX_BYTES: i64 = 4 * 1024 * 1024;
+const LOG_FILE_MAX_BYTES: i64 = 64 * 1024 * 1024;
 /// Newest bytes kept after one log file eviction pass.
-const LOG_FILE_KEEP_BYTES: i64 = 2 * 1024 * 1024;
+const LOG_FILE_KEEP_BYTES: i64 = 32 * 1024 * 1024;
 /// Cap for the in-memory entry history.
-const MAX_MEMORY_ENTRIES: usize = 4096;
+const MAX_MEMORY_ENTRIES: usize = 65_536;
 /// Entries kept after one in-memory eviction pass.
-const KEEP_MEMORY_ENTRIES: usize = 2048;
+const KEEP_MEMORY_ENTRIES: usize = 32_768;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 /// One in-memory and file-backed application log entry.

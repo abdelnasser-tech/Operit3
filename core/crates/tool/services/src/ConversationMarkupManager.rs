@@ -4,9 +4,13 @@ use operit_util::ChatMarkupRegex::ChatMarkupRegex;
 use serde::{Deserialize, Serialize};
 
 const TOOL_RESULT_TRUNCATION_SUFFIX: &str = "\n[Tool result too long, truncated]";
-pub const ENHANCED_EMPTY_RESPONSE_WARNING: &str = "警告：本轮返回内容全部为空。请继续完成当前任务，并输出正文内容或调用所需工具。";
-pub const ENHANCED_PURE_THINKING_ONLY_WARNING: &str = "警告：请输出正文内容，禁止仅输出思考内容。";
-pub const ENHANCED_TRUNCATED_TOOL_CALL_WARNING: &str = "警告：检测到工具调用输出被截断。本轮所有工具调用均已作废且不会执行。请尝试减少单次输出、拆分任务，或更换更合适的模型/供应商后重试。";
+// English-only build: these warnings are shown verbatim in the AI Error
+// Reason dialog and are also sent back to the model to drive the retry, so
+// they must never carry Chinese copy.
+pub const ENHANCED_EMPTY_RESPONSE_WARNING: &str = "Warning: this round returned empty content. Continue completing the current task, and output the main response text or call the required tools.";
+pub const ENHANCED_PURE_THINKING_ONLY_WARNING: &str =
+    "Warning: output the main response text. Do not output thinking content only.";
+pub const ENHANCED_TRUNCATED_TOOL_CALL_WARNING: &str = "Warning: the tool call output was truncated. Every tool call in this round has been discarded and will not run. Reduce the output per round, split the task, or switch to a more suitable model or provider, then retry.";
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct ToolResult {
@@ -188,7 +192,35 @@ mod tests {
         DirectoryListingData, FileEntry, StringResultData, TerminalCommandResultData,
         TerminalImplementation, TerminalType, ToolResultData,
     };
-    use operit_tools::ConversationMarkupManager::{ConversationMarkupManager, ToolResult};
+    use operit_tools::ConversationMarkupManager::{
+        ConversationMarkupManager, ToolResult, ENHANCED_EMPTY_RESPONSE_WARNING,
+        ENHANCED_PURE_THINKING_ONLY_WARNING, ENHANCED_TRUNCATED_TOOL_CALL_WARNING,
+    };
+
+    /// The warning body is the AI Error Reason dialog text, so it stays English.
+    #[test]
+    fn enhanced_warnings_are_english_only() {
+        for warning in [
+            ENHANCED_EMPTY_RESPONSE_WARNING,
+            ENHANCED_PURE_THINKING_ONLY_WARNING,
+            ENHANCED_TRUNCATED_TOOL_CALL_WARNING,
+        ] {
+            assert!(warning.starts_with("Warning: "), "{warning}");
+            assert!(
+                !warning
+                    .chars()
+                    .any(|c| ('\u{3400}'..='\u{9fff}').contains(&c)),
+                "{warning}"
+            );
+            let status = ConversationMarkupManager::createWarningStatus(warning);
+            assert_eq!(
+                status,
+                format!(r#"<status type="warning">{warning}</status>"#)
+            );
+        }
+        assert!(ENHANCED_EMPTY_RESPONSE_WARNING.contains("returned empty content"));
+        assert!(ENHANCED_EMPTY_RESPONSE_WARNING.contains("call the required tools"));
+    }
 
     #[test]
     fn tool_result_bodies_preserve_source_tags_without_inner_envelopes() {

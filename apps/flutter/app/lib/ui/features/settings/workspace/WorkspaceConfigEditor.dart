@@ -1,10 +1,118 @@
 // ignore_for_file: file_names
 
 import 'dart:convert';
-import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:path/path.dart' as p;
+import 'package:operit_folder_access/operit_folder_access.dart';
+
+import '../../../../core/bridge/ProxyCoreRuntimeBridge.dart';
+import '../../../../core/proxy/generated/CoreProxyClients.g.dart';
+
+/// App-private workspace used out of the box. Core maps this VFS address to
+/// real writable app storage. It must never be opened as a native path:
+/// /operitapp does not exist on the host filesystem, so dart:io reported it
+/// read-only with errno 30.
+const String appWorkspaceConfigDefaultPath = '/operitapp/workspaces/web';
+
+/// Shared-storage workspace option on Android, through the sdcard mount.
+const String downloadOperitWorkspacePath =
+    '/virtual/android/sdcard/Download/Operit/web';
+
+/// Reads one workspace config through Core. Null means no config yet.
+typedef WorkspaceConfigReader = Future<String?> Function(String workspacePath);
+
+/// Writes one workspace config through Core, returning the file address.
+typedef WorkspaceConfigWriter =
+    Future<String> Function(String workspacePath, String content);
+
+/// Picks a folder and returns its mounted VFS address, or null on cancel.
+typedef WorkspaceFolderPicker = Future<String?> Function();
+
+/// Turns a workspace collection root into a real workspace folder, so the
+/// editor never defaults to a bare root. A folder path passes through.
+String defaultWorkspaceConfigPath(String workspaceRoot) {
+  final root = workspaceRoot.trim().replaceAll(RegExp(r'/+$'), '');
+  if (root.isEmpty || root == '/operitapp' || root == '/app') {
+    return appWorkspaceConfigDefaultPath;
+  }
+  if (root.endsWith('/workspaces')) {
+    return '$root/web';
+  }
+  return root;
+}
+
+const Set<String> _bareWorkspaceRoots = <String>{
+  '',
+  '/',
+  '/operitapp',
+  '/app',
+  '/operitapp/workspaces',
+  '/app/workspaces',
+  '/virtual',
+  '/mnt',
+  '/virtual/android',
+  '/mnt/android',
+  '/virtual/android/root',
+  '/mnt/android/root',
+  '/virtual/android/sdcard',
+  '/mnt/android/sdcard',
+  '/sdcard',
+  '/storage/emulated/0',
+  '/virtual/linux',
+  '/mnt/linux',
+  '/virtual/macos',
+  '/virtual/ios',
+  '/virtual/ohos',
+};
+
+/// Returns a clear problem for a typed workspace path, or null when Core
+/// can resolve it. Bare roots and typed SAF URIs are rejected here with a
+/// fix, before any save is attempted.
+String? workspaceConfigPathProblem(String path) {
+  final text = path.trim();
+  if (text.isEmpty) {
+    return 'Enter a workspace folder, or use Pick folder.';
+  }
+  if (text.toLowerCase().startsWith('content://')) {
+    return 'A content:// URI cannot be typed here. Use Pick folder so '
+        'Android grants access to that folder (SAF).';
+  }
+  final normalized = text.replaceAll(RegExp(r'/+$'), '');
+  if (_bareWorkspaceRoots.contains(normalized) ||
+      RegExp(r'^/(virtual|mnt)/windows/[a-zA-Z]$').hasMatch(normalized)) {
+    return '$text is a storage root, not a workspace folder. Add a folder '
+        'name, for example $appWorkspaceConfigDefaultPath, or use Pick folder.';
+  }
+  final isWindowsDrive = RegExp(r'^[a-zA-Z]:[\\/]').hasMatch(text);
+  if (!text.startsWith('/') && !isWindowsDrive) {
+    return 'Use an absolute workspace path such as '
+        '$appWorkspaceConfigDefaultPath, $downloadOperitWorkspacePath, '
+        '/virtual/linux/home/user/project, or use Pick folder.';
+  }
+  return null;
+}
+
+/// Explains a load or save failure with the fix, instead of a raw errno.
+String describeWorkspaceConfigError(Object error, String path) {
+  final text = '$error';
+  final lower = text.toLowerCase();
+  if (lower.contains('errno = 30') ||
+      lower.contains('read-only') ||
+      lower.contains('readonly') ||
+      lower.contains('permission denied') ||
+      lower.contains('not writable') ||
+      lower.contains('operation not permitted')) {
+    return 'That folder is not writable: $path. Use the app workspace, '
+        'a Download/Operit folder, or Pick folder to grant access (SAF). '
+        'Details: $text';
+  }
+  if (lower.contains('not mounted') || lower.contains('unknown vfs root')) {
+    return 'That location is not available on this device: $path. Use the '
+        'app workspace or Pick folder. Details: $text';
+  }
+  return text;
+}
 
 /// Workspace config editor for .operit/config.json, the file the
 /// Rust workspace commands read (WorkspaceConfigReader). Fields and
@@ -32,6 +140,10 @@ class WorkspaceConfigData {
     this.watchMaxChangedFiles = 80,
     this.watchExclude = const <String>['.git', '.operit', '.backup', 'backup'],
     this.unknownKeys = const <String, Object?>{},
+    this.serverUnknownKeys = const <String, Object?>{},
+    this.previewUnknownKeys = const <String, Object?>{},
+    this.exportUnknownKeys = const <String, Object?>{},
+    this.watchUnknownKeys = const <String, Object?>{},
   });
 
   factory WorkspaceConfigData.fromJsonText(String text) {
@@ -61,35 +173,63 @@ class WorkspaceConfigData {
       'export',
       'watch',
     };
+    String textOf(Object? value, String fallback) =>
+        value is String ? value : fallback;
+    bool boolOf(Object? value, bool fallback) =>
+        value is bool ? value : fallback;
+    int intOf(Object? value, int fallback, int min, int max) =>
+        value is num ? value.round().clamp(min, max) : fallback;
+    Map<String, Object?> unknownIn(
+      Map<String, Object?> section,
+      Set<String> knownKeys,
+    ) => <String, Object?>{
+      for (final entry in section.entries)
+        if (!knownKeys.contains(entry.key)) entry.key: entry.value,
+    };
     return WorkspaceConfigData(
-      projectType: json['projectType'] as String? ?? 'web',
-      title: json['title'] as String? ?? '',
-      description: json['description'] as String? ?? '',
-      serverEnabled: server['enabled'] as bool? ?? false,
-      serverPort: (server['port'] as num?)?.round().clamp(1, 65535) ?? 8093,
-      serverAutoStart: server['autoStart'] as bool? ?? false,
-      previewType: preview['type'] as String? ?? 'browser',
-      previewUrl: preview['url'] as String? ?? '',
-      showPreviewButton: preview['showPreviewButton'] as bool? ?? false,
-      previewButtonLabel: preview['previewButtonLabel'] as String? ?? '',
+      projectType: textOf(json['projectType'], 'web'),
+      title: textOf(json['title'], ''),
+      description: textOf(json['description'], ''),
+      serverEnabled: boolOf(server['enabled'], false),
+      serverPort: intOf(server['port'], 8093, 1, 65535),
+      serverAutoStart: boolOf(server['autoStart'], false),
+      previewType: textOf(preview['type'], 'browser'),
+      previewUrl: textOf(preview['url'], ''),
+      showPreviewButton: boolOf(preview['showPreviewButton'], false),
+      previewButtonLabel: textOf(preview['previewButtonLabel'], ''),
       commandsJson: const JsonEncoder.withIndent(
         '  ',
       ).convert(json['commands'] ?? const <Object?>[]),
-      exportEnabled: export['enabled'] as bool? ?? true,
-      watchEnabled: watch['enabled'] as bool? ?? true,
-      watchMaxDepth: (watch['maxDepth'] as num?)?.round().clamp(0, 32) ?? 3,
-      watchMaxChangedFiles:
-          (watch['maxChangedFiles'] as num?)?.round().clamp(1, 10000) ?? 80,
+      exportEnabled: boolOf(export['enabled'], true),
+      watchEnabled: boolOf(watch['enabled'], true),
+      watchMaxDepth: intOf(watch['maxDepth'], 3, 0, 32),
+      watchMaxChangedFiles: intOf(watch['maxChangedFiles'], 80, 1, 10000),
       watchExclude: <String>[
         for (final entry
-            in (watch['exclude'] as List? ??
-                const <Object?>['.git', '.operit', '.backup', 'backup']))
+            in (watch['exclude'] is List
+                ? watch['exclude'] as List
+                : const <Object?>['.git', '.operit', '.backup', 'backup']))
           if (entry is String) entry,
       ],
-      unknownKeys: <String, Object?>{
-        for (final entry in json.entries)
-          if (!known.contains(entry.key)) entry.key: entry.value,
-      },
+      unknownKeys: unknownIn(json, known),
+      serverUnknownKeys: unknownIn(server, const <String>{
+        'enabled',
+        'port',
+        'autoStart',
+      }),
+      previewUnknownKeys: unknownIn(preview, const <String>{
+        'type',
+        'url',
+        'showPreviewButton',
+        'previewButtonLabel',
+      }),
+      exportUnknownKeys: unknownIn(export, const <String>{'enabled'}),
+      watchUnknownKeys: unknownIn(watch, const <String>{
+        'enabled',
+        'maxDepth',
+        'maxChangedFiles',
+        'exclude',
+      }),
     );
   }
 
@@ -110,6 +250,38 @@ class WorkspaceConfigData {
   final int watchMaxChangedFiles;
   final List<String> watchExclude;
   final Map<String, Object?> unknownKeys;
+  final Map<String, Object?> serverUnknownKeys;
+  final Map<String, Object?> previewUnknownKeys;
+  final Map<String, Object?> exportUnknownKeys;
+  final Map<String, Object?> watchUnknownKeys;
+
+  /// Keeps this config's edited fields and adopts every unknown key from
+  /// an existing file, so saving without loading first cannot drop them.
+  WorkspaceConfigData withUnknownKeysFrom(WorkspaceConfigData other) {
+    return WorkspaceConfigData(
+      projectType: projectType,
+      title: title,
+      description: description,
+      serverEnabled: serverEnabled,
+      serverPort: serverPort,
+      serverAutoStart: serverAutoStart,
+      previewType: previewType,
+      previewUrl: previewUrl,
+      showPreviewButton: showPreviewButton,
+      previewButtonLabel: previewButtonLabel,
+      commandsJson: commandsJson,
+      exportEnabled: exportEnabled,
+      watchEnabled: watchEnabled,
+      watchMaxDepth: watchMaxDepth,
+      watchMaxChangedFiles: watchMaxChangedFiles,
+      watchExclude: watchExclude,
+      unknownKeys: other.unknownKeys,
+      serverUnknownKeys: other.serverUnknownKeys,
+      previewUnknownKeys: other.previewUnknownKeys,
+      exportUnknownKeys: other.exportUnknownKeys,
+      watchUnknownKeys: other.watchUnknownKeys,
+    );
+  }
 
   /// Validates and encodes. Throws FormatException with a readable
   /// message on an invalid port or commands JSON that is not a list
@@ -144,19 +316,25 @@ class WorkspaceConfigData {
       if (title.isNotEmpty) 'title': title,
       if (description.isNotEmpty) 'description': description,
       'server': <String, Object?>{
+        ...serverUnknownKeys,
         'enabled': serverEnabled,
         'port': serverPort,
         'autoStart': serverAutoStart,
       },
       'preview': <String, Object?>{
+        ...previewUnknownKeys,
         'type': previewType,
         'url': previewUrl,
         'showPreviewButton': showPreviewButton,
         'previewButtonLabel': previewButtonLabel,
       },
       'commands': commands,
-      'export': <String, Object?>{'enabled': exportEnabled},
+      'export': <String, Object?>{
+        ...exportUnknownKeys,
+        'enabled': exportEnabled,
+      },
       'watch': <String, Object?>{
+        ...watchUnknownKeys,
         'enabled': watchEnabled,
         'maxDepth': watchMaxDepth,
         'maxChangedFiles': watchMaxChangedFiles,
@@ -201,14 +379,33 @@ class WorkspaceConfigData {
       watchMaxChangedFiles: watchMaxChangedFiles ?? this.watchMaxChangedFiles,
       watchExclude: watchExclude ?? this.watchExclude,
       unknownKeys: unknownKeys,
+      serverUnknownKeys: serverUnknownKeys,
+      previewUnknownKeys: previewUnknownKeys,
+      exportUnknownKeys: exportUnknownKeys,
+      watchUnknownKeys: watchUnknownKeys,
     );
   }
 }
 
 class WorkspaceConfigEditor extends StatefulWidget {
-  const WorkspaceConfigEditor({super.key, required this.workspaceRoot});
+  const WorkspaceConfigEditor({
+    super.key,
+    required this.workspaceRoot,
+    this.clients,
+    this.readConfig,
+    this.writeConfig,
+    this.pickFolder,
+    this.autoLoad = true,
+  });
 
+  /// Workspace folder, or the workspace collection root. A collection
+  /// root defaults to its web workspace, never to the bare root.
   final String workspaceRoot;
+  final GeneratedCoreProxyClients? clients;
+  final WorkspaceConfigReader? readConfig;
+  final WorkspaceConfigWriter? writeConfig;
+  final WorkspaceFolderPicker? pickFolder;
+  final bool autoLoad;
 
   @override
   State<WorkspaceConfigEditor> createState() => _WorkspaceConfigEditorState();
@@ -216,11 +413,27 @@ class WorkspaceConfigEditor extends StatefulWidget {
 
 class _WorkspaceConfigEditorState extends State<WorkspaceConfigEditor> {
   late final TextEditingController _path = TextEditingController(
-    text: widget.workspaceRoot,
+    text: defaultWorkspaceConfigPath(widget.workspaceRoot),
   );
   WorkspaceConfigData _config = const WorkspaceConfigData();
   String? _status;
+  String? _loadedPath;
   bool _busy = false;
+  bool _showFixActions = false;
+
+  GeneratedCoreProxyClients get _clients =>
+      widget.clients ??
+      const GeneratedCoreProxyClients(ProxyCoreRuntimeBridge());
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.autoLoad) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _load();
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -228,43 +441,155 @@ class _WorkspaceConfigEditorState extends State<WorkspaceConfigEditor> {
     super.dispose();
   }
 
-  File get _file => File(p.join(_path.text.trim(), '.operit', 'config.json'));
+  String get _workspacePath => _path.text.trim();
+
+  Future<String?> _read(String path) =>
+      widget.readConfig?.call(path) ??
+      _clients.application.workspaceService().readWorkspaceConfigFile(
+        workspacePath: path,
+      );
+
+  Future<String> _write(String path, String content) =>
+      widget.writeConfig?.call(path, content) ??
+      _clients.application.workspaceService().writeWorkspaceConfigFile(
+        workspacePath: path,
+        content: content,
+      );
+
+  /// System folder picker. On Android this is the SAF document tree
+  /// picker; the granted folder is mounted in the VFS, so Core can read
+  /// and write its .operit/config.json without a typed content:// URI.
+  Future<String?> _pickFolder() async {
+    if (widget.pickFolder != null) {
+      return widget.pickFolder!();
+    }
+    final source = await OperitFolderAccess.pickWorkspaceDirectory();
+    if (source == null) {
+      return null;
+    }
+    return _clients.servicesFileSelectionService.mountDirectory(
+      sourceJson: jsonEncode(<String, String>{
+        'namespace': source.namespace,
+        'backend': source.backend,
+        'root': source.root,
+        'name': source.name,
+      }),
+    );
+  }
+
+  void _fail(String message) {
+    setState(() {
+      _status = message;
+      _showFixActions = true;
+    });
+  }
 
   Future<void> _load() async {
+    final path = _workspacePath;
+    final problem = workspaceConfigPathProblem(path);
+    if (problem != null) {
+      _fail(problem);
+      return;
+    }
     setState(() => _busy = true);
     try {
-      if (await _file.exists()) {
-        final text = await _file.readAsString();
-        setState(() {
-          _config = WorkspaceConfigData.fromJsonText(text);
-          _status = 'Loaded ${_file.path}';
-        });
-      } else {
-        setState(() {
+      final text = await _read(path);
+      if (!mounted) return;
+      setState(() {
+        _loadedPath = path;
+        _showFixActions = false;
+        if (text == null) {
           _config = const WorkspaceConfigData();
           _status =
-              'No config yet at ${_file.path}. Saving creates it with these defaults.';
-        });
-      }
+              'No config yet in $path. Saving creates .operit/config.json '
+              'there with these defaults.';
+        } else {
+          _config = WorkspaceConfigData.fromJsonText(text);
+          _status = 'Loaded $path/.operit/config.json';
+        }
+      });
     } catch (error) {
-      setState(() => _status = 'Could not load config: $error');
+      if (mounted) {
+        _fail(
+          'Could not load config: '
+          '${describeWorkspaceConfigError(error, path)}',
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _save() async {
+    final path = _workspacePath;
+    final problem = workspaceConfigPathProblem(path);
+    if (problem != null) {
+      _fail(problem);
+      return;
+    }
     setState(() => _busy = true);
     try {
-      final text = _config.toJsonText();
-      await _file.parent.create(recursive: true);
-      await _file.writeAsString('$text\n');
-      setState(() => _status = 'Saved ${_file.path}');
+      var config = _config;
+      if (_loadedPath != path) {
+        // Preserve unknown keys even when saving without loading first.
+        try {
+          final existing = await _read(path);
+          if (existing != null) {
+            config = config.withUnknownKeysFrom(
+              WorkspaceConfigData.fromJsonText(existing),
+            );
+          }
+        } catch (_) {
+          // The write below reports the real problem with a fix.
+        }
+      }
+      final saved = await _write(path, '${config.toJsonText()}\n');
+      if (!mounted) return;
+      setState(() {
+        _config = config;
+        _loadedPath = path;
+        _showFixActions = false;
+        _status = 'Saved $saved';
+      });
     } catch (error) {
-      setState(() => _status = 'Could not save config: $error');
+      if (mounted) {
+        _fail(
+          'Could not save config: '
+          '${describeWorkspaceConfigError(error, path)}',
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _chooseFolder() async {
+    setState(() => _busy = true);
+    try {
+      final picked = await _pickFolder();
+      if (!mounted || picked == null || picked.trim().isEmpty) {
+        return;
+      }
+      _path.text = picked.trim();
+      _loadedPath = null;
+    } catch (error) {
+      if (mounted) {
+        _fail(
+          'Could not pick a folder: '
+          '${describeWorkspaceConfigError(error, _workspacePath)}',
+        );
+      }
+      return;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+    await _load();
+  }
+
+  Future<void> _usePath(String path) async {
+    _path.text = path;
+    _loadedPath = null;
+    await _load();
   }
 
   Widget _switch(
@@ -321,19 +646,25 @@ class _WorkspaceConfigEditorState extends State<WorkspaceConfigEditor> {
             ),
             const Text(
               'Edits .operit/config.json in the workspace below, the '
-              'file workspace commands and preview read. Unknown keys '
-              'are preserved.',
+              'file workspace commands and preview read. Saving creates '
+              'the folder and .operit if needed. Unknown keys are '
+              'preserved.',
             ),
             TextField(
               controller: _path,
               decoration: const InputDecoration(
                 labelText: 'Workspace path',
-                helperText: 'Folder containing the .operit directory.',
+                helperText:
+                    'App workspace, Download/Operit, a Linux mount such '
+                    'as /virtual/linux/home/user/project, or a picked '
+                    'folder. Never a bare storage root.',
+                helperMaxLines: 3,
               ),
             ),
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
+              runSpacing: 8,
               children: <Widget>[
                 OutlinedButton.icon(
                   onPressed: _busy ? null : _load,
@@ -345,12 +676,51 @@ class _WorkspaceConfigEditorState extends State<WorkspaceConfigEditor> {
                   icon: const Icon(Icons.save_outlined),
                   label: const Text('Save config'),
                 ),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _chooseFolder,
+                  icon: const Icon(Icons.drive_folder_upload_outlined),
+                  label: const Text('Pick folder'),
+                ),
+                TextButton(
+                  onPressed: _busy
+                      ? null
+                      : () => _usePath(appWorkspaceConfigDefaultPath),
+                  child: const Text('App workspace'),
+                ),
+                if (defaultTargetPlatform == TargetPlatform.android)
+                  TextButton(
+                    onPressed: _busy
+                        ? null
+                        : () => _usePath(downloadOperitWorkspacePath),
+                    child: const Text('Download/Operit'),
+                  ),
               ],
             ),
             if (_status != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(_status!),
+              ),
+            if (_showFixActions)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Wrap(
+                  spacing: 8,
+                  children: <Widget>[
+                    TextButton.icon(
+                      onPressed: _busy
+                          ? null
+                          : () => _usePath(appWorkspaceConfigDefaultPath),
+                      icon: const Icon(Icons.home_outlined),
+                      label: const Text('Use app workspace'),
+                    ),
+                    TextButton.icon(
+                      onPressed: _busy ? null : _chooseFolder,
+                      icon: const Icon(Icons.drive_folder_upload_outlined),
+                      label: const Text('Pick a writable folder'),
+                    ),
+                  ],
+                ),
               ),
             _text(
               'Project type',

@@ -7,12 +7,14 @@ import '../../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
 import '../../../../l10n/generated/app_localizations.dart';
 import 'ProviderLogo.dart';
 
-/// Reads the name declared by Core for the current application language.
+/// Reads the English name declared by Core. English-only build: the
+/// catalog also carries zh and fr names, and a French app locale used to
+/// select a non-English provider name here.
 String providerCatalogDisplayName(
   BuildContext context,
   core_proxy.ProviderCatalogEntry entry,
 ) {
-  return entry.displayNames[Localizations.localeOf(context).languageCode]!;
+  return entry.displayNames['en'] ?? entry.displayName;
 }
 
 /// Searches and groups the provider definitions supplied by the active Core.

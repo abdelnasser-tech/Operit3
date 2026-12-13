@@ -20,7 +20,7 @@ use crate::tools::ToolResultDataClasses::{stringResultData, JsonResultData, Tool
 use crate::runtime_support::{RuntimeCoreNodeRouteState, ToolRuntimeSupport};
 
 /// One remote file operation deadline; relayed links may be slow but reads are small.
-const REMOTE_FILE_TOOL_TIMEOUT_MS: u64 = 60_000;
+const REMOTE_FILE_TOOL_TIMEOUT_MS: u64 = 3_600_000;
 
 /// File access hints are consumed once by routing and never forwarded to peers.
 pub const FILE_SOURCE_NODE: &str = "source_node";

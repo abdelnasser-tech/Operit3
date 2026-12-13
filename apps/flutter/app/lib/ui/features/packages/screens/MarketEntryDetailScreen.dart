@@ -17,6 +17,7 @@ import '../components/StoreDetailKit.dart';
 import '../components/StoreVisuals.dart';
 import '../market/ArtifactMarketSupport.dart';
 import '../market/MarketEntryTranslator.dart';
+import '../market/MarketGate.dart';
 import '../market/MarketInstallStateStore.dart';
 import '../market/MarketCommentPager.dart';
 import 'ArtifactProjectNodeTreeDialog.dart';
@@ -322,6 +323,13 @@ class _MarketEntryDetailScreenState extends State<MarketEntryDetailScreen> {
   }) async {
     if (_installing) return;
     try {
+      if (!await MarketGate.ensureAgreementAccepted(context)) return;
+      await MarketGate.checkImport(
+        packageName:
+            entry.latestVersion?.runtimePackageId ??
+            entry.artifact?.runtimePackageId ??
+            entry.id,
+      );
       await _installState.install(entry, versionId: versionId);
     } catch (error, stackTrace) {
       debugPrint('Failed to install market entry: $error\n$stackTrace');

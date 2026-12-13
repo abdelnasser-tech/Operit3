@@ -14,7 +14,7 @@ interface ManagedSession {
     closing?: Promise<void>;
 }
 
-const IDLE_TIMEOUT_MS = 10 * 60 * 1000;
+const IDLE_TIMEOUT_MS = 24 * 60 * 60 * 1000;
 const sessions = new Map<string, ManagedSession>();
 const families = new Map<string, number>();
 

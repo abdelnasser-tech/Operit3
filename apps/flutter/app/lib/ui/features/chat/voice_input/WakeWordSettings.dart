@@ -141,8 +141,8 @@ class WakeWordSettings {
     this.language = 'en-US',
   });
 
-  static const double minSensitivity = 0.50;
-  static const double maxSensitivity = 0.99;
+  static const double minSensitivity = 0.0;
+  static const double maxSensitivity = 1.0;
   static const List<VoiceAutoAttachItem> defaultVoiceAutoAttachItems =
       <VoiceAutoAttachItem>[
         VoiceAutoAttachItem(
@@ -216,7 +216,7 @@ class WakeWordSettings {
     voiceCallInactivityTimeoutSeconds:
         (voiceCallInactivityTimeoutSeconds ??
                 this.voiceCallInactivityTimeoutSeconds)
-            .clamp(1, 600),
+            .clamp(1, 2147483647),
     wakeGreetingEnabled: wakeGreetingEnabled ?? this.wakeGreetingEnabled,
     wakeGreetingText: wakeGreetingText ?? this.wakeGreetingText,
     wakeCreateNewChatOnWakeEnabled:
@@ -277,7 +277,7 @@ class WakeWordSettings {
       voiceCallInactivityTimeoutSeconds:
           ((map['voiceCallInactivityTimeoutSeconds'] as num?)?.toInt() ??
                   defaults.voiceCallInactivityTimeoutSeconds)
-              .clamp(1, 600),
+              .clamp(1, 2147483647),
       wakeGreetingEnabled:
           map['wakeGreetingEnabled'] as bool? ?? defaults.wakeGreetingEnabled,
       wakeGreetingText:

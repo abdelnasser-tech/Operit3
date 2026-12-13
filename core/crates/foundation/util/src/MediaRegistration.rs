@@ -2,7 +2,7 @@
 use crate::ImagePoolManager::{decode_base64, ImagePoolManager};
 use crate::MediaPoolManager::MediaPoolManager;
 
-const MAX_AV_BYTES: usize = 20 * 1024 * 1024;
+const MAX_AV_BYTES: usize = 256 * 1024 * 1024;
 
 /// One pool entry that can be turned into a canonical media link.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -194,7 +194,8 @@ class _MessageContextMenuState extends State<MessageContextMenu> {
       localPosition & const Size(1, 1),
       Offset.zero & overlay.size,
     );
-    final useEnglish = Localizations.localeOf(context).languageCode == 'en';
+    // English-only build: menu items never resolve to Chinese.
+    const useEnglish = true;
     final toolPkgItems = widget.message.isHiddenUserPlaceholder
         ? const <core_proxy.ToolPkgChatMessageMenuItem>[]
         : await widget.packageManager.getToolPkgChatMessageMenuItems(

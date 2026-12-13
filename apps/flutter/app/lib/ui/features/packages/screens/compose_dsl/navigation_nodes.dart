@@ -19,7 +19,7 @@ extension _ComposeNavigationNodes on _ComposeProgramExecutorState {
     final selectedIndex = _selectedIndex(items, props['selectedIndex']);
     return NavigationBar(
       selectedIndex: selectedIndex,
-      backgroundColor: _color(context, props['containerColor']),
+      backgroundColor: _backgroundColor(context, props['containerColor']),
       elevation: _number(props['tonalElevation']),
       destinations: destinations.isEmpty
           ? const <Widget>[
@@ -61,7 +61,7 @@ extension _ComposeNavigationNodes on _ComposeProgramExecutorState {
       height: _navigationRailHeight(items, header),
       child: NavigationRail(
         selectedIndex: _selectedIndex(items, props['selectedIndex']),
-        backgroundColor: _color(context, props['containerColor']),
+        backgroundColor: _backgroundColor(context, props['containerColor']),
         leading: header.isEmpty
             ? null
             : Column(mainAxisSize: MainAxisSize.min, children: header),
@@ -213,7 +213,7 @@ extension _ComposeNavigationNodes on _ComposeProgramExecutorState {
   Widget _drawerSheet(BuildContext context) {
     return Material(
       color:
-          _color(context, props['drawerContainerColor']) ??
+          _backgroundColor(context, props['drawerContainerColor']) ??
           Theme.of(context).colorScheme.surface,
       elevation: _number(props['drawerTonalElevation']) ?? 0,
       child: SafeArea(child: _slotOrChildren('content')),
@@ -316,7 +316,7 @@ extension _ComposeNavigationNodes on _ComposeProgramExecutorState {
           tabNodes.length - 1,
         ),
         scrollable: type.contains('Scrollable'),
-        color: _color(context, props['containerColor']),
+        color: _backgroundColor(context, props['containerColor']),
         contentColor: contentColor,
         onSelected: (index) {
           final tab = tabNodes[index];

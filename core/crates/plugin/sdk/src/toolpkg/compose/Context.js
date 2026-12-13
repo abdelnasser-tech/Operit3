@@ -27,7 +27,11 @@ var OperitComposeDslRuntime = function () {
     var theme = OperitComposeTheme.create(runtime, options);
     var ctx = Object.assign({}, state.api, OperitComposeHost.create(runtime), {
       Theme: theme.api,
+      // Lowercase alias: plugins probing ctx.theme must find the
+      // real host tokens, not undefined.
+      theme: theme.api,
       MaterialTheme: theme.material,
+      materialTheme: theme.material,
       createWebViewController: function (key) {
         return OperitComposeWebView.create(runtime, key);
       },

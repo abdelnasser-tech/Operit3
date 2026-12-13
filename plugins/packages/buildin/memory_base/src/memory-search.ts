@@ -91,7 +91,7 @@ async function ranked(index: MemoryIndex, scope: Scope, options: MemorySearchOpt
 /** Retrieval reads incremental changes, searches derived indexes, then hydrates only the page. */
 export async function searchMemoryDatabase(database: CharacterMemoryDatabase, settings: MemorySettings, options: MemorySearchOptions, config: MemorySearchConfig, debug = false): Promise<{ result: MemorySearchDebug; queryEmbedding: SourceEmbedding | null }> {
   const limit = options.limit ?? 100, wildcard = options.query.trim() === "*";
-  if (!Number.isInteger(limit) || limit < 1 || limit > 1000) throw new Error("Memory search limit must be between 1 and 1000");
+  if (!Number.isInteger(limit) || limit < 1) throw new Error("Memory search limit must be 1 or more");
   if (wildcard) {
     const where = ["collection='memories'", "key>=?", "key<?", "json_extract(value,'$.record.title')<>'.folder_placeholder'"], params: import("../../../../types/v201/storage").Storage.SqlValue[] = [options.ownerKey + "/", options.ownerKey + "0"];
     if (options.folderPath !== null) { where.push("(json_extract(value,'$.record.folderPath')=? OR substr(json_extract(value,'$.record.folderPath'),1,length(?)+1)=?||'/')"); params.push(options.folderPath, options.folderPath, options.folderPath); }

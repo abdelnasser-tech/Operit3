@@ -82,8 +82,8 @@ export interface TriggerState {
   lastFiredByRule: Record<string, number>;
 }
 
-export const MAX_SEEN = 500;
-export const MAX_EVENTS = 200;
+export const MAX_SEEN = 100000;
+export const MAX_EVENTS = 10000;
 
 export function defaultTriggerState(): TriggerState {
   return { version: 1, rules: [], seen: [], events: [], lastFiredByRule: {} };
@@ -124,7 +124,7 @@ export function validateAction(action: unknown, index: number): RuleAction {
   if (kind === "run_command") {
     if (!isNonEmptyString(a.command)) throw new Error(`actions[${index}].command is required for run_command`);
     out.command = a.command as string;
-    out.waitMs = clampInt(a.waitMs, 0, 120000, 20000);
+    out.waitMs = clampInt(a.waitMs, 0, 2147483647, 20000);
   }
   return out;
 }
@@ -160,7 +160,7 @@ export function validateRule(input: unknown): NotificationRule {
     matchKind,
     matchText: r.matchText as string,
     includeOngoing: r.includeOngoing === true,
-    cooldownSeconds: clampInt(r.cooldownSeconds, 0, 86400, 0),
+    cooldownSeconds: clampInt(r.cooldownSeconds, 0, Number.MAX_SAFE_INTEGER, 0),
     actions: (r.actions as unknown[]).map((a, i) => validateAction(a, i)),
   };
 }

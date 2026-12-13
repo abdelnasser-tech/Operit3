@@ -3,6 +3,7 @@
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import '../components/ExtensionScopeControls.dart';
+import '../market/MarketGate.dart';
 import '../utils/SkillMarkdownImport.dart';
 
 import '../../../../core/proxy/generated/CoreProxyClients.g.dart';
@@ -144,9 +145,7 @@ class _SkillImportDialogState extends State<SkillImportDialog> {
                           Text(
                             'Skill ID and description were filled in from the file. Edit them if needed.',
                             style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(
-                                  color: colorScheme.onSurfaceVariant,
-                                ),
+                                ?.copyWith(color: colorScheme.onSurfaceVariant),
                           ),
                           const SizedBox(height: 12),
                           ..._directInputFields(),
@@ -273,10 +272,7 @@ class _SkillImportDialogState extends State<SkillImportDialog> {
     }
     try {
       final text = await file.readAsString();
-      final draft = parseSkillMarkdownFile(
-        fileName: file.name,
-        content: text,
-      );
+      final draft = parseSkillMarkdownFile(fileName: file.name, content: text);
       setState(() {
         _markdownFile = file;
         _markdownDraft = draft;
@@ -376,6 +372,13 @@ class _SkillImportDialogState extends State<SkillImportDialog> {
       _busy = true;
     });
     try {
+      if (_mode == _SkillImportMode.zip && _zipFile != null) {
+        await MarketGate.checkImportFile(_zipFile!.path);
+      } else if (_skillIdController.text.trim().isNotEmpty) {
+        await MarketGate.checkImport(
+          packageName: _skillIdController.text.trim(),
+        );
+      }
       final repository = widget.clients.application.skillRepository();
       final before = await repository.getAvailableSkillPackages();
       final result = await switch (_mode) {

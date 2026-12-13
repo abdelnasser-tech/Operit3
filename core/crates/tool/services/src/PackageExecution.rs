@@ -14,7 +14,7 @@ use crate::tools::ToolResultDataClasses::{stringResultData, JsonResultData, Tool
 
 pub const PACKAGE_CALL_WAIT_MS: u64 = 20_000;
 pub const PACKAGE_WAIT_MS: u64 = 30_000;
-pub const PACKAGE_WAIT_MAX_MS: u64 = 120_000;
+pub const PACKAGE_WAIT_MAX_MS: u64 = 86_400_000;
 const MAX_OUTPUT_JSON_BYTES: usize = 20_000;
 
 tokio::task_local! {
@@ -304,13 +304,13 @@ mod tests {
         let observed = payload(failed.receipt(true));
         assert_eq!(observed["error"], "actual error");
         assert_eq!(observed["status"], "failed");
-        assert_eq!(waitBudget(None, PACKAGE_CALL_WAIT_MS).unwrap(), 20_000);
-        assert!(waitBudget(Some(&json!(30_000)), PACKAGE_CALL_WAIT_MS).is_err());
-        assert_eq!(waitBudget(None, PACKAGE_WAIT_MS).unwrap(), 30_000);
-        assert_eq!(waitBudget(Some(&json!("120000")), PACKAGE_WAIT_MAX_MS).unwrap(), 120_000);
-        assert_eq!(waitBudget(Some(&json!("0")), PACKAGE_WAIT_MAX_MS).unwrap(), 0);
-        for value in [json!(-1), json!(120_001), json!(0.5), json!("invalid")] {
-            assert!(waitBudget(Some(&value), PACKAGE_WAIT_MAX_MS).is_err());
+        assert_eq!(waitBudget(None, PACKAGE_CALL_WAIT_MS, PACKAGE_WAIT_MAX_MS).unwrap(), 20_000);
+        assert_eq!(waitBudget(Some(&json!(30_000)), PACKAGE_CALL_WAIT_MS, PACKAGE_WAIT_MAX_MS).unwrap(), 30_000);
+        assert_eq!(waitBudget(None, PACKAGE_WAIT_MS, PACKAGE_WAIT_MAX_MS).unwrap(), 30_000);
+        assert_eq!(waitBudget(Some(&json!("3600000")), PACKAGE_WAIT_MS, PACKAGE_WAIT_MAX_MS).unwrap(), 3_600_000);
+        assert_eq!(waitBudget(Some(&json!("0")), PACKAGE_WAIT_MS, PACKAGE_WAIT_MAX_MS).unwrap(), 0);
+        for value in [json!(-1), json!(86_400_001), json!(0.5), json!("invalid")] {
+            assert!(waitBudget(Some(&value), PACKAGE_WAIT_MS, PACKAGE_WAIT_MAX_MS).is_err());
         }
     }
 
@@ -591,10 +591,11 @@ fn outputFragmentLength(value: &str, budget: usize) -> usize {
     bytes
 }
 
-/// Decodes a foreground wait budget whose default is also its maximum.
-pub fn waitBudget(value: Option<&Value>, maximumMs: u64) -> Result<u64, String> {
+/// Decodes a foreground wait budget. The default applies only when the
+/// caller omits timeout_ms; an explicit value may go up to the maximum.
+pub fn waitBudget(value: Option<&Value>, defaultMs: u64, maximumMs: u64) -> Result<u64, String> {
     match value {
-        None => Ok(maximumMs),
+        None => Ok(defaultMs),
         Some(value) => match value {
             Value::Number(value) => value.as_u64(),
             Value::String(value) => value.parse::<u64>().ok(),
@@ -620,7 +621,7 @@ impl crate::ToolExecutionManager::SharedToolExecutor for PackageWaitExecutor {
             .filter(|value| !value.is_empty() && value.trim() == *value)
             .ok_or("execution_id must be exact nonblank text")).transpose()?;
         let waitMs = request.parameters.get("timeout_ms")
-            .map_or(Ok(PACKAGE_WAIT_MS), |value| waitBudget(Some(value), PACKAGE_WAIT_MAX_MS))?;
+            .map_or(Ok(PACKAGE_WAIT_MS), |value| waitBudget(Some(value), PACKAGE_WAIT_MS, PACKAGE_WAIT_MAX_MS))?;
         let manager = context.host().packageExecutions();
         let executions = manager.select(context, id)?;
         let scheduler = context.host().getContext().hostRuntimeTaskSchedulerHost

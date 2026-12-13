@@ -15,7 +15,7 @@ export interface DevToolkitConfig {
   defaultHashAlgorithm: DevToolkitHashAlgorithm;
   /** Default UUID version for the UUID tool when none is named. */
   defaultUuidVersion: DevToolkitUuidVersion;
-  /** Default JSON pretty-print indent, 0-8 spaces. */
+  /** Default JSON pretty-print indent, 0-10 spaces (the JSON.stringify maximum). */
   jsonIndent: number;
   /** Sort object keys when formatting JSON. */
   jsonSortKeys: boolean;
@@ -53,7 +53,7 @@ export function normalizeDevToolkitConfig(input: unknown): DevToolkitConfig {
   return {
     defaultHashAlgorithm: c.defaultHashAlgorithm === "md5" ? "md5" : "sha256",
     defaultUuidVersion: c.defaultUuidVersion === "v7" ? "v7" : "v4",
-    jsonIndent: clampInt(c.jsonIndent, 0, 8, base.jsonIndent),
+    jsonIndent: clampInt(c.jsonIndent, 0, 10, base.jsonIndent),
     jsonSortKeys: c.jsonSortKeys === true,
     timestampDefaultUnit:
       c.timestampDefaultUnit === "s" || c.timestampDefaultUnit === "ms" ||

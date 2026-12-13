@@ -346,8 +346,8 @@ class RuntimeFloatingWindowController {
   ) async {
     final stopwatch = Stopwatch()..start();
     _log('open.begin owner=$owner id=$id route=${request['route']}');
-    if (_owners.values.where((value) => value == owner).length >= 16) {
-      throw StateError('A plugin may own at most 16 floating windows');
+    if (_owners.values.where((value) => value == owner).length >= 256) {
+      throw StateError('A plugin may own at most 256 floating windows');
     }
     final options = FloatingWindowOptions.fromMap(
       ((request['options'] as Map?) ?? {}).cast<String, Object?>(),

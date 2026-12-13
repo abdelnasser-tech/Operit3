@@ -116,6 +116,15 @@ impl SkillRepository {
         self.skillManager.readSkillContent(skillName)
     }
 
+    /// Writes edited SKILL.md content for one installed skill.
+    #[allow(non_snake_case)]
+    pub fn writeSkillContent(&self, skillName: &str, content: &str) -> Result<(), String> {
+        self.getAvailableSkillPackages()
+            .get(skillName)
+            .ok_or_else(|| format!("Skill not installed: {skillName}"))?;
+        self.skillManager.writeSkillContent(skillName, content)
+    }
+
     /// Deletes one installed skill directory.
     #[allow(non_snake_case)]
     pub fn deleteSkill(&self, skillName: &str) -> bool {

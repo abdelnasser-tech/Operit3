@@ -296,6 +296,7 @@ class ModelSettingsPanelState extends State<ModelSettingsPanel>
                   clients: widget.clients,
                   onSelectFunction: _selectFunctionModel,
                   onFollowAll: _setAllFunctionsFollowChat,
+                  onBindingsChanged: _reload,
                 ),
               ],
             ),
@@ -1691,7 +1692,8 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
                       key: ValueKey<String?>(_selectedProviderTypeId),
                       controller: _apiKeyController,
                       validator: (_) =>
-                          _addingAccount && _apiKeyController.text.trim().isEmpty
+                          _addingAccount &&
+                              _apiKeyController.text.trim().isEmpty
                           ? l10n.required
                           : null,
                       labelText: _addingAccount
@@ -2688,7 +2690,10 @@ class _AvailableModelItemCard extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
                       Text(
-                        modelDisplayName(model.modelId, listedName: model.listed?.name),
+                        modelDisplayName(
+                          model.modelId,
+                          listedName: model.listed?.name,
+                        ),
                         style: textTheme.bodyMedium?.copyWith(
                           fontWeight: FontWeight.w600,
                           color: selected
@@ -3079,7 +3084,10 @@ class _ProviderCard extends StatelessWidget {
                           child: Text(
                             displayedModel == null
                                 ? l10n.settingsModelNoModels
-                                : modelDisplayName(displayedModel.id, listedName: displayedModel.listed?.name),
+                                : modelDisplayName(
+                                    displayedModel.id,
+                                    listedName: displayedModel.listed?.name,
+                                  ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: Theme.of(context).textTheme.bodySmall!
@@ -3378,8 +3386,8 @@ class _ModelTestResult {
     return _ModelTestResult._(
       report.success
           ? unverified
-              ? _ModelTestPhase.unverified
-              : _ModelTestPhase.passed
+                ? _ModelTestPhase.unverified
+                : _ModelTestPhase.passed
           : restricted
           ? _ModelTestPhase.restricted
           : _ModelTestPhase.failed,
@@ -3782,6 +3790,7 @@ class _ProviderDetailScreenState extends State<_ProviderDetailScreen>
         materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
       );
     }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -3843,7 +3852,8 @@ class _ProviderDetailScreenState extends State<_ProviderDetailScreen>
               ),
               const SizedBox(width: 6),
               _CapsuleActionButton(
-                label: 'Saved${_filterSet.saved.isEmpty ? '' : ' (${_filterSet.saved.length})'}',
+                label:
+                    'Saved${_filterSet.saved.isEmpty ? '' : ' (${_filterSet.saved.length})'}',
                 icon: Icons.bookmark_outline_rounded,
                 onTap: () => unawaited(_showSavedFilters()),
               ),
@@ -3937,8 +3947,7 @@ class _ProviderDetailScreenState extends State<_ProviderDetailScreen>
         onToggleSettings: () => _toggleModelSettings(entry.model.id),
         clients: widget.clients,
         test: _tests[_modelTestKey(provider.id, entry.model.id)],
-        revealToken:
-            _reveals[_modelTestKey(provider.id, entry.model.id)] ?? 0,
+        revealToken: _reveals[_modelTestKey(provider.id, entry.model.id)] ?? 0,
         showTestStatus: _tests.isNotEmpty,
         selecting: _selecting,
         checked: _checkedModelIds.contains(entry.model.id),
@@ -4685,9 +4694,7 @@ class _ProviderDetailScreenState extends State<_ProviderDetailScreen>
                   _buildModelSearchField(),
                   _buildModelFilterChips(),
                 ],
-                Expanded(
-                  child: _buildModelList(provider),
-                ),
+                Expanded(child: _buildModelList(provider)),
               ],
             ),
             Positioned(
@@ -5275,9 +5282,8 @@ class _SavedFiltersDialog extends StatelessWidget {
                         context,
                       ).pop(_SavedFiltersDelete(filter)),
                     ),
-                    onTap: () => Navigator.of(
-                      context,
-                    ).pop(_SavedFiltersApply(filter)),
+                    onTap: () =>
+                        Navigator.of(context).pop(_SavedFiltersApply(filter)),
                   );
                 },
               ),
@@ -5648,7 +5654,10 @@ class _ProviderModelTile extends StatelessWidget {
                           child: Tooltip(
                             message: model.id,
                             child: Text(
-                              modelDisplayName(model.id, listedName: model.listed?.name),
+                              modelDisplayName(
+                                model.id,
+                                listedName: model.listed?.name,
+                              ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.bodyMedium?.copyWith(
@@ -6599,13 +6608,11 @@ class _ModelInlineSettingsFormState extends State<_ModelInlineSettingsForm> {
       _parameters = updated;
     });
     _persist(
-      () => widget.clients.preferencesModelConfigManager
-          .updateParametersForModel(
+      () =>
+          widget.clients.preferencesModelConfigManager.updateParametersForModel(
             providerId: widget.provider.id,
             modelId: widget.model.id,
-            parameters: updated
-                .map((parameter) => parameter.toJson())
-                .toList(),
+            parameters: updated.map((parameter) => parameter.toJson()).toList(),
           ),
       undo: () {
         _parameters = before;
@@ -8386,6 +8393,7 @@ class _FunctionMappingGroups extends StatefulWidget {
     required this.clients,
     required this.onSelectFunction,
     required this.onFollowAll,
+    required this.onBindingsChanged,
   });
 
   final ModelSettingsData data;
@@ -8397,12 +8405,124 @@ class _FunctionMappingGroups extends StatefulWidget {
   onSelectFunction;
   final Future<void> Function() onFollowAll;
 
+  /// Reloads the panel after a reset changes stored bindings.
+  final VoidCallback onBindingsChanged;
+
   @override
   State<_FunctionMappingGroups> createState() => _FunctionMappingGroupsState();
 }
 
 class _FunctionMappingGroupsState extends State<_FunctionMappingGroups> {
   bool _showAdvanced = false;
+  final Map<core_proxy.FunctionType, _FunctionTestState> _tests = {};
+  final Set<core_proxy.FunctionType> _busy = {};
+  bool _resettingAll = false;
+
+  /// Tests the stored binding for one function, following chat when set,
+  /// through the same connection tester as the model settings test.
+  Future<void> _testFunction(core_proxy.FunctionType function) async {
+    setState(() => _tests[function] = const _FunctionTestState.testing());
+    try {
+      final l10n = AppLocalizations.of(context)!;
+      final report = await widget.clients.application
+          .testFunctionModelConnection(functionType: function);
+      final failed = report.items
+          .where(
+            (item) =>
+                !item.success &&
+                item.outcome !=
+                    core_proxy.ModelConnectionTestOutcome.unverified,
+          )
+          .toList();
+      final unverified = connectionTestHasUnverified(report);
+      if (!mounted) return;
+      setState(
+        () => _tests[function] = _FunctionTestState.finished(
+          unverified
+              ? l10n.settingsModelFunctionTestUnverified
+              : report.success
+              ? 'Test passed: ${report.providerId}:${report.modelId}'
+              : 'Test failed: ${failed.isEmpty ? 'connection failed' : failed.first.error ?? 'connection failed'}',
+          passed: report.success && !unverified,
+          unverified: unverified,
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(
+        () => _tests[function] = _FunctionTestState.finished(
+          'Test error: $error',
+          passed: false,
+        ),
+      );
+    }
+  }
+
+  Future<void> _resetFunction(core_proxy.FunctionType function) async {
+    setState(() => _busy.add(function));
+    try {
+      await widget.clients.preferencesFunctionalConfigManager
+          .resetFunctionConfig(functionType: function);
+      widget.onBindingsChanged();
+    } catch (error) {
+      _notify('Could not reset function binding: $error');
+    } finally {
+      if (mounted) setState(() => _busy.remove(function));
+    }
+  }
+
+  Future<void> _resetAll() async {
+    if (_resettingAll) return;
+    setState(() => _resettingAll = true);
+    try {
+      await widget.clients.preferencesFunctionalConfigManager
+          .resetAllFunctionConfigs();
+      widget.onBindingsChanged();
+    } catch (error) {
+      _notify('Could not reset function bindings: $error');
+    } finally {
+      if (mounted) setState(() => _resettingAll = false);
+    }
+  }
+
+  void _notify(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: Theme.of(context).colorScheme.error,
+        ),
+      );
+  }
+
+  _FunctionMappingRow _row(core_proxy.FunctionType functionType) {
+    return _FunctionMappingRow(
+      key: ValueKey('functional-config-${functionType.value}'),
+      functionType: functionType,
+      clients: widget.clients,
+      pluginPackageName: ProviderLogo.pluginPackageOf(
+        widget.data
+            .summaryForBinding(
+              _resolveFunctionBinding(widget.data, functionType),
+            )
+            ?.providerTypeId,
+      ),
+      displayBinding: _resolveFunctionBinding(widget.data, functionType),
+      followsChat:
+          functionType != core_proxy.FunctionType.chat &&
+          (widget.data.functionBindings[functionType]?.followsChat ?? false),
+      summary: widget.data.summaryForBinding(
+        _resolveFunctionBinding(widget.data, functionType),
+      ),
+      test: _tests[functionType],
+      busy: _busy.contains(functionType),
+      onSelect: () => widget.onSelectFunction(functionType, widget.data),
+      onTest: () => _testFunction(functionType),
+      onReset: () => _resetFunction(functionType),
+    );
+  }
 
   static const List<core_proxy.FunctionType> _coreTypes =
       <core_proxy.FunctionType>[
@@ -8467,6 +8587,12 @@ class _FunctionMappingGroupsState extends State<_FunctionMappingGroups> {
               ),
               const Spacer(),
               TextButton.icon(
+                onPressed: _resettingAll ? null : _resetAll,
+                style: SettingsControlStyles.sectionTextButton(),
+                icon: const Icon(Icons.restart_alt, size: 16),
+                label: Text(l10n.settingsModelFunctionMappingsReset),
+              ),
+              TextButton.icon(
                 onPressed: widget.onFollowAll,
                 style: SettingsControlStyles.sectionTextButton(),
                 icon: const Icon(Icons.link, size: 16),
@@ -8475,27 +8601,7 @@ class _FunctionMappingGroupsState extends State<_FunctionMappingGroups> {
             ],
           ),
         ),
-        for (final functionType in _coreTypes)
-          _FunctionMappingRow(
-            functionType: functionType,
-            clients: widget.clients,
-            pluginPackageName: ProviderLogo.pluginPackageOf(
-              widget.data
-                  .summaryForBinding(
-                    _resolveFunctionBinding(widget.data, functionType),
-                  )
-                  ?.providerTypeId,
-            ),
-            displayBinding: _resolveFunctionBinding(widget.data, functionType),
-            followsChat:
-                functionType != core_proxy.FunctionType.chat &&
-                (widget.data.functionBindings[functionType]?.followsChat ??
-                    false),
-            summary: widget.data.summaryForBinding(
-              _resolveFunctionBinding(widget.data, functionType),
-            ),
-            onSelect: () => widget.onSelectFunction(functionType, widget.data),
-          ),
+        for (final functionType in _coreTypes) _row(functionType),
         const SizedBox(height: 4),
         Material(
           color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.22),
@@ -8557,45 +8663,49 @@ class _FunctionMappingGroupsState extends State<_FunctionMappingGroups> {
         ),
         if (_showAdvanced) ...<Widget>[
           const SizedBox(height: 2),
-          for (final functionType in _advancedTypes)
-            _FunctionMappingRow(
-              functionType: functionType,
-              clients: widget.clients,
-              pluginPackageName: ProviderLogo.pluginPackageOf(
-                widget.data
-                    .summaryForBinding(
-                      _resolveFunctionBinding(widget.data, functionType),
-                    )
-                    ?.providerTypeId,
-              ),
-              displayBinding: _resolveFunctionBinding(
-                widget.data,
-                functionType,
-              ),
-              followsChat:
-                  widget.data.functionBindings[functionType]?.followsChat ??
-                  false,
-              summary: widget.data.summaryForBinding(
-                _resolveFunctionBinding(widget.data, functionType),
-              ),
-              onSelect: () =>
-                  widget.onSelectFunction(functionType, widget.data),
-            ),
+          for (final functionType in _advancedTypes) _row(functionType),
         ],
       ],
     );
   }
 }
 
+class _FunctionTestState {
+  const _FunctionTestState.testing()
+    : message = null,
+      passed = null,
+      unverified = false;
+
+  const _FunctionTestState.finished(
+    this.message, {
+    required this.passed,
+    this.unverified = false,
+  });
+
+  final String? message;
+  final bool? passed;
+
+  /// The model answered, but the closed-form media probe code did not
+  /// match, so the capability could not be confirmed.
+  final bool unverified;
+
+  bool get testing => message == null;
+}
+
 class _FunctionMappingRow extends StatelessWidget {
   const _FunctionMappingRow({
+    super.key,
     required this.functionType,
     required this.clients,
     required this.pluginPackageName,
     required this.displayBinding,
     required this.followsChat,
     required this.summary,
+    required this.test,
+    required this.busy,
     required this.onSelect,
+    required this.onTest,
+    required this.onReset,
   });
 
   final core_proxy.FunctionType functionType;
@@ -8604,7 +8714,11 @@ class _FunctionMappingRow extends StatelessWidget {
   final core_proxy.FunctionModelBinding displayBinding;
   final bool followsChat;
   final core_proxy.ProviderModelSummary? summary;
+  final _FunctionTestState? test;
+  final bool busy;
   final VoidCallback onSelect;
+  final VoidCallback onTest;
+  final VoidCallback onReset;
 
   @override
   Widget build(BuildContext context) {
@@ -8703,10 +8817,40 @@ class _FunctionMappingRow extends StatelessWidget {
                           ],
                         ],
                       ),
+                      if (test != null && !test!.testing) ...<Widget>[
+                        const SizedBox(height: 2),
+                        Text(
+                          test!.message ?? '',
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(
+                                color: test!.passed == true
+                                    ? colorScheme.primary
+                                    : test!.unverified
+                                    ? colorScheme.tertiary
+                                    : colorScheme.error,
+                              ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
-                const SizedBox(width: 6),
+                IconButton(
+                  tooltip: test?.testing == true ? 'Testing...' : 'Test',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: test?.testing == true ? null : onTest,
+                  icon: Icon(
+                    test?.testing == true
+                        ? Icons.hourglass_top
+                        : Icons.play_circle_outline,
+                    size: 18,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Reset',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: busy ? null : onReset,
+                  icon: const Icon(Icons.restart_alt, size: 18),
+                ),
                 Icon(
                   Icons.chevron_right,
                   size: 18,
@@ -9135,7 +9279,10 @@ class _FunctionModelOptionTile extends StatelessWidget {
                       Tooltip(
                         message: summary.modelId,
                         child: Text(
-                          modelDisplayName(summary.modelId, listedName: summary.listedName),
+                          modelDisplayName(
+                            summary.modelId,
+                            listedName: summary.listedName,
+                          ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),

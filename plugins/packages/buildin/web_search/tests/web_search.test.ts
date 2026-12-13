@@ -248,8 +248,8 @@ test("buildSearchChain puts configured keyed providers before keyless fallback",
 test("config normalizes out-of-range values and unknown providers", () => {
   const config = normalizeWebSearchConfig({ provider: "nope", maxResults: 999, timeoutMs: 5, safeSearch: "weird", fallbackOrder: ["duckduckgo", "nope"], keys: { tavily: "  tvly-x ", nope: "y" } });
   assert.equal(config.provider, "auto");
-  assert.equal(config.maxResults, 50);
-  assert.equal(config.timeoutMs, 1000);
+  assert.equal(config.maxResults, 999);
+  assert.equal(config.timeoutMs, 5);
   assert.equal(config.safeSearch, "moderate");
   assert.deepEqual(config.fallbackOrder, ["duckduckgo"]);
   assert.deepEqual(config.keys, { tavily: "tvly-x" });

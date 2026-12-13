@@ -184,6 +184,37 @@ void main() {
       );
     });
 
+    test('matches text-only, vision, thinking, and free tags', () {
+      bool matches(
+        core.ModelCapabilities capabilities,
+        String query, {
+        bool thinkingSupported = false,
+        bool free = false,
+      }) => modelMatchesSearchQuery(
+        modelId: 'example/model',
+        displayName: 'Example',
+        providerName: 'OpenRouter',
+        capabilities: capabilities,
+        contextLabel: '1M',
+        custom: false,
+        query: query,
+        thinkingSupported: thinkingSupported,
+        free: free,
+      );
+      expect(matches(capabilitiesPlain, 'text-only'), isTrue);
+      expect(matches(capabilitiesWithImage, 'text-only'), isFalse);
+      expect(matches(capabilitiesVideoOnly, 'text-only'), isFalse);
+      expect(matches(capabilitiesWithImage, 'vision'), isTrue);
+      expect(matches(capabilitiesPlain, 'vision'), isFalse);
+      expect(
+        matches(capabilitiesPlain, 'thinking', thinkingSupported: true),
+        isTrue,
+      );
+      expect(matches(capabilitiesPlain, 'thinking'), isFalse);
+      expect(matches(capabilitiesPlain, 'free', free: true), isTrue);
+      expect(matches(capabilitiesPlain, 'free'), isFalse);
+    });
+
     test('every word must match somewhere', () {
       expect(
         modelMatchesSearchQuery(

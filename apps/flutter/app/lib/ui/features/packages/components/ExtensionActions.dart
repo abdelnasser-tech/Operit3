@@ -75,6 +75,7 @@ Future<void> showExtensionQuickActions(
   } else {
     unawaited(HapticFeedback.selectionClick());
     action = await showModalBottomSheet<_QuickAction>(
+      useSafeArea: true,
       context: context,
       showDragHandle: true,
       constraints: const BoxConstraints(maxWidth: 560),

@@ -56,7 +56,7 @@ test("inflateRaw decodes stored, fixed, and dynamic Huffman streams like node zl
 
 /* ---------- config ---------- */
 
-test("config normalize clamps every option and never leaks keys through the public view", () => {
+test("config normalize keeps large values and never leaks keys through the public view", () => {
   const cfg = normalizeVoiceStudioConfig({
     defaultProvider: "nope",
     elevenlabsApiKey: "  sk-secret  ",
@@ -75,10 +75,10 @@ test("config normalize clamps every option and never leaks keys through the publ
   assert.equal(cfg.elevenlabsApiKey, "sk-secret");
   assert.equal(cfg.elevenlabsStability, 1);
   assert.equal(cfg.elevenlabsSimilarity, 0);
-  assert.equal(cfg.defaultSpeed, 4);
-  assert.equal(cfg.defaultPitch, 0.5);
-  assert.equal(cfg.chunkChars, 200);
-  assert.equal(cfg.audiobookMaxChapters, 500);
+  assert.equal(cfg.defaultSpeed, 99);
+  assert.equal(cfg.defaultPitch, 0.01);
+  assert.equal(cfg.chunkChars, 1);
+  assert.equal(cfg.audiobookMaxChapters, 9999);
   assert.equal(cfg.outputFormat, "mp3");
   assert.equal(cfg.fishLatency, "normal");
   assert.equal(cfg.separationMode, "lalal");

@@ -568,36 +568,36 @@ const CrossrefSearch = (function () {
     }
 
     /**
-     * 测试函数
+     * Test entry point
      */
     async function main() {
-        console.log("=== Crossref API 测试 ===\n");
+        console.log("=== Crossref API test ===\n");
 
-        // 测试 1: 通过 DOI 查询
-        console.log("1. 测试通过 DOI 查询...");
+        // Test 1: search by DOI
+        console.log("1. Testing search by DOI...");
         const doiResult = await searchByDoi({ doi: "10.1038/nature12373" });
         console.log(JSON.stringify(doiResult, null, 2));
         console.log("\n");
 
-        // 测试 2: 通过关键词搜索
-        console.log("2. 测试通过关键词搜索...");
+        // Test 2: search by keyword
+        console.log("2. Testing search by keyword...");
         const keywordResult = await searchByKeyword({ query: "machine learning", rows: 3 });
         console.log(JSON.stringify(keywordResult, null, 2));
         console.log("\n");
 
-        // 测试 3: 通过作者搜索
-        console.log("3. 测试通过作者搜索...");
+        // Test 3: search by author
+        console.log("3. Testing search by author...");
         const authorResult = await searchByAuthor({ author: "John Smith", rows: 3 });
         console.log(JSON.stringify(authorResult, null, 2));
         console.log("\n");
 
-        // 测试 4: 通过标题搜索
-        console.log("4. 测试通过标题搜索...");
+        // Test 4: search by title
+        console.log("4. Testing search by title...");
         const titleResult = await searchByTitle({ title: "neural networks", rows: 3 });
         console.log(JSON.stringify(titleResult, null, 2));
         console.log("\n");
 
-        console.log("=== 测试完成 ===");
+        console.log("=== Tests complete ===");
     }
 
     return {

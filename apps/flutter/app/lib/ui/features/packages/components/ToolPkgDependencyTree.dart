@@ -219,6 +219,7 @@ class _DependencyTreeRow extends StatelessWidget {
 
   void _showInfo(BuildContext context) {
     showModalBottomSheet<void>(
+      useSafeArea: true,
       context: context,
       showDragHandle: true,
       builder: (context) => SafeArea(

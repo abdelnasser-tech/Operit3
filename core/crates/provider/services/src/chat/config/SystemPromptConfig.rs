@@ -257,8 +257,11 @@ impl SystemPromptConfig {
     /// Stops prompt construction on a registered tool-policy failure.
     pub async fn getSystemPrompt(
         prompt_hooks: &PromptHookRegistry,
-        options: SystemPromptOptions,
+        mut options: SystemPromptOptions,
     ) -> Result<String, String> {
+        // English-only build: a false flag must not select the Chinese
+        // template, tool catalog, or workspace guidance.
+        options.use_english = true;
         let package_system_visible = options.enable_tools
             && options
                 .tool_visibility
@@ -419,8 +422,10 @@ impl SystemPromptConfig {
     /// Composes character instructions and plugin sections into the built-in system prompt.
     pub async fn getSystemPromptWithCustomPrompts(
         prompt_hooks: std::sync::Arc<PromptHookRegistry>,
-        options: SystemPromptWithCustomOptions,
+        mut options: SystemPromptWithCustomOptions,
     ) -> Result<String, String> {
+        // English-only build: prompt hooks also see the English choice.
+        options.base.use_english = true;
         let mut metadata = HashMap::from([
             (
                 "workspacePath".to_string(),
@@ -594,11 +599,7 @@ fn buildWorkspaceRuleFileSection(
 /// Describes attachment paths from the same directory used by file tools and terminals.
 #[allow(non_snake_case)]
 fn getAttachmentGuidelines(use_english: bool) -> &'static str {
-    if use_english {
-        "ATTACHMENTS:\n- Attachment `path` is relative to `.`. File tools and terminal sessions use this same base. Read supplied relative attachment paths directly, including `..`; use embedded content directly.\n- Small attachments contain the file; large attachments use `.operit-ref.json` with the source `node_id` and VFS path.\n- Check the current node first. `source_path` is the exact node-qualified VFS address: pass it unchanged to `read_file` to read the source device, including images. File tools route across devices without `switch_core`; a different `node_id` alone does not mean the attachment is inaccessible. Use `list_core_nodes` to inspect source reachability. For terminal execution on that device, use `switch_core` and the source Host's resolved path.\n- Request re-upload only after an actual read fails and the source is unavailable. For terminal startup errors, report the error and use file tools."
-    } else {
-        "附件：\n- 附件 `path` 相对于 `.`，文件工具与终端使用同一个基准。直接读取附件提供的相对路径，支持 `..`；内嵌内容直接使用。\n- 小附件保存文件本体；大附件通过 `.operit-ref.json` 记录来源 `node_id` 和 VFS 路径。\n- 先读取当前节点；`source_path` 是准确的节点限定 VFS 地址，将它原样传给 `read_file` 即可读取来源设备，图片也适用。文件工具跨设备读取不需要 `switch_core`，不能仅凭 `node_id` 不同就判断附件不可读。通过 `list_core_nodes` 检查来源可达性。需要在来源设备执行终端时，再使用 `switch_core` 和来源 Host 解析的路径。\n- 实际读取失败且来源不可用后才请求重新上传；终端启动失败时报告错误并使用文件工具。"
-    }
+    "ATTACHMENTS:\n- Attachment `path` is relative to `.`. File tools and terminal sessions use this same base. Read supplied relative attachment paths directly, including `..`; use embedded content directly.\n- Small attachments contain the file; large attachments use `.operit-ref.json` with the source `node_id` and VFS path.\n- Check the current node first. `source_path` is the exact node-qualified VFS address: pass it unchanged to `read_file` to read the source device, including images. File tools route across devices without `switch_core`; a different `node_id` alone does not mean the attachment is inaccessible. Use `list_core_nodes` to inspect source reachability. For terminal execution on that device, use `switch_core` and the source Host's resolved path.\n- Request re-upload only after an actual read fails and the source is unavailable. For terminal startup errors, report the error and use file tools."
 }
 
 /// Keeps sync policy instructions tied to the implementation's actual default schema.
@@ -613,21 +614,12 @@ fn getFileSyncGuidelines(use_english: bool, has_workspace: bool) -> String {
     }
     let example = serde_json::to_string_pretty(&operit_store::FileSyncPolicy::FileSyncPolicy::default())
         .expect("The default file sync policy must serialize");
-    let guidance = if use_english {
-        "FILE SYNC POLICY:
+    let guidance = "FILE SYNC POLICY:
 - Read `.operit/sync.json` before installing dependencies, building, downloading or generating files in bulk. Preserve existing rules and limits; add exclusions first.
 - Use valid JSON: `version` is 1; `ignoreFiles` lists relative ignore files; `.gitignore` includes nested rules; `exclude` uses Gitignore patterns (`dir/`, `*.tmp`, `!path`).
 - Exclude dependency, build, cache, log, temporary and bulk-data directories (e.g. `.venv/`, `.cache/`, `coverage/`). Keep `.operit/` and final deliverables available. External mounts and symlinks are managed at their source.
 - `maxFileBytes` and `maxTotalBytes` limit automatic copying per file and root, in bytes. Oversized files share `.operit-ref.json` locators; originals stay at the source. Policy changes affect subsequent copying and retain existing copies.
-- Default policy; merge changes into the existing file:"
-    } else {
-        "文件同步：
-- 安装依赖、构建、下载或批量生成文件前，读取 `.operit/sync.json`，保留已有规则和限额，先补充排除项。
-- 使用合法 JSON：`version` 为 1；`ignoreFiles` 填相对路径，`.gitignore` 包含各级规则；`exclude` 使用 Gitignore 语法（`dir/`、`*.tmp`、`!path`）。
-- 按目录排除依赖、构建、缓存、日志、临时文件和批量数据（如 `.venv/`、`.cache/`、`coverage/`）；保留 `.operit/` 与最终交付文件。外部挂载和软链接由来源管理。
-- `maxFileBytes`、`maxTotalBytes` 分别限制单文件和目录的自动复制字节量。超限文件分享 `.operit-ref.json`，原件留在来源。规则调整作用于后续复制，已有副本保留。
-- 默认配置如下，修改时合并已有内容："
-    };
+- Default policy; merge changes into the existing file:";
     format!("{guidance}
 ```json
 {example}
@@ -644,11 +636,7 @@ fn getWorkspaceGuidelines(
     workspace_rule_file: Option<&WorkspaceRuleFile>,
 ) -> String {
     let Some(workspace_path) = workspace_path.filter(|p| !p.trim().is_empty()) else {
-        let text = if use_english {
-            "CONVERSATION OUTPUT DIRECTORY:\n- No workspace is bound. `.` is the conversation output area. Keep it lightweight: documents, images and small standalone scripts only.\n- For a large project, repository, multi-file application or task requiring dependencies/builds, decline to create or run it here. Explicitly guide the user to create or select a workspace, bind this chat to it, then mount a local project folder. Small one-off outputs can proceed immediately.\n- File tools and terminal sessions start from `.`. Use relative paths for attachments, outputs and Markdown links."
-        } else {
-            "对话产出目录：\n- 当前未绑定工作区；`.` 是对话产出区域。保持轻量，只存放文档、图片和小型独立脚本。\n- 对于大项目、代码仓库、多文件应用或需要安装依赖、编译的任务，拒绝在此创建或执行，并明确引导用户创建或选择工作区、将当前聊天绑定到该工作区，再挂载本地项目文件夹。小型一次性产出可直接完成。\n- 文件工具与终端从 `.` 开始，附件、产出及 Markdown 引用使用相对路径。"
-        };
+        let text = "CONVERSATION OUTPUT DIRECTORY:\n- No workspace is bound. `.` is the conversation output area. Keep it lightweight: documents, images and small standalone scripts only.\n- For a large project, repository, multi-file application or task requiring dependencies/builds, decline to create or run it here. Explicitly guide the user to create or select a workspace, bind this chat to it, then mount a local project folder. Small one-off outputs can proceed immediately.\n- File tools and terminal sessions start from `.`. Use relative paths for attachments, outputs and Markdown links.";
         return match output_path {
             Some(output) => format!("{text}\n\n{}", buildWorkspaceTerminalPathSection(terminal_path_mappings, output, use_english, true)),
             None => text.into(),
@@ -706,11 +694,7 @@ fn buildWorkspaceTerminalPathSection(
         (false, false) => "终端工作区路径",
     };
     if mappings.is_empty() {
-        return format!("{header}:\n{}", if use_english {
-            "- Use file tools; terminal mapping is unavailable."
-        } else {
-            "- 当前使用文件工具，终端路径映射待配置。"
-        });
+        return format!("{header}:\n{}", "- Use file tools; terminal mapping is unavailable.");
     }
     let paths = mappings.iter().map(|mapping| {
         let label = format!("{}/{}", mapping.terminal, mapping.terminal_type);
@@ -722,11 +706,7 @@ fn buildWorkspaceTerminalPathSection(
             Err(error) => format!("- `{label}`: `{relative}`: {error}"),
         }
     }).collect::<Vec<_>>().join("\n");
-    let guidance = if use_english {
-        "Each selected Host starts its sessions at `.`. Record `pwd` before `cd`; file tools keep their original base. For mapping errors, report the error and use file tools."
-    } else {
-        "所选 Host 从 `.` 启动终端。`cd` 前记录 `pwd`，文件工具始终使用原基准。映射失败时报告错误并使用文件工具。"
-    };
+    let guidance = "Each selected Host starts its sessions at `.`. Record `pwd` before `cd`; file tools keep their original base. For mapping errors, report the error and use file tools.";
     format!("{header} (Host):\n{paths}\n- {guidance}")
 }
 
@@ -840,11 +820,7 @@ mod tests {
             assert!(prompt.contains(".operit-ref.json"));
             assert!(!prompt.contains("resolve `id`"));
             assert!(!prompt.contains("物理路径 `id`"));
-            assert!(prompt.contains(if use_english {
-                "Check the current node first"
-            } else {
-                "先读取当前节点"
-            }));
+            assert!(prompt.contains("Check the current node first"));
         }
     }
 
@@ -857,21 +833,17 @@ mod tests {
                 ..SystemPromptOptions::default()
             })
             .await.expect("Tool-prompt policies must succeed in this test");
-            if use_english {
-                assert!(prompt.contains("synchronize eventually"));
-                assert!(prompt.contains("External mounts and symlinks are managed at their source"));
-                assert!(prompt.contains(".operit/sync.json"));
-            } else {
-                assert!(prompt.contains("最终一致"));
-                assert!(prompt.contains("外部挂载和软链接由来源管理"));
-                assert!(prompt.contains(".operit/sync.json"));
-            }
+            // English-only build: false must produce the same English prompt.
+            let _ = use_english;
+            assert!(prompt.contains("synchronize eventually"));
+            assert!(prompt.contains("External mounts and symlinks are managed at their source"));
+            assert!(prompt.contains(".operit/sync.json"));
         }
     }
 
     /// Workspaces and unbound output areas carry executable policy guidance.
     #[tokio::test(flavor = "current_thread")]
-    async fn sync_policy_instructions_cover_schema_and_proactive_exclusion_in_both_languages() {
+    async fn sync_policy_instructions_cover_schema_and_proactive_exclusion_in_english() {
         let defaults = serde_json::to_string_pretty(&operit_store::FileSyncPolicy::FileSyncPolicy::default()).unwrap();
         for use_english in [true, false] {
             for workspace in [None, Some("/operitapp/workspaces/project".to_string())] {
@@ -883,8 +855,8 @@ mod tests {
                 }).await.unwrap();
                 if workspace.is_none() {
                     assert!(!prompt.contains(&format!("```json\n{defaults}\n```")));
-                    assert!(prompt.contains(if use_english { "decline to create or run it here" } else { "拒绝在此创建或执行" }));
-                    assert!(prompt.contains(if use_english { "Explicitly guide the user to create or select a workspace, bind this chat to it, then mount a local project folder" } else { "明确引导用户创建或选择工作区、将当前聊天绑定到该工作区，再挂载本地项目文件夹" }));
+                    assert!(prompt.contains("decline to create or run it here"));
+                    assert!(prompt.contains("Explicitly guide the user to create or select a workspace, bind this chat to it, then mount a local project folder"));
                     continue;
                 }
                 assert!(prompt.contains(&format!("```json\n{defaults}\n```")));
@@ -894,10 +866,10 @@ mod tests {
                 for pattern in ["node_modules/", "build/", ".gitignore", ".venv/", ".cache/", "coverage/", "!path"] {
                     assert!(prompt.contains(pattern), "missing exclusion guidance {pattern}");
                 }
-                assert!(prompt.contains(if use_english { "add exclusions first" } else { "先补充排除项" }));
-                assert!(prompt.contains(if use_english { "Exclude dependency, build, cache, log, temporary and bulk-data directories" } else { "按目录排除" }));
-                assert!(prompt.contains(if use_english { "Preserve existing rules and limits" } else { "保留已有规则和限额" }));
-                assert!(prompt.contains(if use_english { "Keep `.operit/` and final deliverables available" } else { "保留 `.operit/` 与最终交付文件" }));
+                assert!(prompt.contains("add exclusions first"));
+                assert!(prompt.contains("Exclude dependency, build, cache, log, temporary and bulk-data directories"));
+                assert!(prompt.contains("Preserve existing rules and limits"));
+                assert!(prompt.contains("Keep `.operit/` and final deliverables available"));
             }
         }
     }
@@ -974,11 +946,7 @@ mod tests {
                 assert_eq!(prompt.matches("`native/shell`: `.`").count(), 1);
                 assert!(!prompt.contains("WORKSPACE_GUIDELINES_SECTION"));
                 assert!(prompt.contains("/Users/test/My Projects/library"));
-                assert!(prompt.contains(if use_english {
-                    "Each selected Host starts its sessions at `.`"
-                } else {
-                    "所选 Host 从 `.` 启动终端"
-                }));
+                assert!(prompt.contains("Each selected Host starts its sessions at `.`"));
             }
         }
     }
@@ -1013,21 +981,9 @@ mod tests {
                         use_tool_call_api,
                         ..SystemPromptOptions::default()
                     }).await.expect("Tool-prompt policies must succeed in this test");
-                    assert!(prompt.contains(if use_english {
-                        "File tools and terminal sessions use this same base"
-                    } else {
-                        "文件工具与终端使用同一个基准"
-                    }));
-                    assert!(prompt.contains(if use_english {
-                        "Read supplied relative attachment paths directly"
-                    } else {
-                        "直接读取附件提供的相对路径"
-                    }));
-                    assert!(prompt.contains(if use_english {
-                        "For terminal startup errors"
-                    } else {
-                        "终端启动失败时报告错误"
-                    }));
+                    assert!(prompt.contains("File tools and terminal sessions use this same base"));
+                    assert!(prompt.contains("Read supplied relative attachment paths directly"));
+                    assert!(prompt.contains("For terminal startup errors"));
                     assert!(!prompt.contains("Relative file paths require a workspace"));
                     assert!(!prompt.contains("Without a workspace, list `/`"));
                     assert!(!prompt.contains("文件相对路径需要绑定工作区"));
@@ -1099,20 +1055,20 @@ mod tests {
 
     /// Generates exactly one four-stage tool prompt and never invokes policies in the other language.
     #[tokio::test(flavor = "current_thread")]
-    async fn get_system_prompt_dispatches_only_selected_language() {
+    async fn get_system_prompt_dispatches_only_english() {
         use crate::chat::hooks::PromptHookRegistry::PromptHookRegistry;
         for use_english in [false, true] {
             let events = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
             let prompt_hooks = std::sync::Arc::new(PromptHookRegistry::new());
             prompt_hooks.registerToolPromptComposeHook(std::sync::Arc::new(LanguageHookProbe {
-                expected: use_english, events: events.clone(),
+                expected: true, events: events.clone(),
             }));
             let result = SystemPromptConfig::getSystemPrompt(&prompt_hooks, SystemPromptOptions {
                 chat_id: Some("selected-language-test".into()),
                 use_english,
                 ..SystemPromptOptions::default()
             }).await;
-            result.expect("Only the selected language may run tool-prompt policies");
+            result.expect("Only English may run tool-prompt policies");
             assert_eq!(*events.lock().unwrap(), [
                 "build_tool_prompt", "before_compose_tool_prompt",
                 "filter_tool_prompt_items", "after_compose_tool_prompt",
@@ -1130,8 +1086,8 @@ mod tests {
             assert!(!prompt.contains("/operitapp/outputs/family"));
             assert!(prompt.contains("`.`"));
             assert!(prompt.contains(".operit-ref.json"));
-            assert!(prompt.contains(if use_english { "`.` is the conversation output area." } else { "`.` 是对话产出区域。" }));
-            assert!(!prompt.contains(if use_english { "Sessions start in the primary workspace" } else { "会话从主工作区启动" }));
+            assert!(prompt.contains("`.` is the conversation output area."));
+            assert!(!prompt.contains("Sessions start in the primary workspace"));
         }
     }
 

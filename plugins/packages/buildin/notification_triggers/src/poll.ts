@@ -5,9 +5,9 @@
  * lifecycle, power, screen, battery, network, and bluetooth topics, but no
  * notification.posted), so this polls Tools.System.getNotifications on the
  * 60-second interval host hook, the same pattern daily_life uses for
- * reminders. Polling every minute is the honest cost of a notification
- * trigger without a native listener; it does not wake the phone, it only
- * runs while the app runtime is alive.
+ * reminders. The interval host hook is an exact Android alarm that
+ * survives process death and reboot and starts the runtime to run this
+ * poll, so notification triggers fire with the process dead too.
  */
 
 import { loadTriggerState, saveTriggerState, type FileDeps } from "./config";

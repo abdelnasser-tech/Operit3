@@ -113,17 +113,17 @@ impl StructuredToolCallBridge {
         let toolLabel = {
             let trimmed = toolName.trim();
             if trimmed.is_empty() {
-                "未知工具"
+                "unknown tool"
             } else {
                 trimmed
             }
         };
         let detail = match reason {
             "tool_result_partial_batch" | "tool_result_without_structured_match" => {
-                "没有匹配到执行结果"
+                "no matching execution result was returned"
             }
-            "typed_tool_call_without_payload" => "调用没有可执行参数",
-            "tool_call_api_disabled" => "工具调用协议已关闭",
+            "typed_tool_call_without_payload" => "the call had no executable parameters",
+            "tool_call_api_disabled" => "the tool call protocol is disabled",
             "user_boundary"
             | "system_boundary"
             | "assistant_boundary"
@@ -133,10 +133,10 @@ impl StructuredToolCallBridge {
             | "typed_tool_use_before_result"
             | "assistant_function_call_before_result"
             | "assistant_tool_use_before_result"
-            | "history_end" => "后续对话历史已到达，但未返回执行结果",
-            _ => "调用在未返回执行结果时结束",
+            | "history_end" => "later conversation history arrived before an execution result was returned",
+            _ => "the call ended before an execution result was returned",
         };
-        format!("工具结果缺失：{toolLabel} {detail}。历史记录无法确定执行状态或结束原因，请勿视为执行成功。")
+        format!("Missing tool result: {toolLabel}: {detail}. The history cannot determine the execution status or the reason it ended, so do not treat it as a successful execution.")
     }
 
     pub fn buildToolsJson(toolPrompts: Option<&[ToolPrompt]>) -> Option<String> {
@@ -1289,6 +1289,28 @@ mod tests {
     use super::StructuredToolCallBridge;
     use operit_model::PromptTurn::{PromptTurn, PromptTurnKind};
 
+    /// Every provider-failure fallback body stays English, for every reason.
+    #[test]
+    fn unmatched_tool_result_content_is_english_only() {
+        for reason in [
+            "tool_result_partial_batch",
+            "tool_result_without_structured_match",
+            "typed_tool_call_without_payload",
+            "tool_call_api_disabled",
+            "user_boundary",
+            "history_end",
+            "something_else",
+        ] {
+            let content =
+                StructuredToolCallBridge::unmatchedToolResultContent(reason, "");
+            assert!(content.starts_with("Missing tool result: unknown tool: "), "{content}");
+            assert!(
+                !content.chars().any(|c| ('\u{3400}'..='\u{9fff}').contains(&c)),
+                "{content}"
+            );
+        }
+    }
+
     /// Verifies canonical stored tool markup becomes only a native provider tool call.
     #[test]
     fn nativeHistoryRemovesCanonicalToolMarkupWithCallId() {
@@ -1410,7 +1432,7 @@ mod tests {
             .get("content")
             .and_then(Value::as_str)
             .unwrap_or("")
-            .contains("工具结果缺失"));
+            .contains("Missing tool result"));
     }
 
     /// Explicit proxies, legacy package calls, and ordinary tools preserve their wire names.

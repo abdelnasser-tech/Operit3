@@ -85,7 +85,7 @@ export function scheduleForm(ctx: ComposeDslContext, node: Trigger, change: (nod
       if (value === "specific_time") change({ ...node, triggerConfig: { ...config, repeat: "false", specific_time: "2026-12-31 12:00:00" } });
       if (value === "cron") change({ ...node, triggerConfig: { ...config, cron_expression: "0 9 * * *" } });
     }),
-    ...(c.schedule_type === "interval" ? [field(ctx, `${node.id}:interval`, "Interval (ms, minimum 60000)", c.interval_ms, value => set("interval_ms", value))] : []),
+    ...(c.schedule_type === "interval" ? [field(ctx, `${node.id}:interval`, "Interval (ms, minimum 1000, no maximum)", c.interval_ms, value => set("interval_ms", value))] : []),
     ...(c.schedule_type === "specific_time" ? [field(ctx, `${node.id}:time`, "Local time YYYY-MM-DD HH:mm:ss", c.specific_time, value => set("specific_time", value))] : []),
     ...(c.schedule_type === "cron" ? [field(ctx, `${node.id}:cron`, "Cron: minute hour day month weekday", c.cron_expression, value => set("cron_expression", value)),
       choose(ctx, `${node.id}:presets`, "Common schedules", c.cron_expression, [{ value: "0 9 * * *", label: "Every day 09:00" }, { value: "0 9 * * 1-5", label: "Weekdays 09:00" }, { value: "*/15 * * * *", label: "Every 15 minutes" }], value => set("cron_expression", value))] : []),

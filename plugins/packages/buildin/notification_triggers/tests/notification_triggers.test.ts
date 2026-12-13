@@ -54,7 +54,7 @@ test("validation rejects a rule with no name, no actions, or a bad action", () =
   assert.throws(() => validateRule(rule({ actions: [] })), /non-empty list/);
   assert.throws(() => validateRule(rule({ actions: [{ kind: "post_to_chat" }] })), /chatId is required/);
   assert.throws(() => validateRule(rule({ actions: [{ kind: "run_command" }] })), /command is required/);
-  assert.equal(validateRule(rule({ cooldownSeconds: 99999 })).cooldownSeconds, 86400);
+  assert.equal(validateRule(rule({ cooldownSeconds: 99999 })).cooldownSeconds, 99999);
 });
 
 test("matchNotifications dedupes seen notifications and respects cooldown", () => {

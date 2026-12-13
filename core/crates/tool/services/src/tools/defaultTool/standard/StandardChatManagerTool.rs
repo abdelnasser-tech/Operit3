@@ -593,7 +593,7 @@ impl StandardChatManagerTool {
         };
         let limit = match optionalParameterValue(tool, "limit") {
             Some(value) if !value.trim().is_empty() => match value.parse::<i32>() {
-                Ok(value) => value.clamp(1, 200),
+                Ok(value) => value.max(1),
                 Err(_) => {
                     return toolError(
                         tool,
@@ -1438,7 +1438,7 @@ fn selectChatListRecords<T>(tool: &AITool, mut records: Vec<T>) -> Result<(usize
                 Some(value) if !value.trim().is_empty() => value
                     .parse::<usize>()
                     .map_err(|_| "Invalid parameter: limit must be an integer".to_string())?
-                    .clamp(1, 200),
+                    .max(1),
                 _ => 50,
             };
             records.truncate(limit);

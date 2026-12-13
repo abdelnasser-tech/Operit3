@@ -869,6 +869,7 @@ class _DeviceSurfaceViewerState extends State<_DeviceSurfaceViewer>
       'Cmd+V': [227, 25],
     };
     await showModalBottomSheet<void>(
+      useSafeArea: true,
       context: context,
       isScrollControlled: true,
       showDragHandle: true,

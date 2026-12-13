@@ -22,7 +22,7 @@ const GGUF_ARRAY: u32 = 9;
 const GGUF_CHAT_TEMPLATE: &[u8] = b"tokenizer.chat_template";
 const INVALID_GGUF_METADATA: &str = "The GGUF model metadata is invalid or incomplete";
 const MNN_CONFIG: &str = "config.json";
-const MAX_CONFIG_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_CONFIG_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_CHUNK_BYTES: usize = 1024 * 1024;
 
 pub(super) struct LocalModelFileImport {

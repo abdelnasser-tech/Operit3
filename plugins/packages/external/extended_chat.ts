@@ -3,11 +3,11 @@
     "api_version": "2.0.0",
     "name": "extended_chat",
     "display_name": {
-        "zh": "增强对话",
+        "zh": "Extended Chat",
         "en": "Extended Chat"
     },
     "description": {
-        "zh": "通用对话工具包：列出、查找、重命名、删除对话，读取消息并向指定运行时参与者发送消息。角色卡由其所属插件管理。",
+        "zh": "Generic chat tools: list, find, rename, delete and read conversations, and send to an explicit runtime participant. Character cards are managed by their owning plugin.",
         "en": "Generic chat tools: list, find, rename, delete and read conversations, and send to an explicit runtime participant. Character cards are managed by their owning plugin."
     },
     "enabledByDefault": true,
@@ -16,14 +16,14 @@
         {
             "name": "list_chats",
             "description": {
-                "zh": "列出并筛选对话（用于获取 chat_id）。",
+                "zh": "List and filter chats (to discover chat_id).",
                 "en": "List and filter chats (to discover chat_id)."
             },
             "parameters": [
                 {
                     "name": "query",
                     "description": {
-                        "zh": "可选：标题筛选关键字",
+                        "zh": "Optional title keyword",
                         "en": "Optional title keyword"
                     },
                     "type": "string",
@@ -32,7 +32,7 @@
                 {
                     "name": "match",
                     "description": {
-                        "zh": "可选：contains/exact/regex（默认 contains）",
+                        "zh": "Optional: contains/exact/regex (default contains)",
                         "en": "Optional: contains/exact/regex (default contains)"
                     },
                     "type": "string",
@@ -41,7 +41,7 @@
                 {
                     "name": "limit",
                     "description": {
-                        "zh": "可选：最多返回条数（默认 50）",
+                        "zh": "Optional max results (default 50)",
                         "en": "Optional max results (default 50)"
                     },
                     "type": "number",
@@ -50,7 +50,7 @@
                 {
                     "name": "sort_by",
                     "description": {
-                        "zh": "可选：updatedAt/createdAt/messageCount（默认 updatedAt）",
+                        "zh": "Optional: updatedAt/createdAt/messageCount (default updatedAt)",
                         "en": "Optional: updatedAt/createdAt/messageCount (default updatedAt)"
                     },
                     "type": "string",
@@ -59,7 +59,7 @@
                 {
                     "name": "sort_order",
                     "description": {
-                        "zh": "可选：asc/desc（默认 desc）",
+                        "zh": "Optional: asc/desc (default desc)",
                         "en": "Optional: asc/desc (default desc)"
                     },
                     "type": "string",
@@ -70,14 +70,14 @@
         {
             "name": "find_chat",
             "description": {
-                "zh": "按标题查找一个对话并返回 chat_id。",
+                "zh": "Find a single chat by title and return chat_id.",
                 "en": "Find a single chat by title and return chat_id."
             },
             "parameters": [
                 {
                     "name": "query",
                     "description": {
-                        "zh": "标题关键字/正则",
+                        "zh": "Title keyword/regex",
                         "en": "Title keyword/regex"
                     },
                     "type": "string",
@@ -86,7 +86,7 @@
                 {
                     "name": "match",
                     "description": {
-                        "zh": "可选：contains/exact/regex（默认 contains）",
+                        "zh": "Optional: contains/exact/regex (default contains)",
                         "en": "Optional: contains/exact/regex (default contains)"
                     },
                     "type": "string",
@@ -95,7 +95,7 @@
                 {
                     "name": "index",
                     "description": {
-                        "zh": "可选：当匹配多个时选择第 N 个（默认 0）",
+                        "zh": "Optional: pick Nth when multiple matches (default 0)",
                         "en": "Optional: pick Nth when multiple matches (default 0)"
                     },
                     "type": "number",
@@ -106,14 +106,14 @@
         {
             "name": "read_messages",
             "description": {
-                "zh": "读取指定对话的消息（可按 chat_id 或 chat_title 指定）。",
+                "zh": "Read messages from a chat (by chat_id or chat_title).",
                 "en": "Read messages from a chat (by chat_id or chat_title)."
             },
             "parameters": [
                 {
                     "name": "chat_id",
                     "description": {
-                        "zh": "目标对话 ID（可选）",
+                        "zh": "Target chat id (optional)",
                         "en": "Target chat id (optional)"
                     },
                     "type": "string",
@@ -122,7 +122,7 @@
                 {
                     "name": "chat_title",
                     "description": {
-                        "zh": "目标对话标题（可选；当 chat_id 为空时使用）",
+                        "zh": "Target chat title (optional; used when chat_id is empty)",
                         "en": "Target chat title (optional; used when chat_id is empty)"
                     },
                     "type": "string",
@@ -131,7 +131,7 @@
                 {
                     "name": "chat_query",
                     "description": {
-                        "zh": "可选：标题筛选关键字（当 chat_id/chat_title 为空时使用）",
+                        "zh": "Optional title keyword (used when chat_id/chat_title is empty)",
                         "en": "Optional title keyword (used when chat_id/chat_title is empty)"
                     },
                     "type": "string",
@@ -140,7 +140,7 @@
                 {
                     "name": "chat_index",
                     "description": {
-                        "zh": "可选：当筛选结果有多个时选择第 N 个（默认 0）",
+                        "zh": "Optional: pick Nth when multiple matches (default 0)",
                         "en": "Optional: pick Nth when multiple matches (default 0)"
                     },
                     "type": "number",
@@ -149,7 +149,7 @@
                 {
                     "name": "match",
                     "description": {
-                        "zh": "可选：contains/exact/regex（默认 contains）",
+                        "zh": "Optional: contains/exact/regex (default contains)",
                         "en": "Optional: contains/exact/regex (default contains)"
                     },
                     "type": "string",
@@ -158,7 +158,7 @@
                 {
                     "name": "order",
                     "description": {
-                        "zh": "可选：asc/desc（默认 desc）",
+                        "zh": "Optional: asc/desc (default desc)",
                         "en": "Optional: asc/desc (default desc)"
                     },
                     "type": "string",
@@ -167,7 +167,7 @@
                 {
                     "name": "limit",
                     "description": {
-                        "zh": "可选：返回消息条数（默认 20）",
+                        "zh": "Optional: max number of messages (default 20)",
                         "en": "Optional: max number of messages (default 20)"
                     },
                     "type": "number",
@@ -178,14 +178,14 @@
         {
             "name": "rename_chat",
             "description": {
-                "zh": "重命名指定对话（可按 chat_id 或 chat_title 指定）。",
+                "zh": "Rename a chat (by chat_id or chat_title).",
                 "en": "Rename a chat (by chat_id or chat_title)."
             },
             "parameters": [
                 {
                     "name": "new_title",
                     "description": {
-                        "zh": "新的对话标题",
+                        "zh": "New chat title",
                         "en": "New chat title"
                     },
                     "type": "string",
@@ -194,7 +194,7 @@
                 {
                     "name": "chat_id",
                     "description": {
-                        "zh": "目标对话 ID（可选）",
+                        "zh": "Target chat id (optional)",
                         "en": "Target chat id (optional)"
                     },
                     "type": "string",
@@ -203,7 +203,7 @@
                 {
                     "name": "chat_title",
                     "description": {
-                        "zh": "目标对话标题（可选；当 chat_id 为空时使用）",
+                        "zh": "Target chat title (optional; used when chat_id is empty)",
                         "en": "Target chat title (optional; used when chat_id is empty)"
                     },
                     "type": "string",
@@ -212,7 +212,7 @@
                 {
                     "name": "chat_query",
                     "description": {
-                        "zh": "可选：标题筛选关键字（当 chat_id/chat_title 为空时使用）",
+                        "zh": "Optional title keyword (used when chat_id/chat_title is empty)",
                         "en": "Optional title keyword (used when chat_id/chat_title is empty)"
                     },
                     "type": "string",
@@ -221,7 +221,7 @@
                 {
                     "name": "chat_index",
                     "description": {
-                        "zh": "可选：当筛选结果有多个时选择第 N 个（默认 0）",
+                        "zh": "Optional: pick Nth when multiple matches (default 0)",
                         "en": "Optional: pick Nth when multiple matches (default 0)"
                     },
                     "type": "number",
@@ -230,7 +230,7 @@
                 {
                     "name": "match",
                     "description": {
-                        "zh": "可选：contains/exact/regex（默认 contains）",
+                        "zh": "Optional: contains/exact/regex (default contains)",
                         "en": "Optional: contains/exact/regex (default contains)"
                     },
                     "type": "string",
@@ -241,14 +241,14 @@
         {
             "name": "delete_chat",
             "description": {
-                "zh": "删除指定对话（可按 chat_id 或 chat_title 指定）。",
+                "zh": "Delete a chat (by chat_id or chat_title).",
                 "en": "Delete a chat (by chat_id or chat_title)."
             },
             "parameters": [
                 {
                     "name": "chat_id",
                     "description": {
-                        "zh": "目标对话 ID（可选）",
+                        "zh": "Target chat id (optional)",
                         "en": "Target chat id (optional)"
                     },
                     "type": "string",
@@ -257,7 +257,7 @@
                 {
                     "name": "chat_title",
                     "description": {
-                        "zh": "目标对话标题（可选；当 chat_id 为空时使用）",
+                        "zh": "Target chat title (optional; used when chat_id is empty)",
                         "en": "Target chat title (optional; used when chat_id is empty)"
                     },
                     "type": "string",
@@ -266,7 +266,7 @@
                 {
                     "name": "chat_query",
                     "description": {
-                        "zh": "可选：标题筛选关键字（当 chat_id/chat_title 为空时使用）",
+                        "zh": "Optional title keyword (used when chat_id/chat_title is empty)",
                         "en": "Optional title keyword (used when chat_id/chat_title is empty)"
                     },
                     "type": "string",
@@ -275,7 +275,7 @@
                 {
                     "name": "chat_index",
                     "description": {
-                        "zh": "可选：当筛选结果有多个时选择第 N 个（默认 0）",
+                        "zh": "Optional: pick Nth when multiple matches (default 0)",
                         "en": "Optional: pick Nth when multiple matches (default 0)"
                     },
                     "type": "number",
@@ -284,7 +284,7 @@
                 {
                     "name": "match",
                     "description": {
-                        "zh": "可选：contains/exact/regex（默认 contains）",
+                        "zh": "Optional: contains/exact/regex (default contains)",
                         "en": "Optional: contains/exact/regex (default contains)"
                     },
                     "type": "string",
@@ -295,14 +295,14 @@
         {
             "name": "chat_with_agent",
             "description": {
-                "zh": "向指定运行时的已有对话发送消息。可显式指定参与者；不读取、创建或修改角色卡绑定。",
+                "zh": "Send to an existing conversation in an explicit runtime, optionally selecting a participant. Does not read or modify character-card bindings.",
                 "en": "Send to an existing conversation in an explicit runtime, optionally selecting a participant. Does not read or modify character-card bindings."
             },
             "parameters": [
                 {
                     "name": "message",
                     "description": {
-                        "zh": "消息原文",
+                        "zh": "Original message",
                         "en": "Original message"
                     },
                     "type": "string",
@@ -311,7 +311,7 @@
                 {
                     "name": "chat_id",
                     "description": {
-                        "zh": "已有对话 ID",
+                        "zh": "Existing chat ID",
                         "en": "Existing chat ID"
                     },
                     "type": "string",
@@ -320,7 +320,7 @@
                 {
                     "name": "runtime",
                     "description": {
-                        "zh": "对话运行时：main 或 floating",
+                        "zh": "Chat runtime: main or floating",
                         "en": "Chat runtime: main or floating"
                     },
                     "type": "string",
@@ -329,7 +329,7 @@
                 {
                     "name": "participant_id",
                     "description": {
-                        "zh": "可选：执行参与者 ID",
+                        "zh": "Optional execution participant ID",
                         "en": "Optional execution participant ID"
                     },
                     "type": "string",
@@ -338,7 +338,7 @@
                 {
                     "name": "timeout",
                     "description": {
-                        "zh": "可选：等待秒数，默认 180；超时后任务仍继续",
+                        "zh": "Optional wait seconds, default 180; the task continues after timeout",
                         "en": "Optional wait seconds, default 180; the task continues after timeout"
                     },
                     "type": "number",
@@ -347,7 +347,7 @@
                 {
                     "name": "notify_reply",
                     "description": {
-                        "zh": "可选：回复通知，默认 false",
+                        "zh": "Optional reply notification, default false",
                         "en": "Optional reply notification, default false"
                     },
                     "type": "boolean",
@@ -358,14 +358,14 @@
         {
             "name": "agent_status",
             "description": {
-                "zh": "查询对话的输入处理状态。",
+                "zh": "Check a chat's input processing status.",
                 "en": "Check a chat's input processing status."
             },
             "parameters": [
                 {
                     "name": "chat_id",
                     "description": {
-                        "zh": "目标对话 ID",
+                        "zh": "Target chat id",
                         "en": "Target chat id"
                     },
                     "type": "string",

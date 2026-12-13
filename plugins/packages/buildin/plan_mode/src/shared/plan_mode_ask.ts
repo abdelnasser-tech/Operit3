@@ -20,8 +20,6 @@ export type ParsedPlanask = {
   closed: boolean;
 };
 
-const MAX_QUESTIONS = 3;
-
 /** Decodes XML entities used in plan clarification content. */
 function decodeXmlText(value: string): string {
   return String(value || "")
@@ -79,13 +77,13 @@ function parseOptions(questionXml: string): ParsedPlanaskOption[] {
   return options;
 }
 
-/** Parses valid, bounded clarification questions from planask content. */
+/** Parses every valid clarification question from planask content, with no count cap. */
 function parseQuestions(body: string): ParsedPlanaskQuestion[] {
   const questions: ParsedPlanaskQuestion[] = [];
   const regex = /<question\b([^>]*)>([\s\S]*?)<\/question>/gi;
   let match: RegExpExecArray | null;
   let index = 0;
-  while ((match = regex.exec(String(body || ""))) !== null && questions.length < MAX_QUESTIONS) {
+  while ((match = regex.exec(String(body || ""))) !== null) {
     const attrs = parseTagAttributes(match[1]);
     const questionXml = match[2];
     const title = extractFirstTagText(questionXml, "title");

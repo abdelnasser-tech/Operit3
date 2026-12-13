@@ -227,9 +227,7 @@ class ScreenRouteRegistry {
     );
   }
 
-  static OperitScreen _buildMarketEntryDetailScreen(
-    Map<String, Object?> args,
-  ) {
+  static OperitScreen _buildMarketEntryDetailScreen(Map<String, Object?> args) {
     return MarketEntryDetailScreenRoute(
       entryId: _requiredString(args, 'entryId'),
     );
@@ -273,6 +271,11 @@ class ScreenRouteRegistry {
     }
     if (category is! String) {
       throw StateError('Invalid Settings.category: $category');
+    }
+    // Removed duplicate entries keep working as routes to their canonical
+    // home inside Models and AI.
+    if (category == 'functionalConfig' || category == 'tts') {
+      return const SettingsScreenRoute(category: SettingsCategory.model);
     }
     return SettingsScreenRoute(
       category: _enumByName(SettingsCategory.values, category),

@@ -11,7 +11,7 @@ import '../../../../core/logging/ClientLogger.dart';
 import '../../../common/markdown/MarkdownLink.dart' show activateMarkdownLink;
 
 /// Maximum preview cards shown under one message.
-const int maxLinkPreviewsPerMessage = 2;
+const int maxLinkPreviewsPerMessage = 20;
 
 /// Sentence punctuation trimmed from the end of a matched URL.
 const List<String> _trailingPunctuation = ['.', ',', ';', ':', '!', '?', ')', "'"];

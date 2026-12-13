@@ -470,7 +470,7 @@ class _ComposeProgramExecutorState extends State<_ComposeProgramExecutor> {
         );
       case 'HoverRegion':
         return _ComposeHoverRegion(
-          color: _color(context, props['hoverBackground']),
+          color: _backgroundColor(context, props['hoverBackground']),
           radius: _borderRadius(props['shape']) ?? BorderRadius.zero,
           child: _decoratorChild(),
         );

@@ -1,0 +1,34 @@
+{
+  "api_version": "2.0.0",
+  "author": [
+    "Operit 3"
+  ],
+  "description": {
+    "en": "Background triggers: true webhook server with configurable port and auth, GitHub HMAC routes, ntfy and UnifiedPush push, ETag polling fallback, and exact schedules. Every source wakes the agent in a background chat with tools, without opening chat, and survives process death and reboot. No root watcher needed.",
+    "zh": "Background triggers."
+  },
+  "display_name": {
+    "en": "Background Triggers",
+    "zh": "Background Triggers"
+  },
+  "enabled_by_default": true,
+  "main": "dist/main.js",
+  "schema_version": 1,
+  "subpackages": [
+    {
+      "description": {
+        "en": "background_trigger_status, log, open_settings, create_route, create_poll, create_schedule, test.",
+        "zh": "Background trigger tools."
+      },
+      "display_name": {
+        "en": "Background Trigger Tools",
+        "zh": "Background Trigger Tools"
+      },
+      "enabled_by_default": true,
+      "entry": "dist/packages/background_trigger_tools.js",
+      "id": "background_trigger_tools"
+    }
+  ],
+  "toolpkg_id": "com.operit.background_triggers",
+  "version": "0.1.0"
+}

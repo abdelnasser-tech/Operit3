@@ -228,8 +228,8 @@ test("repo-to-prompt config defaults and normalization clamp invalid values", ()
   });
   assert.equal(normalized.outputFormat, "xml");
   assert.equal(normalized.includeTree, false);
-  assert.equal(normalized.maxFileChars, 100);
-  assert.equal(normalized.maxTotalChars, 1000000);
+  assert.equal(normalized.maxFileChars, 5);
+  assert.equal(normalized.maxTotalChars, 99999999);
   assert.equal(normalized.defaultRef, "HEAD");
   assert.deepEqual(splitExtraIgnorePatterns("*.a.ts\n*.b.ts, *.c.ts\n# comment\n"), ["*.a.ts", "*.b.ts", "*.c.ts"]);
   assert.deepEqual(normalizeRepoToPromptConfig({ outputFormat: "yaml" }), defaults);

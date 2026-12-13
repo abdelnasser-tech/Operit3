@@ -1861,7 +1861,7 @@ class _StatusChip extends StatelessWidget {
       final l10n = AppLocalizations.of(context)!;
       return _WarningStatusRow(
         summaryText: l10n.statusWarningAiErrorSummary,
-        detailText: statusContent,
+        detailText: englishWarningDetailForDisplay(statusContent),
         detailTitle: l10n.statusWarningAiErrorDetailTitle,
         isStreaming: isStreaming,
       );
@@ -1942,6 +1942,31 @@ class _StatusCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Translates the built-in warning bodies persisted by older builds.
+///
+/// New warnings are emitted in English by the Rust runtime. Chats saved
+/// before that change still carry the Chinese body, and the AI Error Reason
+/// dialog shows the body verbatim, so the exact legacy strings are mapped
+/// here. Provider or plugin supplied text is left untouched.
+@visibleForTesting
+String englishWarningDetailForDisplay(String detailText) {
+  return switch (detailText.trim()) {
+    '警告：本轮返回内容全部为空。请继续完成当前任务，并输出正文内容或调用所需工具。' =>
+      'Warning: this round returned empty content. Continue completing '
+          'the current task, and output the main response text or call '
+          'the required tools.',
+    '警告：请输出正文内容，禁止仅输出思考内容。' =>
+      'Warning: output the main response text. Do not output thinking '
+          'content only.',
+    '警告：检测到工具调用输出被截断。本轮所有工具调用均已作废且不会执行。请尝试减少单次输出、拆分任务，或更换更合适的模型/供应商后重试。' =>
+      'Warning: the tool call output was truncated. Every tool call in '
+          'this round has been discarded and will not run. Reduce the '
+          'output per round, split the task, or switch to a more suitable '
+          'model or provider, then retry.',
+    _ => detailText,
+  };
 }
 
 class _WarningStatusRow extends StatelessWidget {

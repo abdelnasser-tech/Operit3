@@ -570,7 +570,7 @@
                 {
                     "name": "max_results",
                     "description": {
-                        "en": "Default cap on entries listed or resources returned, 1-100000."
+                        "en": "Default cap on entries listed or resources returned, 1 or more, no upper limit."
                     },
                     "type": "number",
                     "required": false

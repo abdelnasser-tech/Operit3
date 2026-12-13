@@ -156,7 +156,7 @@ extension _ComposeInteractiveNodes on _ComposeProgramExecutorState {
         ..._slotChildren('dismissButton'),
         ..._slotChildren('confirmButton'),
       ],
-      backgroundColor: _color(context, props['containerColor']),
+      backgroundColor: _backgroundColor(context, props['containerColor']),
       shape: _borderRadius(props['shape']) == null
           ? null
           : RoundedRectangleBorder(
@@ -318,13 +318,13 @@ extension _ComposeInteractiveNodes on _ComposeProgramExecutorState {
           );
           if (properties['fullscreen'] == true) {
             return Dialog.fullscreen(
-              backgroundColor: _color(context, props['containerColor']),
+              backgroundColor: _backgroundColor(context, props['containerColor']),
               child: content,
             );
           }
           return Dialog(
             constraints: constraints,
-            backgroundColor: _color(context, props['containerColor']),
+            backgroundColor: _backgroundColor(context, props['containerColor']),
             elevation: _number(props['tonalElevation']),
             shape: shape == null
                 ? null
@@ -343,7 +343,7 @@ extension _ComposeInteractiveNodes on _ComposeProgramExecutorState {
             props['height'] == null;
         return AlertDialog(
           constraints: constraints,
-          backgroundColor: _color(context, props['containerColor']),
+          backgroundColor: _backgroundColor(context, props['containerColor']),
           elevation: _number(props['tonalElevation']),
           shape: shape == null
               ? null

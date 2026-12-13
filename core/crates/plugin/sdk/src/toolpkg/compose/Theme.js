@@ -13,7 +13,7 @@ var OperitComposeTheme = function () {
     return token;
   }
   function create(runtime, options) {
-    var colorSchemeNames = ['primary', 'onPrimary', 'primaryContainer', 'onPrimaryContainer', 'secondary', 'onSecondary', 'secondaryContainer', 'onSecondaryContainer', 'tertiary', 'onTertiary', 'tertiaryContainer', 'onTertiaryContainer', 'error', 'onError', 'errorContainer', 'onErrorContainer', 'background', 'onBackground', 'surface', 'onSurface', 'surfaceVariant', 'onSurfaceVariant', 'outline', 'outlineVariant', 'inverseSurface', 'inverseOnSurface', 'inversePrimary', 'surfaceTint', 'scrim', 'shadow', 'surfaceDim', 'surfaceBright', 'surfaceContainerLowest', 'surfaceContainerLow', 'surfaceContainer', 'surfaceContainerHigh', 'surfaceContainerHighest', 'primaryFixed', 'primaryFixedDim', 'onPrimaryFixed', 'onPrimaryFixedVariant', 'secondaryFixed', 'secondaryFixedDim', 'onSecondaryFixed', 'onSecondaryFixedVariant', 'tertiaryFixed', 'tertiaryFixedDim', 'onTertiaryFixed', 'onTertiaryFixedVariant'];
+    var colorSchemeNames = ['primary', 'onPrimary', 'primaryContainer', 'onPrimaryContainer', 'secondary', 'onSecondary', 'secondaryContainer', 'onSecondaryContainer', 'tertiary', 'onTertiary', 'tertiaryContainer', 'onTertiaryContainer', 'error', 'onError', 'errorContainer', 'onErrorContainer', 'background', 'onBackground', 'surface', 'onSurface', 'surfaceVariant', 'onSurfaceVariant', 'outline', 'outlineVariant', 'inverseSurface', 'inverseOnSurface', 'inversePrimary', 'surfaceTint', 'scrim', 'shadow', 'surfaceDim', 'surfaceBright', 'surfaceContainerLowest', 'surfaceContainerLow', 'surfaceContainer', 'surfaceContainerHigh', 'surfaceContainerHighest', 'primaryFixed', 'primaryFixedDim', 'onPrimaryFixed', 'onPrimaryFixedVariant', 'secondaryFixed', 'secondaryFixedDim', 'onSecondaryFixed', 'onSecondaryFixedVariant', 'tertiaryFixed', 'tertiaryFixedDim', 'onTertiaryFixed', 'onTertiaryFixedVariant', 'themeBackground', 'colorSchemeBackground', 'onInverseSurface'];
     var colorScheme = {};
     for (var c = 0; c < colorSchemeNames.length; c += 1) {
       colorScheme[colorSchemeNames[c]] = makeColorToken(colorSchemeNames[c]);
@@ -45,22 +45,32 @@ var OperitComposeTheme = function () {
       OperitComposeReactive.invalidateRoot(runtime.ctx);
       for (var listener of Array.from(themeListeners)) await listener(next);
     });
-    return {
-      api: {
-        /** Returns the immutable snapshot owned by this UI context. */
-        getCurrent: function () {
+    var api = {
+      colorScheme: colorScheme,
+      /** Returns the immutable snapshot owned by this UI context. */
+      getCurrent: function () {
           if (!themeSnapshot) throw new Error('Theme is unavailable outside a configured UI host');
           return themeSnapshot;
         },
-        /** Registers a listener until explicitly removed or the UI context is released. */
-        subscribe: function (listener) {
+      /** Registers a listener until explicitly removed or the UI context is released. */
+      subscribe: function (listener) {
           if (typeof listener !== 'function') throw new TypeError('Theme listener must be a function');
           themeListeners.add(listener);
           return function () {
             themeListeners.delete(listener);
           };
         }
-      },
+    };
+    // Live snapshot shortcuts: ctx.theme.brightness and
+    // ctx.theme.colors.themeBackground read the current host
+    // snapshot, or null outside a configured UI host. Token objects
+    // for node props live on colorScheme above.
+    Object.defineProperties(api, {
+      brightness: { enumerable: true, get: function () { return themeSnapshot ? themeSnapshot.brightness : null; } },
+      colors: { enumerable: true, get: function () { return themeSnapshot ? themeSnapshot.colors : null; } }
+    });
+    return {
+      api: api,
       material: {
         colorScheme: colorScheme
       },

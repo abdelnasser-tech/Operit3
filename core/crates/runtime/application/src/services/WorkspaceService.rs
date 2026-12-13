@@ -458,6 +458,70 @@ impl WorkspaceService {
         async move { service.openFile(path?, None, None, false).await }
     }
 
+    /// Reads .operit/config.json for one workspace folder through the VFS.
+    ///
+    /// The settings editor must never open a VFS address such as
+    /// /operitapp/workspaces/web as a native path: that root does not exist
+    /// on the host filesystem and Android reports it read-only (errno 30).
+    /// Routing through the file tools maps app-private workspaces, the
+    /// sdcard Download mount, Linux mounts and SAF document mounts to their
+    /// real writable backends. Returns None when no config exists yet.
+    #[allow(non_snake_case)]
+    pub async fn readWorkspaceConfigFile(
+        &self,
+        workspacePath: String,
+    ) -> Result<Option<String>, String> {
+        let filePath = workspaceConfigFilePath(&workspacePath)?;
+        let info = self.fileExists(&filePath).await.map_err(|error| {
+            format!("Could not check workspace config at {filePath}: {error}")
+        })?;
+        if !info.exists {
+            return Ok(None);
+        }
+        if info.isDirectory {
+            return Err(format!(
+                "Workspace config path is a folder, not a file: {filePath}"
+            ));
+        }
+        self.readText(&filePath).await.map(Some).map_err(|error| {
+            format!("Could not read workspace config at {filePath}: {error}")
+        })
+    }
+
+    /// Writes .operit/config.json for one workspace folder through the VFS,
+    /// creating the workspace folder and its .operit directory as needed.
+    /// Returns the config file address that was written.
+    #[allow(non_snake_case)]
+    pub async fn writeWorkspaceConfigFile(
+        &self,
+        workspacePath: String,
+        content: String,
+    ) -> Result<String, String> {
+        let filePath = workspaceConfigFilePath(&workspacePath)?;
+        if content.len() > 1024 * 1024 {
+            return Err("Workspace config is larger than 1 MB".to_string());
+        }
+        match serde_json::from_str::<serde_json::Value>(&content) {
+            Ok(serde_json::Value::Object(_)) => {}
+            Ok(_) => return Err("Workspace config must be a JSON object".to_string()),
+            Err(error) => return Err(format!("Workspace config is not valid JSON: {error}")),
+        }
+        let base64Content = STANDARD.encode(content.as_bytes());
+        self.fileTool(
+            "write_file_binary",
+            &[("path", &filePath), ("base64Content", &base64Content)],
+        )
+        .await
+        .map(|_| filePath.clone())
+        .map_err(|error| {
+            format!(
+                "Could not save workspace config at {filePath}: {error}. \
+                 Pick a writable workspace folder, for example an app workspace, \
+                 a Download/Operit folder, or a folder granted through the system folder picker."
+            )
+        })
+    }
+
     /// Builds the workspace-management summary for chat bindings and stored workspace folders.
     #[allow(non_snake_case)]
     pub fn workspaceManagementSummary(&self) -> Result<WorkspaceManagementSummary, String> {
@@ -838,6 +902,73 @@ fn validateWorkspaceName(workspaceName: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Resolves a workspace folder typed or picked in settings to its config
+/// file address. Native absolute paths enter their host mount (for example
+/// /sdcard/Download/Operit/web on Android or /home/user/project on Linux),
+/// VFS addresses stay virtual, and bare roots are rejected so a config can
+/// never land in a read-only or collection root.
+fn workspaceConfigFilePath(workspacePath: &str) -> Result<String, String> {
+    let text = workspacePath.trim();
+    if text.is_empty() {
+        return Err("Workspace path is required".to_string());
+    }
+    if text.to_ascii_lowercase().starts_with("content://") {
+        return Err(
+            "A content:// URI cannot be typed as a workspace path. \
+             Use Pick folder so the system grants access to that folder."
+                .to_string(),
+        );
+    }
+    // A user may paste the config file itself instead of its folder.
+    let folder = text
+        .strip_suffix("/.operit/config.json")
+        .unwrap_or(text)
+        .trim_end_matches('/');
+    let folder = if folder.is_empty() { "/" } else { folder };
+    let normalized = VfsPath::normalizeWorkspaceBindingPath(folder).map_err(|error| {
+        format!(
+            "{error}. Use a workspace folder such as /operitapp/workspaces/web, \
+             /virtual/android/sdcard/Download/Operit/web, a Linux mount such as \
+             /virtual/linux/home/user/project, or Pick folder."
+        )
+    })?;
+    let segments: Vec<&str> = normalized
+        .trim_matches('/')
+        .split('/')
+        .filter(|segment| !segment.is_empty())
+        .collect();
+    let isBareRoot = matches!(
+        segments.as_slice(),
+        []
+            | ["operitapp"]
+            | ["app"]
+            | ["operitapp", "workspaces"]
+            | ["app", "workspaces"]
+            | ["virtual"]
+            | ["mnt"]
+            | ["virtual", "android"]
+            | ["mnt", "android"]
+            | ["virtual", "android", "root"]
+            | ["mnt", "android", "root"]
+            | ["virtual", "android", "sdcard"]
+            | ["mnt", "android", "sdcard"]
+            | ["virtual", "linux"]
+            | ["mnt", "linux"]
+            | ["virtual", "macos"]
+            | ["virtual", "ios"]
+            | ["virtual", "ohos"]
+            | ["virtual", "windows", _]
+            | ["mnt", "windows", _]
+    );
+    if isBareRoot {
+        return Err(format!(
+            "{normalized} is a storage root, not a workspace folder. \
+             Add a folder name, for example {normalized}/web, or use Pick folder."
+        ));
+    }
+    VfsPath::joinVfsPath(&normalized, ".operit/config.json")
+}
+
 /// Mounted folder roots are managed through workspace binding, not file actions.
 fn validateMutableEntryPath(path: &str, bound: bool, modifying: bool) -> Result<(), String> {
     if path.is_empty() || (bound && modifying && !path.contains('/')) {
@@ -857,6 +988,50 @@ mod file_mutation_tests {
         assert!(validateMutableEntryPath("project", true, false).is_ok());
         assert!(validateMutableEntryPath("project/file.txt", true, true).is_ok());
         assert!(validateMutableEntryPath("file.txt", false, true).is_ok());
+    }
+
+    #[test]
+    fn workspace_config_path_maps_writable_mounts_and_rejects_roots() {
+        for (folder, expected) in [
+            (
+                "/operitapp/workspaces/web",
+                "/operitapp/workspaces/web/.operit/config.json",
+            ),
+            (
+                "/operitapp/workspaces/web/.operit/config.json",
+                "/operitapp/workspaces/web/.operit/config.json",
+            ),
+            (
+                "/virtual/android/sdcard/Download/Operit/web",
+                "/virtual/android/sdcard/Download/Operit/web/.operit/config.json",
+            ),
+            (
+                "/virtual/linux/home/user/project",
+                "/virtual/linux/home/user/project/.operit/config.json",
+            ),
+            (
+                "/virtual/android/documents/MyProject",
+                "/virtual/android/documents/MyProject/.operit/config.json",
+            ),
+        ] {
+            assert_eq!(workspaceConfigFilePath(folder).unwrap(), expected, "{folder}");
+        }
+        for root in [
+            "",
+            "/",
+            "/operitapp",
+            "/operitapp/workspaces",
+            "/virtual",
+            "/virtual/android",
+            "/virtual/android/root",
+            "/virtual/android/sdcard",
+            "/virtual/linux",
+            "/virtual/windows/c",
+            "relative/project",
+            "content://com.android.externalstorage.documents/tree/primary%3ADownload",
+        ] {
+            assert!(workspaceConfigFilePath(root).is_err(), "{root}");
+        }
     }
 
 }

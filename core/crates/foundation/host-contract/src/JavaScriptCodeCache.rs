@@ -1,8 +1,8 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
-const MAX_ENTRIES: usize = 128;
-const MAX_BYTES: usize = 16 * 1024 * 1024;
+const MAX_ENTRIES: usize = 4096;
+const MAX_BYTES: usize = 256 * 1024 * 1024;
 
 #[derive(Debug)]
 struct CompiledSource {

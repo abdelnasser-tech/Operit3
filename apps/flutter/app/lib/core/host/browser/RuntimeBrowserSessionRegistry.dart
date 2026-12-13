@@ -216,6 +216,15 @@ class RuntimeBrowserSessionRegistry extends ChangeNotifier {
   }
 
   /// Registers download commands implemented by the browser owner.
+  /// Agent-visible download list with status, path, and size.
+  Future<String> downloadSnapshot() async {
+    final control = _downloadControl;
+    if (control == null) {
+      throw StateError('Browser download controls are not registered');
+    }
+    return control('list', null);
+  }
+
   void setDownloadControl(
     Future<String> Function(String operation, String? url) control,
   ) {

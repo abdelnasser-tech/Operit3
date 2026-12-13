@@ -135,14 +135,14 @@ impl HostEnvironmentDescriptor {
             privilege: HostPrivilege::Normal,
             isolation: HostIsolation::OsAppSandbox,
             pathStyleDescriptionEn: "Use Android absolute paths such as /sdcard/Download or an attached repository path.".to_string(),
-            pathStyleDescriptionCn: "使用 Android 绝对路径，例如 /sdcard/Download，或使用已附加的仓库路径。".to_string(),
+            pathStyleDescriptionCn: "Use Android absolute paths such as /sdcard/Download or an attached repository path.".to_string(),
             examplePaths: vec![
                 "/sdcard/Download".to_string(),
                 "/sdcard/Documents".to_string(),
             ],
             usesEnvironmentParameter: true,
             environmentParameterDescriptionEn: "optional, execution environment. Values: \"android\" (Android file system) | \"linux\" (local terminal environment) | \"repo:<repositoryName>\" (attached local storage repository)".to_string(),
-            environmentParameterDescriptionCn: "可选，执行环境。取值：\"android\"（Android 文件系统）| \"linux\"（本地终端环境）| \"repo:<仓库名>\"（附加本地储存仓库）".to_string(),
+            environmentParameterDescriptionCn: "optional, execution environment. Values: \"android\" (Android file system) | \"linux\" (local terminal environment) | \"repo:<repositoryName>\" (attached local storage repository)".to_string(),
             capabilities: vec![
                 "screen.capture".to_string(),
                 "ocr.recognition".to_string(),
@@ -210,7 +210,7 @@ impl HostEnvironmentDescriptor {
             isolation: HostIsolation::OsAppSandbox,
             pathStyleDescriptionEn:
                 "Use absolute OpenHarmony application paths supplied by the host.".to_string(),
-            pathStyleDescriptionCn: "使用鸿蒙 Host 提供的绝对应用路径。".to_string(),
+            pathStyleDescriptionCn: "Use absolute OpenHarmony application paths supplied by the host.".to_string(),
             examplePaths: Vec::new(),
             usesEnvironmentParameter: false,
             environmentParameterDescriptionEn: String::new(),
@@ -361,7 +361,7 @@ impl HostEnvironmentDescriptor {
             isolation: HostIsolation::None,
             pathStyleDescriptionEn:
                 "Use absolute Linux paths such as /home/user/project or /tmp/work.".to_string(),
-            pathStyleDescriptionCn: "使用 Linux 绝对路径，例如 /home/user/project 或 /tmp/work。"
+            pathStyleDescriptionCn: "Use absolute Linux paths such as /home/user/project or /tmp/work."
                 .to_string(),
             examplePaths: vec!["/home/user/project".to_string(), "/tmp/work".to_string()],
             usesEnvironmentParameter: false,
@@ -392,7 +392,7 @@ impl HostEnvironmentDescriptor {
             privilege: HostPrivilege::Normal,
             isolation: HostIsolation::OsAppSandbox,
             pathStyleDescriptionEn: "Use paths exposed by the browser host bridge.".to_string(),
-            pathStyleDescriptionCn: "使用浏览器 host bridge 暴露的路径。".to_string(),
+            pathStyleDescriptionCn: "Use paths exposed by the browser host bridge.".to_string(),
             examplePaths: vec![
                 "operit.db".to_string(),
                 "preferences/models.json".to_string(),
@@ -466,7 +466,7 @@ impl HostEnvironmentDescriptor {
             isolation: HostIsolation::None,
             pathStyleDescriptionEn:
                 "Use paths mounted by the ESP-IDF VFS, such as /data/config.json.".to_string(),
-            pathStyleDescriptionCn: "使用 ESP-IDF VFS 挂载的路径，例如 /data/config.json。"
+            pathStyleDescriptionCn: "Use paths mounted by the ESP-IDF VFS, such as /data/config.json."
                 .to_string(),
             examplePaths: vec!["/data".to_string(), "/data/config.json".to_string()],
             usesEnvironmentParameter: false,

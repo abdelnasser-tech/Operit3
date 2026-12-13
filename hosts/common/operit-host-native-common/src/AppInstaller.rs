@@ -36,7 +36,7 @@ pub fn installPortableApp(package: &str) -> HostResult<Option<AppOperationData>>
         .ok_or_else(|| HostError::new("Application executable is missing"))?;
     if !target.join("data/flutter_assets").is_dir() {
         return Err(HostError::new(
-            "当前运行的不是完整发行版，请从发布页下载安装包",
+            "This is not a complete release build. Download the installer from the releases page.",
         ));
     }
     let parent = target
@@ -59,14 +59,14 @@ pub fn installPortableApp(package: &str) -> HostResult<Option<AppOperationData>>
         .open(&lock)
         .map_err(|error| {
             HostError::new(format!(
-                "无法准备更新（可能已有安装任务，或安装目录不可写）：{error}"
+                "Cannot prepare the update (an install may already be running, or the install directory is not writable): {error}"
             ))
         })?;
     let result = (|| -> HostResult<AppOperationData> {
         fs::create_dir(&stage)?;
         extractPackage(path, &stage)?;
         if !stage.join(executableName).is_file() || !stage.join("data/flutter_assets").is_dir() {
-            return Err(HostError::new("更新包缺少应用程序或资源文件"));
+            return Err(HostError::new("The update package is missing the application or its resource files"));
         }
         #[cfg(unix)]
         {
@@ -89,7 +89,7 @@ pub fn installPortableApp(package: &str) -> HostResult<Option<AppOperationData>>
             packageName: package.to_string(),
             success: true,
             details: format!(
-                "更新已准备，将在应用退出后替换并重新打开；安装日志：{}",
+                "Update prepared. It will replace the app and reopen it after exit. Install log: {}",
                 log.display()
             ),
         })
@@ -109,19 +109,19 @@ fn extractPackage(package: &Path, stage: &Path) -> HostResult<()> {
         .is_some_and(|extension| extension == "zip")
     {
         let mut archive = zip::ZipArchive::new(File::open(package)?)
-            .map_err(|error| HostError::new(format!("安装包损坏：{error}")))?;
+            .map_err(|error| HostError::new(format!("The installer package is damaged: {error}")))?;
         for index in 0..archive.len() {
             let mut entry = archive
                 .by_index(index)
                 .map_err(|error| HostError::new(error.to_string()))?;
             let enclosed = entry
                 .enclosed_name()
-                .ok_or_else(|| HostError::new("安装包包含无效路径"))?;
+                .ok_or_else(|| HostError::new("The installer package contains an invalid path"))?;
             if entry
                 .unix_mode()
                 .is_some_and(|mode| mode & 0o170000 == 0o120000)
             {
-                return Err(HostError::new("Windows 安装包不支持符号链接"));
+                return Err(HostError::new("Symbolic links are not supported in Windows installer packages"));
             }
             let output = stage.join(enclosed);
             if entry.is_dir() {
@@ -143,29 +143,29 @@ fn extractPackage(package: &Path, stage: &Path) -> HostResult<()> {
                     Component::ParentDir | Component::RootDir | Component::Prefix(_)
                 )
             }) {
-                return Err(HostError::new("安装包包含无效路径"));
+                return Err(HostError::new("The installer package contains an invalid path"));
             }
             if entry.header().entry_type().is_symlink()
                 || entry.header().entry_type().is_hard_link()
             {
                 let link = entry
                     .link_name()?
-                    .ok_or_else(|| HostError::new("安装包包含无效链接"))?;
+                    .ok_or_else(|| HostError::new("The installer package contains an invalid link"))?;
                 if link.components().any(|component| {
                     matches!(
                         component,
                         Component::ParentDir | Component::RootDir | Component::Prefix(_)
                     )
                 }) {
-                    return Err(HostError::new("安装包链接超出安装目录"));
+                    return Err(HostError::new("An installer package link points outside the install directory"));
                 }
             } else if !entry.header().entry_type().is_file()
                 && !entry.header().entry_type().is_dir()
             {
-                return Err(HostError::new("安装包包含不支持的文件类型"));
+                return Err(HostError::new("The installer package contains an unsupported file type"));
             }
             if !entry.unpack_in(stage)? {
-                return Err(HostError::new("安装包路径超出安装目录"));
+                return Err(HostError::new("An installer package path points outside the install directory"));
             }
         }
     }
@@ -245,7 +245,7 @@ pub fn spawnApplicationUpdateHelper(
         .stdout(logFile.try_clone()?)
         .stderr(logFile)
         .spawn()
-        .map_err(|error| HostError::new(format!("无法启动安装助手：{error}")))
+        .map_err(|error| HostError::new(format!("Cannot start the install helper: {error}")))
 }
 
 /// Confirms helper readiness before allowing the application to exit for an update.
@@ -260,7 +260,7 @@ pub fn waitForApplicationUpdateHelper(
             let _ = child.kill();
             let _ = child.wait();
             return Err(HostError::new(format!(
-                "更新安装助手未能启动，应用保持打开。日志：{}",
+                "The update install helper failed to start, so the app stays open. Log: {}",
                 log.display()
             )));
         }

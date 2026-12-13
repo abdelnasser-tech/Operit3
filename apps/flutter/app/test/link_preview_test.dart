@@ -67,12 +67,12 @@ void main() {
       );
     });
 
-    test('deduplicates and caps at two URLs', () {
+    test('deduplicates and keeps up to twenty URLs', () {
       expect(
         extractPreviewUrls(
           'https://a.example/1 https://a.example/1 https://b.example/2 https://c.example/3',
         ).map((uri) => uri.host).toList(),
-        <String>['a.example', 'b.example'],
+        <String>['a.example', 'b.example', 'c.example'],
       );
     });
   });

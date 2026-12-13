@@ -15,7 +15,7 @@ pub const DEFAULT_WAKE_PHRASE: &str = "Xiao Ou";
 pub const DEFAULT_WAKE_PHRASE_REGEX_ENABLED: bool = false;
 /// Recognition mode defaults to STT text matching.
 pub const DEFAULT_WAKE_RECOGNITION_MODE: &str = "stt";
-/// Voice call inactivity timeout default, Operit 1 range 1 to 600 seconds.
+/// Voice call inactivity timeout default in seconds. Any value of 1 or more is kept.
 pub const DEFAULT_VOICE_CALL_INACTIVITY_TIMEOUT_SECONDS: i32 = 5;
 /// Wake greeting defaults on.
 pub const DEFAULT_WAKE_GREETING_ENABLED: bool = true;
@@ -30,9 +30,9 @@ pub const DEFAULT_VOICE_AUTO_ATTACH_ENABLED: bool = true;
 /// Personal template similarity threshold, Operit 1 fixed value.
 pub const DEFAULT_SENSITIVITY: f32 = 0.865;
 /// Lowest sensitivity the settings slider allows.
-pub const MIN_SENSITIVITY: f32 = 0.50;
+pub const MIN_SENSITIVITY: f32 = 0.0;
 /// Highest sensitivity the settings slider allows.
-pub const MAX_SENSITIVITY: f32 = 0.99;
+pub const MAX_SENSITIVITY: f32 = 1.0;
 /// Recognition language tag. Operit 1 always listened in zh-CN.
 pub const DEFAULT_LANGUAGE: &str = "en-US";
 
@@ -40,9 +40,9 @@ pub const DEFAULT_LANGUAGE: &str = "en-US";
 pub struct WakeWordPreferences;
 
 impl WakeWordPreferences {
-/// Clamps the inactivity timeout to the Operit 1 range of 1 to 600.
+/// Keeps any inactivity timeout of 1 second or more, with no upper cap.
 pub fn clamp_inactivity_timeout_seconds(seconds: i32) -> i32 {
-seconds.clamp(1, 600)
+seconds.max(1)
 }
 
 /// Clamps sensitivity to the settings range.
@@ -126,14 +126,14 @@ assert_eq!(DEFAULT_SENSITIVITY, 0.865);
 }
 
 #[test]
-fn ranges_clamp_like_operit1() {
+fn ranges_have_no_artificial_caps() {
 assert_eq!(WakeWordPreferences::clamp_inactivity_timeout_seconds(0), 1);
 assert_eq!(
 WakeWordPreferences::clamp_inactivity_timeout_seconds(9999),
-600
+9999
 );
-assert_eq!(WakeWordPreferences::clamp_sensitivity(0.1), 0.50);
-assert_eq!(WakeWordPreferences::clamp_sensitivity(2.0), 0.99);
+assert_eq!(WakeWordPreferences::clamp_sensitivity(0.1), 0.1);
+assert_eq!(WakeWordPreferences::clamp_sensitivity(2.0), 1.0);
 }
 
 #[test]

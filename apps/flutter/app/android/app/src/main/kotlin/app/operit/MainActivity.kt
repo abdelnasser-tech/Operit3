@@ -9,6 +9,9 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import dev.floating_windows.FloatingWindowsPlugin
 import app.operit.voice.WakeWordChannel
+import app.operit.trigger.TriggerChannel
+import app.operit.trigger.TriggerEngine
+import app.operit.trigger.TriggerService
 
 class MainActivity : FlutterActivity() {
     /** Selects the runtime fixed by this APK's build configuration. */
@@ -27,6 +30,7 @@ class MainActivity : FlutterActivity() {
     private lateinit var nativeCrashChannel: NativeCrashChannel
     private lateinit var incomingFileChannel: IncomingFileChannel
     private lateinit var taskerChannel: TaskerChannel
+    private lateinit var triggerChannel: TriggerChannel
     internal val documentPickerRequest = DocumentPickerRequest()
     private var pendingNotificationActivation: Map<String, String>? = null
     private var notificationActivationReceiverReady = false
@@ -77,11 +81,19 @@ class MainActivity : FlutterActivity() {
         nativeCrashChannel.configure(flutterEngine.dartExecutor.binaryMessenger)
         incomingFileChannel = IncomingFileChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         taskerChannel = TaskerChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+        triggerChannel = TriggerChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+        // Explicit user open clears the Exit latch and re-arms triggers.
+        // This is also the recovery path after force-stop, which Android
+        // will not wake any app from until it is opened once.
+        TriggerEngine.clearExited(applicationContext)
+        TriggerEngine.ensureStarted(applicationContext, "main_activity")
+        TriggerService.start(applicationContext)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         if (::incomingFileChannel.isInitialized) incomingFileChannel.clear()
         if (::taskerChannel.isInitialized) taskerChannel.clear()
+        if (::triggerChannel.isInitialized) triggerChannel.clear()
         try {
             if (::ownerSystem.isInitialized) {
                 ownerSystem.release()

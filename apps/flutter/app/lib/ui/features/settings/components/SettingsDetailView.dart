@@ -12,7 +12,6 @@ import '../data/UsageStatisticsDetailScreen.dart';
 import '../extra/GitHubAccountSettingsPanel.dart';
 import '../extra/TagMarketSettingsPanel.dart';
 import '../global_behavior/GlobalBehaviorSettingsPanel.dart';
-import '../model/FunctionalConfigPanel.dart';
 import '../model/ModelSettingsPanel.dart';
 import '../local_models/LocalModelSettingsPanel.dart';
 import '../models/SettingsModels.dart';
@@ -46,16 +45,13 @@ class SettingsDetailView extends StatelessWidget {
           onProfileChanged: onProfileChanged,
         ),
         SettingsCategory.model => const ModelSettingsPanel(),
-        SettingsCategory.functionalConfig => const FunctionalConfigPanel(),
         SettingsCategory.localModels => const LocalModelSettingsPanel(),
         SettingsCategory.usage => const UsageStatisticsDetailScreen(),
         SettingsCategory.annualReport => const AnnualReportPanel(),
         SettingsCategory.tagMarket => const TagMarketSettingsPanel(),
         SettingsCategory.githubAccount => const GitHubAccountSettingsPanel(),
-        SettingsCategory.tts => const ModelSettingsPanel(),
         SettingsCategory.tools => const ToolSettingsPanel(),
-        SettingsCategory.toolPermissions =>
-          const ToolPermissionSettingsPanel(),
+        SettingsCategory.toolPermissions => const ToolPermissionSettingsPanel(),
         SettingsCategory.workspace => const WorkspaceSettingsPanel(),
         SettingsCategory.globalBehavior => const GlobalBehaviorSettingsPanel(),
         SettingsCategory.appearance => const AppearanceSettingsPanel(),

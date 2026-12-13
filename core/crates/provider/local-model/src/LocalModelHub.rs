@@ -59,7 +59,7 @@ impl LocalModelHubClient {
         limit: usize,
     ) -> Result<Vec<LocalModelHubRepoSummary>, String> {
         let query = query.trim();
-        let limit = limit.clamp(1, 50);
+        let limit = limit.max(1);
         match sourceKind {
             LocalModelSourceKind::ModelScope => self.searchModelScope(query, limit).await,
             LocalModelSourceKind::HuggingFace => {

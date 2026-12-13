@@ -42,6 +42,7 @@ import '../components/SettingsAssetTile.dart';
 import '../components/SettingsControlStyles.dart';
 import 'BubbleImageAdjustEditor.dart';
 import 'ChatAppearancePreview.dart';
+import 'ChromeThemeSettingsCard.dart';
 import 'DeviceFontPicker.dart';
 import 'ThemeConfigurationControl.dart';
 import 'ThemeSurfaceSettingsDialog.dart';
@@ -102,7 +103,7 @@ class _AppearanceThemeEditor extends StatelessWidget {
                     key: ValueKey(tab),
                     builder: (context) {
                       final controller = OperitTheme.of(context);
-                      final snapshot = controller.themePreferenceSnapshot;
+                      final snapshot = controller.globalThemePreferenceSnapshot;
                       return switch (tab) {
                         _AppearanceSettingsTab.theme => _buildThemeTab(
                           context,
@@ -213,6 +214,7 @@ class _AppearanceThemeEditor extends StatelessWidget {
             ),
           ],
         ),
+        const ChromeThemeSettingsCard(),
         _SectionCard(
           title: l10n.settingsAppearanceFontsSection,
           icon: Icons.text_fields_outlined,

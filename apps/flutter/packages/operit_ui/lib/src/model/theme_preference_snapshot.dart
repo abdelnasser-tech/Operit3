@@ -118,6 +118,28 @@ class ThemePreferenceSnapshot {
     required this.showMessageTimingStats,
     required this.showMessageTimestamp,
     required this.showInputProcessingStatus,
+    this.customAppBarColorEnabled = false,
+    this.customAppBarColor = null,
+    this.appBarTransparent = false,
+    this.toolbarTransparent = false,
+    this.chatHeaderTransparent = false,
+    this.chatHeaderOverlayMode = 'normal',
+    this.customStatusBarColorEnabled = false,
+    this.customStatusBarColor = null,
+    this.statusBarTransparent = true,
+    this.statusBarHidden = false,
+    this.customNavigationBarColorEnabled = false,
+    this.customNavigationBarColor = null,
+    this.navigationBarTransparent = true,
+    this.navDrawerBackgroundEnabled = false,
+    this.navDrawerBackgroundColor = null,
+    this.navDrawerAccentEnabled = false,
+    this.navDrawerAccentColor = null,
+    this.forceAppBarContentColorEnabled = false,
+    this.appBarContentColorMode = 'auto',
+    this.headerHistoryIconColor = null,
+    this.headerPipIconColor = null,
+    this.showMessageTokenSpeed = true,
   });
 
   final ThemeMode themeMode;
@@ -257,6 +279,49 @@ class ThemePreferenceSnapshot {
   final bool showMessageTimestamp;
   final bool showInputProcessingStatus;
 
+  /// App bar, status bar, toolbar and navigation drawer chrome
+  /// colors, ported from Operit 1 UserPreferencesManager
+  /// custom_app_bar_color, custom_status_bar_color,
+  /// status_bar_transparent, status_bar_hidden, toolbar_transparent,
+  /// chat_header_transparent, chat_header_overlay_mode, header
+  /// history and picture-in-picture icon colors,
+  /// force_app_bar_content_color_enabled, app_bar_content_color_mode
+  /// and the navigation drawer background and accent colors. Every
+  /// custom color has its own toggle so a saved color can be kept
+  /// while the theme color is used. Defaults preserve the current
+  /// transparent system bars and themed app bar.
+  final bool customAppBarColorEnabled;
+  final int? customAppBarColor;
+  final bool appBarTransparent;
+  final bool toolbarTransparent;
+  final bool chatHeaderTransparent;
+  final String chatHeaderOverlayMode;
+  final bool customStatusBarColorEnabled;
+  final int? customStatusBarColor;
+  final bool statusBarTransparent;
+  final bool statusBarHidden;
+  final bool customNavigationBarColorEnabled;
+  final int? customNavigationBarColor;
+  final bool navigationBarTransparent;
+  final bool navDrawerBackgroundEnabled;
+  final int? navDrawerBackgroundColor;
+  final bool navDrawerAccentEnabled;
+  final int? navDrawerAccentColor;
+  final bool forceAppBarContentColorEnabled;
+  final String appBarContentColorMode;
+  final int? headerHistoryIconColor;
+  final int? headerPipIconColor;
+  final bool showMessageTokenSpeed;
+
+  /// Returns a copy with [overrides] applied by snapshot field name.
+  /// Unknown names are ignored by the decoder defaults only when the
+  /// value type matches; callers pass fields from this snapshot.
+  ThemePreferenceSnapshot copyWithFields(Map<String, Object?> overrides) {
+    if (overrides.isEmpty) return this;
+    final json = toJson()..addAll(overrides);
+    return ThemePreferenceSnapshot.fromJson(json);
+  }
+
   /// Encodes the complete effective theme state for another Flutter engine.
   Map<String, Object?> toJson() {
     return <String, Object?>{
@@ -374,6 +439,28 @@ class ThemePreferenceSnapshot {
       'showMessageTimingStats': showMessageTimingStats,
       'showMessageTimestamp': showMessageTimestamp,
       'showInputProcessingStatus': showInputProcessingStatus,
+      'customAppBarColorEnabled': customAppBarColorEnabled,
+      'customAppBarColor': customAppBarColor,
+      'appBarTransparent': appBarTransparent,
+      'toolbarTransparent': toolbarTransparent,
+      'chatHeaderTransparent': chatHeaderTransparent,
+      'chatHeaderOverlayMode': chatHeaderOverlayMode,
+      'customStatusBarColorEnabled': customStatusBarColorEnabled,
+      'customStatusBarColor': customStatusBarColor,
+      'statusBarTransparent': statusBarTransparent,
+      'statusBarHidden': statusBarHidden,
+      'customNavigationBarColorEnabled': customNavigationBarColorEnabled,
+      'customNavigationBarColor': customNavigationBarColor,
+      'navigationBarTransparent': navigationBarTransparent,
+      'navDrawerBackgroundEnabled': navDrawerBackgroundEnabled,
+      'navDrawerBackgroundColor': navDrawerBackgroundColor,
+      'navDrawerAccentEnabled': navDrawerAccentEnabled,
+      'navDrawerAccentColor': navDrawerAccentColor,
+      'forceAppBarContentColorEnabled': forceAppBarContentColorEnabled,
+      'appBarContentColorMode': appBarContentColorMode,
+      'headerHistoryIconColor': headerHistoryIconColor,
+      'headerPipIconColor': headerPipIconColor,
+      'showMessageTokenSpeed': showMessageTokenSpeed,
     };
   }
 
@@ -543,6 +630,37 @@ class ThemePreferenceSnapshot {
       showMessageTimingStats: requiredBool('showMessageTimingStats'),
       showMessageTimestamp: requiredBool('showMessageTimestamp'),
       showInputProcessingStatus: requiredBool('showInputProcessingStatus'),
+      customAppBarColorEnabled:
+          (json['customAppBarColorEnabled'] as bool?) ?? false,
+      customAppBarColor: optionalInt('customAppBarColor'),
+      appBarTransparent: (json['appBarTransparent'] as bool?) ?? false,
+      toolbarTransparent: (json['toolbarTransparent'] as bool?) ?? false,
+      chatHeaderTransparent: (json['chatHeaderTransparent'] as bool?) ?? false,
+      chatHeaderOverlayMode:
+          (json['chatHeaderOverlayMode'] as String?) ?? 'normal',
+      customStatusBarColorEnabled:
+          (json['customStatusBarColorEnabled'] as bool?) ?? false,
+      customStatusBarColor: optionalInt('customStatusBarColor'),
+      statusBarTransparent: (json['statusBarTransparent'] as bool?) ?? true,
+      statusBarHidden: (json['statusBarHidden'] as bool?) ?? false,
+      customNavigationBarColorEnabled:
+          (json['customNavigationBarColorEnabled'] as bool?) ?? false,
+      customNavigationBarColor: optionalInt('customNavigationBarColor'),
+      navigationBarTransparent:
+          (json['navigationBarTransparent'] as bool?) ?? true,
+      navDrawerBackgroundEnabled:
+          (json['navDrawerBackgroundEnabled'] as bool?) ?? false,
+      navDrawerBackgroundColor: optionalInt('navDrawerBackgroundColor'),
+      navDrawerAccentEnabled:
+          (json['navDrawerAccentEnabled'] as bool?) ?? false,
+      navDrawerAccentColor: optionalInt('navDrawerAccentColor'),
+      forceAppBarContentColorEnabled:
+          (json['forceAppBarContentColorEnabled'] as bool?) ?? false,
+      appBarContentColorMode:
+          (json['appBarContentColorMode'] as String?) ?? 'auto',
+      headerHistoryIconColor: optionalInt('headerHistoryIconColor'),
+      headerPipIconColor: optionalInt('headerPipIconColor'),
+      showMessageTokenSpeed: (json['showMessageTokenSpeed'] as bool?) ?? true,
     );
   }
 }

@@ -52,14 +52,14 @@ export function validateTrigger(node: Trigger): void {
   if (c.enabled !== "true" && c.enabled !== "false") throw new Error("Scheduled enabled state must be true or false");
   if (c.repeat !== "true" && c.repeat !== "false") throw new Error("Scheduled repeat state must be true or false");
   switch (c.schedule_type) {
-    case "interval": if (!Number.isSafeInteger(Number(c.interval_ms)) || Number(c.interval_ms) < 60000) throw new Error("Scheduled interval must be at least 60000 ms"); break;
+    case "interval": if (!Number.isSafeInteger(Number(c.interval_ms)) || Number(c.interval_ms) < 1000) throw new Error("Scheduled interval must be at least 1000 ms"); break;
     case "specific_time": specificTime(c.specific_time); break;
     case "cron": parseCron(c.cron_expression); break;
     default: throw new Error("Unknown schedule type");
   }
 }
 
-/** Determines whether a schedule is due, without replaying missed intervals. */
+/** Determines whether a schedule is due. The host clock alarm is exact, survives process death and reboot, and a missed interval fires once on the next clock tick. */
 export function isDue(node: Trigger, last: number | null, createdAt: number, now: number): boolean {
   validateTrigger(node);
   const c = node.triggerConfig;

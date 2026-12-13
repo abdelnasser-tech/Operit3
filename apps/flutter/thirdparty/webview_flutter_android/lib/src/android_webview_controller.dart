@@ -503,6 +503,21 @@ class AndroidWebViewController extends PlatformWebViewController {
     'operit/webview_user_scripts',
   ).invokeMethod<void>('removeAll', {'viewIdentifier': webViewIdentifier});
 
+  /// Captures the live Android WebView viewport as PNG bytes.
+  /// The native side draws the WebView into a bitmap; a zero-size or
+  /// unattached view fails loudly instead of returning a blank image.
+  @override
+  Future<Uint8List> captureScreenshot() async {
+    final bytes = await const MethodChannel('operit/webview_user_scripts')
+        .invokeMethod<Uint8List>('captureScreenshot', {
+          'viewIdentifier': webViewIdentifier,
+        });
+    if (bytes == null || bytes.isEmpty) {
+      throw StateError('Android WebView screenshot returned no image data');
+    }
+    return bytes;
+  }
+
   @override
   String get localResourceScheme => 'https';
 

@@ -5,8 +5,6 @@ import 'package:flutter/material.dart';
 import '../../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
 import '../../../common/markdown/MarkdownLink.dart' show activateMarkdownLink;
 
-/// Maximum references shown under one message.
-const int maxReferencesPerMessage = 50;
 
 /// References to show under a message: the ones carried on the message by
 /// Rust Core first, otherwise references parsed from the visible text.
@@ -30,8 +28,8 @@ List<core_proxy.AiReference> referencesForMessage({
 /// * Explicit `<reference text="…" url="…"/>` elements (`title` is accepted
 ///   as an alias for `text`).
 ///
-/// Only `http`/`https` URLs are kept, duplicates are removed by URL, and the
-/// result is capped at [maxReferencesPerMessage].
+/// Only `http`/`https` URLs are kept, duplicates are removed by URL, and
+/// there is no count cap.
 List<core_proxy.AiReference> extractReferencesFromText(String text) {
   final refs = <core_proxy.AiReference>[];
 
@@ -44,9 +42,7 @@ List<core_proxy.AiReference> extractReferencesFromText(String text) {
         refs.any((reference) => reference.url == cleanUrl)) {
       return;
     }
-    if (refs.length < maxReferencesPerMessage) {
-      refs.add(core_proxy.AiReference(title: cleanTitle, url: cleanUrl));
-    }
+    refs.add(core_proxy.AiReference(title: cleanTitle, url: cleanUrl));
   }
 
   var cursor = 0;

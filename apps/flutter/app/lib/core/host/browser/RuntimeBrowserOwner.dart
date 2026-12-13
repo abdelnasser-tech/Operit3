@@ -102,12 +102,24 @@ class RuntimeBrowserOwner extends ChangeNotifier {
   static const double _minZoomFactor = 0.1;
   static const double _maxZoomFactor = 2.0;
   static const double _zoomStep = 0.1;
+  // One UA policy with the Visible Browser plugin: no WebView
+  // marker. Google sign-in rejects UAs containing '; wv' with
+  // disallowed_useragent, so the system default is cleaned below
+  // instead of passed through.
   static const String _mobileUserAgent =
       'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 '
-      '(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36';
+      '(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
   static const String _desktopUserAgent =
       'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 '
-      '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+      '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+  /// Strips the Android WebView marker from a platform user agent.
+  static String cleanUserAgent(String userAgent) {
+    return userAgent
+        .replaceAll('; wv', '')
+        .replaceAll('Version/4.0 ', '')
+        .trim();
+  }
   static const GeneratedCoreProxyClients _coreClients =
       GeneratedCoreProxyClients(
         ProxyCoreRuntimeBridge(coreProxy: platformCoreProxy),
@@ -1452,7 +1464,11 @@ class RuntimeBrowserOwner extends ChangeNotifier {
     if (desktopMode) {
       return _desktopUserAgent;
     }
-    return defaultUserAgent;
+    final fallback = defaultUserAgent?.trim();
+    if (fallback == null || fallback.isEmpty) {
+      return _mobileUserAgent;
+    }
+    return cleanUserAgent(fallback);
   }
 
   /// Returns the logical page URL shown by the browser session.

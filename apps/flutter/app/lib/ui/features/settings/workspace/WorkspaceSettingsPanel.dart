@@ -36,11 +36,38 @@ class _WorkspaceSettingsPanelState extends State<WorkspaceSettingsPanel> {
     final summary = await widget.clients.application
         .workspaceService()
         .workspaceManagementSummary();
+    // Default the config editor to a real workspace folder, never to the
+    // bare collection root: a bound folder first, then an unbound one.
+    // With neither, the editor falls back to the app web workspace.
+    var editorWorkspacePath = summary.workspaceRoot;
+    try {
+      final workspaces = await widget.clients.application
+          .workspaceService()
+          .listWorkspaces();
+      for (final workspace in workspaces) {
+        for (final folder in workspace.folders) {
+          final path = folder.path.trim();
+          if (!path.contains('://') &&
+              workspaceConfigPathProblem(path) == null) {
+            editorWorkspacePath = path;
+            break;
+          }
+        }
+        if (editorWorkspacePath != summary.workspaceRoot) break;
+      }
+    } catch (_) {
+      // The summary below still loads; the editor keeps its default.
+    }
+    if (editorWorkspacePath == summary.workspaceRoot &&
+        summary.unboundWorkspaces.isNotEmpty) {
+      editorWorkspacePath = summary.unboundWorkspaces.first.fullPath;
+    }
 
     return _WorkspaceSettingsData(
       chatHistoryCount: summary.chatHistoryCount,
       boundChatCount: summary.boundChatCount,
       workspaceRoot: summary.workspaceRoot,
+      editorWorkspacePath: editorWorkspacePath,
       unboundWorkspaces: summary.unboundWorkspaces
           .map(
             (workspace) => _UnboundWorkspaceInfo(
@@ -161,7 +188,10 @@ class _WorkspaceSettingsPanelState extends State<WorkspaceSettingsPanel> {
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
           children: <Widget>[
             TerminalProfilesSettings(clients: widget.clients),
-            WorkspaceConfigEditor(workspaceRoot: data.workspaceRoot),
+            WorkspaceConfigEditor(
+              workspaceRoot: data.editorWorkspacePath,
+              clients: widget.clients,
+            ),
             WorkspaceSettingsSection(
               title: l10n.settingsWorkspaceBoundOverview,
               description: l10n.settingsWorkspaceBoundOverviewDescription,
@@ -199,12 +229,14 @@ class _WorkspaceSettingsData {
     required this.chatHistoryCount,
     required this.boundChatCount,
     required this.workspaceRoot,
+    required this.editorWorkspacePath,
     required this.unboundWorkspaces,
   });
 
   final int chatHistoryCount;
   final int boundChatCount;
   final String workspaceRoot;
+  final String editorWorkspacePath;
   final List<_UnboundWorkspaceInfo> unboundWorkspaces;
 }
 

@@ -693,22 +693,3 @@ class _SttProviderSectionState extends State<SttProviderSection> {
   }
 }
 
-/// Standalone panel displaying both TTS and STT settings.
-class TtsSettingsPanel extends StatelessWidget {
-  const TtsSettingsPanel({super.key, GeneratedCoreProxyClients? clients})
-    : clients =
-          clients ?? const GeneratedCoreProxyClients(ProxyCoreRuntimeBridge());
-
-  final GeneratedCoreProxyClients clients;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-      children: <Widget>[
-        TtsProviderSection(clients: clients, initiallyExpanded: true),
-        SttProviderSection(clients: clients, initiallyExpanded: true),
-      ],
-    );
-  }
-}

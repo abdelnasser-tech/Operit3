@@ -17,7 +17,8 @@ Future<ContributionPresentationResult?> showEmbeddedContributionDialog({
 }) async {
   final routes = await clients.application.packageManager().getToolPkgUiRoutes(
     runtime: 'compose_dsl',
-    useEnglish: Localizations.localeOf(context).languageCode == 'en',
+    // English-only build: plugin routes never resolve to Chinese.
+    useEnglish: true,
   );
   final matches = routes.where(
     (registered) =>

@@ -307,7 +307,7 @@ test("avatar inspection detects every Operit 1 backend from headers", () => {
   const mp4 = inspectAvatarBytes([0, 0, 0, 24].concat(textToBytes("ftypisom")), "a.mp4");
   assert.equal(mp4.backend, "mp4");
   assert.equal(mp4.version, "isom");
-  assert.equal(mp4.rendererAvailable, false);
+  assert.equal(mp4.rendererAvailable, true);
 
   const glbJson = JSON.stringify({ asset: { version: "2.0", generator: "test" }, meshes: [{}], animations: [{}, {}] });
   const glbBytes = textToBytes("glTF").concat([2, 0, 0, 0, 0, 0, 0, 0])

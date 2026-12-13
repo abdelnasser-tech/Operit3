@@ -2,17 +2,23 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:operit2/core/browser/BrowserAgentActivity.dart';
 import 'package:operit2/core/browser/BrowserAutomationBridge.dart';
 import 'package:operit2/core/browser/BrowserAutomationModels.dart';
+import 'package:operit2/core/browser/BrowserDiagnostics.dart';
+import 'package:operit2/core/browser/BrowserResultBudget.dart';
+import 'package:operit2/core/browser/BrowserSnapshotScript.dart';
+import 'package:operit2/core/host/browser/RuntimeBrowserDialogs.dart';
 import 'package:operit2/l10n/generated/app_localizations.dart';
 import 'package:operit2/ui/features/chat/components/workspace/browser/bookmarks/WorkspaceBrowserBookmarkStore.dart';
 import 'package:operit2/ui/features/chat/components/workspace/browser/chrome/WorkspaceBrowserAgentBar.dart';
 import 'package:operit2/ui/features/chat/components/workspace/browser/chrome/WorkspaceBrowserBottomToolbar.dart';
 import 'package:operit2/ui/features/chat/components/workspace/browser/chrome/WorkspaceBrowserDevToolsSheet.dart';
+import 'package:operit2/ui/features/chat/components/workspace/browser/chrome/WorkspaceBrowserDiagnosticsSheet.dart';
 import 'package:operit2/ui/features/chat/components/workspace/browser/chrome/WorkspaceBrowserElementPicker.dart';
 import 'package:operit2/ui/features/chat/components/workspace/browser/chrome/WorkspaceBrowserMenuSheet.dart';
 import 'package:operit2/ui/features/chat/components/workspace/browser/chrome/WorkspaceBrowserStartPage.dart';
@@ -653,5 +659,308 @@ void main() {
     expect(find.text('Console'), findsOneWidget);
     expect(find.text('Network'), findsOneWidget);
     expect(find.text('DOM'), findsOneWidget);
+  });
+
+  test('diagnostics names the built-in provider and chrome', () async {
+    final report = await BrowserDiagnostics.buildReport(
+      extraLines: const <String>['active tab url: https://example.com/'],
+    );
+    expect(report, contains('active browser provider: app.operit3'));
+    expect(report, contains(BrowserDiagnostics.chromeId));
+    expect(report, contains('build head:'));
+    expect(report, contains('versionCode:'));
+    expect(report, contains('signer SHA-256:'));
+    expect(report, contains('not detectable from the built-in browser'));
+  });
+
+  testWidgets('menu footer shows build head and diagnostics entry', (
+    tester,
+  ) async {
+    var opened = false;
+    await tester.pumpWidget(
+      _host(
+        SingleChildScrollView(
+          child: WorkspaceBrowserMenuSheet(
+            onHistory: () {},
+            onBookmarks: () {},
+            onDownloads: () {},
+            onUserscripts: () {},
+            onPermissions: () {},
+            onClearStorage: () {},
+            zoomLabel: '100%',
+            onZoomOut: () {},
+            zoomButtonKey: GlobalKey(),
+            onZoomMenuRequested: () {},
+            onZoomIn: () {},
+            desktopMode: false,
+            onDesktopModeChanged: (_) {},
+            onLoadMenuCommands: () async =>
+                const <WorkspaceUserscriptMenuCommand>[],
+            onRunMenuCommand: (_) {},
+            activeDownloadCount: 0,
+            onDiagnostics: () => opened = true,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Browser diagnostics'), findsOneWidget);
+    expect(find.textContaining('Built-in browser'), findsOneWidget);
+    await tester.tap(find.text('Browser diagnostics'));
+    expect(opened, isTrue);
+  });
+
+  testWidgets('diagnostics sheet shows report with share and copy', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _host(
+        const SingleChildScrollView(
+          child: WorkspaceBrowserDiagnosticsSheet(
+            extraLines: <String>['active tab url: https://example.com/'],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Browser diagnostics'), findsOneWidget);
+    expect(find.textContaining('active browser provider'), findsOneWidget);
+    expect(find.text('Share diagnostics file'), findsOneWidget);
+    expect(find.text('Copy'), findsOneWidget);
+  });
+
+  test('snapshot script uses stable refs and hides passwords', () {
+    expect(browserSnapshotScript, contains('__operitSnapshotRefs'));
+    expect(browserSnapshotScript, contains('WeakMap'));
+    expect(browserSnapshotScript, contains("type !== 'password'"));
+    expect(browserSnapshotScript, contains('captcha_or_bot_check'));
+    expect(browserSnapshotScript, contains('login_required'));
+    expect(browserSnapshotScript, contains('truncated'));
+    final resolver = browserElementResolverScript('e12');
+    expect(resolver, contains('byRef'));
+    expect(resolver, contains('isConnected'));
+    // Legacy index refs still resolve during the transition.
+    expect(browserElementResolverScript('el:f0:3'), contains('refParts'));
+  });
+
+  test('large browser results are summarized with a file reference', () {
+    final large = 'a' * 30000;
+    expect(browserResultIsLarge(large), isTrue);
+    final summary = summarizeLargeBrowserResult(
+      large,
+      savedPath: '/docs/BrowserToolResults/browser_snapshot-1.txt',
+    );
+    expect(summary.length, lessThan(large.length));
+    expect(summary, contains('30000 chars'));
+    expect(summary, contains('BrowserToolResults'));
+    expect(summarizeLargeBrowserResult('small'), 'small');
+  });
+
+  test('no legacy white Go bar can ship in browser chrome sources', () {
+    // CI gate for the Dec 12 screenshot: a white bar, grey truncated
+    // URL, and a red text Go button. That chrome is not in the
+    // built-in browser, and this scan keeps it from coming back.
+    final roots = <String>[
+      'lib/ui/features/browser',
+      'lib/ui/features/chat/components/workspace/browser',
+      'lib/core/browser',
+      'lib/core/host/browser',
+    ];
+    // Plugin UI host: hardcoded near-white plugin backgrounds must
+    // resolve to the theme surface in a dark theme.
+    final host = File(
+      'lib/ui/features/packages/screens/compose_dsl/value_parsers.dart',
+    ).readAsStringSync();
+    expect(host, contains('_backgroundColor'));
+    expect(host, contains('Brightness.dark'));
+    for (final root in roots) {
+      for (final entity in Directory(root).listSync(recursive: true)) {
+        if (entity is! File || !entity.path.endsWith('.dart')) {
+          continue;
+        }
+        final source = entity.readAsStringSync();
+        expect(
+          source.contains("Text('Go')"),
+          isFalse,
+          reason: '${entity.path} has a text Go button',
+        );
+        expect(
+          source.contains('Colors.white'),
+          isFalse,
+          reason: '${entity.path} hardcodes a white chrome color',
+        );
+        expect(
+          source.contains('OperitGlassSurface'),
+          isFalse,
+          reason: '${entity.path} uses translucent glass chrome',
+        );
+      }
+    }
+  });
+
+  test(
+    'page dialogs resolve by agent accept, dismiss, and prompt text',
+    () async {
+      final dialogs = RuntimeBrowserDialogs();
+      final confirm = dialogs.open(
+        type: 'confirm',
+        message: 'Delete this?',
+        url: 'https://example.com/',
+        present: (dismissed) => Completer<Object?>().future,
+      );
+      // An evaluate blocked on the dialog reports it instead of hanging.
+      final observed = await dialogs.observeResult(
+        () => Completer<Object?>().future,
+      );
+      expect((observed as Map)['dialog']['type'], 'confirm');
+      expect((observed)['dialog']['message'], 'Delete this?');
+      dialogs.dialog(action: 'dismiss');
+      expect(await confirm, isFalse);
+
+      final prompt = dialogs.open(
+        type: 'prompt',
+        message: 'Name?',
+        url: 'https://example.com/',
+        defaultText: 'default',
+        present: (dismissed) => Completer<Object?>().future,
+      );
+      dialogs.dialog(action: 'accept', promptText: 'agent answer');
+      expect(await prompt, 'agent answer');
+      expect(dialogs.hasPendingDialog, isFalse);
+    },
+  );
+
+  test('dialog agent status names the waiting dialog', () {
+    final activity = BrowserAgentActivity.instance;
+    activity.resetForTesting();
+    expect(browserAgentActionLabel('browser_dialog_accept'), 'Handle dialog');
+    expect(browserAgentActionLabel('dialog_dismiss'), 'Handle dialog');
+    activity.noteDialogOpened(type: 'confirm', message: 'Delete this?');
+    expect(activity.isRunning, isTrue);
+    expect(activity.statusText, 'Running, Handle dialog');
+    expect(activity.detail, 'confirm: Delete this?');
+    activity.noteDialogResolved(accepted: false);
+    expect(activity.state, BrowserAgentActionState.completed);
+    expect(activity.detail, 'Dialog dismissed');
+    activity.resetForTesting();
+  });
+
+  test('plugin WebView host routes JsDialogs and exposes ctx.theme', () {
+    final host = File(
+      'lib/ui/features/packages/screens/ToolPkgComposeDslWebView.dart',
+    ).readAsStringSync();
+    // No swallowed alert, no auto-accepted confirm, no default prompt.
+    expect(
+      host.contains('setOnJavaScriptAlertDialog((request) async {})'),
+      isFalse,
+    );
+    expect(
+      host.contains('setOnJavaScriptConfirmDialog((request) async => true)'),
+      isFalse,
+    );
+    expect(host, contains('showWorkspaceBrowserAlertDialog'));
+    expect(host, contains('showWorkspaceBrowserConfirmDialog'));
+    expect(host, contains('showWorkspaceBrowserPromptDialog'));
+    expect(host, contains("'dialogAccept'"));
+    expect(host, contains("'dialogDismiss'"));
+    expect(host, contains("'getDialog'"));
+    expect(host, contains('observeResult'));
+    expect(host, contains('BrowserJsDialog'));
+
+    final context = File(
+      '../../../core/crates/plugin/sdk/src/toolpkg/compose/Context.js',
+    ).readAsStringSync();
+    expect(context, contains('theme: theme.api'));
+    final theme = File(
+      '../../../core/crates/plugin/sdk/src/toolpkg/compose/Theme.js',
+    ).readAsStringSync();
+    expect(theme, contains('themeBackground'));
+    expect(theme, contains('colorSchemeBackground'));
+    final webview = File(
+      '../../../core/crates/plugin/sdk/src/toolpkg/compose/WebView.js',
+    ).readAsStringSync();
+    expect(webview, contains('invokeDirect'));
+    expect(webview, contains('dialogAccept'));
+  });
+
+  test('host default TextField and Button follow the theme', () {
+    final field = File(
+      'lib/ui/features/packages/screens/compose_dsl/text_field.dart',
+    ).readAsStringSync();
+    expect(field, contains('scheme.surfaceContainerHighest'));
+    expect(field, contains('scheme.onSurface'));
+    expect(field, contains('cursorColor: scheme.primary'));
+    final controls = File(
+      'lib/ui/features/packages/screens/compose_dsl/material_controls.dart',
+    ).readAsStringSync();
+    expect(controls, contains('scheme.primary, scheme.onPrimary'));
+    expect(controls, contains('_buttonStyle(context, type)'));
+  });
+
+  test('notification Exit and keyboard glitch have exact log tags', () {
+    final exit = File(
+      'android/app/src/main/kotlin/app/operit/OperitCoreService.kt',
+    ).readAsStringSync();
+    expect(exit, contains('"NotificationExit"'));
+    expect(exit, contains('event=exit_requested'));
+    expect(exit, contains('event=exit_ignored_already_exiting'));
+    expect(exit, contains('event=process_exit'));
+    final presenter = File(
+      '../../thirdparty/operit_keep_alive/android/src/main/java/app/operit/keep_alive/WorkNotificationPresenter.java',
+    ).readAsStringSync();
+    expect(presenter, contains('"NotificationExit"'));
+    expect(presenter, contains('event=exit_action_built'));
+    final guard = File(
+      'lib/ui/main/components/StaleImeInsetGuard.dart',
+    ).readAsStringSync();
+    expect(guard, contains("'KeyboardGlitch'"));
+    expect(guard, contains('event=stale_inset_clamped'));
+    expect(guard, contains('event=resume_watch_armed'));
+  });
+
+  test('UA policy strips WebView marker and Android screenshot exists', () {
+    final owner = File(
+      'lib/core/host/browser/RuntimeBrowserOwner.dart',
+    ).readAsStringSync();
+    expect(owner, contains('cleanUserAgent'));
+    expect(owner, contains("replaceAll('; wv', '')"));
+    expect(owner, contains('Chrome/131'));
+    expect(owner.contains('Chrome/124'), isFalse);
+    final android = File(
+      '../../thirdparty/webview_flutter_android/lib/src/android_webview_controller.dart',
+    ).readAsStringSync();
+    expect(android, contains('captureScreenshot'));
+    final native = File(
+      '../../thirdparty/webview_flutter_android/android/src/main/java/io/flutter/plugins/webviewflutter/WebViewUserScripts.java',
+    ).readAsStringSync();
+    expect(native, contains('captureScreenshot'));
+    expect(native, contains('Bitmap.CompressFormat.PNG'));
+  });
+
+  test('advertised browser parameters are implemented in the host', () {
+    final host = File(
+      'lib/core/host/browser/RuntimeBrowserOwnerHost.dart',
+    ).readAsStringSync();
+    for (final token in [
+      'doubleClick',
+      'modifiers',
+      'slowly',
+      'includeStatic',
+      "'selector'",
+      "'depth'",
+      'browser_navigate_forward',
+      'browser_reload',
+      'browser_stop',
+      'browser_scroll',
+      'browser_status',
+      'browser_extract',
+      'browser_downloads',
+      'browser_clear_logs',
+      'timed out waiting for text',
+    ]) {
+      expect(host, contains(token), reason: token);
+    }
+    // No bare OK for click and type: page state comes back.
+    expect(host, contains('_pageState(controller)'));
   });
 }

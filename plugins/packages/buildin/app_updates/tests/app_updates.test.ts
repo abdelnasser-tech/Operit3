@@ -153,10 +153,10 @@ test("install without a download throws a clear error", async () => {
   await assert.rejects(() => installDownloadedApk(defaultAppUpdateConfig(), deps, runtime), /No APK has been downloaded/);
 });
 
-test("config normalization rejects bad repos and clamps the interval", () => {
+test("config normalization rejects bad repos and keeps large intervals", () => {
   assert.equal(normalizeRepo("not a repo", "fallback/repo"), "fallback/repo");
   assert.equal(normalizeRepo("owner/repo", "fallback/repo"), "owner/repo");
   const normalized = normalizeAppUpdateConfig({ checkIntervalHours: 9999, autoInstall: "yes" });
-  assert.equal(normalized.checkIntervalHours, 168);
+  assert.equal(normalized.checkIntervalHours, 9999);
   assert.equal(normalized.autoInstall, false);
 });

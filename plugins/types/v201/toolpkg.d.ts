@@ -428,6 +428,10 @@ export namespace ToolPkg {
      * Maps Bluetooth adapter power changes to adapter data.
      */
     "bluetooth.adapter.powered_changed": BroadcastAdapterData;
+    /**
+     * Maps external webhook, push, poll and schedule triggers to trigger data.
+     */
+    "external.trigger.received": BroadcastExternalTriggerData;
   }
 
   /**
@@ -3471,7 +3475,7 @@ export namespace ToolPkg {
   /**
    * Identifies a supported broadcast topic.
    */
-  export type BroadcastTopic = "app.lifecycle.resumed" | "app.lifecycle.inactive" | "app.lifecycle.paused" | "app.lifecycle.detached" | "app.lifecycle.hidden" | "system.boot.completed" | "system.power.connected" | "system.power.disconnected" | "system.power.sleep" | "system.power.wake" | "system.battery.low" | "system.battery.okay" | "system.screen.on" | "system.screen.off" | "system.user.present" | "system.time.tick" | "system.date.changed" | "system.timezone.changed" | "system.airplane_mode.changed" | "system.headset.plug" | "system.session.lock" | "system.session.unlock" | "system.network.changed" | "bluetooth.device.found" | "bluetooth.device.name_changed" | "bluetooth.device.connected" | "bluetooth.device.disconnected" | "bluetooth.device.bond_state_changed" | "bluetooth.adapter.connection_state_changed" | "bluetooth.adapter.powered_changed";
+  export type BroadcastTopic = "app.lifecycle.resumed" | "app.lifecycle.inactive" | "app.lifecycle.paused" | "app.lifecycle.detached" | "app.lifecycle.hidden" | "system.boot.completed" | "system.power.connected" | "system.power.disconnected" | "system.power.sleep" | "system.power.wake" | "system.battery.low" | "system.battery.okay" | "system.screen.on" | "system.screen.off" | "system.user.present" | "system.time.tick" | "system.date.changed" | "system.timezone.changed" | "system.airplane_mode.changed" | "system.headset.plug" | "system.session.lock" | "system.session.unlock" | "system.network.changed" | "bluetooth.device.found" | "bluetooth.device.name_changed" | "bluetooth.device.connected" | "bluetooth.device.disconnected" | "bluetooth.device.bond_state_changed" | "bluetooth.adapter.connection_state_changed" | "bluetooth.adapter.powered_changed" | "external.trigger.received";
 
   /**
    * Names one normalized application lifecycle state.
@@ -3686,6 +3690,45 @@ export namespace ToolPkg {
      * Reports whether the adapter has an active device connection when known.
      */
     connected?: boolean;
+  }
+
+  /**
+   * Carries one external trigger delivery: webhook, GitHub, ntfy,
+   * UnifiedPush, polling change, schedule fire or test delivery.
+   */
+  export interface BroadcastExternalTriggerData {
+    /**
+     * Unique delivery identity used for dedup and acknowledgement.
+     */
+    deliveryId: string;
+    /**
+     * Route, poll or schedule identity that fired.
+     */
+    routeId: string;
+    /**
+     * Source kind: webhook, github, ntfy, unifiedpush, poll, schedule or test.
+     */
+    kind: string;
+    /**
+     * Source event name, for example a GitHub event or fired.
+     */
+    event: string;
+    /**
+     * Target chat, empty means create a fresh background chat.
+     */
+    chatId: string;
+    /**
+     * Rendered prompt the agent executes with tools.
+     */
+    prompt: string;
+    /**
+     * Raw payload text, capped by the host.
+     */
+    payload: string;
+    /**
+     * Whether to notify when the agent reply finishes.
+     */
+    notifyReply: boolean;
   }
 
   /**

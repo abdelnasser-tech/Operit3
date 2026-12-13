@@ -5,7 +5,7 @@ import org.junit.jupiter.api.DisplayName;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Calculator 类的单元测试
+ * Unit tests for the Calculator class
  */
 @DisplayName("Calculator Tests")
 class CalculatorTest {
@@ -13,7 +13,7 @@ class CalculatorTest {
     private final Calculator calculator = new Calculator();
     
     @Test
-    @DisplayName("加法测试")
+    @DisplayName("Addition test")
     void testAdd() {
         assertEquals(8, calculator.add(5, 3));
         assertEquals(0, calculator.add(-5, 5));
@@ -21,14 +21,14 @@ class CalculatorTest {
     }
     
     @Test
-    @DisplayName("减法测试")
+    @DisplayName("Subtraction test")
     void testSubtract() {
         assertEquals(2, calculator.subtract(5, 3));
         assertEquals(-10, calculator.subtract(-5, 5));
     }
     
     @Test
-    @DisplayName("乘法测试")
+    @DisplayName("Multiplication test")
     void testMultiply() {
         assertEquals(15, calculator.multiply(5, 3));
         assertEquals(0, calculator.multiply(5, 0));
@@ -36,14 +36,14 @@ class CalculatorTest {
     }
     
     @Test
-    @DisplayName("除法测试")
+    @DisplayName("Division test")
     void testDivide() {
         assertEquals(2.5, calculator.divide(5, 2));
         assertEquals(0.0, calculator.divide(0, 5));
     }
     
     @Test
-    @DisplayName("除以零应该抛出异常")
+    @DisplayName("Division by zero throws")
     void testDivideByZero() {
         assertThrows(ArithmeticException.class, () -> {
             calculator.divide(5, 0);
@@ -51,7 +51,7 @@ class CalculatorTest {
     }
     
     @Test
-    @DisplayName("数组求和测试")
+    @DisplayName("Array sum test")
     void testSum() {
         int[] numbers = {1, 2, 3, 4, 5};
         assertEquals(15, calculator.sum(numbers));

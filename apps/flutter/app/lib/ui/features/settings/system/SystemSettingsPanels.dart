@@ -2,6 +2,7 @@
 
 import 'dart:async';
 
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -1013,15 +1014,20 @@ class SchedulerSettingsPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     return _Panel(
       builder: (context, settings) {
-        void update(List<ScheduledAutomation> next) =>
-            unawaited(_save(context, settings.copyWith(schedules: next)));
+        void update(List<ScheduledAutomation> next) {
+          unawaited(
+            _save(context, settings.copyWith(schedules: next)).then(
+              (_) => ScheduledAutomationService.instance.syncToNative(),
+            ),
+          );
+        }
         return Column(
           children: <Widget>[
             _Card(
               title: 'Scheduled automations',
               children: <Widget>[
                 const Text(
-                  'Schedules fire while the app process is alive, including with background keep-alive on. A slot never fires twice: the last fired time is recorded before the notification is sent. Manual schedules only run from Run now.',
+                  'Schedules fire at the exact time with the app process dead and after reboot, as agent execution in a background chat, not as a notification. Exact alarms, WorkManager and a boot receiver keep them armed, with no root and no keeper script. Missed slots catch up once, catch up all, or skip, per schedule, and unacknowledged deliveries retry. Unlimited schedules, any interval from 5 seconds up. Manual schedules run from Run now. A slot never fires twice. Force-stop is the one Android state nothing can wake from until the app is opened once, which re-arms everything.',
                 ),
                 const SizedBox(height: 8),
                 for (final schedule in settings.schedules)
@@ -1150,6 +1156,15 @@ class _ScheduleDialog extends StatefulWidget {
 class _ScheduleDialogState extends State<_ScheduleDialog> {
   final TextEditingController _title = TextEditingController();
   final TextEditingController _prompt = TextEditingController();
+  final TextEditingController _interval = TextEditingController(text: '3600');
+  final TextEditingController _cron = TextEditingController();
+  final TextEditingController _missed = TextEditingController(
+    text: 'catch_up_once',
+  );
+  final TextEditingController _retry = TextEditingController(text: '0');
+  bool _exact = true;
+  bool _openApp = false;
+  bool _floating = false;
   ScheduleKind _kind = ScheduleKind.daily;
   ScheduleAction _action = ScheduleAction.notify;
   TimeOfDay _time = const TimeOfDay(hour: 9, minute: 0);
@@ -1159,6 +1174,10 @@ class _ScheduleDialogState extends State<_ScheduleDialog> {
   void dispose() {
     _title.dispose();
     _prompt.dispose();
+    _interval.dispose();
+    _cron.dispose();
+    _missed.dispose();
+    _retry.dispose();
     super.dispose();
   }
 
@@ -1183,7 +1202,7 @@ class _ScheduleDialogState extends State<_ScheduleDialog> {
               decoration: const InputDecoration(
                 labelText: 'Prompt',
                 helperText:
-                    'Notify shows it, Execute in chat sends it as a chat prompt, Reminder adds snooze and done.',
+                    'Every action executes the agent in a background chat. Notify and Reminder also post a notification. Reminder adds snooze and done.',
               ),
             ),
             const SizedBox(height: 8),
@@ -1218,7 +1237,7 @@ class _ScheduleDialogState extends State<_ScheduleDialog> {
               contentPadding: EdgeInsets.zero,
               title: Text('Time ${_time.format(context)}'),
               subtitle: const Text(
-                'Daily and once use hour and minute. Hourly uses the minute of every hour.',
+                'Daily and once use hour and minute. Hourly uses the minute of every hour. Interval and cron use the fields below.',
               ),
               trailing: const Icon(Icons.schedule),
               onTap: () async {
@@ -1228,6 +1247,56 @@ class _ScheduleDialogState extends State<_ScheduleDialog> {
                 );
                 if (picked != null) setState(() => _time = picked);
               },
+            ),
+            TextField(
+              controller: _interval,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Interval seconds, interval kind only',
+                helperText: '5 or more, no upper cap.',
+              ),
+            ),
+            TextField(
+              controller: _cron,
+              decoration: const InputDecoration(
+                labelText: 'Cron, cron kind only',
+                helperText: 'Minute hour day month weekday, for example 0 9 * * 1-5.',
+              ),
+            ),
+            TextField(
+              controller: _missed,
+              decoration: const InputDecoration(
+                labelText: 'Missed policy',
+                helperText: 'catch_up_once, catch_up_all or skip.',
+              ),
+            ),
+            TextField(
+              controller: _retry,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Delivery retries, 0 means until acknowledged',
+              ),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Exact alarm'),
+              subtitle: const Text(
+                'Fire at the exact time when Android allows exact alarms.',
+              ),
+              value: _exact,
+              onChanged: (value) => setState(() => _exact = value),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Open app when fired'),
+              value: _openApp,
+              onChanged: (value) => setState(() => _openApp = value),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Floating window when fired'),
+              value: _floating,
+              onChanged: (value) => setState(() => _floating = value),
             ),
             if (_error != null)
               Text(
@@ -1259,6 +1328,17 @@ class _ScheduleDialogState extends State<_ScheduleDialog> {
                 hour: _time.hour,
                 minute: _time.minute,
                 createdAtMs: now.millisecondsSinceEpoch,
+                intervalSeconds:
+                    int.tryParse(_interval.text.trim())?.clamp(5, 1 << 40) ??
+                    3600,
+                cron: _cron.text.trim(),
+                exact: _exact,
+                missedPolicy: _missed.text.trim().isEmpty
+                    ? 'catch_up_once'
+                    : _missed.text.trim(),
+                retryCount: int.tryParse(_retry.text.trim()) ?? 0,
+                openApp: _openApp,
+                floating: _floating,
               ),
             );
           },
@@ -2255,9 +2335,267 @@ class PromptSettingsPanel extends StatelessWidget {
                 ),
               ],
             ),
+            _PromptOrderCard(settings: settings),
+            _PlanningCard(settings: settings),
+            _SafBookmarksCard(settings: settings),
           ],
         );
       },
+    );
+  }
+}
+
+/// Prompt ordering editor: one name per line for tools, plugins and
+/// skills. Listed names come first in the system prompt in this
+/// order; everything else keeps its existing order after them.
+class _PromptOrderCard extends StatelessWidget {
+  const _PromptOrderCard({required this.settings});
+
+  final SystemSettings settings;
+
+  @override
+  Widget build(BuildContext context) {
+    final order = settings.promptOrder;
+    void update(PromptOrderSettings next) =>
+        unawaited(_save(context, settings.copyWith(promptOrder: next)));
+    List<String> lines(String value) => value
+        .split('\n')
+        .map((line) => line.trim())
+        .where((line) => line.isNotEmpty)
+        .toList();
+    return _Card(
+      title: 'Prompt ordering',
+      children: <Widget>[
+        const Text(
+          'One name per line. Listed tools, plugins and skills come '
+          'first in the system prompt, in this order. Everything else '
+          'keeps its existing order after them. Blank means the '
+          'built-in order.',
+        ),
+        _TextField(
+          title: 'Tool prompt order',
+          help: 'Tool names, for example read_file, one per line.',
+          value: order.toolOrder.join('\n'),
+          maxLines: 5,
+          onSaved: (value) => update(order.copyWith(toolOrder: lines(value))),
+        ),
+        _TextField(
+          title: 'Plugin prompt order',
+          help: 'Plugin and MCP server names, one per line.',
+          value: order.pluginOrder.join('\n'),
+          maxLines: 5,
+          onSaved: (value) => update(order.copyWith(pluginOrder: lines(value))),
+        ),
+        _TextField(
+          title: 'Skill prompt order',
+          help: 'Skill names, one per line.',
+          value: order.skillOrder.join('\n'),
+          maxLines: 5,
+          onSaved: (value) => update(order.copyWith(skillOrder: lines(value))),
+        ),
+      ],
+    );
+  }
+}
+
+/// Planning and execution model split editor.
+class _PlanningCard extends StatelessWidget {
+  const _PlanningCard({required this.settings});
+
+  final SystemSettings settings;
+
+  @override
+  Widget build(BuildContext context) {
+    final planning = settings.planning;
+    void update(PlanningSettings next) =>
+        unawaited(_save(context, settings.copyWith(planning: next)));
+    final error = planning.validate();
+    return _Card(
+      title: 'Planning and execution models',
+      children: <Widget>[
+        _Switch(
+          title: 'Planning and execution split',
+          help:
+              'The first model rounds run on the planning model, later '
+              'tool-result rounds on the execution model. A blank phase '
+              'keeps the chat model. A per-chat model override wins '
+              'over both.',
+          value: planning.enabled,
+          onChanged: (value) => update(planning.copyWith(enabled: value)),
+        ),
+        if (error != null)
+          Text(
+            error,
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        _TextField(
+          title: 'Planning provider id',
+          help: 'Provider profile id for the planning phase.',
+          value: planning.planningProviderId,
+          maxLength: 200,
+          onSaved: (value) =>
+              update(planning.copyWith(planningProviderId: value)),
+        ),
+        _TextField(
+          title: 'Planning model id',
+          help: 'Model id for the planning phase.',
+          value: planning.planningModelId,
+          maxLength: 200,
+          onSaved: (value) => update(planning.copyWith(planningModelId: value)),
+        ),
+        _TextField(
+          title: 'Execution provider id',
+          help: 'Provider profile id for tool-result rounds.',
+          value: planning.executionProviderId,
+          maxLength: 200,
+          onSaved: (value) =>
+              update(planning.copyWith(executionProviderId: value)),
+        ),
+        _TextField(
+          title: 'Execution model id',
+          help: 'Model id for tool-result rounds.',
+          value: planning.executionModelId,
+          maxLength: 200,
+          onSaved: (value) =>
+              update(planning.copyWith(executionModelId: value)),
+        ),
+        _Slider(
+          title: 'Planning rounds',
+          help: 'Model rounds on the planning model, 1 to 10. Default 1.',
+          value: planning.planningRounds,
+          min: 1,
+          max: 10,
+          valueText: '${planning.planningRounds}',
+          onChanged: (value) =>
+              update(planning.copyWith(planningRounds: value)),
+        ),
+        _Switch(
+          title: 'Apply to subtasks',
+          help: 'Also split subagent and subtask sends, not only chat.',
+          value: planning.applyToSubtasks,
+          onChanged: (value) =>
+              update(planning.copyWith(applyToSubtasks: value)),
+        ),
+      ],
+    );
+  }
+}
+
+/// SAF bookmark editor with folder picker.
+class _SafBookmarksCard extends StatelessWidget {
+  const _SafBookmarksCard({required this.settings});
+
+  final SystemSettings settings;
+
+  @override
+  Widget build(BuildContext context) {
+    final bookmarks = settings.safBookmarks;
+    void update(List<SafBookmarkSetting> next) =>
+        unawaited(_save(context, settings.copyWith(safBookmarks: next)));
+    return _Card(
+      title: 'SAF bookmarks',
+      children: <Widget>[
+        const Text(
+          'Bookmarked Storage Access Framework folders are listed in '
+          'the system prompt by name and URI, next to attached '
+          'repositories, so the model can address them.',
+        ),
+        for (var i = 0; i < bookmarks.length; i++) ...<Widget>[
+          _RowHeader(
+            title: bookmarks[i].name.trim().isEmpty
+                ? 'Bookmark ${i + 1}'
+                : bookmarks[i].name,
+            onRemove: () =>
+                update(<SafBookmarkSetting>[...bookmarks]..removeAt(i)),
+            onMoveUp: i == 0
+                ? null
+                : () {
+                    final next = <SafBookmarkSetting>[...bookmarks];
+                    final item = next.removeAt(i);
+                    next.insert(i - 1, item);
+                    update(next);
+                  },
+            onMoveDown: i == bookmarks.length - 1
+                ? null
+                : () {
+                    final next = <SafBookmarkSetting>[...bookmarks];
+                    final item = next.removeAt(i);
+                    next.insert(i + 1, item);
+                    update(next);
+                  },
+          ),
+          _Switch(
+            title: 'Bookmark enabled',
+            help: 'Disabled bookmarks stay saved but leave the prompt.',
+            value: bookmarks[i].enabled,
+            onChanged: (value) {
+              final next = <SafBookmarkSetting>[...bookmarks];
+              next[i] = next[i].copyWith(enabled: value);
+              update(next);
+            },
+          ),
+          _TextField(
+            key: ValueKey<String>('saf-name-$i-${bookmarks[i].uri}'),
+            title: 'Bookmark name',
+            help: 'Name the model uses for this folder.',
+            value: bookmarks[i].name,
+            maxLength: 120,
+            validator: (value) => validateSafBookmark(value, bookmarks[i].uri),
+            onSaved: (value) {
+              final next = <SafBookmarkSetting>[...bookmarks];
+              next[i] = next[i].copyWith(name: value);
+              update(next);
+            },
+          ),
+          _TextField(
+            key: ValueKey<String>('saf-uri-$i-${bookmarks[i].name}'),
+            title: 'Bookmark URI',
+            help:
+                'content:// tree URI from the folder picker, or an absolute path.',
+            value: bookmarks[i].uri,
+            maxLength: 2048,
+            validator: (value) => validateSafBookmark(bookmarks[i].name, value),
+            onSaved: (value) {
+              final next = <SafBookmarkSetting>[...bookmarks];
+              next[i] = next[i].copyWith(uri: value);
+              update(next);
+            },
+          ),
+        ],
+        Wrap(
+          spacing: 8,
+          children: <Widget>[
+            TextButton.icon(
+              onPressed: bookmarks.length >= 128
+                  ? null
+                  : () => update(<SafBookmarkSetting>[
+                      ...bookmarks,
+                      const SafBookmarkSetting(name: 'Folder', uri: '/sdcard/Download/Operit'),
+                    ]),
+              icon: const Icon(Icons.add),
+              label: const Text('Add SAF bookmark'),
+            ),
+            TextButton.icon(
+              onPressed: bookmarks.length >= 128
+                  ? null
+                  : () async {
+                      final path = await getDirectoryPath();
+                      if (path == null || path.isEmpty) return;
+                      final name = path
+                          .split('/')
+                          .where((part) => part.isNotEmpty)
+                          .lastOrNull;
+                      update(<SafBookmarkSetting>[
+                        ...bookmarks,
+                        SafBookmarkSetting(name: name ?? 'Folder', uri: path),
+                      ]);
+                    },
+              icon: const Icon(Icons.folder_open_outlined),
+              label: const Text('Pick folder'),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }

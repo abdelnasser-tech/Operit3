@@ -45,10 +45,10 @@ class ChatBackupSchedule {
   }) {
     return ChatBackupSchedule(
       enabled: enabled ?? this.enabled,
-      intervalDays: (intervalDays ?? this.intervalDays).clamp(1, 365),
+      intervalDays: (intervalDays ?? this.intervalDays).clamp(1, 2147483647),
       hour: (hour ?? this.hour).clamp(0, 23),
       minute: (minute ?? this.minute).clamp(0, 59),
-      retentionCount: (retentionCount ?? this.retentionCount).clamp(0, 999),
+      retentionCount: (retentionCount ?? this.retentionCount).clamp(0, 2147483647),
       catchUpOnOpen: catchUpOnOpen ?? this.catchUpOnOpen,
     );
   }

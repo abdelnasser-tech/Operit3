@@ -795,7 +795,7 @@ fn automatic_configuration_rejects_missing_location_records() {
     fixture.write("runtime/data", b"must not select without a location record");
     let mut session = NativeRescueSession::open(fixture.0.join("runtime"), None).unwrap();
     let error = session.execute(json!({"operation": "configureAutomatic"})).unwrap_err();
-    assert_eq!(error, "找不到应用的数据位置记录，无法自动定位数据。");
+    assert_eq!(error, "No recorded app data location was found, so the data cannot be located automatically.");
     assert!(session.service.is_none());
 }
 
@@ -807,7 +807,7 @@ fn automatic_configuration_rejects_damaged_location_records() {
     fixture.write("client/link/local_runtime_storage.json", damaged);
     let mut session = NativeRescueSession::open(fixture.0.join("runtime"), None).unwrap();
     let error = session.execute(json!({"operation": "configureAutomatic"})).unwrap_err();
-    assert!(error.starts_with("应用的数据位置记录损坏，无法自动定位数据："), "{error}");
+    assert!(error.starts_with("The recorded app data location is damaged, so the data cannot be located automatically: "), "{error}");
     assert!(session.service.is_none());
     assert_eq!(fs::read(fixture.0.join("client/link/local_runtime_storage.json")).unwrap(), damaged);
 }
@@ -822,7 +822,7 @@ fn automatic_configuration_rejects_unconfirmed_location_records() {
     })).unwrap());
     let mut session = NativeRescueSession::open(fixture.0.join("runtime"), None).unwrap();
     let error = session.execute(json!({"operation": "configureAutomatic"})).unwrap_err();
-    assert_eq!(error, "应用尚未完成数据位置设置，无法自动定位数据。");
+    assert_eq!(error, "The app has not finished setting up its data location, so the data cannot be located automatically.");
     assert!(session.service.is_none());
 }
 

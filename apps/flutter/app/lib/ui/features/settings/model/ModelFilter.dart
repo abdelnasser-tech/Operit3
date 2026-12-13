@@ -7,9 +7,12 @@ import '../../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
 enum ModelFilterCapability { tools, image, audio, video, thinking }
 
 /// Whether a model matches a search query, case-insensitive, against its id,
-/// display name, provider name, capability tags (Tools, Image, Audio, Video),
-/// context size label, and custom flag. Every word in the query must match
-/// somewhere, so `qwen image` finds Qwen models with image support.
+/// display name, provider name, capability tags (Tools, Image, Audio, Video,
+/// Thinking, Free, Vision, Text-only), context size label, and custom flag.
+/// Every word in the query must match somewhere, so `qwen image` finds Qwen
+/// models with image support and `text-only` finds models with no direct
+/// image, audio, or video input, the ones that need a separate
+/// IMAGE_RECOGNITION binding to read an attached image.
 bool modelMatchesSearchQuery({
   required String modelId,
   required String displayName,
@@ -18,6 +21,8 @@ bool modelMatchesSearchQuery({
   required String? contextLabel,
   required bool custom,
   required String query,
+  bool thinkingSupported = false,
+  bool free = false,
 }) {
   final words = query
       .trim()
@@ -32,10 +37,16 @@ bool modelMatchesSearchQuery({
     modelId,
     displayName,
     providerName,
-    if (capabilities.toolCall) 'tools',
-    if (capabilities.directImage) 'image',
+    if (capabilities.toolCall) 'tools tool toolcall',
+    if (capabilities.directImage) 'image vision',
     if (capabilities.directAudio) 'audio',
     if (capabilities.directVideo) 'video',
+    if (!capabilities.directImage &&
+        !capabilities.directAudio &&
+        !capabilities.directVideo)
+      'text-only textonly',
+    if (thinkingSupported) 'thinking reasoning',
+    if (free) 'free',
     ?contextLabel,
     if (custom) 'custom',
   ].join(' ').toLowerCase();
@@ -300,6 +311,8 @@ bool modelMatchesSavedFilter({
     contextLabel: contextLabel,
     custom: custom,
     query: effectiveQuery,
+    thinkingSupported: thinkingSupported,
+    free: free,
   );
 }
 

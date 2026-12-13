@@ -140,9 +140,9 @@ test("SRT round-trips numbering and timestamps, translating only text lines", as
   assert.equal(renderSrt(parseSrt(srt)), srt + "\n");
 });
 
-test("config normalization clamps chunk size and rejects bad providers", () => {
+test("config normalization keeps large chunk size and rejects bad providers", () => {
   const normalized = normalizeDocumentTranslateConfig({ chunkChars: 99999, provider: "bogus", targetLanguage: "XX" });
-  assert.equal(normalized.chunkChars, 4500);
+  assert.equal(normalized.chunkChars, 99999);
   assert.equal(normalized.provider, "auto");
   assert.equal(normalized.targetLanguage, "en");
   assert.equal(normalized.preserveMarkdown, true);

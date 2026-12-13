@@ -210,7 +210,7 @@ impl AsyncToolExecutor for EdgePortToolExecutor {
                             node_id: node,
                             invocation_id: operit_link::nextCoreRouteRequestId("devicePort"),
                             action: JsDeviceToolAction::Port,
-                            timeout_ms: 120_000,
+                            timeout_ms: 3_600_000,
                         }),
                     };
                     let result = self.runtime.executeDeviceTool(request).await;

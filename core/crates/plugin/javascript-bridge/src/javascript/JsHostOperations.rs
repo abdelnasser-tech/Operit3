@@ -228,8 +228,8 @@ pub fn imageProcessing(
             let id = jsonStringArg(args, 0)?;
             let width = jsonIntArg(args, 1)?;
             let height = jsonIntArg(args, 2)?;
-            if width == 0 || height == 0 || width > 4096 || height > 4096 {
-                return Err("Image cover dimensions must be between 1 and 4096".to_string());
+            if width == 0 || height == 0 || width > 65536 || height > 65536 {
+                return Err("Image cover dimensions must be between 1 and 65536".to_string());
             }
             let resized = {
                 let guard = bitmapRegistry()

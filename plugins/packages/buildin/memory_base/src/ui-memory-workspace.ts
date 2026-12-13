@@ -14,8 +14,8 @@ type MemoryPanel = { type: "memory"; draft: MemoryDraft } | { type: "link"; draf
   | { type: "delete-memory"; title: string } | { type: "delete-link"; id: string }  | { type: "settings" };
 interface WorkspaceState { data: MemoryGraphPage | null; panel: MemoryPanel | null; busy: boolean; error: string; notice: string; query: string; appliedQuery: string; folders: string[]; folder: string; page: number; searchResult: MemorySearchDebug | null; selected: string | null; selectedEdge: string | null; linkSource: string | null; linking: boolean; panelSequence: number }
 
-export const MEMORY_GRAPH_PAGE_SIZE = 200;
-export const MEMORY_GRAPH_EDGE_LIMIT = 1000;
+export const MEMORY_GRAPH_PAGE_SIZE = 10000;
+export const MEMORY_GRAPH_EDGE_LIMIT = 100000;
 
 /** Provides native memory browsing, editing and tools with an optional read-only web canvas. */
 export function renderMemoryWorkspace(ctx: ComposeDslContext, target: MemoryTarget, close: () => void, instance: string): ComposeNode {

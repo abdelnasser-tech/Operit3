@@ -25,7 +25,7 @@ function fakeDeps(
   return { deps, commands };
 }
 
-test("config defaults keep Operit 1 flags, mirror off, clamps apply", () => {
+test("config defaults keep Operit 1 flags, mirror off, no upper caps", () => {
   const cfg = defaultCodeRunnerConfig();
   assert.equal(cfg.cargoFlags, "--release");
   assert.equal(cfg.cCompileFlags, "-O3 -march=native -fopenmp");
@@ -35,8 +35,8 @@ test("config defaults keep Operit 1 flags, mirror off, clamps apply", () => {
     timeoutMs: 1, maxOutputChars: 99999999, cargoMirror: "bogus",
     nodePackageManager: "npm", cargoFlags: "",
   });
-  assert.equal(normalized.timeoutMs, 1000);
-  assert.equal(normalized.maxOutputChars, 1000000);
+  assert.equal(normalized.timeoutMs, 1);
+  assert.equal(normalized.maxOutputChars, 99999999);
   assert.equal(normalized.cargoMirror, "none");
   assert.equal(normalized.nodePackageManager, "npm");
   assert.equal(normalized.cargoFlags, "");

@@ -12,7 +12,7 @@ use operit_util::RuntimeStorageLayout::{
 };
 
 const STORAGE_CHUNK_BYTES: usize = 1024 * 1024;
-const STORAGE_STREAM_MAX_BYTES: usize = 256 * 1024 * 1024;
+const STORAGE_STREAM_MAX_BYTES: usize = 16 * 1024 * 1024 * 1024;
 
 pub struct RuntimeStorageRepository {
     storageHost: Arc<dyn RuntimeStorageHost>,

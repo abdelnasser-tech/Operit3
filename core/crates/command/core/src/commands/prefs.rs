@@ -263,8 +263,8 @@ fn run_extended_preferences(
                 let threshold: i32 = threshold
                     .parse()
                     .map_err(|error: std::num::ParseIntError| error.to_string())?;
-                if !(1000..=20000).contains(&threshold) {
-                    return Err("Long-paste threshold must be between 1000 and 20000".into());
+                if threshold < 1 {
+                    return Err("Long-paste threshold must be 1 or more".into());
                 }
                 let values = BTreeMap::from([
                     ("long_pasted_text_input_enabled".into(), json!(enabled)),

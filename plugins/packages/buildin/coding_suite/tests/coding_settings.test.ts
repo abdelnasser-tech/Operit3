@@ -90,10 +90,7 @@ test("validate rejects bad paths, ranges, positions, and overrides", () => {
   );
   const manyOverrides: Record<string, string> = {};
   for (let index = 0; index < 51; index += 1) manyOverrides[`/ws/${index}`] = "prompt";
-  assert.throws(
-    () => validateSettings({ ...DEFAULT_SETTINGS, projectPromptOverrides: manyOverrides }),
-    /at most 50/
-  );
+  assert.equal(Object.keys(validateSettings({ ...DEFAULT_SETTINGS, projectPromptOverrides: manyOverrides }).projectPromptOverrides).length, 51);
 });
 
 test("memoryPath uses the configured leaf and falls back on invalid leaves", () => {

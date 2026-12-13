@@ -29,7 +29,7 @@ use crate::tools::defaultTool::standard::StandardFileSystemTools::StandardFileSy
 
 /// Chunk payload cap; base64 encoding stays far below the peer message limit.
 pub const TRANSFER_CHUNK_BYTES: usize = 512 * 1024;
-const SESSION_TIMEOUT_MS: i64 = 10 * 60 * 1000;
+const SESSION_TIMEOUT_MS: i64 = 24 * 60 * 60 * 1000;
 
 pub const FS_TRANSFER_BEGIN_TOOL: &str = "__fs_transfer_begin";
 pub const FS_TRANSFER_CHUNK_TOOL: &str = "__fs_transfer_chunk";
@@ -649,7 +649,7 @@ impl StandardFileSystemTools {
                 node_id: nodeId.to_string(),
                 invocation_id: uuid::Uuid::new_v4().to_string(),
                 action: JsDeviceToolAction::Execute,
-                timeout_ms: 120_000,
+                timeout_ms: 3_600_000,
             }),
         };
         let gateway = toolRuntimeFileGateway(self.transferRuntimeSupport());

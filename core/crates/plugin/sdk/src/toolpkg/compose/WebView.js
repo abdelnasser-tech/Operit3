@@ -48,6 +48,21 @@ var OperitComposeWebView = function () {
       return task;
     }
 
+    /// Sends one command without joining the serialized queue. Dialog
+    /// answers must bypass it: the queued evaluate or click that opened
+    /// the dialog cannot finish until the dialog is resolved, so a
+    /// queued dialogAccept would deadlock behind it.
+    function invokeDirect(command, payload) {
+      return __operitInvokeHostAsync(function (owner) {
+        return __operitNativeComposeWebViewControllerCommandSuspend(owner, {
+          command: command,
+          key: controllerKey,
+          routeInstanceId: descriptor.routeInstanceId,
+          executionContextKey: descriptor.executionContextKey,
+          payload: OperitComposeNodes.serialize(payload, runtime, [])
+        });
+      }, [], function (result) { return OperitComposeHost.unwrap(result); });
+    }
     /// Completes a mutation after the native acknowledgement.
     function mutate(command, payload, accepted) {
       var task = invoke(command, payload, accepted);
@@ -87,6 +102,14 @@ var OperitComposeWebView = function () {
     method('evaluateJavascript', function (script) {
       return invoke('evaluateJavascript', function () { return {script: script == null ? '' : String(script)}; });
     });
+    /// Returns the pending page dialog, or null. Queue bypass, see invokeDirect.
+    method('getDialog', function () { return invokeDirect('getDialog', {}); });
+    /// Accepts the pending alert, confirm, or prompt dialog.
+    method('dialogAccept', function (promptText) {
+      return invokeDirect('dialogAccept', promptText == null ? {} : {promptText: String(promptText)});
+    });
+    /// Dismisses the pending confirm or prompt dialog.
+    method('dialogDismiss', function () { return invokeDirect('dialogDismiss', {}); });
     /// Requests the mounted WebView's current state.
     method('getState', legacy ? readSnapshot : function () { return invoke('getState', function () { return {}; }); });
 

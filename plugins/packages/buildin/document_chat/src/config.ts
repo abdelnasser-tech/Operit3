@@ -10,11 +10,11 @@
 export interface DocumentChatConfig {
   /** Workspace-relative root to ingest; empty means the workspace root. */
   workspaceRoot: string;
-  /** Max characters per chunk, 500-8000. */
+  /** Max characters per chunk, 1 or more, no upper limit. */
   chunkChars: number;
-  /** Characters carried over between consecutive chunks, 0-1000. */
+  /** Characters carried over between consecutive chunks, 0 or more, no upper limit. */
   chunkOverlap: number;
-  /** Chunks retrieved per question, 1-10. */
+  /** Chunks retrieved per question, 1 or more, no upper limit. */
   topK: number;
   /** Max characters of retrieved context sent to the model per answer. */
   maxAnswerChars: number;
@@ -51,10 +51,10 @@ export function normalizeDocumentChatConfig(input: unknown): DocumentChatConfig 
   const extensions = typeof c.extensions === "string" && c.extensions.trim() !== "" ? c.extensions : base.extensions;
   return {
     workspaceRoot: typeof c.workspaceRoot === "string" ? c.workspaceRoot.trim() : "",
-    chunkChars: clampInt(c.chunkChars, 500, 8000, base.chunkChars),
-    chunkOverlap: clampInt(c.chunkOverlap, 0, 1000, base.chunkOverlap),
-    topK: clampInt(c.topK, 1, 10, base.topK),
-    maxAnswerChars: clampInt(c.maxAnswerChars, 1000, 32000, base.maxAnswerChars),
+    chunkChars: clampInt(c.chunkChars, 1, Number.MAX_SAFE_INTEGER, base.chunkChars),
+    chunkOverlap: clampInt(c.chunkOverlap, 0, Number.MAX_SAFE_INTEGER, base.chunkOverlap),
+    topK: clampInt(c.topK, 1, Number.MAX_SAFE_INTEGER, base.topK),
+    maxAnswerChars: clampInt(c.maxAnswerChars, 1, Number.MAX_SAFE_INTEGER, base.maxAnswerChars),
     extensions,
     includeHiddenFiles: c.includeHiddenFiles === true,
   };

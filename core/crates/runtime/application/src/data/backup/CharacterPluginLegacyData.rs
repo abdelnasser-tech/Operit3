@@ -216,7 +216,7 @@ impl Default for MemorySettings {
 impl MemorySettings {
     /// Applies the released source format's persisted settings normalization.
     pub fn normalized(mut self) -> Self {
-        self.autoSaveIntervalMinutes = self.autoSaveIntervalMinutes.clamp(1, 30);
+        self.autoSaveIntervalMinutes = self.autoSaveIntervalMinutes.clamp(1, i32::MAX);
         self.nextAutoSaveRunAtMs = self.nextAutoSaveRunAtMs.max(0);
         self.cloudEmbeddingEndpoint = self.cloudEmbeddingEndpoint.trim().to_string();
         self.cloudEmbeddingModel = self.cloudEmbeddingModel.trim().to_string();

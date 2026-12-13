@@ -13,15 +13,9 @@ extension _ComposeMaterialControls on _ComposeProgramExecutorState {
     );
     final child = contentChildren.isNotEmpty
         ? Row(mainAxisSize: MainAxisSize.min, children: contentChildren)
-        : Text(
-            _string(props['text']).isEmpty
-                ? type
-                : _string(props['text']),
-          );
-    final onPressed = _enabled()
-        ? () => _invokeAction(props['onClick'])
-        : null;
-    final style = _buttonStyle(context);
+        : Text(_string(props['text']).isEmpty ? type : _string(props['text']));
+    final onPressed = _enabled() ? () => _invokeAction(props['onClick']) : null;
+    final style = _buttonStyle(context, type);
     switch (type) {
       case 'OutlinedButton':
         return OutlinedButton(onPressed: onPressed, style: style, child: child);
@@ -142,9 +136,7 @@ extension _ComposeMaterialControls on _ComposeProgramExecutorState {
         ? child
         : InkWell(
             borderRadius: radius,
-            onTap: _enabled()
-                ? () => _invokeAction(props['onClick'])
-                : null,
+            onTap: _enabled() ? () => _invokeAction(props['onClick']) : null,
             child: child,
           );
     return Material(
@@ -224,30 +216,38 @@ extension _ComposeMaterialControls on _ComposeProgramExecutorState {
     return _withSlotColor(context, child, contentColor);
   }
 
-  ButtonStyle? _buttonStyle(BuildContext context) {
-    final containerColor = _color(context, props['containerColor']);
-    final contentColor = _color(context, props['contentColor']);
-    final disabledContainerColor = _color(
-      context,
-      props['disabledContainerColor'],
-    );
-    final disabledContentColor = _color(
-      context,
-      props['disabledContentColor'],
-    );
+  /// Host-default button colors follow the app theme explicitly:
+  /// filled is primary on onPrimary, tonal is the secondary
+  /// container pair, outlined and text are primary on transparent.
+  /// In AMOLED Red that is a pure red Go button with white text,
+  /// never a grey field with red text. Plugin colors still win.
+  ButtonStyle? _buttonStyle(BuildContext context, String type) {
+    final scheme = Theme.of(context).colorScheme;
+    final (defaultContainer, defaultContent) = switch (type) {
+      'FilledTonalButton' => (
+        scheme.secondaryContainer,
+        scheme.onSecondaryContainer,
+      ),
+      'OutlinedButton' || 'TextButton' => (Colors.transparent, scheme.primary),
+      _ => (scheme.primary, scheme.onPrimary),
+    };
+    final containerColor =
+        _backgroundColor(context, props['containerColor']) ?? defaultContainer;
+    final contentColor =
+        _color(context, props['contentColor']) ?? defaultContent;
+    final disabledContainerColor =
+        _color(context, props['disabledContainerColor']) ??
+        scheme.surfaceContainerHighest.withValues(alpha: 0.38);
+    final disabledContentColor =
+        _color(context, props['disabledContentColor']) ??
+        scheme.onSurfaceVariant.withValues(alpha: 0.62);
     final radius = _borderRadius(props['shape']);
     final padding = props['contentPadding'];
-    final borderSide = _borderSide(context, props['border']);
-    if (containerColor == null &&
-        contentColor == null &&
-        disabledContainerColor == null &&
-        disabledContentColor == null &&
-        radius == null &&
-        padding == null &&
-        borderSide == null &&
-        !_bool(props['compact'])) {
-      return null;
-    }
+    final borderSide =
+        _borderSide(context, props['border']) ??
+        (type == 'OutlinedButton'
+            ? BorderSide(color: scheme.outlineVariant)
+            : null);
     return ButtonStyle(
       minimumSize: _bool(props['compact'])
           ? const WidgetStatePropertyAll<Size>(Size.zero)
@@ -282,13 +282,12 @@ extension _ComposeMaterialControls on _ComposeProgramExecutorState {
 
   /// Builds chip for the Compose DSL renderer.
   Widget _chip(BuildContext context, String type) {
-    final selected =
-        _bool(props['selected']) || _bool(props['checked']);
+    final selected = _bool(props['selected']) || _bool(props['checked']);
     final label = _chipLabel(type);
     final onPressed = _enabled()
         ? () => _invokeAction(props['onClick'] ?? props['onSelected'])
         : null;
-    final backgroundColor = _color(context, props['containerColor']);
+    final backgroundColor = _backgroundColor(context, props['containerColor']);
     final selectedColor = _color(context, props['selectedContainerColor']);
     final contentColor = _color(context, props['contentColor']);
     final disabledColor = _color(context, props['disabledContainerColor']);
@@ -311,9 +310,7 @@ extension _ComposeMaterialControls on _ComposeProgramExecutorState {
         shape: shape,
         elevation: elevation,
         onSelected: _enabled()
-            ? (_) => _invokeAction(
-                props['onClick'] ?? props['onSelected'],
-              )
+            ? (_) => _invokeAction(props['onClick'] ?? props['onSelected'])
             : null,
       );
     }
@@ -511,17 +508,14 @@ extension _ComposeMaterialControls on _ComposeProgramExecutorState {
 
   ButtonStyle? _iconButtonStyle(String type) {
     final hasExplicitSize =
-        _number(props['width']) != null ||
-        _number(props['height']) != null;
+        _number(props['width']) != null || _number(props['height']) != null;
     final shape = _shapeBorder(
       props['shape'],
       defaultBorderRadius: type.contains('Outlined')
           ? BorderRadius.circular(12)
           : null,
     );
-    if (!hasExplicitSize &&
-        shape == null &&
-        props['contentPadding'] == null) {
+    if (!hasExplicitSize && shape == null && props['contentPadding'] == null) {
       return null;
     }
     return IconButton.styleFrom(
@@ -545,10 +539,8 @@ extension _ComposeMaterialControls on _ComposeProgramExecutorState {
 
   /// Builds floating action button for the Compose DSL renderer.
   Widget _floatingActionButton(BuildContext context, String type) {
-    final onPressed = _enabled()
-        ? () => _invokeAction(props['onClick'])
-        : null;
-    final backgroundColor = _color(context, props['containerColor']);
+    final onPressed = _enabled() ? () => _invokeAction(props['onClick']) : null;
+    final backgroundColor = _backgroundColor(context, props['containerColor']);
     final foregroundColor = _color(context, props['contentColor']);
     final shape = _shapeBorder(
       props['shape'],
@@ -608,7 +600,7 @@ extension _ComposeMaterialControls on _ComposeProgramExecutorState {
       color: contentColor,
     );
     return Badge(
-      backgroundColor: _color(context, props['containerColor']),
+      backgroundColor: _backgroundColor(context, props['containerColor']),
       textColor: contentColor,
       label: label,
     );
@@ -651,10 +643,7 @@ extension _ComposeMaterialControls on _ComposeProgramExecutorState {
     ];
     final actionOnNewLine = _bool(props['actionOnNewLine']);
     final shape =
-        _shapeBorder(
-              props['shape'],
-              defaultBorderRadius: BorderRadius.zero,
-            )
+        _shapeBorder(props['shape'], defaultBorderRadius: BorderRadius.zero)
             as RoundedRectangleBorder?;
     final child = actionOnNewLine
         ? Column(

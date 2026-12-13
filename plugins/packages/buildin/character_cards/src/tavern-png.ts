@@ -20,7 +20,7 @@
  */
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-const MAX_PNG_BYTES = 64 * 1024 * 1024;
+const MAX_PNG_BYTES = 1024 * 1024 * 1024;
 const BASE64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const BASE64_REVERSE: Record<string, number> = {};
 for (let i = 0; i < BASE64_ALPHABET.length; i++) BASE64_REVERSE[BASE64_ALPHABET[i]] = i;
@@ -103,7 +103,7 @@ function readKeyword(data: Uint8Array, start: number): { keyword: string; next: 
  * chunk, or only has a compressed card chunk.
  */
 export function extractTavernCardJson(bytes: Uint8Array): string {
-  if (bytes.length > MAX_PNG_BYTES) throw new Error("Tavern PNG file is larger than 64 MB");
+  if (bytes.length > MAX_PNG_BYTES) throw new Error("Tavern PNG file is larger than 1024 MB");
   if (!isPngBytes(bytes)) throw new Error("Not a PNG file: missing PNG signature");
   const found: Record<string, string> = {};
   let compressedCardChunk = false;

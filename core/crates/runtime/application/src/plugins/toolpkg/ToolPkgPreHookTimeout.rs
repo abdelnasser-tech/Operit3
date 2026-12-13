@@ -18,9 +18,9 @@ impl ToolPkgPreHookTimeout {
 
     /// Creates a deadline with the supplied whole-second duration.
     pub fn fromSeconds(seconds: i32) -> Self {
-        let durationMillis = i64::from(seconds.clamp(1, 60)) * 1000;
+        let durationMillis = i64::from(seconds.max(1)) * 1000;
         Self {
-            deadlineMillis: currentTimeMillis() + durationMillis,
+            deadlineMillis: currentTimeMillis().saturating_add(durationMillis),
         }
     }
 

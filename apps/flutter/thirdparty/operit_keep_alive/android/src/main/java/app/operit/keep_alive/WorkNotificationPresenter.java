@@ -11,6 +11,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -22,6 +23,9 @@ final class WorkNotificationPresenter {
     static final String STOP_ACTION = "operit.keep_alive.STOP_WORK";
     static final String DISMISS_ACTION = "operit.keep_alive.DISMISS_WORK";
     static final String EXIT_ACTION = "app.operit.action.EXIT_APP";
+    // Log tag shared with OperitCoreService exit handling. Grep
+    // NotificationExit to trace the action from build to process exit.
+    static final String EXIT_LOG_TAG = "NotificationExit";
     static final String VOICE_FLOATING_ACTION = "app.operit.action.VOICE_FLOATING_WINDOW";
     static final String TOGGLE_WAKE_ACTION = "app.operit.action.TOGGLE_WAKE_LISTENING";
     private static final int EXIT_REQUEST_CODE = 9003;
@@ -62,6 +66,8 @@ final class WorkNotificationPresenter {
 
     /** Builds the Operit 1 style Exit action, routed to the foreground service that owns the app. */
     static Notification.Action exitAction(Service service, String exitLabel) {
+        Log.d(EXIT_LOG_TAG, "event=exit_action_built service=" + service.getClass().getName()
+            + " label=" + exitLabel);
         Intent intent = new Intent(service, service.getClass()).setAction(EXIT_ACTION);
         PendingIntent pendingIntent = PendingIntent.getService(service, EXIT_REQUEST_CODE, intent,
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);

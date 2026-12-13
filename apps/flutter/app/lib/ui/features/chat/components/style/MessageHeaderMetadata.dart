@@ -73,7 +73,11 @@ String formatMessageStatsText(
 }) {
   final parts = <String>[];
   if (snapshot.showMessageTokenStats) {
-    final tokenText = formatCompactTokenStats(message, l10n: l10n);
+    final tokenText = formatCompactTokenStats(
+      message,
+      l10n: l10n,
+      showSpeed: snapshot.showMessageTokenSpeed,
+    );
     if (tokenText.isNotEmpty) {
       parts.add(tokenText);
     }
@@ -97,6 +101,7 @@ String formatMessageStatsText(
 String formatCompactTokenStats(
   ChatUiMessage message, {
   AppLocalizations? l10n,
+  bool showSpeed = true,
 }) {
   final hasTokens =
       message.inputTokens > 0 ||
@@ -112,7 +117,7 @@ String formatCompactTokenStats(
   final cachedLabel =
       l10n?.chatMessageCacheShort(cachedSummary) ?? 'cache $cachedSummary';
   final outputText = formatCompactTokenCount(message.outputTokens);
-  final speedText = formatTokenSpeed(message);
+  final speedText = showSpeed ? formatTokenSpeed(message) : '';
   if (speedText.isEmpty) {
     return '↑$inputText ↓$outputText ($cachedLabel)';
   }
@@ -256,7 +261,9 @@ String formatMessageMetadataTooltip(
     final cacheRate = formatCacheHitRate(message);
     final cachedStr = '${message.cachedInputTokens} ($cacheRate)';
     final outputStr = message.outputTokens.toString();
-    final speedText = formatTokenSpeed(message);
+    final speedText = snapshot.showMessageTokenSpeed
+        ? formatTokenSpeed(message)
+        : '';
     final baseTokenLine =
         l10n?.chatMessageTokensCachedTooltip(inputStr, cachedStr, outputStr) ??
         'Tokens: ↑$inputStr (cached: $cachedStr) · ↓$outputStr';
@@ -293,11 +300,17 @@ class CursorPopupLayoutDelegate extends SingleChildLayoutDelegate {
     required this.target,
     this.cursorOffset = const Offset(12, 16),
     this.margin = 12,
+    this.bottomInset = 0,
   });
 
   final Offset target;
   final Offset cursorOffset;
   final double margin;
+
+  /// Extra bottom clearance for the system navigation bar or keyboard,
+  /// for popups laid out in the full-screen overlay. Zero inside a
+  /// dialog route, whose safe area already removed the padding.
+  final double bottomInset;
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
@@ -312,7 +325,7 @@ class CursorPopupLayoutDelegate extends SingleChildLayoutDelegate {
     if (dx + childSize.width + margin > size.width) {
       dx = target.dx - childSize.width - 8;
     }
-    if (dy + childSize.height + margin > size.height) {
+    if (dy + childSize.height + margin + bottomInset > size.height) {
       dy = target.dy - childSize.height - 8;
     }
 
@@ -320,10 +333,8 @@ class CursorPopupLayoutDelegate extends SingleChildLayoutDelegate {
       margin,
       double.infinity,
     );
-    final maxDy = (size.height - childSize.height - margin).clamp(
-      margin,
-      double.infinity,
-    );
+    final maxDy = (size.height - childSize.height - margin - bottomInset)
+        .clamp(margin, double.infinity);
 
     return Offset(
       dx.clamp(margin, maxDx).toDouble(),
@@ -335,7 +346,8 @@ class CursorPopupLayoutDelegate extends SingleChildLayoutDelegate {
   bool shouldRelayout(covariant CursorPopupLayoutDelegate oldDelegate) {
     return oldDelegate.target != target ||
         oldDelegate.cursorOffset != cursorOffset ||
-        oldDelegate.margin != margin;
+        oldDelegate.margin != margin ||
+        oldDelegate.bottomInset != bottomInset;
   }
 }
 
@@ -365,6 +377,7 @@ class CursorAnchoredDialog extends StatelessWidget {
           delegate: CursorPopupLayoutDelegate(
             target: localTarget,
             cursorOffset: const Offset(8, 8),
+            bottomInset: MediaQuery.paddingOf(context).bottom,
           ),
           child: child,
         );
@@ -500,7 +513,10 @@ class _MouseFollowingTooltipState extends State<MouseFollowingTooltip> {
         final colorScheme = theme.colorScheme;
         return IgnorePointer(
           child: CustomSingleChildLayout(
-            delegate: CursorPopupLayoutDelegate(target: localPos),
+            delegate: CursorPopupLayoutDelegate(
+              target: localPos,
+              bottomInset: MediaQuery.paddingOf(overlayContext).bottom,
+            ),
             child: Material(
               color: Colors.transparent,
               child: Container(

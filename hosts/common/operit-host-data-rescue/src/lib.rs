@@ -125,21 +125,21 @@ impl NativeRescueSession {
         let startup = self.describe_startup()?;
         if startup["commitPending"] == true {
             if let Some(error) = startup["recoveryError"].as_str() {
-                return Err(format!("无法定位待恢复的数据：{error}"));
+                return Err(format!("Cannot locate the data waiting to be recovered: {error}"));
             }
             return serde_json::from_value(startup["recoveryRoots"].clone())
-                .map_err(|error| format!("中断的导入记录无法确定数据位置：{error}"));
+                .map_err(|error| format!("The interrupted import record does not identify the data location: {error}"));
         }
         let encoded = startup["bootstrapBase64"].as_str()
-            .ok_or("找不到应用的数据位置记录，无法自动定位数据。")?;
+            .ok_or("No recorded app data location was found, so the data cannot be located automatically.")?;
         let bytes = STANDARD.decode(encoded).map_err(text)?;
         let config: RecordedRescueRoots = serde_json::from_slice(&bytes)
-            .map_err(|error| format!("应用的数据位置记录损坏，无法自动定位数据：{error}"))?;
+            .map_err(|error| format!("The recorded app data location is damaged, so the data cannot be located automatically: {error}"))?;
         if !config.confirmed {
-            return Err("应用尚未完成数据位置设置，无法自动定位数据。".into());
+            return Err("The app has not finished setting up its data location, so the data cannot be located automatically.".into());
         }
         if config.runtime_root.as_os_str().is_empty() || config.workspace_root.as_os_str().is_empty() {
-            return Err("应用的数据位置记录为空，无法自动定位数据。".into());
+            return Err("The recorded app data location is empty, so the data cannot be located automatically.".into());
         }
         Ok(RescueRoots {
             runtime_root: config.runtime_root,

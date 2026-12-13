@@ -38,7 +38,7 @@ export const COMPARE_FUNCTION_TYPES = ["CHAT", "MEMORY", "TRANSLATION", "SUMMARY
 export type CompareFunctionType = (typeof COMPARE_FUNCTION_TYPES)[number];
 
 export const MIN_COMPARE_MODELS = 2;
-export const MAX_COMPARE_MODELS = 5;
+export const MAX_COMPARE_MODELS = Number.MAX_SAFE_INTEGER;
 
 export interface ConfiguredModelRef {
   providerId: string;

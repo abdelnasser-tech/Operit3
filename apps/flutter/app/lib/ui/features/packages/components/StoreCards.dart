@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
 import '../market/MarketEntryTranslator.dart';
+import '../market/MarketGate.dart';
 import '../market/MarketInstallStateStore.dart';
 import '../../../../core/proxy/generated/CoreProxyClients.g.dart';
 import 'ExtensionAvatar.dart';
@@ -29,6 +30,13 @@ class StoreMarketGetButton extends StatelessWidget {
   Future<void> _install(BuildContext context) async {
     final messenger = ScaffoldMessenger.of(context);
     try {
+      if (!await MarketGate.ensureAgreementAccepted(context)) return;
+      await MarketGate.checkImport(
+        packageName:
+            entry.latestVersion?.runtimePackageId ??
+            entry.artifact?.runtimePackageId ??
+            entry.id,
+      );
       await installState.install(entry);
     } catch (error, stackTrace) {
       debugPrint('Failed to install market entry: $error\n$stackTrace');

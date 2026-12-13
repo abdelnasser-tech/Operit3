@@ -310,24 +310,43 @@ class _RuntimeBrowserOwnerHostState extends State<RuntimeBrowserOwnerHost> {
         return _handleTabs(request);
       case 'browser_snapshot':
         final controller = _controller(request);
-        return _stringify(await controller.snapshot());
+        return _stringify(
+          await controller.snapshot(
+            selector: _optional(params, 'selector'),
+            depth: int.tryParse(_optional(params, 'depth') ?? ''),
+          ),
+        );
       case 'browser_console_messages':
         final controller = _controller(request);
         return controller.consoleMessages(level: _optional(params, 'level'));
       case 'browser_network_requests':
         final controller = _controller(request);
-        return controller.networkRequests();
+        return controller.networkRequests(
+          includeStatic: _boolParam(params, 'includeStatic'),
+        );
+      case 'browser_clear_logs':
+        _controller(request).clearLogs();
+        return 'OK';
       case 'browser_click':
         final controller = _controller(request);
-        await controller.click(_target(params));
-        return 'OK';
+        await controller.click(
+          _target(params),
+          doubleClick: _boolParam(params, 'doubleClick'),
+          button: _optional(params, 'button') ?? 'left',
+          modifiers: _stringListOrEmpty(params['modifiers']),
+        );
+        return _pageState(controller);
       case 'browser_type':
         final controller = _controller(request);
-        await controller.type(_target(params), _required(params, 'text'));
+        await controller.type(
+          _target(params),
+          _required(params, 'text'),
+          slowly: _boolParam(params, 'slowly'),
+        );
         if (_boolParam(params, 'submit')) {
           await controller.pressKey('Enter');
         }
-        return 'OK';
+        return _pageState(controller);
       case 'browser_hover':
         final controller = _controller(request);
         await controller.hover(_target(params));
@@ -392,6 +411,34 @@ class _RuntimeBrowserOwnerHostState extends State<RuntimeBrowserOwnerHost> {
           action: _required(params, 'action'),
           promptText: params['promptText'],
         );
+      case 'browser_navigate_forward':
+        await _registry.navigateForward();
+        return _pageState(_controller(request));
+      case 'browser_reload':
+        await _registry.reload();
+        return _pageState(_controller(request));
+      case 'browser_stop':
+        await _registry.stop();
+        return _pageState(_controller(request));
+      case 'browser_scroll':
+        final controller = _controller(request);
+        await controller.scrollBy(
+          int.tryParse(_optional(params, 'x') ?? '') ?? 0,
+          int.tryParse(_optional(params, 'y') ?? '') ?? 600,
+        );
+        return _pageState(controller);
+      case 'browser_status':
+        return _pageState(_controller(request));
+      case 'browser_extract':
+        final controller = _controller(request);
+        return _stringify(
+          await controller.extract(
+            maxChars:
+                int.tryParse(_optional(params, 'maxChars') ?? '') ?? 20000,
+          ),
+        );
+      case 'browser_downloads':
+        return _registry.downloadSnapshot();
       case 'browser_take_screenshot':
         return _takeScreenshot(request);
     }
@@ -401,17 +448,27 @@ class _RuntimeBrowserOwnerHostState extends State<RuntimeBrowserOwnerHost> {
   /// Captures the owner WebView viewport through its platform interface.
   Future<String> _takeScreenshot(BrowserAutomationRequest request) async {
     final params = request.parameters;
-    final type = _optional(params, 'type') ?? 'png';
-    if (type != 'png' ||
-        _optional(params, 'ref') != null ||
-        _boolParam(params, 'fullPage')) {
+    final type = (_optional(params, 'type') ?? 'png').toLowerCase();
+    if (type != 'png' && type != 'jpeg' && type != 'jpg') {
       throw UnsupportedError(
-        'Workspace browser supports PNG viewport screenshots only',
+        'Workspace browser screenshot type must be png or jpeg: $type',
+      );
+    }
+    if (_optional(params, 'ref') != null || _boolParam(params, 'fullPage')) {
+      throw UnsupportedError(
+        'Workspace browser captures the viewport only; element and '
+        'full-page screenshots are not supported on this host',
       );
     }
     final bytes = await _controller(
       request,
     ).controller.platform.captureScreenshot();
+    if (bytes.isEmpty) {
+      throw StateError(
+        'Browser screenshot was empty; the page may still be loading '
+        'or the browser is not visible',
+      );
+    }
     return 'data:image/png;base64,${base64Encode(bytes)}';
   }
 
@@ -451,20 +508,74 @@ class _RuntimeBrowserOwnerHostState extends State<RuntimeBrowserOwnerHost> {
     final params = request.parameters;
     final timeText = _optional(params, 'time');
     if (timeText != null) {
-      final milliseconds = (double.parse(timeText) * 1000).round();
-      await Future<void>.delayed(Duration(milliseconds: milliseconds));
+      final seconds = double.parse(timeText).clamp(0, 30);
+      await Future<void>.delayed(
+        Duration(milliseconds: (seconds * 1000).round()),
+      );
       return 'OK';
     }
     final controller = _controller(request);
+    final timeoutSeconds =
+        (double.tryParse(_optional(params, 'timeout') ?? '') ?? 10).clamp(
+          1,
+          60,
+        );
     final text = _optional(params, 'text');
     if (text != null) {
-      return _stringify(await controller.waitForText(text));
+      if (await controller.waitForText(text) != true) {
+        throw StateError('browser_wait_for timed out waiting for text: $text');
+      }
+      return _pageState(controller);
     }
     final textGone = _optional(params, 'textGone');
     if (textGone != null) {
-      return _stringify(await controller.waitForTextGone(textGone));
+      if (await controller.waitForTextGone(textGone) != true) {
+        throw StateError(
+          'browser_wait_for timed out waiting for text to disappear: '
+          '$textGone',
+        );
+      }
+      return _pageState(controller);
     }
-    throw StateError('time, text, or textGone is required');
+    final selector = _optional(params, 'selector');
+    final urlContains =
+        _optional(params, 'urlContains') ?? _optional(params, 'url_contains');
+    if (selector != null || urlContains != null) {
+      final matched = await controller.waitForCondition(
+        selector: selector,
+        urlContains: urlContains,
+        timeout: Duration(seconds: timeoutSeconds.round()),
+      );
+      if (!matched) {
+        throw StateError(
+          'browser_wait_for timed out waiting for '
+          '${selector != null ? 'selector $selector' : 'url containing $urlContains'}',
+        );
+      }
+      return _pageState(controller);
+    }
+    throw StateError(
+      'time, text, textGone, selector, or urlContains is required',
+    );
+  }
+
+  /// Action result with page state instead of a bare OK, so the
+  /// agent sees where the action landed without re-snapshotting.
+  Future<String> _pageState(RuntimeBrowserAutomationController controller) {
+    return controller.pageState();
+  }
+
+  List<String> _stringListOrEmpty(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return const <String>[];
+    try {
+      return _stringList(raw);
+    } catch (_) {
+      return raw
+          .split(',')
+          .map((item) => item.trim())
+          .where((item) => item.isNotEmpty)
+          .toList(growable: false);
+    }
   }
 
   RuntimeBrowserAutomationController _controller(

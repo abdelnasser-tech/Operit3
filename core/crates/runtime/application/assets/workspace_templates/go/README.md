@@ -1,25 +1,24 @@
-# Operit Go 项目
+# Operit Go Project
 
-这是一个使用 Operit 创建的 Go 项目。
+A Go project created with Operit.
 
-## 快速开始
+## Quick start
 
-1. 点击 "go mod tidy" 整理依赖
-2. 点击 "go run main.go" 运行程序
-3. 点击 "go build" 构建可执行文件
-4. 点击"浏览器预览"查看运行效果
+1. Tap "go mod tidy" to tidy dependencies
+2. Tap "go run main.go" to run the program
+3. Tap "go build" to build the executable
+4. Tap "Browser preview" to see it running
 
-## 项目结构
+## Project structure
 
-- `main.go` - 主程序入口
-- `go.mod` - Go 模块定义
-- `.operit/config.json` - Operit 工作区配置
+- `main.go` - main entry point
+- `go.mod` - Go module definition
+- `.operit/config.json` - Operit workspace configuration
 
-## 自定义
+## Customize
 
-您可以：
-- 添加更多 Go 源文件和包
-- 在 `go.mod` 中管理依赖
-- 在 `.operit/config.json` 中自定义命令
+- Add more Go source files and packages
+- Manage dependencies in `go.mod`
+- Customize commands in `.operit/config.json`
 
-Happy Gophering! 🐹
+Happy Gophering!

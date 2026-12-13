@@ -98,6 +98,31 @@ class RuntimeBrowserDialogs {
     }
   }
 
+  /// Like [observe], for callers whose result is a decoded value.
+  /// Returns the action result, or a `{'dialog': metadata}` map as
+  /// soon as a page dialog opens, so an evaluate or click blocked on
+  /// alert, confirm, or prompt reports the dialog to the agent
+  /// instead of hanging until a human answers it.
+  Future<Object?> observeResult(Future<Object?> Function() action) async {
+    final existing = _pending;
+    if (existing != null) {
+      return <String, Object?>{'dialog': existing.metadata};
+    }
+    final observer = Completer<String>();
+    _observers.add(observer);
+    try {
+      return await Future.any<Object?>(<Future<Object?>>[
+        action(),
+        observer.future.then<Object?>((description) => jsonDecode(description)),
+      ]);
+    } finally {
+      _observers.remove(observer);
+    }
+  }
+
+  /// Whether a page dialog is currently waiting for a response.
+  bool get hasPendingDialog => _pending != null;
+
   /// Releases a pending dialog when its browser session closes.
   void close() {
     final dialog = _pending;

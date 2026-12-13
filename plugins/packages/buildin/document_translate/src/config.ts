@@ -56,7 +56,7 @@ export function normalizeDocumentTranslateConfig(input: unknown): DocumentTransl
       : normalizeLanguageCode(c.sourceLanguage, "auto"),
     provider: provider === "google" || provider === "deepl" ? provider : "auto",
     deeplApiKey: typeof c.deeplApiKey === "string" ? c.deeplApiKey.trim() : "",
-    chunkChars: clampInt(c.chunkChars, 500, 4500, base.chunkChars),
+    chunkChars: clampInt(c.chunkChars, 1, Number.MAX_SAFE_INTEGER, base.chunkChars),
     preserveMarkdown: c.preserveMarkdown === undefined ? true : c.preserveMarkdown === true,
   };
 }

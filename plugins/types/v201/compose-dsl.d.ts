@@ -1746,6 +1746,43 @@ export interface ComposeWebViewController {
    * Removes a previously installed JavaScript interface object.
    */
   removeJavascriptInterface(name: string): Promise<void>;
+  /**
+   * Returns the pending page dialog, or null when none is open.
+   * Bypasses the controller command queue, so it answers while an
+   * evaluate or click call is blocked on that dialog.
+   */
+  getDialog(): Promise<ComposeWebViewDialog | null | undefined>;
+  /**
+   * Accepts the pending dialog; promptText answers a prompt, and
+   * omitting it keeps the prompt default text.
+   */
+  dialogAccept(promptText?: string): Promise<ComposeWebViewDialog | null | undefined>;
+  /**
+   * Dismisses the pending dialog: confirm resolves false, prompt null.
+   */
+  dialogDismiss(): Promise<ComposeWebViewDialog | null | undefined>;
+}
+
+/**
+ * Page JavaScript dialog waiting for a user or agent response.
+ */
+export interface ComposeWebViewDialog {
+  /**
+   * Dialog kind: alert, confirm, or prompt.
+   */
+  type: string;
+  /**
+   * Message text shown by the page.
+   */
+  message: string;
+  /**
+   * URL of the page that opened the dialog.
+   */
+  url: string;
+  /**
+   * Default prompt text; empty for alert and confirm.
+   */
+  defaultValue: string;
 }
 
 /**
@@ -4954,6 +4991,19 @@ export type ComposeThemeListenerOutput = void | Promise<void>;
  */
 export interface ComposeTheme {
   /**
+   * Semantic color tokens for node props, resolved by the host renderer.
+   */
+  colorScheme: ComposeColorScheme;
+  /**
+   * Effective host brightness, either light or dark; null outside a UI host.
+   */
+  brightness?: string | null;
+  /**
+   * Resolved color roles as CSS RRGGBBAA hex, including themeBackground
+   * and colorSchemeBackground for opaque plugin chrome; null outside a UI host.
+   */
+  colors?: Record<string, string> | null;
+  /**
    * Returns the current resolved theme; throws when no UI host supplied a theme.
    */
   getCurrent(): ComposeThemeSnapshot;
@@ -4972,9 +5022,17 @@ export interface ComposeDslContext {
    */
   Theme: ComposeTheme;
   /**
+   * Lowercase alias of Theme, same host theme service.
+   */
+  theme: ComposeTheme;
+  /**
    * Active Material theme values resolved by the host.
    */
   MaterialTheme: ComposeMaterialTheme;
+  /**
+   * Lowercase alias of MaterialTheme, same color scheme tokens.
+   */
+  materialTheme: ComposeMaterialTheme;
   /**
    * Empty modifier chain from which node modifiers are built.
    */

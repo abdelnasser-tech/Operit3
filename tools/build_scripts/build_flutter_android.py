@@ -192,6 +192,32 @@ def main() -> int:
         "--android-project-arg=operitRuntime=app",
     ]
     command.extend(flutter_build_options(args))
+    # Bake the git head into the app so the browser menu and the
+    # one-tap diagnostics export prove which build is installed.
+    # Never hardcode this: a stale head is worse than none.
+    build_head = os.environ.get("OPERIT3_BUILD_HEAD", "").strip()
+    if not build_head:
+        git = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=FLUTTER_APP_DIR,
+            capture_output=True,
+            text=True,
+        )
+        build_head = git.stdout.strip() if git.returncode == 0 else ""
+    github_sha = os.environ.get("GITHUB_SHA", "").strip()
+    if github_sha and build_head and build_head != github_sha:
+        raise RuntimeError(
+            f"Build head {build_head} does not match GITHUB_SHA {github_sha}"
+        )
+    if github_sha and not build_head:
+        raise RuntimeError("CI build has no git head to bake into the app")
+    if build_head:
+        command.append(f"--dart-define=OPERIT3_BUILD_HEAD={build_head}")
+    signer = os.environ.get("OPERIT3_SIGNER_SHA256", "").strip()
+    if not signer and expected_signer:
+        signer = expected_signer
+    if signer:
+        command.append(f"--dart-define=OPERIT3_SIGNER_SHA256={signer}")
     if args.build_name:
         command.extend(["--build-name", args.build_name])
     if args.build_number:
@@ -206,6 +232,17 @@ def main() -> int:
     apk_dir = FLUTTER_APP_DIR / "build" / "app" / "outputs" / "flutter-apk"
     apk_path = apk_dir / "app-arm64-v8a-release.apk"
     verify_android_runtime_assets(apk_path, "arm64-v8a")
+    if build_head:
+        # CI gate: the baked head must be present in the shipped
+        # libapp.so, and the built-in browser chrome id with it, so a
+        # build without diagnostics identity cannot ship silently.
+        with zipfile.ZipFile(apk_path) as archive:
+            libapp = archive.read("lib/arm64-v8a/libapp.so")
+        for marker in (build_head[:9], "operit3-builtin-browser-chrome-v2"):
+            if marker.encode() not in libapp:
+                raise RuntimeError(
+                    f"Baked browser diagnostics marker missing from APK: {marker}"
+                )
     verify_apk(apk_path)
     if expected_signer is not None:
         verify_android_release_signatures(apk_path, expected_signer)

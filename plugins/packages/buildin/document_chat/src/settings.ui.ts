@@ -111,10 +111,10 @@ export default function Settings(ctx: ComposeDslContext): ComposeNode {
     content.push(
       section([
         textRow("workspace-root", "Workspace root", "Folder to ingest. Empty means the workspace root.", workspaceRoot, setWorkspaceRoot),
-        textRow("chunk-chars", "Chunk size (characters, 500-8000)", "Max characters per chunk. Smaller chunks are more precise; larger chunks keep more context.", chunkChars, setChunkChars),
-        textRow("chunk-overlap", "Chunk overlap (characters, 0-1000)", "Characters carried over between consecutive chunks so answers spanning a boundary are still found.", chunkOverlap, setChunkOverlap),
-        textRow("top-k", "Chunks per question (1-10)", "How many ranked chunks are sent to the chat model for each answer.", topK, setTopK),
-        textRow("max-answer-chars", "Max context per answer (1000-32000)", "Characters of retrieved passages sent to the model per answer.", maxAnswerChars, setMaxAnswerChars),
+        textRow("chunk-chars", "Chunk size (characters, 1 or more)", "Max characters per chunk. Smaller chunks are more precise; larger chunks keep more context.", chunkChars, setChunkChars),
+        textRow("chunk-overlap", "Chunk overlap (characters, 0 or more)", "Characters carried over between consecutive chunks so answers spanning a boundary are still found.", chunkOverlap, setChunkOverlap),
+        textRow("top-k", "Chunks per question (1 or more)", "How many ranked chunks are sent to the chat model for each answer.", topK, setTopK),
+        textRow("max-answer-chars", "Max context per answer (1 or more)", "Characters of retrieved passages sent to the model per answer.", maxAnswerChars, setMaxAnswerChars),
         textRow("extensions", "Document extensions", "Comma-separated, e.g. .md,.txt. Only these files are ingested.", extensions, setExtensions),
         UI.Row({ fillMaxWidth: true, spacing: 12, verticalAlignment: "center" }, [
           UI.Column({ weight: 1, spacing: 4 }, [

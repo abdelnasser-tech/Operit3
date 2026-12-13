@@ -85,8 +85,8 @@ fn toolPkgRouteArguments(
     operit_link::toCoreValue(Value::Object(args)).map_err(|error| error.to_string())
 }
 
-const MAX_JS_HTTP_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
-const MAX_JS_HTTP_STREAM_CHUNKS: i32 = 65_536;
+const MAX_JS_HTTP_RESPONSE_BYTES: usize = 1024 * 1024 * 1024;
+const MAX_JS_HTTP_STREAM_CHUNKS: i32 = 10_000_000;
 
 #[derive(Clone)]
 pub struct AIToolHandler {
@@ -1200,10 +1200,10 @@ impl AIToolHandler {
         &self, request: &ToolCall, policy: ToolExecutionPolicy,
         context: ToolInvocationContext, toolName: String,
     ) -> Result<Vec<ToolResult>, String> {
-        use crate::PackageExecution::{waitBudget, PACKAGE_CALL_WAIT_MS};
+        use crate::PackageExecution::{waitBudget, PACKAGE_CALL_WAIT_MS, PACKAGE_WAIT_MAX_MS};
 
         let waitMs = if matches!(request.name.as_str(), "package_proxy") {
-            match waitBudget(request.parameters.get("timeout_ms"), PACKAGE_CALL_WAIT_MS) {
+            match waitBudget(request.parameters.get("timeout_ms"), PACKAGE_CALL_WAIT_MS, PACKAGE_WAIT_MAX_MS) {
                 Ok(value) => value,
                 Err(error) => return Ok(vec![Self::failedInvocation(&request.toLegacyTool(), error)]),
             }

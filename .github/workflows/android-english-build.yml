@@ -66,6 +66,23 @@ jobs:
       # The same file also runs in the test job with the slower gates.
       - name: Built-in declaration prevention gate
         run: node --test plugins/packages/buildin/tests/builtin-declarations.test.mjs
+      # English-only gate (Dec 13, 2026): CJK in user-visible strings
+      # outside the explicit allowlist (zh locale, fixtures, OCR/font
+      # tables) fails here. The AI Error Reason dialog shipped a Chinese
+      # warning body because nothing scanned these surfaces.
+      - name: English-only user-visible strings gate
+        run: node --test plugins/packages/buildin/tests/english-only-ui.test.mjs
+      # Systematic bug gate (Dec 13, 2026): one check per failure class
+      # that reached the device (workspace read-only, duplicate
+      # settings, Chinese UI, nav clipping, scheduler limits, Visible
+      # Browser preference, Memory) plus settings search, browser both
+      # entries, chat send, model config, plugins, notification Exit,
+      # keyboard app-switch, tool permission bulk, and workspace config
+      # save. Fast half here, blocking the APK. Slow half (Flutter,
+      # Kotlin, Rust, package suites) runs in the test job, and this
+      # file fails if any of those steps is dropped.
+      - name: Systematic bug gate
+        run: node --test plugins/packages/buildin/tests/systematic-bug-gate.test.mjs
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: "17"}
       - uses: actions/setup-java@v4
@@ -340,7 +357,22 @@ jobs:
         run: |
           export PATH="$PWD/.fvm/flutter_sdk/bin:$PATH"
           flutter pub get
-          flutter test test/stale_ime_inset_guard_test.dart test/chat_message_lookup_requests_test.dart test/app_switch_keyboard_resume_test.dart test/back_press_outcome_test.dart test/settings_search_test.dart test/model_search_test.dart test/model_filter_test.dart test/preference_store_crash_test.dart test/message_copy_preview_test.dart test/message_context_menu_test.dart test/skill_markdown_import_test.dart test/skill_import_dialog_test.dart test/worldbook_manager_toggle_test.dart test/extra_settings_store_test.dart test/extra_settings_panels_test.dart test/link_preview_test.dart test/references_display_test.dart test/browser_standalone_test.dart test/browser_chrome_test.dart test/system_bar_style_test.dart test/startup_conversation_test.dart test/functional_config_panel_test.dart test/subpackages_overview_test.dart test/extension_avatar_test.dart test/extension_catalog_manager_test.dart test/desktop_window_chrome_test.dart
+          flutter test test/nav_bar_inset_test.dart test/app_content_safe_area_test.dart test/phone_layout_safe_area_test.dart test/stale_ime_inset_guard_test.dart test/chat_message_lookup_requests_test.dart test/app_switch_keyboard_resume_test.dart test/back_press_outcome_test.dart test/settings_search_test.dart test/model_search_test.dart test/model_filter_test.dart test/preference_store_crash_test.dart test/message_copy_preview_test.dart test/message_context_menu_test.dart test/skill_markdown_import_test.dart test/skill_import_dialog_test.dart test/worldbook_manager_toggle_test.dart test/extra_settings_store_test.dart test/extra_settings_panels_test.dart test/link_preview_test.dart test/references_display_test.dart test/browser_standalone_test.dart test/browser_chrome_test.dart test/system_bar_style_test.dart test/startup_conversation_test.dart test/functional_config_panel_test.dart test/subpackages_overview_test.dart test/extension_avatar_test.dart test/extension_catalog_manager_test.dart test/desktop_window_chrome_test.dart test/systematic_settings_smoke_test.dart test/chat_input_submit_decision_test.dart test/chat_composer_send_action_menu_test.dart test/chat_input_ime_keyboard_test.dart test/model_parameters_test.dart test/provider_limit_fields_validation_test.dart test/tool_permission_settings_test.dart test/system_settings_test.dart test/settings_screen_layout_test.dart test/warning_detail_english_test.dart test/workspace_config_editor_test.dart test/avatar_renderer_test.dart test/chat_avatar_image_test.dart test/settings_wave_test.dart test/plugin_theme_snapshot_test.dart
+      # Kotlin unit tests (Dec 13, 2026): scheduler restore after
+      # process death, trigger store, notification codec, and storage
+      # permission tests existed under android/app/src/test but no CI
+      # step ran them. local.properties is generated, never committed.
+      - name: Kotlin unit tests (scheduler, triggers, notification)
+        working-directory: apps/flutter/app/android
+        run: |
+          printf 'flutter.sdk=%s\nsdk.dir=%s\n' "$GITHUB_WORKSPACE/apps/flutter/app/.fvm/flutter_sdk" "$ANDROID_HOME" > local.properties
+          ./gradlew :app:testDebugUnitTest --no-daemon
+      - name: Visible Browser node tests
+        working-directory: plugins/packages/buildin/visible_browser
+        run: node --test tests/visible_browser.test.mjs
+      - name: Chat Export node tests
+        working-directory: plugins/packages/buildin/chat_export
+        run: node --test tests/chat_export.test.mjs
       - name: World Book node tests
         working-directory: plugins/packages/buildin/worldbook
         run: node --test tests-dist/worldbook.integration.test.js tests-dist/toolpkg_hook_runner.test.js tests-dist/worldbook_character_cards_optional.test.js tests-dist/worldbook_manager_toggle.test.js tests-dist/worldbook_settings.test.js
@@ -353,9 +385,15 @@ jobs:
       - name: Notification Triggers node tests
         working-directory: plugins/packages/buildin/notification_triggers
         run: node --test tests-dist/tests/notification_triggers.test.js
+      - name: Background Triggers node tests
+        working-directory: plugins/packages/buildin/background_triggers
+        run: node --test tests-dist/tests/background_triggers.test.js
       - name: Document Translate node tests
         working-directory: plugins/packages/buildin/document_translate
         run: node --test tests-dist/tests/document_translate.test.js
+      - name: Discord WhatsApp Import node tests
+        working-directory: plugins/packages/buildin/discord_whatsapp_import
+        run: node --test tests-dist/tests/discord_whatsapp_import.test.js
       - name: App Updates node tests
         working-directory: plugins/packages/buildin/app_updates
         run: node --test tests-dist/tests/app_updates.test.js
@@ -397,15 +435,33 @@ jobs:
       - name: Remote Operit node tests
         working-directory: plugins/packages/buildin/remote_operit
         run: node --test tests-dist/tests/remote_operit.test.js
+      - name: Windows Control node tests
+        working-directory: plugins/packages/buildin/windows_control
+        run: node --test tests-dist/tests/windows_control.test.js
+      - name: Windows PC Agent node tests
+        working-directory: plugins/packages/buildin/windows_control/resources/pc_agent/operit-pc-agent
+        run: node --test tests/agent.test.js
       - name: Extended File Tools node tests (remote suite)
         working-directory: plugins/packages/buildin
         run: node --test tests-dist/tests/extended_file_tools.test.js
       - name: Built-in declaration audit node tests
         working-directory: plugins/packages/buildin
         run: node --test tests/builtin-declarations.test.mjs
+      - name: English-only user-visible strings audit node tests
+        working-directory: plugins/packages/buildin
+        run: node --test tests/english-only-ui.test.mjs
+      - name: Systematic bug gate node tests
+        working-directory: plugins/packages/buildin
+        run: node --test tests/systematic-bug-gate.test.mjs
       - name: Memory Base space migration node tests
         working-directory: plugins/packages/buildin/memory_base
         run: node --test tests/migrate-space.test.mjs
+      # Memory storage suites (Dec 13, 2026): initialization and
+      # persistence across reopen, wired beside migration so a Memory
+      # identity or repair-write regression fails here, not on device.
+      - name: Memory Base storage node tests
+        working-directory: plugins/packages/buildin/memory_base
+        run: node --test tests/storage-initialization.test.mjs tests/storage-persistence.test.mjs
       # character_cards tests load TypeScript through esbuild and the
       # TypeScript compiler (tests/runtime.mjs). Install only those two
       # devDependencies into a prefix and expose them via NODE_PATH, so CI

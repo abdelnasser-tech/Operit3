@@ -36,6 +36,24 @@ void main() {
       );
     });
 
+    test('interval and cron schedules round trip with native options', () {
+      final interval = base.copyWith(
+        kind: ScheduleKind.interval,
+        intervalSeconds: 45,
+        exact: true,
+        missedPolicy: 'catch_up_all',
+        maxCatchUp: 3,
+        retryCount: 0,
+      );
+      final restored = ScheduledAutomation.fromJson(interval.toJson());
+      expect(restored.kind, ScheduleKind.interval);
+      expect(restored.intervalSeconds, 45);
+      expect(restored.missedPolicy, 'catch_up_all');
+      expect(restored.maxCatchUp, 3);
+      final cron = base.copyWith(kind: ScheduleKind.cron, cron: '0 9 * * 1-5');
+      expect(ScheduledAutomation.fromJson(cron.toJson()).cron, '0 9 * * 1-5');
+    });
+
     test('snoozed reminder is due only after the snooze ends, once', () {
       final snoozeEnd = DateTime(2026, 12, 12, 10, 10);
       final snoozed = base.copyWith(

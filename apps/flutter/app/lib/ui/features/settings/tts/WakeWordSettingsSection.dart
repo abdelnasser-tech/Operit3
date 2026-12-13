@@ -299,7 +299,7 @@ class _WakeWordSettingsSectionState extends State<WakeWordSettingsSection> {
           value: settings.sensitivity,
           min: WakeWordSettings.minSensitivity,
           max: WakeWordSettings.maxSensitivity,
-          divisions: 49,
+          divisions: 100,
           label: settings.sensitivity.toStringAsFixed(3),
           onChanged: (value) =>
               setState(() => _settings = settings.copyWith(sensitivity: value)),
@@ -355,7 +355,7 @@ class _WakeWordSettingsSectionState extends State<WakeWordSettingsSection> {
       _textField(
         keyName: 'timeout',
         label: 'Inactivity timeout (seconds)',
-        hint: 'Range: 1-600',
+        hint: '1 or more, no upper limit',
         value: settings.voiceCallInactivityTimeoutSeconds.toString(),
         keyboardType: TextInputType.number,
         onChanged: (value) {
@@ -363,7 +363,7 @@ class _WakeWordSettingsSectionState extends State<WakeWordSettingsSection> {
           if (parsed != null) {
             _save(
               settings.copyWith(
-                voiceCallInactivityTimeoutSeconds: parsed.clamp(1, 600),
+                voiceCallInactivityTimeoutSeconds: parsed.clamp(1, 2147483647),
               ),
             );
           }

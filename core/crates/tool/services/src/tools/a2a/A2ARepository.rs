@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use url::Url;
 
-const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
-const REQUEST_TIMEOUT_MS: u64 = 120_000;
+const MAX_RESPONSE_BYTES: usize = 256 * 1024 * 1024;
+const REQUEST_TIMEOUT_MS: u64 = 3_600_000;
 pub const PACKAGE_PREFIX: &str = "a2a.";
 
 /// Portable connection manifest. Credentials follow the installation's explicit scope, like MCP.

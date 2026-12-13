@@ -40,8 +40,18 @@ class _TtsFloatingPanelState extends State<TtsFloatingPanel> {
               final maxBottom = (constraints.maxHeight - 220.0)
                   .clamp(0.0, double.infinity)
                   .toDouble();
+              // The panel floats above every screen, outside the page
+              // safe area, so it carries its own bottom inset: it can
+              // be dragged around, but never under the navigation bar
+              // or the keyboard.
+              final media = MediaQuery.of(context);
+              final minBottom = media.padding.bottom > media.viewInsets.bottom
+                  ? media.padding.bottom
+                  : media.viewInsets.bottom;
               final right = _bottomRight.dx.clamp(0.0, maxRight).toDouble();
-              final bottom = _bottomRight.dy.clamp(0.0, maxBottom).toDouble();
+              final bottom = _bottomRight.dy
+                  .clamp(minBottom, maxBottom < minBottom ? minBottom : maxBottom)
+                  .toDouble();
               return Stack(
                 children: <Widget>[
                   Positioned(
@@ -55,7 +65,10 @@ class _TtsFloatingPanelState extends State<TtsFloatingPanel> {
                                 .clamp(0.0, maxRight)
                                 .toDouble(),
                             (_bottomRight.dy - details.delta.dy)
-                                .clamp(0.0, maxBottom)
+                                .clamp(
+                                  minBottom,
+                                  maxBottom < minBottom ? minBottom : maxBottom,
+                                )
                                 .toDouble(),
                           );
                         });

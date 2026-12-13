@@ -195,14 +195,21 @@ class _ComposeTextFieldState extends State<_ComposeTextField> {
     if (widget.expandToFill) {
       return LayoutBuilder(
         builder: (context, constraints) =>
-            _buildField(expands: constraints.hasBoundedHeight),
+            _buildField(context, expands: constraints.hasBoundedHeight),
       );
     }
-    return _buildField();
+    return _buildField(context);
   }
 
   /// Fills bounded multiline editors while retaining internal text scrolling.
-  Widget _buildField({bool expands = false}) {
+  ///
+  /// Host defaults follow the app theme explicitly, so a plugin field
+  /// with no decoration of its own paints AMOLED pure black with
+  /// white text and a red focus border in the AMOLED Red theme,
+  /// instead of depending on ambient Material defaults.
+  Widget _buildField(BuildContext context, {bool expands = false}) {
+    final scheme = Theme.of(context).colorScheme;
+    final decoration = widget.decoration ?? const InputDecoration();
     return TextField(
       controller: _controller,
       focusNode: _focusNode,
@@ -215,10 +222,19 @@ class _ComposeTextFieldState extends State<_ComposeTextField> {
       textAlignVertical: expands ? TextAlignVertical.top : null,
       keyboardType: widget.keyboardType,
       textInputAction: widget.textInputAction,
-      style: widget.textStyle,
+      style: widget.textStyle ?? TextStyle(color: scheme.onSurface),
+      cursorColor: scheme.primary,
       cursorWidth: widget.cursorWidth ?? 2,
       cursorHeight: widget.cursorHeight,
-      decoration: (widget.decoration ?? const InputDecoration()).copyWith(
+      decoration: decoration.copyWith(
+        filled: decoration.filled ?? true,
+        fillColor:
+            decoration.fillColor ??
+            scheme.surfaceContainerHighest.withValues(alpha: 0.34),
+        hintStyle:
+            decoration.hintStyle ?? TextStyle(color: scheme.onSurfaceVariant),
+        labelStyle:
+            decoration.labelStyle ?? TextStyle(color: scheme.onSurfaceVariant),
         labelText: widget.labelText,
         label: widget.label,
         hintText: widget.hintText,

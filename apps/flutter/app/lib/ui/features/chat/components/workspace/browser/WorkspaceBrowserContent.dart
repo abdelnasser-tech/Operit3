@@ -20,6 +20,7 @@ import 'bookmarks/WorkspaceBrowserBookmarkSheet.dart';
 import 'chrome/WorkspaceBrowserAgentBar.dart';
 import 'chrome/WorkspaceBrowserBottomToolbar.dart';
 import 'chrome/WorkspaceBrowserDevToolsSheet.dart';
+import 'chrome/WorkspaceBrowserDiagnosticsSheet.dart';
 import 'chrome/WorkspaceBrowserElementPicker.dart';
 import 'chrome/WorkspaceBrowserMenuSheet.dart';
 import 'chrome/WorkspaceBrowserStartPage.dart';
@@ -265,7 +266,13 @@ class _WorkspaceBrowserContentState extends State<WorkspaceBrowserContent> {
                             if (_isFullscreen)
                               Positioned(
                                 right: 12,
-                                bottom: 12,
+                                // Immersive mode reports no bottom
+                                // padding; when the system bars are
+                                // revealed the button lifts clear of
+                                // the navigation bar instead of
+                                // sitting under it.
+                                bottom:
+                                    12 + MediaQuery.paddingOf(context).bottom,
                                 child: Material(
                                   color: Theme.of(context).colorScheme.surface,
                                   shape: const CircleBorder(),
@@ -593,6 +600,7 @@ class _WorkspaceBrowserContentState extends State<WorkspaceBrowserContent> {
     final linkUrl = request.linkUrl;
     final imageUrl = request.imageUrl;
     showModalBottomSheet<void>(
+      useSafeArea: true,
       context: context,
       showDragHandle: true,
       builder: (sheetContext) {
@@ -813,6 +821,7 @@ class _WorkspaceBrowserContentState extends State<WorkspaceBrowserContent> {
     final l10n = AppLocalizations.of(context)!;
     final text = WorkspaceBrowserElementPicker.describeForChat(element);
     showModalBottomSheet<void>(
+      useSafeArea: true,
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -890,9 +899,40 @@ class _WorkspaceBrowserContentState extends State<WorkspaceBrowserContent> {
     );
   }
 
+  /// One tap from the overflow menu: build head, provider, active tab,
+  /// and theme colors, shareable as a file. This is how a screenshot
+  /// or export proves the built-in browser is the active screen and
+  /// which build is installed, instead of guessing from the chrome.
+  void _openDiagnostics(WorkspaceBrowserTabState tab) {
+    final scheme = Theme.of(context).colorScheme;
+    String hex(Color color) =>
+        '#${color.toARGB32().toRadixString(16).padLeft(8, '0')}';
+    showModalBottomSheet<void>(
+      useSafeArea: true,
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheetContext) => SafeArea(
+        child: WorkspaceBrowserDiagnosticsSheet(
+          extraLines: <String>[
+            'active tab title: ${tab.title}',
+            'active tab url: ${tab.url}',
+            'active tab private: ${tab.isPrivate}',
+            'tab count: ${_sessionStore.tabs.length}',
+            'theme surface: ${hex(scheme.surface)}',
+            'theme primary: ${hex(scheme.primary)}',
+            'theme onSurface: ${hex(scheme.onSurface)}',
+            'fullscreen: $_isFullscreen',
+          ],
+        ),
+      ),
+    );
+  }
+
   void _openDevTools(WorkspaceBrowserTabState tab) {
     _syncActiveSession();
     showModalBottomSheet<void>(
+      useSafeArea: true,
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -1118,6 +1158,10 @@ class _WorkspaceBrowserContentState extends State<WorkspaceBrowserContent> {
                             _sessionStore.closeAllTabs();
                             widget.onCloseRequested();
                           },
+                          onDiagnostics: () {
+                            _dismissMenuPopup();
+                            _openDiagnostics(tab);
+                          },
                         ),
                       ),
                     ),
@@ -1195,9 +1239,11 @@ class _WorkspaceBrowserContentState extends State<WorkspaceBrowserContent> {
         .toDouble();
     final below = anchorOffset.dy + anchor.size.height + 4;
     final above = anchorOffset.dy - popupHeight - 4;
-    final top = below + popupHeight <= overlaySize.height - 8
+    final bottomLimit =
+        overlaySize.height - 8 - MediaQuery.paddingOf(context).bottom;
+    final top = below + popupHeight <= bottomLimit
         ? below
-        : above.clamp(8.0, overlaySize.height - popupHeight - 8.0).toDouble();
+        : above.clamp(8.0, bottomLimit - popupHeight).toDouble();
     final tab = _sessionStore.currentTab;
     if (tab == null) {
       return;

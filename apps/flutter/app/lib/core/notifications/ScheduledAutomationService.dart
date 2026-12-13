@@ -1,6 +1,9 @@
 // ignore_for_file: file_names
 
 import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
 
 import '../../data/preferences/SystemSettings.dart';
 import '../../data/preferences/SystemSettingsStore.dart';
@@ -9,14 +12,18 @@ import '../logging/ClientLogger.dart';
 import '../proxy/generated/CoreProxyClients.g.dart';
 import '../proxy/generated/CoreProxyModels.g.dart' as core_proxy;
 
-/// Fires scheduled automations while the app process is alive.
+/// Scheduled automations backed by native exact alarms.
 ///
-/// AndroidHarness scheduled automations: once, daily, hourly, and
-/// manual, with pause, resume, and cancel, and no double-send. The
-/// no-double-send rule is enforced by recording lastFiredAtMs and
-/// persisting it before the notification is sent, so a restart or a
-/// second timer tick in the same slot cannot fire again. With
-/// background keep-alive on, the process stays alive to fire.
+/// Definitions live in Dart settings. Every change syncs to native
+/// code, which arms exact alarms, unique WorkManager work and a boot
+/// receiver. Schedules fire at the exact time with the process dead
+/// and after reboot, as agent execution in a background chat, not as
+/// a notification. Missed slots catch up once, catch up all, or
+/// skip, per schedule. Unacknowledged deliveries retry. Manual
+/// schedules fire from Run now. No slot fires twice: native code
+/// persists the next slot before dispatch and dedups delivery ids.
+/// Force-stop is the one Android state nothing can wake from until
+/// the app is opened once, which re-arms everything.
 class ScheduledAutomationService {
   ScheduledAutomationService({GeneratedCoreProxyClients? clients})
     : _clients =
@@ -29,13 +36,43 @@ class ScheduledAutomationService {
   Timer? _timer;
   bool _checking = false;
 
-  /// Starts the once-a-minute due check. Safe to call repeatedly.
+  static const MethodChannel _triggerChannel = MethodChannel(
+    'operit/background_triggers',
+  );
+
+  /// Syncs definitions to native alarms and keeps them synced.
+  /// Safe to call repeatedly. Native code owns timed firing, so this
+  /// timer never fires a slot itself and cannot double-fire.
   void initialize() {
     if (_timer != null) return;
-    unawaited(SystemSettingsStore.instance.load().then((_) => checkNow()));
+    unawaited(syncToNative());
     _timer = Timer.periodic(const Duration(minutes: 1), (_) {
-      unawaited(checkNow());
+      unawaited(syncToNative());
     });
+  }
+
+  /// Pushes every schedule definition to native exact alarms.
+  Future<int> syncToNative() async {
+    try {
+      final settings = await SystemSettingsStore.instance.load();
+      final armed = await _triggerChannel.invokeMethod<int>(
+        'syncScheduler',
+        <String, Object?>{
+          'schedules': jsonEncode(<Map<String, Object?>>[
+            for (final schedule in settings.schedules) schedule.toJson(),
+          ]),
+        },
+      );
+      return armed ?? 0;
+    } catch (error, stackTrace) {
+      ClientLogger.e(
+        'scheduler native sync failed',
+        tag: 'Scheduler',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return 0;
+    }
   }
 
   void dispose() {
@@ -43,39 +80,14 @@ class ScheduledAutomationService {
     _timer = null;
   }
 
-  /// Fires every schedule due at [now]. Returns how many fired.
+  /// Re-arms native alarms from current definitions. Timed firing is
+  /// native, with the process dead and after reboot, so there is no
+  /// Dart due check to double-fire a slot. Returns schedules armed.
   Future<int> checkNow({DateTime? now}) async {
     if (_checking) return 0;
     _checking = true;
     try {
-      final at = now ?? DateTime.now();
-      final settings = await SystemSettingsStore.instance.load();
-      final due = settings.schedules
-          .where((schedule) => schedule.isDue(at))
-          .toList(growable: false);
-      if (due.isEmpty) return 0;
-      // Record the fire first, then notify. If sending fails, the
-      // slot is still consumed, which is the no-double-send rule.
-      final updated = <ScheduledAutomation>[
-        for (final schedule in settings.schedules)
-          due.any((item) => item.id == schedule.id)
-              ? schedule.copyWith(
-                  lastFiredAtMs: at.millisecondsSinceEpoch,
-                  snoozedUntilMs: 0,
-                  enabled: schedule.kind == ScheduleKind.once
-                      ? false
-                      : schedule.enabled,
-                )
-              : schedule,
-      ];
-      await SystemSettingsStore.instance.save(
-        settings.copyWith(schedules: updated),
-      );
-      var fired = 0;
-      for (final schedule in due) {
-        if (await _fire(schedule)) fired++;
-      }
-      return fired;
+      return await syncToNative();
     } finally {
       _checking = false;
     }
@@ -107,6 +119,7 @@ class ScheduledAutomationService {
         ],
       ),
     );
+    unawaited(syncToNative());
     return _fire(schedule);
   }
 
@@ -127,6 +140,7 @@ class ScheduledAutomationService {
         ],
       ),
     );
+    await syncToNative();
   }
 
   /// Marks a schedule done: clears any snooze, records done time,
@@ -151,18 +165,18 @@ class ScheduledAutomationService {
         ],
       ),
     );
+    await syncToNative();
   }
 
-  /// Delivers one fired schedule by its action. Execute in chat sends
-  /// the prompt as a user message in the current chat, creating one
-  /// when none is current, and falls back to a notification carrying
-  /// the prompt when sending fails so nothing is silently lost.
+  /// Executes one schedule in chat now. Every action executes the
+  /// agent. Notify and reminder also post a notification. A send
+  /// failure posts the prompt as a notification so nothing is lost.
   Future<bool> _fire(ScheduledAutomation schedule) async {
     final title = schedule.title.isEmpty
         ? 'Scheduled automation'
         : schedule.title;
     try {
-      if (schedule.action == ScheduleAction.executeInChat) {
+      {
         var chatId = await _clients.chatRuntimeHolderMain
             .currentChatIdFlow()
             .first;
@@ -192,17 +206,18 @@ class ScheduledAutomationService {
             chatInputSubmitRequestedHandled: true,
           ),
         );
+        if (schedule.action != ScheduleAction.executeInChat) {
+          await _clients.servicesRuntimeHostInteractionService
+              .sendSystemNotification(
+                title: schedule.action == ScheduleAction.reminder
+                    ? 'Reminder: $title'
+                    : title,
+                message: schedule.prompt,
+                chatId: chatId,
+              );
+        }
         return true;
       }
-      await _clients.servicesRuntimeHostInteractionService
-          .sendSystemNotification(
-            title: schedule.action == ScheduleAction.reminder
-                ? 'Reminder: $title'
-                : title,
-            message: schedule.prompt,
-            chatId: null,
-          );
-      return true;
     } catch (error, stackTrace) {
       ClientLogger.e(
         'scheduled automation fire failed id=${schedule.id}',
@@ -210,7 +225,7 @@ class ScheduledAutomationService {
         error: error,
         stackTrace: stackTrace,
       );
-      if (schedule.action == ScheduleAction.executeInChat) {
+      {
         try {
           await _clients.servicesRuntimeHostInteractionService
               .sendSystemNotification(

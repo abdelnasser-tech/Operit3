@@ -50,7 +50,7 @@ test("config defaults, clamps, and env fallback precedence", () => {
     timeoutMs: 5, defaultPerPage: 500, mergeMethod: "nope",
     apiBaseUrl: "https://ghe.example.com/api/v3///", token: "  abc  ",
   });
-  assert.equal(cfg.timeoutMs, 1000);
+  assert.equal(cfg.timeoutMs, 5);
   assert.equal(cfg.defaultPerPage, 100);
   assert.equal(cfg.mergeMethod, "merge");
   assert.equal(cfg.apiBaseUrl, "https://ghe.example.com/api/v3");

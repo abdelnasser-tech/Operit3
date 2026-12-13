@@ -1,11 +1,11 @@
 import type { ComposePickedFile } from "../../../../types/v201/compose-dsl";
 
-export const MAX_AVATAR_BYTES = 8 * 1024 * 1024;
+export const MAX_AVATAR_BYTES = 256 * 1024 * 1024;
 
 /** Validates picker-supplied bytes before the plugin stores its own avatar file. */
 export function readAvatarImport(file: Pick<ComposePickedFile, "contentBase64" | "size">): string {
   if (!Number.isSafeInteger(file.size) || file.size < 0) throw new Error("Invalid avatar image size");
-  if (file.size > MAX_AVATAR_BYTES) throw new Error("Avatar image cannot exceed 8 MB");
+  if (file.size > MAX_AVATAR_BYTES) throw new Error("Avatar image cannot exceed 256 MB");
   const b = file.contentBase64;
   if (typeof b !== "string") throw new Error("Picker did not return avatar image content");
   const padding = b.endsWith("==") ? 2 : b.endsWith("=") ? 1 : 0;

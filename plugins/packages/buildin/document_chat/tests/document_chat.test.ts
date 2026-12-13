@@ -177,10 +177,10 @@ test("document chat config defaults and normalization clamp invalid values", () 
   const normalized = normalizeDocumentChatConfig({
     chunkChars: 99999, chunkOverlap: -5, topK: 0, maxAnswerChars: 5, extensions: "  ", includeHiddenFiles: true,
   });
-  assert.equal(normalized.chunkChars, 8000);
+  assert.equal(normalized.chunkChars, 99999);
   assert.equal(normalized.chunkOverlap, 0);
   assert.equal(normalized.topK, 1);
-  assert.equal(normalized.maxAnswerChars, 1000);
+  assert.equal(normalized.maxAnswerChars, 5);
   assert.equal(normalized.extensions, ".md,.txt");
   assert.equal(normalized.includeHiddenFiles, true);
   assert.deepEqual(parseExtensions(".MD, .txt,,.rst"), [".md", ".txt", ".rst"]);

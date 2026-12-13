@@ -26,8 +26,6 @@ impl StandardModelParameters {
     pub const DEFAULT_FREQUENCY_PENALTY: f32 = 0.0;
     pub const DEFAULT_REPETITION_PENALTY: f32 = 1.0;
     pub const DEFAULT_SEED: i64 = 0;
-    /// OpenAI-compatible chat APIs accept at most four stop sequences.
-    pub const MAX_STOP_SEQUENCES: usize = 4;
     pub const MAX_SEED: i64 = 2_147_483_647;
 
     pub fn DEFINITIONS() -> Vec<ParameterDefinition> {
@@ -47,12 +45,12 @@ impl StandardModelParameters {
                 id: "temperature",
                 name: "Temperature",
                 apiName: "temperature",
-                description: "Controls randomness: lower is more deterministic, higher is more random",
+                description: "Controls randomness: lower is more deterministic, higher is more random. No upper cap is applied here; the provider decides what it accepts",
                 defaultValue: json!(Self::DEFAULT_TEMPERATURE),
                 valueType: ParameterValueType::FLOAT,
                 category: ParameterCategory::CREATIVITY,
                 minValue: Some(json!(0.0)),
-                maxValue: Some(json!(2.0)),
+                maxValue: None,
             },
             ParameterDefinition {
                 id: "top_p",
@@ -74,46 +72,46 @@ impl StandardModelParameters {
                 valueType: ParameterValueType::INT,
                 category: ParameterCategory::CREATIVITY,
                 minValue: Some(json!(0)),
-                maxValue: Some(json!(100)),
+                maxValue: None,
             },
             ParameterDefinition {
                 id: "presence_penalty",
                 name: "Presence penalty",
                 apiName: "presence_penalty",
-                description: "Encourages new topics: higher values reduce repetition of existing tokens",
+                description: "Encourages new topics: higher values reduce repetition of existing tokens. No range cap is applied here; the provider decides what it accepts",
                 defaultValue: json!(Self::DEFAULT_PRESENCE_PENALTY),
                 valueType: ParameterValueType::FLOAT,
                 category: ParameterCategory::REPETITION,
-                minValue: Some(json!(-2.0)),
-                maxValue: Some(json!(2.0)),
+                minValue: None,
+                maxValue: None,
             },
             ParameterDefinition {
                 id: "frequency_penalty",
                 name: "Frequency penalty",
                 apiName: "frequency_penalty",
-                description: "Reduces repetition: higher values penalize tokens based on frequency",
+                description: "Reduces repetition: higher values penalize tokens based on frequency. No range cap is applied here; the provider decides what it accepts",
                 defaultValue: json!(Self::DEFAULT_FREQUENCY_PENALTY),
                 valueType: ParameterValueType::FLOAT,
                 category: ParameterCategory::REPETITION,
-                minValue: Some(json!(-2.0)),
-                maxValue: Some(json!(2.0)),
+                minValue: None,
+                maxValue: None,
             },
             ParameterDefinition {
                 id: "repetition_penalty",
                 name: "Repetition penalty",
                 apiName: "repetition_penalty",
-                description: "Further reduces repetition: 1.0 means no penalty; values > 1.0 discourage repetition",
+                description: "Further reduces repetition: 1.0 means no penalty; values > 1.0 discourage repetition. No upper cap is applied here; the provider decides what it accepts",
                 defaultValue: json!(Self::DEFAULT_REPETITION_PENALTY),
                 valueType: ParameterValueType::FLOAT,
                 category: ParameterCategory::REPETITION,
                 minValue: Some(json!(0.0)),
-                maxValue: Some(json!(2.0)),
+                maxValue: None,
             },
             ParameterDefinition {
                 id: "stop",
                 name: "Stop sequences",
                 apiName: "stop",
-                description: "Stop generating when any of these sequences appears, up to 4 sequences",
+                description: "Stop generating when any of these sequences appears. No count cap is applied here; the provider decides what it accepts",
                 defaultValue: json!([]),
                 valueType: ParameterValueType::OBJECT,
                 category: ParameterCategory::GENERATION,
@@ -176,7 +174,7 @@ impl StandardModelParameters {
 
     /// Validates and repairs stored parameters: drops entries without an id or API name,
     /// coerces values to their declared type, clamps numbers into their definition range,
-    /// and normalizes stop sequences to a list of at most [`Self::MAX_STOP_SEQUENCES`] strings.
+    /// and normalizes stop sequences to a list of non-empty strings, with no count cap.
     /// Custom parameters keep their values; only their declared numeric range is enforced.
     pub fn normalize_parameters(
         parameters: &[ModelParameter<serde_json::Value>],
@@ -362,9 +360,6 @@ impl StandardModelParameters {
                             sequences.push(json!(text));
                         }
                     }
-                    if sequences.len() >= Self::MAX_STOP_SEQUENCES {
-                        break;
-                    }
                 }
             }
             serde_json::Value::String(text) => {
@@ -501,7 +496,7 @@ mod tests {
     }
 
     #[test]
-    fn normalize_clamps_numbers_into_definition_ranges() {
+    fn normalize_clamps_only_mathematical_bounds() {
         let normalized = StandardModelParameters::normalize_parameters(&[
             parameter("temperature", json!(5.0)),
             parameter("top_p", json!(-0.5)),
@@ -510,11 +505,11 @@ mod tests {
             parameter("presence_penalty", json!(-3.0)),
             parameter("seed", json!(-1)),
         ]);
-        assert_eq!(normalized[0].currentValue, json!(2.0));
+        assert_eq!(normalized[0].currentValue, json!(5.0));
         assert_eq!(normalized[1].currentValue, json!(0.0));
         assert_eq!(normalized[2].currentValue, json!(1));
-        assert_eq!(normalized[3].currentValue, json!(100));
-        assert_eq!(normalized[4].currentValue, json!(-2.0));
+        assert_eq!(normalized[3].currentValue, json!(250));
+        assert_eq!(normalized[4].currentValue, json!(-3.0));
         assert_eq!(normalized[5].currentValue, json!(0));
     }
 
@@ -540,12 +535,12 @@ mod tests {
     }
 
     #[test]
-    fn normalize_stop_sequences_keeps_at_most_four_strings() {
+    fn normalize_stop_sequences_keeps_every_string() {
         let from_array = parameter("stop", json!(["a", "", "b", 7, "c", "d", "e"]));
         let from_string = parameter("stop", json!("END"));
         let normalized =
             StandardModelParameters::normalize_parameters(&[from_array, from_string]);
-        assert_eq!(normalized[0].currentValue, json!(["a", "b", "c", "d"]));
+        assert_eq!(normalized[0].currentValue, json!(["a", "b", "c", "d", "e"]));
         assert_eq!(normalized[1].currentValue, json!(["END"]));
     }
 

@@ -424,17 +424,9 @@ function normalizeInjectionTimeoutSeconds(value: number | undefined): number {
   return value;
 }
 
-function normalizeLocale(locale?: string): string {
-  const value = String(locale || "").trim().toLowerCase();
-  if (!value) {
-    return "en-US";
-  }
-  if (value.startsWith("en")) {
-    return "en-US";
-  }
-  if (value.startsWith("zh")) {
-    return "zh-CN";
-  }
+function normalizeLocale(_locale?: string): string {
+  // English-only build: injected attachments, weekday names, weather
+  // text, and plugin UI always resolve to English.
   return "en-US";
 }
 

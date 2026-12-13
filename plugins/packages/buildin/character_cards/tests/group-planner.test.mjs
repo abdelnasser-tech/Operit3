@@ -12,7 +12,8 @@ test("planner: exact rounds preserve explicit speaking order, skipped entries an
   assert.deepEqual(plain(planner.parseGroupResponsePlan('{"rounds":[[]]}', participants)), { rounds: [[]] });
   for (const invalid of ["not-json", '{"members":["role-a"]}', '{"rounds":[[{"id":"First named role","speak":true}]]}', '{"rounds":[[{"id":"role-a"}]]}',
     '{"rounds":[[{"id":"role-a","speak":"true"}]]}', '{"rounds":[[{"id":"role-a","speak":true,"rank":0}]]}', '{"rounds":[[{"id":"role-a","speak":true},{"id":"role-a","speak":false}]]}',
-    '{"rounds":[]}', JSON.stringify({ rounds: [[], [], [], [], [], []] }), "\x60\x60\x60json\n{\"rounds\":[[]]}\n\x60\x60\x60"]) assert.throws(() => planner.parseGroupResponsePlan(invalid, participants));
+    '{"rounds":[]}', "\x60\x60\x60json\n{\"rounds\":[[]]}\n\x60\x60\x60"]) assert.throws(() => planner.parseGroupResponsePlan(invalid, participants));
+  assert.equal(planner.parseGroupResponsePlan(JSON.stringify({ rounds: [[], [], [], [], [], []] }), participants).rounds.length, 6);
 });
 
 /** Functional planning uses the real existing SDK method, with the original prompt and no speculative send API. */

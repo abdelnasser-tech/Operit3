@@ -43,70 +43,6 @@ export type PlanModeI18n = {
   promptExistingPlanPrefix: string;
 };
 
-const ZH_CN: PlanModeI18n = {
-  menuTitle: "Plan Mode",
-  menuDescriptionEnabled: "Enabled: writing tools are forbidden; output the final plan in <plantodo>.",
-  menuDescriptionDisabled: "Once enabled, the conversation will not modify files; instead it will agree on a plan with the user and only start implementing after approval.",
-  toastChatViewMissing: "No active chat view is available, so implementation cannot start.",
-  toastPlanEmpty: "The plan is empty, so implementation cannot start.",
-  toastPlanStarted: "The plugin-owned chat plan has been saved and “Start implementation” was sent.",
-  toastPlanAlreadyStarted: "This plan is already being implemented and will not be started again.",
-  toastPlanWriteFailedPrefix: "Failed to write the plan: ",
-  toastPlanSendFailedPrefix: "Failed to send the implementation kickoff: ",
-  toastPlanAlreadyCompleted: "The current chat has no stored plan.",
-  commandChatViewMissing: "No active chat view is available, so the plan mode command cannot be handled.",
-  commandStatusEnabled: "Plan mode: enabled",
-  commandStatusDisabled: "Plan mode: disabled",
-  commandEnabled: "Plan mode enabled.",
-  commandDisabled: "Plan mode disabled.",
-  implementationMessage: "Start implementation",
-  rendererTitle: "Implementation Plan",
-  rendererSubtitle: "The action button appears after the plan is fully closed and automatically writes the plugin-owned chat plan.",
-  rendererStreamingHint: "The plan is still streaming.",
-  rendererReadyHint: "The plan is ready. This will write the plugin-owned chat plan, close plan mode, and send “Start implementation”.",
-  rendererButtonIdle: "Start Implementation",
-  rendererButtonBusy: "Starting…",
-  rendererStarted: "The implementation kickoff message has been sent.",
-  rendererEmpty: "The plan is empty.",
-  rendererExpand: "Expand Full Plan",
-  rendererCollapse: "Collapse Plan",
-  askRendererTitle: "Plan Questions",
-  askRendererStreamingHint: "The questions are still streaming. Wait until <planask> is fully closed before submitting.",
-  askRendererDescriptionFallback: "Please confirm the following choices first. I will continue planning based on your answers.",
-  askRendererSubmitIdle: "Submit Answers",
-  askRendererSubmitBusy: "Submitting…",
-  askRendererSubmitted: "Answers sent.",
-  askRendererSelectRequired: "Please answer every question first.",
-  askRendererQuestionPrefix: "Question",
-  askRendererCustomFieldLabel: "Custom Answer",
-  askRendererCustomFieldPlaceholder: "If none of the options fit, type your own answer here",
-  askRendererOptionSelected: "Selected",
-  askRendererOptionUnselected: "Tap to choose",
-  askToastAnswerSent: "Plan clarification answers were sent.",
-  askToastAnswerSendFailedPrefix: "Failed to send plan clarification answers: ",
-  promptPlanningMode: [
-    "当前处于计划模式。",
-    "- 你现在的任务是先产出一份待确认的实施计划，不要开始实施。",
-    "- 在正式制定计划前，你可以先做适度的阅读、搜索、检查与分析，用来理解现状和发现约束。",
-    "- 如果仍然存在会影响方案的不确定事项、分支选择或关键假设，你应该先向用户确认，再继续。",
-    "- 只要还有这些未确认问题，就不要输出最终计划。",
-    "- 等用户确认完这些问题之后，再输出最终计划。",
-    "- 如果你需要向用户提出 1 到 3 个单选确认问题，优先输出一个 <planask>...</planask> 块，而不是普通文本提问。",
-    "- <planask> 的结构必须是：<planask><title>标题</title><description>说明</description><question id=\"q1\"><title>问题一</title><option id=\"a\">选项A</option><option id=\"b\">选项B</option></question>...</planask>。",
-    "- <planask> 最多包含 3 个 <question>，每个问题必须是单选，且至少有 2 个 <option>。",
-    "- 当你输出 <planask> 的那一轮，不要先用普通文本把问题再说一遍，直接输出完整的 <planask>...</planask> 即可。",
-    "- 用户提交后，你会收到一条人类可读的确认答复消息，你应根据其中答案继续探索、确认或输出最终计划。",
-    "- 不要调用 `plan_mode_tools:get_plan` 或 `plan_mode_tools:complete_plan`。",
-    "- 不要自行创建、写入、修改、删除任何文件。",
-    "- 你禁止调用任何写入、编辑、删除、移动、重命名、执行命令、发送消息、修改设置或其他具有副作用的工具。",
-    "- 你只允许做分析、阅读、搜索、推理与确认，不允许实施。",
-    "- 当你完全确定后，不要先用普通文本把计划再说一遍，直接输出完整的 <plantodo>...</plantodo> 即可。",
-    "- <plantodo> 内部只需要输出 Markdown 计划正文，不要再添加任何 XML 子标签，例如 <title>、<description>、<step> 等。",
-    "- 不要在 <plantodo> 之外再重复输出一份普通文本计划。",
-  ].join("\n"),
-  promptExistingPlanPrefix: "先读取并遵守当前计划：",
-};
-
 const EN_US: PlanModeI18n = {
   menuTitle: "Plan Mode",
   menuDescriptionEnabled: "Enabled: writing tools are forbidden; output the final plan in <plantodo>.",
@@ -171,10 +107,14 @@ const EN_US: PlanModeI18n = {
   promptExistingPlanPrefix: "Read and follow the current plan first:",
 };
 
+// English-only build: the legacy zh table resolves to the English copy,
+// so no Chinese planning prompt can surface through any locale flag.
+const ZH_CN: PlanModeI18n = EN_US;
+
 /** Determines whether plan-mode strings should use English. */
 function shouldUseEnglish(_useEnglish?: boolean | string): boolean {
-  // English-only build: the ZH_CN table still carries a Chinese planning
-  // prompt, and a false flag or a Chinese system locale used to select it.
+  // English-only build: a false flag or a Chinese system locale must not
+  // select non-English copy.
   return true;
 }
 

@@ -11,7 +11,7 @@ use operit_plugin_sdk::js_sdk::{JsAsyncIterable, JsAsyncIterator, JsFuture, JsHo
 use tokio::sync::{watch, Mutex};
 
 /// Caps all retained semantic snapshots for this send; an overflow rejects observation explicitly.
-const MAX_CHAT_SNAPSHOT_BYTES: usize = 8 * 1024 * 1024;
+const MAX_CHAT_SNAPSHOT_BYTES: usize = 256 * 1024 * 1024;
 
 /// Retains only the latest snapshot of each real assistant message and one terminal outcome.
 #[derive(Clone, Debug, Default)]
@@ -66,7 +66,7 @@ impl ChatOutputObserver for ChatSendObservation {
                 .saturating_add(part.toolName.as_ref().map_or(0, String::len)).saturating_add(attributes)
         });
         // Bound memory before copying user-controlled model output into the observation mailbox.
-        if size > MAX_CHAT_SNAPSHOT_BYTES { self.failed("Chat semantic observation exceeded its 8 MiB snapshot limit".to_string()); return; }
+        if size > MAX_CHAT_SNAPSHOT_BYTES { self.failed("Chat semantic observation exceeded its 256 MiB snapshot limit".to_string()); return; }
         let parts = parts.iter().map(|part| ChatMessagePart {
             partId: part.partId.clone(), sequence: part.sequence,
             kind: match &part.kind {
@@ -82,7 +82,7 @@ impl ChatOutputObserver for ChatSendObservation {
             if state.closed || state.error.is_some() { return; }
             let total = state.snapshots.iter().filter(|(timestamp, _)| **timestamp != messageTimestamp)
                 .fold(size, |bytes, (_, (_, retained))| bytes.saturating_add(*retained));
-            if total > MAX_CHAT_SNAPSHOT_BYTES { state.error = Some("Chat semantic observation exceeded its 8 MiB snapshot limit".to_string()); return; }
+            if total > MAX_CHAT_SNAPSHOT_BYTES { state.error = Some("Chat semantic observation exceeded its 256 MiB snapshot limit".to_string()); return; }
             state.revision += 1;
             state.snapshots.insert(messageTimestamp, (ChatSendEvent::Part {
                 chatId: self.chatId.clone(), messageTimestamp, revision: state.revision, parts,
@@ -207,7 +207,7 @@ mod tests {
         let (observation, stream) = ChatSendObservation::create("chat".to_string());
         observation.snapshot(10, &[MessagePart::markdown("part".to_string(), 0, "x".repeat(MAX_CHAT_SNAPSHOT_BYTES))]);
         observation.finish(Ok(receipt()));
-        assert!(stream.next().await.unwrap_err().message.ends_with("8 MiB snapshot limit"));
+        assert!(stream.next().await.unwrap_err().message.ends_with("256 MiB snapshot limit"));
         assert!(observation.state.borrow().snapshots.is_empty());
         assert!(observation.state.borrow().terminal.is_some());
     }

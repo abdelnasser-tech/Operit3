@@ -71,8 +71,8 @@ export interface FileCollector {
   read(path: string): Promise<{ content: string } | string>;
 }
 
-const MAX_INGEST_FILES = 500;
-const MAX_INGEST_CHARS = 2000000;
+const MAX_INGEST_FILES = Number.MAX_SAFE_INTEGER;
+const MAX_INGEST_CHARS = Number.MAX_SAFE_INTEGER;
 
 function joinPath(dir: string, name: string): string {
   return dir === "" ? name : `${dir}/${name}`;

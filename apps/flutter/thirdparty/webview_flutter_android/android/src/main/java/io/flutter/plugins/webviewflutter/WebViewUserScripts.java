@@ -1,5 +1,7 @@
 package io.flutter.plugins.webviewflutter;
 
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.webkit.WebView;
 import androidx.webkit.ScriptHandler;
 import androidx.webkit.WebViewCompat;
@@ -7,6 +9,7 @@ import androidx.webkit.WebViewFeature;
 import io.flutter.plugin.common.BinaryMessenger;
 import io.flutter.plugin.common.MethodCall;
 import io.flutter.plugin.common.MethodChannel;
+import java.io.ByteArrayOutputStream;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -46,7 +49,7 @@ final class WebViewUserScripts implements MethodChannel.MethodCallHandler {
   /** Registers scripts according to provider capability and owns their removal. */
   @Override
   public void onMethodCall(MethodCall call, MethodChannel.Result result) {
-    if (!call.method.equals("add") && !call.method.equals("remove") && !call.method.equals("removeAll")) {
+    if (!call.method.equals("add") && !call.method.equals("remove") && !call.method.equals("removeAll") && !call.method.equals("captureScreenshot")) {
       result.notImplemented();
       return;
     }
@@ -83,6 +86,27 @@ final class WebViewUserScripts implements MethodChannel.MethodCallHandler {
         case "removeAll": {
           removeAll(view);
           result.success(null);
+          return;
+        }
+        case "captureScreenshot": {
+          // Viewport capture for the agent screenshot tool. Draw the
+          // live WebView into a bitmap at its laid-out size.
+          int width = view.getWidth();
+          int height = view.getHeight();
+          if (width <= 0 || height <= 0) {
+            result.error(
+                "screenshot_unavailable",
+                "WebView has no laid-out size yet; open the browser and wait for the page to load",
+                null);
+            return;
+          }
+          Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+          Canvas canvas = new Canvas(bitmap);
+          view.draw(canvas);
+          ByteArrayOutputStream out = new ByteArrayOutputStream();
+          bitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
+          bitmap.recycle();
+          result.success(out.toByteArray());
           return;
         }
       }

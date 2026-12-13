@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'BrowserAgentActivity.dart';
 import 'BrowserAutomationModels.dart';
+import 'BrowserResultBudget.dart';
 
 typedef BrowserAutomationRequestHandler =
     Future<BrowserAutomationResponse> Function(
@@ -56,6 +57,21 @@ class BrowserAutomationBridge {
       }
       if (response.success) {
         activity.complete(request.requestId);
+        // Large snapshots and evaluate results go to a file with a
+        // head and tail summary, so one page cannot flood the model
+        // context. Small results pass through unchanged.
+        final budgeted = await budgetBrowserResult(
+          response.result,
+          toolName: request.toolName,
+        );
+        if (budgeted != response.result) {
+          return BrowserAutomationResponse(
+            requestId: response.requestId,
+            success: true,
+            result: budgeted,
+            error: response.error,
+          );
+        }
       } else {
         activity.fail(request.requestId);
       }

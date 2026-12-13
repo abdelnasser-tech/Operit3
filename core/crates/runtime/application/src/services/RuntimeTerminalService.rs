@@ -441,10 +441,10 @@ impl RuntimeTerminalService {
             }) {
                 return Err("This terminal distribution is already being installed".into());
             }
-            if jobs.iter().filter(|job| !job.isFinished()).count() >= 4 {
+            if jobs.iter().filter(|job| !job.isFinished()).count() >= 64 {
                 return Err("Too many active terminal installations".into());
             }
-            if jobs.len() >= 32 {
+            if jobs.len() >= 1024 {
                 if let Some(index) = jobs.iter().position(TerminalInstallJob::isFinished) {
                     jobs.remove(index);
                 }

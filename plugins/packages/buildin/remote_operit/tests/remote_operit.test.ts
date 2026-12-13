@@ -105,10 +105,10 @@ test("config defaults match Operit 1 and normalization clamps every range", () =
     createIfNone: "yes", allowRemoteToolCall: false,
   });
   assert.equal(normalized.nodeId, "node-1");
-  assert.equal(normalized.timeoutMs, 1000);
+  assert.equal(normalized.timeoutMs, 5);
   assert.equal(normalized.floatingMode, "WINDOW");
   assert.equal(normalized.autoExitAfterMs, -1);
-  assert.equal(normalized.catalogNameLimit, 500);
+  assert.equal(normalized.catalogNameLimit, 9999);
   assert.equal(normalized.maxMessageChars, 0);
   assert.equal(normalized.createIfNone, true);
   assert.equal(normalized.allowRemoteToolCall, false);

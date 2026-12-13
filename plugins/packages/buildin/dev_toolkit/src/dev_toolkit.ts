@@ -14,7 +14,7 @@ import { md5Hex, sha256Hex } from "./hash";
 /* Shared helpers                                                      */
 /* ------------------------------------------------------------------ */
 
-export const MAX_TEXT_CHARS = 1000000;
+export const MAX_TEXT_CHARS = Number.MAX_SAFE_INTEGER;
 
 export function requireText(value: unknown, name: string): string {
   if (typeof value !== "string") throw new Error(`${name} must be a string`);

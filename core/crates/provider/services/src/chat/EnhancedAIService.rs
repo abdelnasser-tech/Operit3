@@ -786,9 +786,25 @@ impl SystemPromptComposer for RuntimeSystemPromptComposer {
             let terminal_path_mappings = resolve_terminal_path_mappings(
                 context.terminalHost.as_deref(), filesystem.as_ref(), primary_directory, &workspace_folders,
             );
-            let saf_bookmarks = resolve_saf_bookmarks(context.runtimeStorageHost.as_ref());
+            let system_settings = self
+                .provider_runtime_context
+                .support()
+                .systemSettings()
+                .unwrap_or_default();
+            let mut saf_bookmarks = resolve_saf_bookmarks(context.runtimeStorageHost.as_ref());
+            for bookmark in &system_settings.saf_bookmarks {
+                if !saf_bookmarks
+                    .iter()
+                    .any(|existing| existing.name == bookmark.name.trim())
+                {
+                    saf_bookmarks.push(SafBookmark {
+                        name: bookmark.name.trim().to_string(),
+                        vfs_path: bookmark.uri.trim().to_string(),
+                    });
+                }
+            }
             let package_manager = self.tool_handler.getOrCreatePackageManager();
-            let (enabled_packages, mcp_servers) = {
+            let (mut enabled_packages, mut mcp_servers) = {
                 let package_manager_guard = package_manager
                     .lock()
                     .expect("package manager mutex poisoned");
@@ -815,7 +831,17 @@ impl SystemPromptComposer for RuntimeSystemPromptComposer {
                     .collect::<Vec<_>>();
                 (enabled_packages, mcp_servers)
             };
-            let skill_packages = self
+            crate::system_settings::sort_by_prompt_order(
+                &mut enabled_packages,
+                &system_settings.prompt_order.plugin_order,
+                |package| &package.name,
+            );
+            crate::system_settings::sort_by_prompt_order(
+                &mut mcp_servers,
+                &system_settings.prompt_order.plugin_order,
+                |package| &package.name,
+            );
+            let mut skill_packages = self
                 .provider_runtime_context
                 .support()
                 .aiVisibleSkillPackages()
@@ -826,18 +852,18 @@ impl SystemPromptComposer for RuntimeSystemPromptComposer {
                     description: package.description,
                 })
                 .collect::<Vec<_>>();
+            crate::system_settings::sort_by_prompt_order(
+                &mut skill_packages,
+                &system_settings.prompt_order.skill_order,
+                |package| &package.name,
+            );
             let mut hookMetadata = btree_to_value_map(&request.prompt_metadata);
             hookMetadata.insert(
                 "executionContext".to_string(),
                 self.executionContext.clone(),
             );
             let prompt_hooks = self.provider_runtime_context.prompt_hooks();
-            let prompt_settings = self
-                .provider_runtime_context
-                .support()
-                .systemSettings()
-                .unwrap_or_default()
-                .prompt;
+            let prompt_settings = system_settings.prompt;
             SystemPromptConfig::getSystemPromptWithCustomPrompts(prompt_hooks, SystemPromptWithCustomOptions {
                 base: SystemPromptOptions {
                     chat_id: request.chat_id.clone(),
@@ -1421,10 +1447,13 @@ impl EnhancedAIService {
             Some(runtime.chatConfiguration.profile.id.clone()), None, None, runtime,
         );
         let prompt_hooks = self.provider_runtime_context.prompt_hooks();
-        applyToolPromptComposeHooksToAvailableTools(
+        let mut tools = applyToolPromptComposeHooksToAvailableTools(
             &prompt_hooks, tools, chatId, functionType, Some(promptFunctionType), runtime.useEnglish,
             &runtime.chatConfiguration, workspacePath, workspaceFolders,
-        ).await
+        ).await?;
+        let tool_order = self.systemSettings().prompt_order.tool_order;
+        crate::system_settings::sort_by_prompt_order(&mut tools, &tool_order, |tool| &tool.name);
+        Ok(tools)
     }
 
     /// Estimates the request window using the same workspace context as message sending.
@@ -1575,7 +1604,7 @@ impl EnhancedAIService {
         AppLogger::v_with_level(
             TAG,
             &format!(
-                "执行上下文已失效: id={}, reason={}",
+                "Execution context invalidated: id={}, reason={}",
                 context.executionId, reason
             ),
             operit_util::AppLogger::VERBOSE_LEVEL_2,
@@ -1592,7 +1621,7 @@ impl EnhancedAIService {
     }
 
     pub fn invalidateAllExecutionContexts(&mut self, reason: String) {
-        AppLogger::v_with_level(TAG, &format!("准备失效全部执行上下文: reason={}", reason), operit_util::AppLogger::VERBOSE_LEVEL_2);
+        AppLogger::v_with_level(TAG, &format!("Invalidating all execution contexts: reason={}", reason), operit_util::AppLogger::VERBOSE_LEVEL_2);
         self.shared_state().invalidateExecutionContexts();
     }
 
@@ -1699,9 +1728,28 @@ impl EnhancedAIService {
                     modelId: modelId.clone(),
                 }
             }
-            (None, None) => support
-                .modelBindingForChat(options.chatId.as_deref(), options.functionType.clone())
-                .map_err(AiServiceError::RequestFailed)?,
+            (None, None) => {
+                let planning = self.systemSettings().planning;
+                let planning_target = if options.functionType == FunctionType::CHAT
+                    && (!options.isSubTask || planning.apply_to_subtasks)
+                {
+                    planning.target_for_round(0)
+                } else {
+                    None
+                };
+                match planning_target {
+                    Some((provider_id, model_id)) => ProviderFunctionModelBinding {
+                        providerId: provider_id,
+                        modelId: model_id,
+                    },
+                    None => support
+                        .modelBindingForChat(
+                            options.chatId.as_deref(),
+                            options.functionType.clone(),
+                        )
+                        .map_err(AiServiceError::RequestFailed)?,
+                }
+            }
             _ => {
                 return Err(AiServiceError::RequestFailed(
                     "Chat provider and model override must be set together".to_string(),
@@ -2228,7 +2276,7 @@ impl EnhancedAIService {
         AppLogger::v_with_level(
             TAG,
             &format!(
-                "sendMessage调用开始: 功能类型={}, 提示词类型={}",
+                "sendMessage started: functionType={}, promptType={}",
                 function_type_name(&functionType),
                 prompt_function_type_name(&promptFunctionType)
             ),
@@ -2274,7 +2322,7 @@ impl EnhancedAIService {
         AppLogger::v_with_level(
             TAG,
             &format!(
-                "sendMessage本地耗时: prepareConversationHistory={}ms",
+                "sendMessage local elapsed: prepareConversationHistory={}ms",
                 tAfterPrepareHistory
                     .startedAtMs
                     .saturating_sub(startTime.startedAtMs)
@@ -2310,7 +2358,7 @@ impl EnhancedAIService {
         AppLogger::v_with_level(
             TAG,
             &format!(
-                "sendMessage本地耗时: getModelParametersForFunction={}ms",
+                "sendMessage local elapsed: getModelParametersForFunction={}ms",
                 tAfterModelParams
                     .startedAtMs
                     .saturating_sub(tAfterPrepareHistory.startedAtMs)
@@ -2326,7 +2374,7 @@ impl EnhancedAIService {
         AppLogger::v_with_level(
             TAG,
             &format!(
-                "sendMessage本地耗时: getAvailableToolsForFunction={}ms",
+                "sendMessage local elapsed: getAvailableToolsForFunction={}ms",
                 tAfterGetTools
                     .startedAtMs
                     .saturating_sub(tAfterModelParams.startedAtMs)
@@ -2344,7 +2392,7 @@ impl EnhancedAIService {
         AppLogger::v_with_level(
             TAG,
             &format!(
-                "sendMessage本地耗时: getAIServiceForFunction={}ms",
+                "sendMessage local elapsed: getAIServiceForFunction={}ms",
                 tAfterGetService
                     .startedAtMs
                     .saturating_sub(tAfterGetTools.startedAtMs)
@@ -2448,7 +2496,7 @@ impl EnhancedAIService {
         AppLogger::v_with_level(
             TAG,
             &format!(
-                "sendMessage请求前准备耗时: {}ms, 流式输出: {}",
+                "sendMessage pre-request preparation elapsed: {}ms, streaming: {}",
                 tBeforeRequest
                     .startedAtMs
                     .saturating_sub(startTime.startedAtMs),
@@ -2518,7 +2566,7 @@ impl EnhancedAIService {
                     &mut execContext,
                     "sendMessage.provider.error".to_string(),
                 );
-                AppLogger::e(TAG, &format!("发送消息时发生错误: {}", error));
+                AppLogger::e(TAG, &format!("Error while sending message: {}", error));
                 self.unregisterExecutionContext(&execContext);
                 return Err(error);
             }
@@ -2579,7 +2627,7 @@ impl EnhancedAIService {
                     if currentTime.saturating_sub(lastLogTime) > 5000 {
                         AppLogger::trace_detail(
                             TAG,
-                            &format!("已接收 {} 个内容块，总计 {} 个字符", chunkCount, totalChars),
+                            &format!("Received {} content chunks, {} characters total", chunkCount, totalChars),
                         );
                         lastLogTime = currentTime;
                     }
@@ -2707,7 +2755,7 @@ impl EnhancedAIService {
                 &mut execContext,
                 "processStreamCompletion.error".to_string(),
             );
-            AppLogger::e(TAG, &format!("处理流完成时发生错误: {}", error));
+            AppLogger::e(TAG, &format!("Error while handling stream completion: {}", error));
             self.unregisterExecutionContext(&execContext);
             return Err(error);
         }
@@ -2934,14 +2982,28 @@ impl EnhancedAIService {
             operit_util::AppLogger::VERBOSE_LEVEL_2,
         );
 
+        let planning = self.systemSettings().planning;
+        let phase_target = if functionType == FunctionType::CHAT
+            && chatProviderIdOverride.is_none()
+            && chatModelIdOverride.is_none()
+            && (!isSubTask || planning.apply_to_subtasks)
+        {
+            planning.target_for_round(context.roundManager.roundIndex.max(0) as usize)
+        } else {
+            None
+        };
+        let (phase_provider_override, phase_model_override) = match phase_target {
+            Some((provider_id, model_id)) => (Some(provider_id), Some(model_id)),
+            None => (chatProviderIdOverride.clone(), chatModelIdOverride.clone()),
+        };
         self.refreshRequestModel(
             &SendMessageOptions {
                 chatId: chatId.clone(),
                 functionType: functionType.clone(),
                 promptFunctionType: promptFunctionType.clone(),
                 executionParticipantId: Some(runtime.chatConfiguration.profile.id.clone()),
-                chatProviderIdOverride: chatProviderIdOverride.clone(),
-                chatModelIdOverride: chatModelIdOverride.clone(),
+                chatProviderIdOverride: phase_provider_override,
+                chatModelIdOverride: phase_model_override,
                 textOnly: runtime.textOnly,
                 ..SendMessageOptions::new()
             },
@@ -4529,10 +4591,10 @@ mod provider_error_callback_tests {
     fn retry_error_reaches_chat_callbacks_without_legacy_function() {
         let events = Arc::new(CallbackEvents::default());
         let callback = provider_error_callback(None, Some(events.clone())).unwrap();
-        callback("HTTP 503: no_healthy_account，正在进行第 1 次重试...".to_string());
+        callback("HTTP 503: no_healthy_account, retry attempt 1...".to_string());
         assert_eq!(
             *events.errors.lock().unwrap(),
-            ["HTTP 503: no_healthy_account，正在进行第 1 次重试..."]
+            ["HTTP 503: no_healthy_account, retry attempt 1..."]
         );
         assert!(!events.tokenLimitExceeded.load(Ordering::Acquire));
     }

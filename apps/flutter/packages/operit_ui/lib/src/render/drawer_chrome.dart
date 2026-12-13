@@ -115,21 +115,27 @@ class ThemeDrawerPalette {
     required bool transparentSurface,
     ThemeSurfaceStyle surfaceStyle = ThemeSurfaceStyle.normal,
     ThemeSurfaceStyle buttonSurfaceStyle = ThemeSurfaceStyle.normal,
+    Color? customBackgroundColor,
+    Color? customAccentColor,
   }) => ThemeDrawerPalette(
-    containerColor: themeSidebarContainerColor(
-      scheme,
-      transparentSurface: transparentSurface,
-    ),
+    containerColor:
+        customBackgroundColor ??
+        themeSidebarContainerColor(
+          scheme,
+          transparentSurface: transparentSurface,
+        ),
     titleColor: scheme.onSurface,
-    statusAvailableColor: scheme.primary,
+    statusAvailableColor: customAccentColor ?? scheme.primary,
     itemColor: scheme.onSurfaceVariant,
     buttonContainerColor: buttonSurfaceStyle != ThemeSurfaceStyle.normal
         ? scheme.surfaceContainerLow.withValues(alpha: 0.18)
         : scheme.surfaceContainerLow.withValues(alpha: 0.72),
-    selectedContainerColor: buttonSurfaceStyle != ThemeSurfaceStyle.normal
+    selectedContainerColor: customAccentColor != null
+        ? customAccentColor.withValues(alpha: 0.24)
+        : buttonSurfaceStyle != ThemeSurfaceStyle.normal
         ? scheme.secondaryContainer.withValues(alpha: 0.34)
         : scheme.secondaryContainer.withValues(alpha: 0.78),
-    selectedContentColor: scheme.onSecondaryContainer,
+    selectedContentColor: customAccentColor ?? scheme.onSecondaryContainer,
     dividerColor: transparentSurface
         ? scheme.outlineVariant.withValues(alpha: 0.34)
         : scheme.outlineVariant.withValues(alpha: 0.62),

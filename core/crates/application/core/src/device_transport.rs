@@ -121,7 +121,7 @@ impl CoreDeviceToolRuntime {
                     let result = router.callNode(device.node_id, CoreCallRequest::new(operit_link::nextCoreRouteRequestId("transport"),target,method,args)).await.result.map_err(|e|e.to_string())?;
                     encode(result)?
                 } else {
-                    if self.channels.0.lock().unwrap().len()>=8 { return Err("Too many open device channels".into()); }
+                    if self.channels.0.lock().unwrap().len()>=256 { return Err("Too many open device channels".into()); }
                     let property = p.get("property").and_then(Value::as_str).filter(|s|!s.is_empty()&&s.len()<=128).ok_or("Invalid transport property")?;
                     let output = router.watchNode(device.node_id.clone(), CoreWatchRequest {requestId:operit_link::CoreRequestId(operit_link::nextCoreRouteRequestId("transport")),target:target.into(),propertyName:property.into(),args:args.clone()}).await.map_err(|e|e.to_string())?;
                     let input = router.openPushNode(device.node_id.clone(),CorePushRequest::new(operit_link::nextCoreRouteRequestId("transport"),target,method).withArgs(args)).await.map_err(|e|e.to_string())?;
@@ -131,7 +131,7 @@ impl CoreDeviceToolRuntime {
                     let (cancel, cancelled) = watch::channel(false);
                     {
                         let mut channels = self.channels.0.lock().unwrap();
-                        if channels.len()>=8 { return Err("Too many open device channels".into()); }
+                        if channels.len()>=256 { return Err("Too many open device channels".into()); }
                         channels.insert(id.clone(), Channel {owner:owner.into(),node:device.node_id,send,receive,cancel});
                     }
                     let guard = ChannelGuard {id:id.clone(),channels:Arc::downgrade(&self.channels)};

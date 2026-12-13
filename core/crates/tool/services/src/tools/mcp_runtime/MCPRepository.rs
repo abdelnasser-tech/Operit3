@@ -18,8 +18,8 @@ use operit_host_api::{
 use operit_store::RuntimeStorePaths::RuntimeStorePaths;
 use url::Url;
 
-const API_REQUEST_TIMEOUT_SECONDS: u64 = 15;
-const ARCHIVE_DOWNLOAD_TIMEOUT_SECONDS: u64 = 30;
+const API_REQUEST_TIMEOUT_SECONDS: u64 = 300;
+const ARCHIVE_DOWNLOAD_TIMEOUT_SECONDS: u64 = 3600;
 
 /// Repository for installing MCP plugins and deriving plugin metadata.
 #[derive(Clone)]

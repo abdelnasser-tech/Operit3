@@ -45,6 +45,14 @@ class DataRescueApp extends StatelessWidget {
       colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff245f9e)),
       useMaterial3: true,
     ),
+    // Edge-to-edge: keep the maintenance controls clear of the
+    // system navigation bar, gesture or three-button alike.
+    builder: (context, child) => SafeArea(
+      top: false,
+      left: false,
+      right: false,
+      child: child ?? const SizedBox.shrink(),
+    ),
     home: _DataRescueScreen(
       request: request ?? platformCoreProxy.dataRescue,
       canStopNormalProcess: canStopNormalProcess,

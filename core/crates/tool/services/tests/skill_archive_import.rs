@@ -561,3 +561,50 @@ fn rejects_reserved_temporary_skill_names_without_installing_or_registering_them
         0
     );
 }
+
+/// Editing SKILL.md preserves other skill files and cannot rename the skill.
+#[test]
+fn write_skill_content_preserves_files_and_identity() {
+    let fixture = Fixture::new();
+    assert_eq!(
+        fixture.import(
+            &[
+                (
+                    "demo/SKILL.md",
+                    "---\nname: demo\ndescription: Demo\n---\n# Old",
+                ),
+                ("demo/scripts/run.sh", "echo keep"),
+            ],
+            None,
+        ),
+        "Imported skill: demo - Demo"
+    );
+    fixture
+        .manager
+        .writeSkillContent(
+            "demo",
+            "---\nname: demo\ndescription: Edited\n---\n# New",
+        )
+        .unwrap();
+    assert_eq!(
+        fixture.manager.readSkillContent("demo").unwrap(),
+        "---\nname: demo\ndescription: Edited\n---\n# New"
+    );
+    assert_eq!(
+        std::fs::read_to_string(fixture.installed_file("demo/scripts/run.sh")).unwrap(),
+        "echo keep"
+    );
+    assert!(fixture
+        .manager
+        .writeSkillContent("demo", "---\nname: other\n---\n# Renamed")
+        .is_err());
+    assert!(fixture.manager.writeSkillContent("demo", "  ").is_err());
+    assert!(fixture
+        .manager
+        .writeSkillContent("missing", "# Nope")
+        .is_err());
+    assert_eq!(
+        fixture.manager.readSkillContent("demo").unwrap(),
+        "---\nname: demo\ndescription: Edited\n---\n# New"
+    );
+}

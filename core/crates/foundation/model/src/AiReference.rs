@@ -10,9 +10,6 @@ pub struct AiReference {
     pub url: String,
 }
 
-/// Maximum references carried on one message. AI responses can link the
-/// same source many times; the cap keeps the references row bounded.
-const MAX_REFERENCES: usize = 50;
 
 impl AiReference {
     /// Extracts references from message text, in first-seen order:
@@ -24,7 +21,7 @@ impl AiReference {
     ///   accepted as an alias for `text`.
     ///
     /// Only `http`/`https` URLs are kept, duplicates are removed by URL,
-    /// and the result is capped at [`MAX_REFERENCES`].
+    /// with no count cap.
     pub fn extract_from_markdown(content: &str) -> Vec<AiReference> {
         let mut refs: Vec<AiReference> = Vec::new();
         let mut push = |refs: &mut Vec<AiReference>, title: &str, url: &str| {
@@ -37,12 +34,10 @@ impl AiReference {
             {
                 return;
             }
-            if refs.len() < MAX_REFERENCES {
-                refs.push(AiReference {
-                    title: title.to_string(),
-                    url: url.to_string(),
-                });
-            }
+            refs.push(AiReference {
+                title: title.to_string(),
+                url: url.to_string(),
+            });
         };
 
         // Markdown links: walk `[title](url)` pairs.
@@ -171,12 +166,12 @@ mod tests {
     }
 
     #[test]
-    fn caps_at_fifty_references() {
+    fn keeps_every_reference() {
         let content = (0..60)
             .map(|i| format!("[link {i}](https://example.com/{i})"))
             .collect::<Vec<_>>()
             .join(" ");
-        assert_eq!(AiReference::extract_from_markdown(&content).len(), 50);
+        assert_eq!(AiReference::extract_from_markdown(&content).len(), 60);
     }
 
     #[test]

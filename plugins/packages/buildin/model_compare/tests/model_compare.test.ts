@@ -271,10 +271,10 @@ test("config defaults and normalization clamp every exposed option", () => {
   assert.equal(normalized.priceSource, "auto");
   assert.equal(normalized.defaultSort, "price");
   assert.equal(normalized.defaultInputTokens, 1);
-  assert.equal(normalized.defaultOutputTokens, 1000000);
+  assert.equal(normalized.defaultOutputTokens, 99999999);
   assert.equal(normalized.cacheTtlHours, 0);
-  assert.equal(normalized.defaultLimit, 500);
-  assert.equal(normalized.synthesisMaxChars, 500);
+  assert.equal(normalized.defaultLimit, 999);
+  assert.equal(normalized.synthesisMaxChars, 10);
   assert.equal(normalized.leaderSynthesis, false);
   assert.equal(normalized.compareModels, "openai/gpt-5 ,");
   assert.deepEqual(normalizeModelCompareConfig(null), defaults);
@@ -296,7 +296,8 @@ test("compare validation: qualified and bare ids, dedupe, unknown, ambiguous", (
   assert.equal(validated.ambiguous[0].ref, "shared");
   assert.deepEqual(validated.ambiguous[0].candidates, ["openai/shared", "xai/shared"]);
   assert.equal(checkCompareCount(1), "Compare needs at least 2 models, got 1.");
-  assert.equal(checkCompareCount(6), "Compare supports at most 5 models, got 6. Drop 1.");
+  assert.equal(checkCompareCount(6), null);
+  assert.equal(checkCompareCount(1000), null);
   assert.equal(checkCompareCount(3), null);
 });
 

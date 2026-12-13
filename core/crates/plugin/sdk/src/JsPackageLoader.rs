@@ -522,7 +522,7 @@ mod tests {
                 let entry = entry.unwrap();
                 let path = entry.path();
                 if entry.file_type().unwrap().is_dir() {
-                    if !matches!(entry.file_name().to_str(), Some("node_modules" | "dist" | "tests-dist" | ".out" | ".git")) {
+                    if !matches!(entry.file_name().to_str(), Some("node_modules" | "dist" | "tests" | "tests-dist" | ".out" | ".git")) {
                         directories.push(path);
                     }
                     continue;

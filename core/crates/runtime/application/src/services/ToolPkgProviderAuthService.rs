@@ -38,14 +38,14 @@ const AUTH_STORE_SCHEMA_VERSION: u32 = 1;
 const DEFAULT_EXPIRES_IN_SECONDS: i32 = 600;
 const DEFAULT_INTERVAL_SECONDS: i32 = 5;
 const MIN_INTERVAL_SECONDS: i32 = 1;
-const MAX_INTERVAL_SECONDS: i32 = 300;
-const MAX_EXPIRES_IN_SECONDS: i32 = 86_400;
+const MAX_INTERVAL_SECONDS: i32 = 86_400;
+const MAX_EXPIRES_IN_SECONDS: i32 = i32::MAX;
 const REFRESH_SKEW_MILLIS: i64 = 30_000;
-const MAX_PUBLIC_URL_LENGTH: usize = 8 * 1024;
-const MAX_TEXT_LENGTH: usize = 16 * 1024;
-const MAX_TOKEN_LENGTH: usize = 128 * 1024;
-const AUTH_HOOK_TIMEOUT_MILLIS: u64 = 60_000;
-const PROVIDER_HOOK_TIMEOUT_MILLIS: u64 = 90_000;
+const MAX_PUBLIC_URL_LENGTH: usize = 128 * 1024;
+const MAX_TEXT_LENGTH: usize = 256 * 1024;
+const MAX_TOKEN_LENGTH: usize = 2 * 1024 * 1024;
+const AUTH_HOOK_TIMEOUT_MILLIS: u64 = 600_000;
+const PROVIDER_HOOK_TIMEOUT_MILLIS: u64 = 600_000;
 
 /// Public authorization state. It deliberately contains no credential or device secret.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -50,8 +50,8 @@ export function normalizeRepoToPromptConfig(input: unknown): RepoToPromptConfig 
   return {
     outputFormat: c.outputFormat === "xml" ? "xml" : "markdown",
     includeTree: c.includeTree !== false,
-    maxFileChars: clampInt(c.maxFileChars, 100, 200000, base.maxFileChars),
-    maxTotalChars: clampInt(c.maxTotalChars, 1000, 1000000, base.maxTotalChars),
+    maxFileChars: clampInt(c.maxFileChars, 1, Number.MAX_SAFE_INTEGER, base.maxFileChars),
+    maxTotalChars: clampInt(c.maxTotalChars, 1, Number.MAX_SAFE_INTEGER, base.maxTotalChars),
     includeHiddenFiles: c.includeHiddenFiles === true,
     extraIgnorePatterns: typeof c.extraIgnorePatterns === "string" ? c.extraIgnorePatterns : "",
     defaultRef: typeof c.defaultRef === "string" && c.defaultRef.trim() !== "" ? c.defaultRef.trim() : base.defaultRef,

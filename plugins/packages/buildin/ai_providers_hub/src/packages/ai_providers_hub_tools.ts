@@ -13,13 +13,13 @@
             { "name": "prompt", "description": { "en": "User prompt." }, "type": "string", "required": true },
             { "name": "model", "description": { "en": "Model id. Default is the configured model (poolside/laguna-s-2.1)." }, "type": "string", "required": false },
             { "name": "system", "description": { "en": "Optional system prompt." }, "type": "string", "required": false },
-            { "name": "temperature", "description": { "en": "0-2. Default is the configured value (0.7)." }, "type": "number", "required": false },
-            { "name": "max_tokens", "description": { "en": "Max output tokens, 1-128000. Default is the configured value (4096)." }, "type": "number", "required": false },
+            { "name": "temperature", "description": { "en": "0 or more, no upper limit. Default is the configured value (0.7)." }, "type": "number", "required": false },
+            { "name": "max_tokens", "description": { "en": "Max output tokens, 1 or more, no upper limit. Default is the configured value (4096)." }, "type": "number", "required": false },
             { "name": "extra_body_json", "description": { "en": "Extra request fields as a JSON object string, merged into the request body." }, "type": "string", "required": false }
         ] },
         { "name": "querit_search", "description": { "en": "Search the web with Querit, an AI search API built for LLMs. Needs a Querit API key; free tier is 1000 searches per month. extra_body_json passes extra fields such as country or language filters through verbatim." }, "parameters": [
             { "name": "query", "description": { "en": "Search query." }, "type": "string", "required": true },
-            { "name": "count", "description": { "en": "Results to return, 1-50. Default is the configured value (10)." }, "type": "number", "required": false },
+            { "name": "count", "description": { "en": "Results to return, 1 or more, no upper limit. Default is the configured value (10)." }, "type": "number", "required": false },
             { "name": "extra_body_json", "description": { "en": "Extra request fields as a JSON object string." }, "type": "string", "required": false }
         ] },
         { "name": "huggingface_search", "description": { "en": "Search Hugging Face Hub models, datasets, or spaces. Works without a token; a configured token raises rate limits. Filters are facet tags such as gguf or license:mit, repeated filters combine with AND." }, "parameters": [
@@ -27,7 +27,7 @@
             { "name": "search", "description": { "en": "Free-text search, e.g. qwen3 gguf." }, "type": "string", "required": false },
             { "name": "sort", "description": { "en": "downloads, likes, lastModified, trendingScore, or createdAt. Default is the configured sort." }, "type": "string", "required": false },
             { "name": "direction", "description": { "en": "-1 descending (default) or 1 ascending." }, "type": "number", "required": false },
-            { "name": "limit", "description": { "en": "Results, 1-100. Default is the configured limit (20)." }, "type": "number", "required": false },
+            { "name": "limit", "description": { "en": "Results, 1 or more; the Hugging Face API caps one page at 1000. Default is the configured limit (20)." }, "type": "number", "required": false },
             { "name": "pipeline_tag", "description": { "en": "Model task filter, e.g. text-generation. Models only." }, "type": "string", "required": false },
             { "name": "author", "description": { "en": "Author or organization filter." }, "type": "string", "required": false },
             { "name": "filters", "description": { "en": "Facet filter tags, e.g. [\"gguf\", \"license:mit\"]." }, "type": "array", "required": false }
@@ -67,15 +67,15 @@
             { "name": "poolside_base_url", "description": { "en": "Self-managed base URL, e.g. https://my-host/v1." }, "type": "string", "required": false },
             { "name": "poolside_api_key", "description": { "en": "Poolside or OpenRouter API key." }, "type": "string", "required": false },
             { "name": "poolside_model", "description": { "en": "Default Poolside model id." }, "type": "string", "required": false },
-            { "name": "poolside_temperature", "description": { "en": "Default temperature, 0-2." }, "type": "number", "required": false },
-            { "name": "poolside_max_tokens", "description": { "en": "Default max output tokens, 1-128000." }, "type": "number", "required": false },
+            { "name": "poolside_temperature", "description": { "en": "Default temperature, 0 or more, no upper limit." }, "type": "number", "required": false },
+            { "name": "poolside_max_tokens", "description": { "en": "Default max output tokens, 1 or more, no upper limit." }, "type": "number", "required": false },
             { "name": "querit_api_key", "description": { "en": "Querit API key." }, "type": "string", "required": false },
-            { "name": "querit_count", "description": { "en": "Default Querit result count, 1-50." }, "type": "number", "required": false },
+            { "name": "querit_count", "description": { "en": "Default Querit result count, 1 or more, no upper limit." }, "type": "number", "required": false },
             { "name": "huggingface_token", "description": { "en": "Hugging Face token. Optional." }, "type": "string", "required": false },
-            { "name": "hf_limit", "description": { "en": "Default Hugging Face limit, 1-100." }, "type": "number", "required": false },
+            { "name": "hf_limit", "description": { "en": "Default Hugging Face limit, 1 or more; the API caps one page at 1000." }, "type": "number", "required": false },
             { "name": "hf_sort", "description": { "en": "downloads, likes, lastModified, trendingScore, or createdAt." }, "type": "string", "required": false },
             { "name": "a2a_bearer_token", "description": { "en": "Default bearer token for remote A2A agents." }, "type": "string", "required": false },
-            { "name": "timeout_seconds", "description": { "en": "HTTP timeout in seconds, 5-300." }, "type": "number", "required": false }
+            { "name": "timeout_seconds", "description": { "en": "HTTP timeout in seconds, 1 or more, no upper limit." }, "type": "number", "required": false }
         ] }
     ]
 }*/
@@ -126,8 +126,8 @@ async function httpCaller(timeoutSeconds: number): Promise<HttpCaller> {
       method: request.method,
       headers: request.headers,
       body: request.body,
-      read_timeout: timeoutSeconds * 1000,
-      connect_timeout: Math.min(30000, timeoutSeconds * 1000),
+      read_timeout: Math.min(2147483647, timeoutSeconds * 1000),
+      connect_timeout: Math.min(2147483647, timeoutSeconds * 1000),
     });
     return {
       status: typeof response?.statusCode === "number" ? response.statusCode : 0,
@@ -167,7 +167,7 @@ async function poolsideChat(params: Record<string, unknown>): Promise<unknown> {
 async function queritSearch(params: Record<string, unknown>): Promise<unknown> {
   const cfg = await loadConfig(deps());
   const query = requireText(params.query, "query");
-  const count = Math.min(50, Math.max(1, Math.floor(optNum(params.count) ?? cfg.queritCount)));
+  const count = Math.max(1, Math.floor(optNum(params.count) ?? cfg.queritCount));
   const call = await httpCaller(cfg.timeoutSeconds);
   const response = await call(queritSearchRequest(cfg, query, count, extraBody(params.extra_body_json)));
   requireOk(response, "Querit");

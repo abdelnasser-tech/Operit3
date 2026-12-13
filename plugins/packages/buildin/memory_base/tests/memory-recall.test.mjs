@@ -168,7 +168,7 @@ test("recall settings persist through the transactional state path and default t
   assert.deepEqual(plain(await reopened.readMemoryRecallSettings()), { enabled: false, limit: 5, allowRepeated: true });
   assert.deepEqual(plain(disk.readState()).memoryRecall, { enabled: false, limit: 5, allowRepeated: true });
   await assert.rejects(owner.run(session => session.writeMemoryRecallSettings({ enabled: true, limit: 0, allowRepeated: false })), /memory recall limit/);
-  await assert.rejects(owner.run(session => session.writeMemoryRecallSettings({ enabled: true, limit: 51, allowRepeated: false })), /memory recall limit/);
+  assert.deepEqual(plain(await owner.run(session => session.writeMemoryRecallSettings({ enabled: true, limit: 51, allowRepeated: false }))), { enabled: true, limit: 51, allowRepeated: false });
 });
 
 /** Requires an unconfigured embedding provider to skip the semantic channel instead of failing recall. */

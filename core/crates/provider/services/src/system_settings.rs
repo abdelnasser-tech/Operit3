@@ -20,6 +20,9 @@ pub struct ProviderSystemSettings {
     pub thinking: ThinkingSystemSettings,
     pub fallback: FallbackSystemSettings,
     pub provider_network: ProviderNetworkSettings,
+    pub prompt_order: PromptOrderSettings,
+    pub saf_bookmarks: Vec<SafBookmarkSetting>,
+    pub planning: PlanningSettings,
 }
 
 impl Default for ProviderSystemSettings {
@@ -29,14 +32,139 @@ impl Default for ProviderSystemSettings {
             thinking: ThinkingSystemSettings::default(),
             fallback: FallbackSystemSettings::default(),
             provider_network: ProviderNetworkSettings::default(),
+            prompt_order: PromptOrderSettings::default(),
+            saf_bookmarks: Vec::new(),
+            planning: PlanningSettings::default(),
         }
     }
+}
+
+/// Persisted prompt ordering for tools, plugins and skills, matching
+/// PromptOrderSettings in SystemSettings.dart and Operit 1
+/// TOOL_PROMPT_ORDER_JSON, PLUGIN_ORDER_JSON and SKILL_ORDER_JSON.
+/// Listed names come first in that order; the rest keep their
+/// existing relative order.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PromptOrderSettings {
+    pub tool_order: Vec<String>,
+    pub plugin_order: Vec<String>,
+    pub skill_order: Vec<String>,
+}
+
+/// Sorts items so names in `order` come first in that order and the
+/// rest keep their relative order. Unknown and duplicate order
+/// entries are ignored.
+pub fn sort_by_prompt_order<T, F>(items: &mut Vec<T>, order: &[String], name_of: F)
+where
+    F: Fn(&T) -> &str,
+{
+    if order.is_empty() || items.len() < 2 {
+        return;
+    }
+    let mut rank: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    for (index, name) in order.iter().enumerate() {
+        rank.entry(name.trim()).or_insert(index);
+    }
+    let mut indexed: Vec<(usize, T)> = items.drain(..).enumerate().collect();
+    indexed.sort_by(|left, right| {
+        let left_rank = rank.get(name_of(&left.1).trim());
+        let right_rank = rank.get(name_of(&right.1).trim());
+        match (left_rank, right_rank) {
+            (Some(left_rank), Some(right_rank)) => left_rank.cmp(right_rank),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => left.0.cmp(&right.0),
+        }
+    });
+    items.extend(indexed.into_iter().map(|(_, item)| item));
+}
+
+/// One user SAF bookmark, matching SafBookmarkSetting in
+/// SystemSettings.dart and Operit 1 SAF_BOOKMARKS_JSON.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SafBookmarkSetting {
+    pub name: String,
+    pub uri: String,
+    pub enabled: bool,
+}
+
+impl SafBookmarkSetting {
+    pub fn is_usable(&self) -> bool {
+        self.enabled
+            && !self.name.trim().is_empty()
+            && (self.uri.trim().starts_with("content://") || self.uri.trim().starts_with('/'))
+    }
+}
+
+/// Planning and execution model split, matching PlanningSettings in
+/// SystemSettings.dart and AndroidHarness planningModelsEnabled.
+/// The first `planning_rounds` model rounds run on the planning
+/// target, later tool-result rounds on the execution target. A
+/// blank target keeps the chat model for that phase.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlanningSettings {
+    pub enabled: bool,
+    pub planning_provider_id: String,
+    pub planning_model_id: String,
+    pub execution_provider_id: String,
+    pub execution_model_id: String,
+    pub planning_rounds: usize,
+    pub apply_to_subtasks: bool,
+}
+
+impl Default for PlanningSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            planning_provider_id: String::new(),
+            planning_model_id: String::new(),
+            execution_provider_id: String::new(),
+            execution_model_id: String::new(),
+            planning_rounds: 1,
+            apply_to_subtasks: false,
+        }
+    }
+}
+
+impl PlanningSettings {
+    pub fn planning_target(&self) -> Option<(String, String)> {
+        target(&self.planning_provider_id, &self.planning_model_id)
+    }
+
+    pub fn execution_target(&self) -> Option<(String, String)> {
+        target(&self.execution_provider_id, &self.execution_model_id)
+    }
+
+    /// The model target for one round, 0-based. Rounds before
+    /// `planning_rounds` plan, the rest execute. Returns None when
+    /// the split is off or that phase has no target, meaning the
+    /// chat model runs the round.
+    pub fn target_for_round(&self, round_index: usize) -> Option<(String, String)> {
+        if !self.enabled {
+            return None;
+        }
+        if round_index < self.planning_rounds {
+            self.planning_target()
+        } else {
+            self.execution_target()
+        }
+    }
+}
+
+fn target(provider_id: &str, model_id: &str) -> Option<(String, String)> {
+    let provider_id = provider_id.trim();
+    let model_id = model_id.trim();
+    if provider_id.is_empty() || model_id.is_empty() {
+        return None;
+    }
+    Some((provider_id.to_string(), model_id.to_string()))
 }
 
 /// Custom system prompt, chat instructions and context summary rules.
 /// Defaults and ranges match PromptSettings in SystemSettings.dart, which
 /// ported Operit 1 ApiPreferences and ContextSummarySettingsScreen and the
 /// AndroidHarness 4000 character chatInstructions cap.
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct PromptSystemSettings {
     pub custom_system_prompt_template: String,
@@ -571,6 +699,15 @@ impl ProviderSystemSettings {
             if let Some(fallback) = root.get("fallback") {
                 settings.fallback = parse_fallback(fallback);
             }
+            if let Some(prompt_order) = root.get("promptOrder") {
+                settings.prompt_order = parse_prompt_order(prompt_order);
+            }
+            if let Some(bookmarks) = root.get("safBookmarks") {
+                settings.saf_bookmarks = parse_saf_bookmarks(bookmarks);
+            }
+            if let Some(planning) = root.get("planning") {
+                settings.planning = parse_planning(planning);
+            }
         }
         if let Some(network) = provider_network {
             settings.provider_network = parse_provider_network(network);
@@ -637,6 +774,69 @@ fn parse_prompt(value: &Value) -> PromptSystemSettings {
             as usize,
     }
 }
+
+fn name_list(value: Option<&Value>) -> Vec<String> {
+    let mut names = Vec::new();
+    if let Some(entries) = value.and_then(Value::as_array) {
+        for entry in entries.iter().take(512) {
+            let Some(name) = entry.as_str().map(str::trim) else {
+                continue;
+            };
+            if name.is_empty() || name.chars().count() > 200 {
+                continue;
+            }
+            if !names.iter().any(|existing: &String| existing == name) {
+                names.push(name.to_string());
+            }
+        }
+    }
+    names
+}
+
+fn parse_prompt_order(value: &Value) -> PromptOrderSettings {
+    let Some(json) = object(value) else {
+        return PromptOrderSettings::default();
+    };
+    PromptOrderSettings {
+        tool_order: name_list(json.get("toolOrder")),
+        plugin_order: name_list(json.get("pluginOrder")),
+        skill_order: name_list(json.get("skillOrder")),
+    }
+}
+
+fn parse_saf_bookmarks(value: &Value) -> Vec<SafBookmarkSetting> {
+    let mut bookmarks = Vec::new();
+    if let Some(entries) = value.as_array() {
+        for entry in entries.iter().take(128) {
+            let Some(entry) = object(entry) else { continue };
+            let bookmark = SafBookmarkSetting {
+                name: text(entry.get("name"), 120),
+                uri: text(entry.get("uri"), 2048),
+                enabled: boolean(entry.get("enabled"), true),
+            };
+            if bookmark.is_usable() {
+                bookmarks.push(bookmark);
+            }
+        }
+    }
+    bookmarks
+}
+
+fn parse_planning(value: &Value) -> PlanningSettings {
+    let Some(json) = object(value) else {
+        return PlanningSettings::default();
+    };
+    PlanningSettings {
+        enabled: boolean(json.get("enabled"), false),
+        planning_provider_id: text(json.get("planningProviderId"), 200),
+        planning_model_id: text(json.get("planningModelId"), 200),
+        execution_provider_id: text(json.get("executionProviderId"), 200),
+        execution_model_id: text(json.get("executionModelId"), 200),
+        planning_rounds: integer(json.get("planningRounds"), 1, 1, 10) as usize,
+        apply_to_subtasks: boolean(json.get("applyToSubtasks"), false),
+    }
+}
+
 
 fn parse_thinking(value: &Value) -> ThinkingSystemSettings {
     let Some(json) = object(value) else {
@@ -953,5 +1153,51 @@ mod tests {
             ..prompt
         };
         assert!(!summary_by_message_count_due(&off, 99));
+    }
+
+    #[test]
+    fn prompt_order_bookmarks_and_planning_parse_and_apply() {
+        let stored = json!({
+            "promptOrder": {
+                "toolOrder": ["read_file", " read_file ", "", "search"],
+                "pluginOrder": ["beta", "alpha"],
+                "skillOrder": ["zeta"]
+            },
+            "safBookmarks": [
+                {"name": "Docs", "uri": "content://com.android.externalstorage.documents/tree/primary%3ADocs", "enabled": true},
+                {"name": "Off", "uri": "content://x/tree/y", "enabled": false},
+                {"name": "Bad", "uri": "https://example.com", "enabled": true}
+            ],
+            "planning": {
+                "enabled": true,
+                "planningProviderId": "plan-provider",
+                "planningModelId": "plan-model",
+                "executionProviderId": "exec-provider",
+                "executionModelId": "exec-model",
+                "planningRounds": 2,
+                "applyToSubtasks": true
+            }
+        });
+        let settings = ProviderSystemSettings::from_stored(Some(&stored), None);
+        assert_eq!(settings.prompt_order.tool_order, vec!["read_file", "search"]);
+        assert_eq!(settings.saf_bookmarks.len(), 1);
+        assert_eq!(settings.saf_bookmarks[0].name, "Docs");
+        assert_eq!(
+            settings.planning.target_for_round(0),
+            Some(("plan-provider".to_string(), "plan-model".to_string()))
+        );
+        assert_eq!(
+            settings.planning.target_for_round(1),
+            Some(("plan-provider".to_string(), "plan-model".to_string()))
+        );
+        assert_eq!(
+            settings.planning.target_for_round(2),
+            Some(("exec-provider".to_string(), "exec-model".to_string()))
+        );
+        let mut names = vec!["alpha".to_string(), "gamma".to_string(), "beta".to_string()];
+        sort_by_prompt_order(&mut names, &settings.prompt_order.plugin_order, |name| name);
+        assert_eq!(names, vec!["beta", "alpha", "gamma"]);
+        let off = PlanningSettings::default();
+        assert_eq!(off.target_for_round(0), None);
     }
 }

@@ -150,6 +150,39 @@ object AndroidHostEventScheduler {
         }
     }
 
+    /**
+     * Re-arms every persisted schedule after reboot, package replacement or
+     * process death. Alarms do not survive reboot, so without this the
+     * workflow clock and every interval hook stayed dead until the app was
+     * opened and Core re-registered them. Missed interval slots collapse to
+     * the next future boundary, matching consumeFire.
+     */
+    fun restoreAll(context: Context): Int {
+        val applicationContext = context.applicationContext
+        synchronized(lock) {
+            val schedules = readSchedules(applicationContext)
+            val now = System.currentTimeMillis()
+            val restored = schedules.mapValues { (_, schedule) ->
+                if (schedule.nextFireAtMillis > now) {
+                    schedule
+                } else if (schedule.kind == "interval" && schedule.intervalMs != null) {
+                    schedule.copy(
+                        nextFireAtMillis = nextIntervalTime(
+                            schedule.nextFireAtMillis, schedule.intervalMs, now,
+                        ),
+                    )
+                } else {
+                    // A missed one-shot timer fires once, immediately.
+                    schedule.copy(nextFireAtMillis = now + 1000)
+                }
+            }
+            writeSchedules(applicationContext, restored)
+            for (schedule in restored.values) scheduleAlarm(applicationContext, schedule)
+            Log.i(logTag, "restored ${restored.size} host event schedules after reboot or restart")
+            return restored.size
+        }
+    }
+
     /** Consumes one system alarm and persists the next interval occurrence before dispatch. */
     internal fun consumeFire(context: Context, scheduleId: String): AndroidHostEventSchedule? {
         val applicationContext = context.applicationContext
@@ -363,14 +396,32 @@ object AndroidHostEventScheduler {
         check(committed) { "failed to persist host event delivery failure counts" }
     }
 
-    /** Registers one wakeup alarm with Android's system AlarmManager. */
+    /**
+     * Registers one wakeup alarm. Exact when Android allows it, so a
+     * schedule fires at its time with the process dead instead of inside
+     * the inexact one-hour window. Falls back to allow-while-idle.
+     */
     private fun scheduleAlarm(context: Context, schedule: AndroidHostEventSchedule) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        alarmManager.setAndAllowWhileIdle(
-            AlarmManager.RTC_WAKEUP,
-            schedule.nextFireAtMillis,
-            pendingIntent(context, schedule.scheduleId),
-        )
+        val pending = pendingIntent(context, schedule.scheduleId)
+        val exactAllowed = android.os.Build.VERSION.SDK_INT <
+            android.os.Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
+        try {
+            if (exactAllowed) {
+                alarmManager.setExactAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP, schedule.nextFireAtMillis, pending,
+                )
+            } else {
+                alarmManager.setAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP, schedule.nextFireAtMillis, pending,
+                )
+            }
+        } catch (error: SecurityException) {
+            Log.w(logTag, "exact host event alarm denied, using inexact", error)
+            alarmManager.setAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP, schedule.nextFireAtMillis, pending,
+            )
+        }
     }
 
     /** Cancels one previously registered Android system alarm. */

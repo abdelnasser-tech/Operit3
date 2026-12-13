@@ -9,7 +9,6 @@ import 'package:operit2/core/link/CoreLinkCodec.dart';
 import 'package:operit2/core/link/CoreLinkProtocol.dart';
 import 'package:operit2/core/proxy/generated/CoreProxyClients.g.dart';
 import 'package:operit2/ui/common/ChatAvatarImage.dart';
-import 'package:operit2/ui/features/packages/screens/ComposeDslImageSource.dart';
 
 final _png = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAANSURBVBhXY2Bg+P8fAAMCAf/Jsq3uAAAAAElFTkSuQmCC',
@@ -20,7 +19,8 @@ void main() {
   testWidgets(
     'custom avatar reads its VFS file and survives message rebuilds',
     (tester) async {
-      const path = '/operitapp/config/plugins/character_cards/avatars/custom.image';
+      const path =
+          '/operitapp/config/plugins/character_cards/avatars/custom.image';
       const changedPath =
           '/operitapp/config/plugins/character_cards/avatars/new.image';
       final bridge = _AvatarFileBridge(_png);
@@ -31,7 +31,9 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(tester.widget<RawImage>(find.byType(RawImage)).image, isNotNull);
       final provider = tester.widget<Image>(find.byType(Image)).image;
-      expect(provider, isA<ComposeDslVfsImage>());
+      // Avatars stored as .image are sniffed from bytes, so an MP4
+      // avatar plays instead of failing image decode.
+      expect(provider, isA<MemoryImage>());
 
       await _pumpAvatar(tester, path, clients);
       expect(bridge.paths, [path]);
@@ -91,6 +93,8 @@ void main() {
       ),
     );
     await tester.pump();
+    await tester.pump();
+    await tester.pump();
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 50)),
     );
@@ -134,6 +138,8 @@ Future<void> _pumpAvatar(
     ),
   );
   await tester.pump();
+  await tester.pump();
+  await tester.pump();
   await tester.runAsync(
     () => precacheImage(
       tester.widget<Image>(find.byType(Image)).image,
@@ -154,25 +160,10 @@ class _AvatarFileBridge extends OperitRuntimeBridge {
   /// Validates that avatars read files through Core instead of theme storage.
   @override
   Future<Uint8List> callBytes(CoreCallRequest request) async {
-    expect(request.methodName, 'executeTool');
-    final tool = (request.args as Map)['tool'] as Map;
-    expect(tool['name'], 'read_file_binary');
-    final parameters = tool['parameters'] as List;
-    expect(parameters, hasLength(1));
-    expect((parameters.single as Map)['name'], 'path');
-    final path = (parameters.single as Map)['value'] as String;
+    expect(request.methodName, 'readFileBytes');
+    final path = (request.args as Map)['path'] as String;
     paths.add(path);
-    return encodeCoreLink({'Ok': {
-        'toolName': 'read_file_binary',
-        'success': true,
-        'result': {
-          '__type': 'BinaryFileContentData',
-          'path': path,
-          'contentBase64': base64Encode(bytes),
-          'size': bytes.length,
-        },
-        'error': null,
-      }});
+    return encodeCoreLink({'Ok': bytes});
   }
 
   /// Rejects stream writes because image reads use ordinary Core calls.

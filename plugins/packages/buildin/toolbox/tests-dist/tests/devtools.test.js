@@ -286,7 +286,7 @@ const UI_XML = `<?xml version="1.0" encoding="UTF-8"?>
     const mp4 = (0, devtools_js_1.inspectAvatarBytes)([0, 0, 0, 24].concat((0, toolbox_js_1.textToBytes)("ftypisom")), "a.mp4");
     strict_1.default.equal(mp4.backend, "mp4");
     strict_1.default.equal(mp4.version, "isom");
-    strict_1.default.equal(mp4.rendererAvailable, false);
+    strict_1.default.equal(mp4.rendererAvailable, true);
     const glbJson = JSON.stringify({ asset: { version: "2.0", generator: "test" }, meshes: [{}], animations: [{}, {}] });
     const glbBytes = (0, toolbox_js_1.textToBytes)("glTF").concat([2, 0, 0, 0, 0, 0, 0, 0])
         .concat([glbJson.length, 0, 0, 0]).concat((0, toolbox_js_1.textToBytes)("JSON")).concat((0, toolbox_js_1.textToBytes)(glbJson));

@@ -449,6 +449,52 @@ impl SkillManager {
             .ok()
     }
 
+    /// Writes edited SKILL.md content for one installed skill.
+    ///
+    /// Only the installed skill file is touched, attachments and
+    /// other files in the skill directory are preserved. The
+    /// frontmatter name, when present, must still match the
+    /// installed identity so an edit cannot silently rename the
+    /// skill or break its registration. Space scoped skills write
+    /// through the same sync tracking as installs.
+    #[allow(non_snake_case)]
+    pub fn writeSkillContent(&self, skillName: &str, content: &str) -> Result<(), String> {
+        if content.trim().is_empty() {
+            return Err("Skill content is required".to_string());
+        }
+        if content.len() > 512 * 1024 {
+            return Err("Skill content is larger than 512 KB".to_string());
+        }
+        let (name, _) = parseSkillMetadataContent(content);
+        if !name.trim().is_empty() && name.trim() != skillName {
+            return Err(format!(
+                "Skill name in SKILL.md must stay {skillName}, got {}",
+                name.trim()
+            ));
+        }
+        let skills = self.getAvailableSkills();
+        let skill = skills
+            .get(skillName)
+            .ok_or_else(|| format!("Skill not installed: {skillName}"))?
+            .clone();
+        let record = self.extensionStore().record("skill", skillName)?;
+        let write = || {
+            self.filesystem
+                .writeFileBytes(&hostPath(&skill.skillFile), content.as_bytes())?;
+            operit_store::ExtensionStore::notifyCatalogChanged();
+            Ok(())
+        };
+        if record.scope == "space" {
+            operit_store::RuntimeFileSyncStore::RuntimeFileSyncStore::new(
+                self.storageHost.clone(),
+                operit_util::RuntimeStorageLayout::RUNTIME_SYNC_DIR_PATH,
+            )
+            .trackChanges(&[self.paths.runtime_storage_key(&skill.directory)?], write)
+        } else {
+            write()
+        }
+    }
+
     /// Builds the system prompt fragment used when a skill is activated.
     #[allow(non_snake_case)]
     pub fn getSkillSystemPrompt(&self, skillName: &str) -> Option<String> {

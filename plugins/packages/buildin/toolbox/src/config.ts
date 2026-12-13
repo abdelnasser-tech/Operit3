@@ -44,7 +44,7 @@ export interface ToolboxConfig {
   convertHeaderRow: boolean;
   /** Infer numbers, booleans, and null from table cells. */
   convertInferTypes: boolean;
-  /** JSON indent for file_convert output, 0-8 spaces. */
+  /** JSON indent for file_convert output, 0-10 spaces (the JSON.stringify maximum). */
   convertJsonIndent: number;
   /** Reader fetch mode: raw HTTP plus local extraction, or host visit. */
   readerMode: ReaderMode;
@@ -189,15 +189,15 @@ function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback
     : fallback;
 }
 
-function text(value: unknown, fallback: string, maxLength: number): string {
-  return typeof value === "string" ? value.slice(0, maxLength) : fallback;
+function text(value: unknown, fallback: string): string {
+  return typeof value === "string" ? value : fallback;
 }
 
 export function normalizeToolboxConfig(input: unknown): ToolboxConfig {
   const base = defaultToolboxConfig();
   if (input === null || typeof input !== "object" || Array.isArray(input)) return base;
   const c = input as Record<string, unknown>;
-  const bytesPerLine = clampInt(c.hexBytesPerLine, 8, 32, base.hexBytesPerLine);
+  const bytesPerLine = clampInt(c.hexBytesPerLine, 1, 1024, base.hexBytesPerLine);
   return {
     angleUnit: oneOf(c.angleUnit, ["deg", "rad", "grad"] as const, base.angleUnit),
     notation: oneOf(c.notation, ["auto", "fixed", "scientific", "engineering"] as const, base.notation),
@@ -207,49 +207,49 @@ export function normalizeToolboxConfig(input: unknown): ToolboxConfig {
     hexBytesPerLine: bytesPerLine === 8 || bytesPerLine === 32 ? bytesPerLine : 16,
     hexUppercase: c.hexUppercase === true,
     hexShowAscii: c.hexShowAscii !== false,
-    hexMaxBytes: clampInt(c.hexMaxBytes, 1024, 16777216, base.hexMaxBytes),
+    hexMaxBytes: clampInt(c.hexMaxBytes, 1, Number.MAX_SAFE_INTEGER, base.hexMaxBytes),
     convertFromFormat: oneOf(c.convertFromFormat, ["csv", "tsv", "json", "markdown"] as const, base.convertFromFormat),
     convertToFormat: oneOf(c.convertToFormat, ["csv", "tsv", "json", "markdown"] as const, base.convertToFormat),
     convertDelimiter: oneOf(c.convertDelimiter, [",", ";", "|", "\t"] as const, base.convertDelimiter),
     convertHeaderRow: c.convertHeaderRow !== false,
     convertInferTypes: c.convertInferTypes !== false,
-    convertJsonIndent: clampInt(c.convertJsonIndent, 0, 8, base.convertJsonIndent),
+    convertJsonIndent: clampInt(c.convertJsonIndent, 0, 10, base.convertJsonIndent),
     readerMode: oneOf(c.readerMode, ["raw", "visit"] as const, base.readerMode),
-    readerMaxChars: clampInt(c.readerMaxChars, 1000, 200000, base.readerMaxChars),
+    readerMaxChars: clampInt(c.readerMaxChars, 1, Number.MAX_SAFE_INTEGER, base.readerMaxChars),
     readerIncludeLinks: c.readerIncludeLinks === true,
     readerIncludeImageLinks: c.readerIncludeImageLinks === true,
-    readerUserAgent: text(c.readerUserAgent, base.readerUserAgent, 512),
-    readerUserAgentPreset: text(c.readerUserAgentPreset, base.readerUserAgentPreset, 128),
-    ffmpegBinary: text(c.ffmpegBinary, base.ffmpegBinary, 512).trim() || base.ffmpegBinary,
-    ffprobeBinary: text(c.ffprobeBinary, base.ffprobeBinary, 512).trim() || base.ffprobeBinary,
-    ffmpegTimeoutMs: clampInt(c.ffmpegTimeoutMs, 1000, 3600000, base.ffmpegTimeoutMs),
+    readerUserAgent: text(c.readerUserAgent, base.readerUserAgent),
+    readerUserAgentPreset: text(c.readerUserAgentPreset, base.readerUserAgentPreset),
+    ffmpegBinary: text(c.ffmpegBinary, base.ffmpegBinary).trim() || base.ffmpegBinary,
+    ffprobeBinary: text(c.ffprobeBinary, base.ffprobeBinary).trim() || base.ffprobeBinary,
+    ffmpegTimeoutMs: clampInt(c.ffmpegTimeoutMs, 1, 2147483647, base.ffmpegTimeoutMs),
     ffmpegOverwrite: c.ffmpegOverwrite === true,
-    ffmpegExtraArgs: text(c.ffmpegExtraArgs, base.ffmpegExtraArgs, 4096),
-    sqliteBinary: text(c.sqliteBinary, base.sqliteBinary, 512).trim() || base.sqliteBinary,
+    ffmpegExtraArgs: text(c.ffmpegExtraArgs, base.ffmpegExtraArgs),
+    sqliteBinary: text(c.sqliteBinary, base.sqliteBinary).trim() || base.sqliteBinary,
     sqliteReadonly: c.sqliteReadonly !== false,
-    sqliteMaxRows: clampInt(c.sqliteMaxRows, 1, 100000, base.sqliteMaxRows),
+    sqliteMaxRows: clampInt(c.sqliteMaxRows, 1, Number.MAX_SAFE_INTEGER, base.sqliteMaxRows),
     sqliteOutputFormat: oneOf(c.sqliteOutputFormat, ["json", "table", "csv", "list"] as const, base.sqliteOutputFormat),
-    sqliteTimeoutMs: clampInt(c.sqliteTimeoutMs, 1000, 600000, base.sqliteTimeoutMs),
+    sqliteTimeoutMs: clampInt(c.sqliteTimeoutMs, 1, 2147483647, base.sqliteTimeoutMs),
     htmlInlineCss: c.htmlInlineCss !== false,
     htmlInlineJs: c.htmlInlineJs !== false,
     htmlInlineImages: c.htmlInlineImages !== false,
     htmlMinify: c.htmlMinify === true,
     htmlStripComments: c.htmlStripComments === true,
-    htmlCharset: text(c.htmlCharset, base.htmlCharset, 64).trim() || base.htmlCharset,
+    htmlCharset: text(c.htmlCharset, base.htmlCharset).trim() || base.htmlCharset,
     htmlEnsureViewport: c.htmlEnsureViewport !== false,
     intentDryRun: c.intentDryRun === true,
-    intentUser: text(c.intentUser, base.intentUser, 32).trim() || base.intentUser,
-    intentTimeoutMs: clampInt(c.intentTimeoutMs, 1000, 600000, base.intentTimeoutMs),
-    perfSections: text(c.perfSections, base.perfSections, 256).trim() || base.perfSections,
-    perfTimeoutMs: clampInt(c.perfTimeoutMs, 1000, 600000, base.perfTimeoutMs),
-    uiDumpPath: text(c.uiDumpPath, base.uiDumpPath, 512).trim() || base.uiDumpPath,
+    intentUser: text(c.intentUser, base.intentUser).trim() || base.intentUser,
+    intentTimeoutMs: clampInt(c.intentTimeoutMs, 1, 2147483647, base.intentTimeoutMs),
+    perfSections: text(c.perfSections, base.perfSections).trim() || base.perfSections,
+    perfTimeoutMs: clampInt(c.perfTimeoutMs, 1, 2147483647, base.perfTimeoutMs),
+    uiDumpPath: text(c.uiDumpPath, base.uiDumpPath).trim() || base.uiDumpPath,
     uiOnlyClickable: c.uiOnlyClickable === true,
     uiOnlyWithText: c.uiOnlyWithText === true,
-    uiMaxNodes: clampInt(c.uiMaxNodes, 1, 10000, base.uiMaxNodes),
-    uiTimeoutMs: clampInt(c.uiTimeoutMs, 1000, 600000, base.uiTimeoutMs),
-    toolTestRepeat: clampInt(c.toolTestRepeat, 1, 20, base.toolTestRepeat),
-    avatarMaxBytes: clampInt(c.avatarMaxBytes, 1024, 536870912, base.avatarMaxBytes),
-    avatarEmotionFallback: text(c.avatarEmotionFallback, base.avatarEmotionFallback, 512),
+    uiMaxNodes: clampInt(c.uiMaxNodes, 1, Number.MAX_SAFE_INTEGER, base.uiMaxNodes),
+    uiTimeoutMs: clampInt(c.uiTimeoutMs, 1, 2147483647, base.uiTimeoutMs),
+    toolTestRepeat: clampInt(c.toolTestRepeat, 1, Number.MAX_SAFE_INTEGER, base.toolTestRepeat),
+    avatarMaxBytes: clampInt(c.avatarMaxBytes, 1, Number.MAX_SAFE_INTEGER, base.avatarMaxBytes),
+    avatarEmotionFallback: text(c.avatarEmotionFallback, base.avatarEmotionFallback),
   };
 }
 

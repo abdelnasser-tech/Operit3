@@ -6,7 +6,8 @@ use serde_json::Value;
 
 use operit_plugin_sdk::js_sdk::toolpkg::{
     ToolPkgBroadcastAdapterData, ToolPkgBroadcastAirplaneModeData, ToolPkgBroadcastBatteryData,
-    ToolPkgBroadcastBluetoothDeviceData, ToolPkgBroadcastBootData, ToolPkgBroadcastHeadsetData,
+    ToolPkgBroadcastBluetoothDeviceData, ToolPkgBroadcastBootData,
+    ToolPkgBroadcastExternalTriggerData, ToolPkgBroadcastHeadsetData,
     ToolPkgBroadcastLifecycleData, ToolPkgBroadcastNetworkChangedData,
     ToolPkgBroadcastPowerConnectionData, ToolPkgBroadcastPowerSleepData,
     ToolPkgBroadcastScreenData, ToolPkgBroadcastSessionData, ToolPkgBroadcastTimeData,
@@ -47,6 +48,8 @@ pub enum RuntimeEventSource {
     RuntimeTimer,
     #[serde(rename = "runtime.interval")]
     RuntimeInterval,
+    #[serde(rename = "external.trigger")]
+    ExternalTrigger,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -148,6 +151,8 @@ pub enum RuntimeEventTopic {
     BluetoothAdapterConnectionStateChanged,
     #[serde(rename = "bluetooth.adapter.powered_changed")]
     BluetoothAdapterPoweredChanged,
+    #[serde(rename = "external.trigger.received")]
+    ExternalTriggerReceived,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -248,6 +253,9 @@ impl RuntimeEvent {
             RuntimeEventTopic::BluetoothAdapterConnectionStateChanged
             | RuntimeEventTopic::BluetoothAdapterPoweredChanged => {
                 canonicalData::<ToolPkgBroadcastAdapterData>(&self.topic, &self.payload)
+            }
+            RuntimeEventTopic::ExternalTriggerReceived => {
+                canonicalData::<ToolPkgBroadcastExternalTriggerData>(&self.topic, &self.payload)
             }
         }
     }
@@ -378,6 +386,26 @@ mod tests {
                 })
             );
         }
+    }
+
+    /// External triggers canonicalize with every field the agent needs.
+    #[test]
+    fn canonicalizes_external_trigger_data() {
+        let event: RuntimeEvent = serde_json::from_value(serde_json::json!({
+            "domain": "host",
+            "source": "external.trigger",
+            "topic": "external.trigger.received",
+            "platform": "android",
+            "payload": {
+                "deliveryId": "d1", "routeId": "github", "kind": "github",
+                "event": "push", "chatId": "", "prompt": "act",
+                "payload": "{}", "notifyReply": true
+            },
+            "occurredAtMillis": 7,
+        })).expect("external trigger event must deserialize");
+        let payload = event.hostEventPayload().expect("trigger data must canonicalize");
+        assert_eq!(payload["data"]["deliveryId"], "d1");
+        assert_eq!(payload["data"]["kind"], "github");
     }
 
     /// Verifies malformed platform data cannot reach a standard topic hook.

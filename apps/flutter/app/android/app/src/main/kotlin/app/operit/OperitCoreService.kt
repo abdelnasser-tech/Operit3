@@ -6,6 +6,8 @@ import app.operit.core.tools.system.ScreenCaptureService
 import app.operit.keep_alive.KeepAliveServiceHost
 import app.operit.voice.VoiceFloatingWindowLauncher
 import app.operit.voice.WakeListeningController
+import app.operit.trigger.TriggerEngine
+import app.operit.trigger.TriggerService
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -20,6 +22,11 @@ import kotlin.system.exitProcess
 class OperitCoreService : Service() {
     companion object {
         private const val TAG = "OperitCoreService"
+
+        // Log tag for the notification Exit action. Every exit step
+        // logs under this tag, so a tap that does nothing visible is
+        // still reportable exactly: grep NotificationExit.
+        private const val EXIT_TAG = "NotificationExit"
         private const val notificationChannelId = "operit_core_runtime"
         private const val notificationId = 2401
         private const val actionStart = "app.operit.action.START_CORE_RUNTIME"
@@ -64,6 +71,8 @@ class OperitCoreService : Service() {
             getString(R.string.service_exit),
         )
         wakeController = WakeListeningController(applicationContext).also { it.start() }
+        TriggerEngine.ensureStarted(applicationContext, "core_service")
+        TriggerService.start(applicationContext)
         ensureRuntimeStarted()
     }
 
@@ -125,13 +134,18 @@ class OperitCoreService : Service() {
      * left pointing at a dead process.
      */
     private fun exitApplication() {
-        if (!exiting.compareAndSet(false, true)) return
-        Log.i(TAG, "Exit requested from notification")
+        if (!exiting.compareAndSet(false, true)) {
+            Log.w(EXIT_TAG, "event=exit_ignored_already_exiting")
+            return
+        }
+        Log.i(EXIT_TAG, "event=exit_requested source=notification")
         Thread({
             try {
+                Log.i(EXIT_TAG, "event=runtime_destroy_start")
                 runtimeHost.destroy()
+                Log.i(EXIT_TAG, "event=runtime_destroy_done")
             } catch (error: Throwable) {
-                Log.e(TAG, "Runtime destroy during exit failed", error)
+                Log.e(EXIT_TAG, "event=runtime_destroy_failed", error)
             }
             mainHandler.post { finishExit() }
         }, "operit-exit").start()
@@ -139,11 +153,12 @@ class OperitCoreService : Service() {
 
     /** Stops every main-process service and activity, then terminates the process. */
     private fun finishExit() {
+        Log.i(EXIT_TAG, "event=finish_exit_start")
         try {
             runCatching { ScreenCaptureService.stop(applicationContext) }
-                .onFailure { Log.e(TAG, "Stopping screen capture during exit failed", it) }
+                .onFailure { Log.e(EXIT_TAG, "event=stop_screen_capture_failed", it) }
             runCatching { stopService(Intent(applicationContext, PluginSdkService::class.java)) }
-                .onFailure { Log.e(TAG, "Stopping plugin SDK service during exit failed", it) }
+                .onFailure { Log.e(EXIT_TAG, "event=stop_plugin_sdk_failed", it) }
             runCatching {
                 stopService(
                     Intent().setClassName(
@@ -151,20 +166,23 @@ class OperitCoreService : Service() {
                         "app.operit.shizuku.EmbeddedShizukuPairingService",
                     ),
                 )
-            }.onFailure { Log.e(TAG, "Stopping pairing service during exit failed", it) }
+            }.onFailure { Log.e(EXIT_TAG, "event=stop_pairing_failed", it) }
             runCatching { MainActivity.currentActivity()?.finishAndRemoveTask() }
-                .onFailure { Log.e(TAG, "Finishing activity during exit failed", it) }
+                .onFailure { Log.e(EXIT_TAG, "event=finish_activity_failed", it) }
+            runCatching { TriggerEngine.onExit(applicationContext) }
+                .onFailure { Log.e(EXIT_TAG, "event=stop_triggers_failed", it) }
             runCatching { HostEventBridge.clear(applicationContext) }
-                .onFailure { Log.e(TAG, "Clearing host event receivers during exit failed", it) }
+                .onFailure { Log.e(EXIT_TAG, "event=clear_host_events_failed", it) }
             runCatching { KeepAliveServiceHost.detach(this) }
-                .onFailure { Log.e(TAG, "Detaching keep-alive during exit failed", it) }
+                .onFailure { Log.e(EXIT_TAG, "event=detach_keep_alive_failed", it) }
             runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
-                .onFailure { Log.e(TAG, "Removing foreground notification during exit failed", it) }
+                .onFailure { Log.e(EXIT_TAG, "event=remove_foreground_failed", it) }
             runCatching {
                 getSystemService(NotificationManager::class.java)?.cancelAll()
-            }.onFailure { Log.e(TAG, "Cancelling notifications during exit failed", it) }
+            }.onFailure { Log.e(EXIT_TAG, "event=cancel_notifications_failed", it) }
             stopSelf()
         } finally {
+            Log.i(EXIT_TAG, "event=process_exit pid=${Process.myPid()}")
             Process.killProcess(Process.myPid())
             exitProcess(0)
         }

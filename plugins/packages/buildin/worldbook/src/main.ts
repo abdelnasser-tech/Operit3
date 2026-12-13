@@ -312,7 +312,7 @@ function effectiveScanDepth(entry: WorldBookEntry, data: PreparationData): numbe
 // Successful preparation consumes its snapshot at the final hook. Abandoned
 // sends are bounded, without caching by chat, message text or elapsed time.
 const preparations = new Map<string, PreparationSnapshot>();
-const MAX_PENDING_PREPARATIONS = 32;
+const MAX_PENDING_PREPARATIONS = 10000;
 
 async function readPreparation(event: PromptEvent, consume: boolean) {
   const callerCardId = await resolveCurrentCharacterCardId(event);

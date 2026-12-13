@@ -213,7 +213,8 @@ class _OperitMainScreenState extends State<OperitMainScreen>
             (payload['definition'] as Map).cast<String, Object?>(),
           ),
           instanceId: instanceId,
-          useEnglish: Localizations.localeOf(context).languageCode == 'en',
+          // English-only build: plugin text never resolves to Chinese.
+          useEnglish: true,
         );
         if (!mounted) throw StateError('The widget content owner is closed');
         final png = await DesktopWidgetRasterizer.render(

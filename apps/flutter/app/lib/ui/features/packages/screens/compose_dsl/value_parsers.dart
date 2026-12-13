@@ -286,7 +286,7 @@ InputDecoration? _textFieldDecoration(BuildContext context, Object? raw) {
   return InputDecoration(
     isDense: raw['isDense'] == null ? null : _bool(raw['isDense']),
     filled: raw['filled'] == null ? null : _bool(raw['filled']),
-    fillColor: _color(context, raw['fillColor']),
+    fillColor: _backgroundColor(context, raw['fillColor']),
     contentPadding: raw['contentPadding'] == null
         ? null
         : _edgeInsetsFromValue(raw['contentPadding']),
@@ -388,6 +388,33 @@ OutlinedBorder? _shapeBorder(Object? raw, {BorderRadius? defaultBorderRadius}) {
 /// Resolves color for the Compose DSL renderer.
 Color? _color(BuildContext context, Object? raw) {
   return _colorForScheme(Theme.of(context).colorScheme, raw);
+}
+
+/// Resolves a plugin background or container color, theme aware.
+///
+/// A device-only plugin hardcoded background #FFFFFF and rendered a
+/// white chrome bar against the AMOLED Red theme, which the user
+/// rightly read as the built-in browser not updating. Plugin chrome
+/// must follow the app theme: a near-white opaque background in a
+/// dark theme resolves to the theme surface, and a near-black opaque
+/// background in a light theme resolves to the theme surface too.
+/// Foreground colors are untouched, so white text on a red button
+/// stays white. Plugins that want a deliberate light card in a dark
+/// theme use the surfaceContainer tokens, which are already themed.
+Color? _backgroundColor(BuildContext context, Object? raw) {
+  final scheme = Theme.of(context).colorScheme;
+  final color = _colorForScheme(scheme, raw);
+  if (color == null || color.a < 0.99) {
+    return color;
+  }
+  final luminance = color.computeLuminance();
+  if (scheme.brightness == Brightness.dark && luminance > 0.85) {
+    return scheme.surface;
+  }
+  if (scheme.brightness == Brightness.light && luminance < 0.02) {
+    return scheme.surface;
+  }
+  return color;
 }
 
 /// Shares concrete colors, theme tokens and alpha composition with native canvas paint.
@@ -555,7 +582,10 @@ Color? _colorToken(ColorScheme scheme, String token) {
     'surfaceVariant' => scheme.surfaceContainerHighest,
     'onSurfaceVariant' => scheme.onSurfaceVariant,
     'background' => scheme.surface,
+    'themeBackground' => scheme.surface,
+    'colorSchemeBackground' => scheme.surface,
     'onBackground' => scheme.onSurface,
+    'onInverseSurface' => scheme.onInverseSurface,
     'error' => scheme.error,
     'onError' => scheme.onError,
     'errorContainer' => scheme.errorContainer,

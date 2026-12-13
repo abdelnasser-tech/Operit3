@@ -158,7 +158,7 @@ test("deep research saves the report when asked and names the path", async () =>
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test("deep research options clamp to their ranges and function type validates", async () => {
+test("deep research options have no upper caps and function type validates", async () => {
   clearSearchCache();
   const runtime = researchRuntime();
   const { ctx } = fakeContext({ provider: "duckduckgo" }, runtime);
@@ -168,14 +168,14 @@ test("deep research options clamp to their ranges and function type validates", 
     { query: "clamp topic", rounds: 9, maxSubQueries: 99, maxSources: 2, functionType: "summary" },
     ctx, chat,
   );
-  assert.ok(result.plan[0].length <= 13, "main query plus at most 12 sub-queries");
+  assert.equal(result.plan[0].length, 15, "main query plus every planned sub-query, no cap");
   assert.ok(result.sources.length <= 2);
   assert.ok(calls.every((c) => c.functionType === "SUMMARY"));
   assert.equal(parseDeepFunctionType("nonsense"), "CHAT");
   assert.equal(parseDeepFunctionType(" grep "), "GREP");
 });
 
-test("deep research settings round-trip and normalize with clamps", async () => {
+test("deep research settings round-trip and normalize without upper caps", async () => {
   const dir = tempDir();
   const deps = makeFileDeps(dir);
   const config = defaultWebSearchConfig();
@@ -192,7 +192,7 @@ test("deep research settings round-trip and normalize with clamps", async () => 
   assert.equal(loaded.deepFunctionType, "SUMMARY");
   assert.equal(loaded.deepSaveReports, true);
   const clamped = normalizeWebSearchConfig({ deepRounds: 99, deepFetchTopSources: -5, deepFunctionType: "bogus" as never });
-  assert.equal(clamped.deepRounds, 3);
+  assert.equal(clamped.deepRounds, 99);
   assert.equal(clamped.deepFetchTopSources, 0);
   assert.equal(clamped.deepFunctionType, "CHAT");
   assert.ok(fs.existsSync(path.join(dir, "web_search_config.json")));

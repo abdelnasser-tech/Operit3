@@ -7,6 +7,14 @@ import 'package:flutter/material.dart';
 Map<String, Object?> pluginThemeSnapshot(ColorScheme scheme) {
   final colors = <String, Color>{
     'background': Colors.transparent,
+    // Real opaque chrome tokens. background stays transparent for
+    // hosted pages, so plugin chrome that must paint the app surface
+    // (AMOLED pure black in dark) uses these instead of guessing.
+    'themeBackground': scheme.surface,
+    'colorSchemeBackground': scheme.surface,
+    'onBackground': scheme.onSurface,
+    'surfaceVariant': scheme.surfaceContainerHighest,
+    'inverseOnSurface': scheme.onInverseSurface,
     'primary': scheme.primary,
     'onPrimary': scheme.onPrimary,
     'primaryContainer': scheme.primaryContainer,

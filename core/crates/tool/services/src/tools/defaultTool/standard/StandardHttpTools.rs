@@ -493,8 +493,8 @@ fn parseTlsProfile(raw: &str) -> Result<HttpTlsProfile, String> {
     let object = value.as_object().ok_or("tls_profile must be a JSON object")?;
     let ids = |name: &str| -> Result<Vec<u16>, String> {
         let list = object.get(name).and_then(Value::as_array).ok_or_else(|| format!("tls_profile.{name} must be a list of IANA ids"))?;
-        if list.is_empty() || list.len() > 64 {
-            return Err(format!("tls_profile.{name} must name 1 to 64 ids"));
+        if list.is_empty() || list.len() > 4096 {
+            return Err(format!("tls_profile.{name} must name 1 to 4096 ids"));
         }
         list.iter().map(|id| id.as_u64().filter(|id| *id <= u16::MAX as u64).map(|id| id as u16).ok_or_else(|| format!("tls_profile.{name} must be a list of IANA ids"))).collect()
     };

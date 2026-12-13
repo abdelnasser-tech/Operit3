@@ -476,7 +476,7 @@ class _ExternalHttpChatSettingsPanelState
         _text(
           'historyTurns',
           'History turns per conversation',
-          helper: '0 to 200. 0 is stateless. History is in memory only.',
+          helper: '0 or more, no upper limit. 0 is stateless. History is in memory only.',
           keyboardType: TextInputType.number,
         ),
         _switch(
@@ -493,25 +493,25 @@ class _ExternalHttpChatSettingsPanelState
         _text(
           'maxTasks',
           'Max retained tasks',
-          helper: '1 to 1000 finished tasks kept for tasks/get.',
+          helper: '1 or more, no upper limit. Finished tasks kept for tasks/get.',
           keyboardType: TextInputType.number,
         ),
         _text(
           'taskRetentionMinutes',
           'Task retention (minutes)',
-          helper: '1 to 10080.',
+          helper: '1 or more, no upper limit.',
           keyboardType: TextInputType.number,
         ),
         _text(
           'maxRequestBytes',
           'Max request size (bytes)',
-          helper: '1024 to 10485760.',
+          helper: '1 or more, no upper limit.',
           keyboardType: TextInputType.number,
         ),
         _text(
           'requestTimeoutSeconds',
           'Model reply timeout (seconds)',
-          helper: '5 to 1800.',
+          helper: '1 or more, no upper limit.',
           keyboardType: TextInputType.number,
         ),
         Padding(
@@ -646,17 +646,17 @@ String? validateExternalHttpConfig(Map<String, dynamic> config) {
   if ((config['agentName']?.toString() ?? '').trim().isEmpty) {
     return 'Agent name must not be empty.';
   }
-  final ranges = <String, (int, int)>{
-    'historyTurns': (0, 200),
-    'maxTasks': (1, 1000),
-    'taskRetentionMinutes': (1, 10080),
-    'maxRequestBytes': (1024, 10485760),
-    'requestTimeoutSeconds': (5, 1800),
+  final minimums = <String, int>{
+    'historyTurns': 0,
+    'maxTasks': 1,
+    'taskRetentionMinutes': 1,
+    'maxRequestBytes': 1,
+    'requestTimeoutSeconds': 1,
   };
-  for (final entry in ranges.entries) {
+  for (final entry in minimums.entries) {
     final value = config[entry.key];
-    if (value is! int || value < entry.value.$1 || value > entry.value.$2) {
-      return '${entry.key} must be between ${entry.value.$1} and ${entry.value.$2}.';
+    if (value is! int || value < entry.value) {
+      return '${entry.key} must be ${entry.value} or more.';
     }
   }
   if (config['enabled'] == true &&

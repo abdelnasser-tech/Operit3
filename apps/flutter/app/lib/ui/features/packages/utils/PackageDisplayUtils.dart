@@ -68,17 +68,24 @@ String _localizedTextFromMap(
   Map<Object?, Object?> values,
   String languageCode,
 ) {
-  final localized = values[languageCode];
-  if (localized is String && localized.trim().isNotEmpty) {
-    return localized;
+  // English-only build: ignore the requested language so a French app
+  // locale or a stale zh preference cannot surface Chinese plugin text.
+  // English wins, then the manifest default, then any non-Chinese value.
+  for (final key in const ['en', 'default']) {
+    final value = values[key];
+    if (value is String && value.trim().isNotEmpty) {
+      return value;
+    }
   }
-  final defaultValue = values['default'];
-  if (defaultValue is String && defaultValue.trim().isNotEmpty) {
-    return defaultValue;
-  }
-  final en = values['en'];
-  if (en is String && en.trim().isNotEmpty) {
-    return en;
+  for (final entry in values.entries) {
+    final key = entry.key;
+    final value = entry.value;
+    if (key is String &&
+        !key.toLowerCase().startsWith('zh') &&
+        value is String &&
+        value.trim().isNotEmpty) {
+      return value;
+    }
   }
   for (final value in values.values) {
     if (value is String && value.trim().isNotEmpty) {

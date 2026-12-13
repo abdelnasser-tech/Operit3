@@ -432,8 +432,8 @@ const STT_STREAM_PHRASE_SILENCE_FRAMES: usize = 25;
 /// Silent frames kept behind a closed phrase for recognition context, 200 ms.
 const STT_STREAM_PHRASE_TAIL_FRAMES: usize = 10;
 
-/// Frames after which uninterrupted speech is cut at its quietest frame, 12 s.
-const STT_STREAM_MAX_PHRASE_FRAMES: usize = 600;
+/// Frames after which uninterrupted speech is cut at its quietest frame, 60 s.
+const STT_STREAM_MAX_PHRASE_FRAMES: usize = 3000;
 
 /// Trailing frames searched for that cut, 1.5 s.
 const STT_STREAM_CUT_SEARCH_FRAMES: usize = 75;

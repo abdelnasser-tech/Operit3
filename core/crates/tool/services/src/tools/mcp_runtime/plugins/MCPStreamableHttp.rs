@@ -2,8 +2,8 @@
 use super::*;
 use operit_host_api::HttpResponseHead;
 
-const MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
-const MAX_EVENT_RESUMPTIONS: usize = 3;
+const MAX_RESPONSE_BYTES: usize = 256 * 1024 * 1024;
+const MAX_EVENT_RESUMPTIONS: usize = 100;
 
 pub(super) enum ResponseEvent {
     Head(HttpResponseHead),

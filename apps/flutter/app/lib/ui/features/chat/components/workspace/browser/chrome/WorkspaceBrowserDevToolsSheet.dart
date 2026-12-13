@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../../../../../l10n/generated/app_localizations.dart';
+import '../../../../../../common/layout/SystemBottomInset.dart';
 
 /// DevTools for the current page, ported from the Operit 1 and
 /// AndroidHarness overflow menu: page info, console capture, network
@@ -177,7 +178,9 @@ class _WorkspaceBrowserDevToolsSheetState
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final l10n = AppLocalizations.of(context)!;
-    return SafeArea(
+    // The sheet route clears the navigation bar; this clears the
+    // keyboard, so the console row stays visible while typing.
+    return NavBarSafePadding(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
         child: Column(

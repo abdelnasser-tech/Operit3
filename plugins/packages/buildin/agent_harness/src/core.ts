@@ -19,19 +19,19 @@ export interface AgentHarnessConfig {
   enforceConfidenceStepping: boolean;
   /** Minimum hill-climbability score, 0-100, before a goal is accepted without a reframe warning. */
   minHillClimbScore: number;
-  /** Max goals kept in the ledger, 1-500. Oldest done goals are pruned first. */
+  /** Max goals kept in the ledger, 1 or more, no upper limit. Oldest done goals are pruned first. */
   maxGoals: number;
-  /** Max usage records kept, 10-100000. */
+  /** Max usage records kept, 1 or more, no upper limit. */
   maxUsageRecords: number;
   /** Default input price per million tokens for usage cost estimates, USD. 0 means unknown. */
   defaultInputPricePerMillion: number;
   /** Default output price per million tokens for usage cost estimates, USD. 0 means unknown. */
   defaultOutputPricePerMillion: number;
-  /** Characters of tool output kept by compress_tool_output by default, 200-100000. */
+  /** Characters of tool output kept by compress_tool_output by default, 1 or more, no upper limit. */
   compressKeepChars: number;
-  /** Hashline anchor length in hex chars, 4-16. */
+  /** Hashline anchor length in hex chars, 1-64. */
   hashlineLength: number;
-  /** Diff review: flag added lines longer than this, 40-1000. */
+  /** Diff review: flag added lines longer than this, 1 or more, no upper limit. */
   reviewMaxLineChars: number;
 }
 
@@ -65,13 +65,13 @@ export function normalizeAgentHarnessConfig(input: unknown): AgentHarnessConfig 
   return {
     enforceConfidenceStepping: c.enforceConfidenceStepping !== false,
     minHillClimbScore: clampInt(c.minHillClimbScore, 0, 100, base.minHillClimbScore),
-    maxGoals: clampInt(c.maxGoals, 1, 500, base.maxGoals),
-    maxUsageRecords: clampInt(c.maxUsageRecords, 10, 100000, base.maxUsageRecords),
-    defaultInputPricePerMillion: clampNum(c.defaultInputPricePerMillion, 0, 10000, base.defaultInputPricePerMillion),
-    defaultOutputPricePerMillion: clampNum(c.defaultOutputPricePerMillion, 0, 10000, base.defaultOutputPricePerMillion),
-    compressKeepChars: clampInt(c.compressKeepChars, 200, 100000, base.compressKeepChars),
-    hashlineLength: clampInt(c.hashlineLength, 4, 16, base.hashlineLength),
-    reviewMaxLineChars: clampInt(c.reviewMaxLineChars, 40, 1000, base.reviewMaxLineChars),
+    maxGoals: clampInt(c.maxGoals, 1, Number.MAX_SAFE_INTEGER, base.maxGoals),
+    maxUsageRecords: clampInt(c.maxUsageRecords, 1, Number.MAX_SAFE_INTEGER, base.maxUsageRecords),
+    defaultInputPricePerMillion: clampNum(c.defaultInputPricePerMillion, 0, Number.MAX_SAFE_INTEGER, base.defaultInputPricePerMillion),
+    defaultOutputPricePerMillion: clampNum(c.defaultOutputPricePerMillion, 0, Number.MAX_SAFE_INTEGER, base.defaultOutputPricePerMillion),
+    compressKeepChars: clampInt(c.compressKeepChars, 1, Number.MAX_SAFE_INTEGER, base.compressKeepChars),
+    hashlineLength: clampInt(c.hashlineLength, 1, 64, base.hashlineLength),
+    reviewMaxLineChars: clampInt(c.reviewMaxLineChars, 1, Number.MAX_SAFE_INTEGER, base.reviewMaxLineChars),
   };
 }
 
@@ -309,7 +309,7 @@ export function compressToolOutput(text: string, keepChars: number): { text: str
 /* Hashline anchors (omp edit by content hash) */
 
 export function lineHash(line: string, length: number): string {
-  // FNV-1a 32-bit, doubled with a second seed for up to 16 hex chars.
+  // FNV-1a 32-bit with successive seeds, 8 hex chars per seed, any length.
   const hash = (seed: number): string => {
     let h = seed >>> 0;
     for (let i = 0; i < line.length; i++) {
@@ -318,7 +318,11 @@ export function lineHash(line: string, length: number): string {
     }
     return h.toString(16).padStart(8, "0");
   };
-  return (hash(0x811c9dc5) + hash(0x01000193)).slice(0, Math.min(16, Math.max(4, length)));
+  const wanted = Math.max(1, Math.floor(length));
+  let out = hash(0x811c9dc5) + hash(0x01000193);
+  let seed = 0x01000193;
+  while (out.length < wanted) { seed = (Math.imul(seed, 0x01000193) ^ 0x811c9dc5) >>> 0; out += hash(seed); }
+  return out.slice(0, wanted);
 }
 
 export function hashlineAnchors(text: string, length: number): { line: number; hash: string; text: string }[] {

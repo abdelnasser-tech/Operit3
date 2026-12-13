@@ -46,7 +46,7 @@ struct ToolParameterConversionException {
     message: String,
 }
 
-const MAX_CONCURRENT_ENGINES: usize = 4;
+const MAX_CONCURRENT_ENGINES: usize = 64;
 impl JsToolManager {
     /// Creates a JavaScript tool manager from SDK package and engine contracts.
     pub(crate) fn new(

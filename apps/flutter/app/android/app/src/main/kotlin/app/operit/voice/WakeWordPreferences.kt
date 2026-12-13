@@ -74,7 +74,7 @@ class WakeWordPreferences(context: Context) {
         voiceCallInactivityTimeoutSeconds = prefs.getInt(
             KEY_VOICE_CALL_INACTIVITY_TIMEOUT_SECONDS,
             DEFAULT_VOICE_CALL_INACTIVITY_TIMEOUT_SECONDS,
-        ).coerceIn(1, 600),
+        ).coerceAtLeast(1),
         wakeGreetingEnabled = prefs.getBoolean(
             KEY_WAKE_GREETING_ENABLED, DEFAULT_WAKE_GREETING_ENABLED,
         ),
@@ -114,7 +114,7 @@ class WakeWordPreferences(context: Context) {
             )
             .putInt(
                 KEY_VOICE_CALL_INACTIVITY_TIMEOUT_SECONDS,
-                settings.voiceCallInactivityTimeoutSeconds.coerceIn(1, 600),
+                settings.voiceCallInactivityTimeoutSeconds.coerceAtLeast(1),
             )
             .putBoolean(KEY_WAKE_GREETING_ENABLED, settings.wakeGreetingEnabled)
             .putString(
@@ -230,8 +230,8 @@ class WakeWordPreferences(context: Context) {
         const val DEFAULT_AUTO_NEW_CHAT_GROUP = "Global Assistant"
         const val DEFAULT_VOICE_AUTO_ATTACH_ENABLED = true
         const val DEFAULT_SENSITIVITY = 0.865f
-        const val MIN_SENSITIVITY = 0.50f
-        const val MAX_SENSITIVITY = 0.99f
+        const val MIN_SENSITIVITY = 0.0f
+        const val MAX_SENSITIVITY = 1.0f
         const val DEFAULT_LANGUAGE = "en-US"
 
         /** Operit 1 default keyword attachment items, English keywords. */

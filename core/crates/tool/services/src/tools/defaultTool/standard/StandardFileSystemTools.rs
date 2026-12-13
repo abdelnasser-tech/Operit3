@@ -2620,8 +2620,8 @@ mod parameter_tests {
     }
 }
 
-const MAX_MODEL_READ_LINES: usize = 2_000;
-const MAX_MODEL_READ_BYTES: usize = 50 * 1024;
+const DEFAULT_MODEL_READ_LINES: usize = 2_000;
+const MAX_MODEL_READ_BYTES: usize = 4 * 1024 * 1024;
 
 /// Reads whole lines with bounded memory and an explicit continuation position.
 fn readModelPage(
@@ -2641,7 +2641,7 @@ fn readModelPage(
     let mut output = String::new();
     let mut lines = 0;
     let mut line = Vec::new();
-    let line_limit = limit.unwrap_or(MAX_MODEL_READ_LINES).min(MAX_MODEL_READ_LINES);
+    let line_limit = limit.unwrap_or(DEFAULT_MODEL_READ_LINES);
     while lines < line_limit {
         line.clear();
         let count = Read::by_ref(&mut reader).take((MAX_MODEL_READ_BYTES + 2) as u64)
@@ -2662,7 +2662,7 @@ fn readModelPage(
         if !complete || output.len() + separator + line.len() > MAX_MODEL_READ_BYTES {
             if lines == 0 {
                 return Ok(format!(
-                    "[Line {offset} exceeds the 50 KiB read limit. Use a terminal command to inspect a bounded portion of this line.]"
+                    "[Line {offset} exceeds the 4 MiB read limit. Use a terminal command to inspect a bounded portion of this line.]"
                 ));
             }
             return Ok(withReadContinuation(output, offset, lines, true));
@@ -2682,7 +2682,7 @@ fn readModelPage(
 /// Explains exactly which lines were returned and how to continue without overlap.
 fn withReadContinuation(mut output: String, offset: usize, lines: usize, byte_limit: bool) -> String {
     let end = offset + lines - 1;
-    let reason = if byte_limit { " (50 KiB limit)" } else { "" };
+    let reason = if byte_limit { " (4 MiB limit)" } else { "" };
     output.push_str(&format!(
         "\n\n[Showing lines {offset}-{end}{reason}. Use offset={} to continue.]", end + 1
     ));
@@ -2747,7 +2747,7 @@ mod file_read_tests {
     /// Limits model output without silently discarding the next unread line.
     #[test]
     fn enforces_line_and_byte_budgets() {
-        let text = "line\n".repeat(MAX_MODEL_READ_LINES + 1);
+        let text = "line\n".repeat(DEFAULT_MODEL_READ_LINES + 1);
         let page = readModelPage(Cursor::new(text), 1, None).unwrap();
         assert!(page.ends_with("[Showing lines 1-2000. Use offset=2001 to continue.]"));
         let text = format!("{}\n雪", "a".repeat(MAX_MODEL_READ_BYTES));

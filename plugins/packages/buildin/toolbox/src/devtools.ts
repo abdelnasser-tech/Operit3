@@ -892,11 +892,11 @@ function u16le(bytes: number[], offset: number): number {
 }
 
 const RENDERER_NOTES: Record<AvatarBackend, { available: boolean; note: string }> = {
-  dragonbones: { available: false, note: "DragonBones skeleton detected. Operit 3 has the model types but no in-chat DragonBones renderer yet; the waifu plugin covers stickers and emotion text only." },
+  dragonbones: { available: false, note: "DragonBones skeleton detected. Chat avatars detect it, resolve the emotion against its declared animations, and show the poster or default avatar; the Operit 1 native DragonBones renderer is not bundled yet." },
   webp: { available: true, note: "WebP renders in chat avatars, animated WebP included, through the Flutter image pipeline." },
-  mp4: { available: false, note: "MP4 avatar detected. Chat avatars are still images today; video_player is bundled but not wired into ChatAvatarImage yet." },
-  gltf: { available: false, note: "glTF detected. No glTF renderer is wired into chat avatars yet." },
-  glb: { available: false, note: "Binary glTF (GLB) detected. No glTF renderer is wired into chat avatars yet." },
+  mp4: { available: true, note: "MP4 avatar detected. Chat avatars play it muted and looping through video_player, with emotion and mood trigger clips, including MP4 content stored as .image." },
+  gltf: { available: false, note: "glTF detected. Chat avatars detect it, resolve the emotion against its declared animations, and show the poster or default avatar; no 3D engine is bundled yet." },
+  glb: { available: false, note: "Binary glTF (GLB) detected. Chat avatars detect it, resolve the emotion against its declared animations, and show the poster or default avatar; no 3D engine is bundled yet." },
   fbx: { available: false, note: "FBX detected. Operit 1 needed a native FBX module; Operit 3 has no FBX renderer yet." },
   "mmd-pmx": { available: false, note: "MMD PMX model detected. Operit 1 needed the Saba native viewer; Operit 3 has no MMD renderer yet." },
   "mmd-pmd": { available: false, note: "MMD PMD model detected. Operit 1 needed the Saba native viewer; Operit 3 has no MMD renderer yet." },
@@ -1125,7 +1125,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   {
     topic: "avatar",
     title: "Avatar backends",
-    body: "avatar_inspect identifies which Operit 1 avatar backend a file belongs to from its header: DragonBones skeleton or atlas JSON, animated or still WebP, MP4, glTF and GLB, binary and ASCII FBX, MMD PMX and PMD, GIF, PNG and APNG, JPEG, SVG. It reports dimensions and version where the header carries them and says plainly whether Operit 3 can render that backend in chat today: WebP, GIF, PNG, and JPEG render now; DragonBones, MP4, glTF, FBX, and MMD are detected but have no in-chat renderer yet. avatar_emotion_resolve maps an emotion to an animation the avatar actually has, using your map, a same-name match, then the configured fallback chain.",
+    body: "avatar_inspect identifies which Operit 1 avatar backend a file belongs to from its header: DragonBones skeleton or atlas JSON, animated or still WebP, MP4, glTF and GLB, binary and ASCII FBX, MMD PMX and PMD, GIF, PNG and APNG, JPEG, SVG. It reports dimensions and version where the header carries them and says plainly whether Operit 3 can render that backend in chat today: WebP, GIF, PNG, JPEG, and MP4 render now, MP4 muted and looping with emotion clips; DragonBones and glTF are detected with emotion animation resolution and a poster or default avatar, but have no in-chat model renderer yet; FBX and MMD are detected only. avatar_emotion_resolve maps an emotion to an animation the avatar actually has, using your map, a same-name match, then the configured fallback chain.",
   },
   {
     topic: "settings",

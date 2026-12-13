@@ -4,6 +4,13 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../../core/logging/ClientLogger.dart';
+
+/// Log tag for the app-switch keyboard glitch. Every guard transition
+/// logs under this tag in the client log, so a UI-only failure with
+/// no error text is still reportable exactly: grep KeyboardGlitch.
+const String keyboardGlitchLogTag = 'KeyboardGlitch';
+
 /// Guards the main screen against the stale IME inset re-dispatched after
 /// resume (Flutter issue #191156 / PR #191228).
 ///
@@ -107,6 +114,12 @@ class _StaleImeInsetGuardState extends State<StaleImeInsetGuard>
       return;
     }
     if (_isTextInputFocused()) {
+      if (_clamping || _resumeWatch) {
+        ClientLogger.i(
+          'event=unclamp_text_focus clamping=$_clamping',
+          tag: keyboardGlitchLogTag,
+        );
+      }
       _resumeWatch = false;
       if (_clamping) {
         setState(() {
@@ -160,9 +173,15 @@ class _StaleImeInsetGuardState extends State<StaleImeInsetGuard>
     if (!mounted || !_resumeWatch) {
       return;
     }
-    if (MediaQuery.viewInsetsOf(context).bottom <= 0) {
+    final inset = MediaQuery.viewInsetsOf(context).bottom;
+    if (inset <= 0) {
       return;
     }
+    ClientLogger.w(
+      'event=stale_inset_clamped insetBottom=$inset '
+      'viewPaddingBottom=${MediaQuery.viewPaddingOf(context).bottom}',
+      tag: keyboardGlitchLogTag,
+    );
     FocusScope.of(context).unfocus();
     if (!_clamping) {
       setState(() {
@@ -187,6 +206,13 @@ class _StaleImeInsetGuardState extends State<StaleImeInsetGuard>
       case AppLifecycleState.paused:
       case AppLifecycleState.hidden:
       case AppLifecycleState.detached:
+        if (!_wasBackgrounded) {
+          ClientLogger.i(
+            'event=backgrounded state=${state.name} '
+            'insetBottom=${MediaQuery.viewInsetsOf(context).bottom}',
+            tag: keyboardGlitchLogTag,
+          );
+        }
         _wasBackgrounded = true;
         _resumeWatch = false;
       case AppLifecycleState.resumed:
@@ -194,6 +220,11 @@ class _StaleImeInsetGuardState extends State<StaleImeInsetGuard>
           return;
         }
         _wasBackgrounded = false;
+        ClientLogger.i(
+          'event=resume_watch_armed '
+          'insetBottom=${MediaQuery.viewInsetsOf(context).bottom}',
+          tag: keyboardGlitchLogTag,
+        );
         // Arm the watch and check after the frame, once the resumed
         // MediaQuery is available. Do not disarm on a transient 0:
         // the stale snapshot may arrive after this frame.
@@ -212,6 +243,10 @@ class _StaleImeInsetGuardState extends State<StaleImeInsetGuard>
         // The platform corrected itself; stop overriding.
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && _clamping) {
+            ClientLogger.i(
+              'event=platform_corrected_inset',
+              tag: keyboardGlitchLogTag,
+            );
             setState(() {
               _clamping = false;
               _resumeWatch = false;

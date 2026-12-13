@@ -14,7 +14,7 @@ export const GROUP_ROLE_RESPONSE_PLANNER_PROMPT = "You are a group chat role spe
 "- You can omit members to skip them, or set speak=false.\n" +
 '- If nobody should respond, return {"rounds":[[]]}.\n' +
 "- Only use the member IDs provided.\n" +
-"- At most 5 rounds, to avoid excessive back-and-forth.";
+"- Plan as many rounds as the discussion needs; there is no round limit.";
 
 /** Identifies a formal planner entry without inferring aliases from display names. */
 export interface GroupPlanEntry { id: string; speak: boolean }
@@ -58,7 +58,7 @@ function object(value: unknown, keys: string[], path: string): Record<string, un
 /** Parses the single formal plan and rejects malformed output rather than selecting an automatic response order. */
 export function parseGroupResponsePlan(raw: string, participants: ChatDisplayParticipant[]): GroupResponsePlan {
   const ids = memberIds(participants), value: unknown = JSON.parse(raw), root = object(value, ["rounds"], "group plan");
-  if (!Array.isArray(root.rounds) || root.rounds.length === 0 || root.rounds.length > 5) throw new Error("Group plan requires one to five explicit rounds");
+  if (!Array.isArray(root.rounds) || root.rounds.length === 0) throw new Error("Group plan requires one or more explicit rounds");
   const rounds: GroupPlanEntry[][] = [];
   for (let roundIndex = 0; roundIndex < root.rounds.length; roundIndex++) {
     const source: unknown = root.rounds[roundIndex];

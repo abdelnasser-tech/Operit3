@@ -445,6 +445,7 @@ class _UsageAttributionSectionState extends State<UsageAttributionSection> {
         : (widget.devicesById[record.originNodeId]?.deviceName ??
               record.originNodeId);
     showModalBottomSheet<void>(
+      useSafeArea: true,
       context: context,
       isScrollControlled: true,
       showDragHandle: true,

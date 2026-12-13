@@ -24,7 +24,7 @@ use std::sync::{
 };
 
 const STORE: &str = "runtime/scheduled_chat_messages.json";
-const MAX_PENDING: usize = 60;
+const MAX_PENDING: usize = 10_000;
 
 /// Forwards provider retry notices while a scheduled reply is being prepared.
 struct PreparedReplyCallbacks {
@@ -515,8 +515,8 @@ impl PreparedChatDeliveryService {
             Self::save(storage.as_ref(), &entries)?;
         }
         // Retain bounded receipts independently of plugin polling, while never evicting pending work.
-        if entries.iter().filter(|e| !matches!(e.status.as_str(), "scheduled" | "preparing")).count() > 256 {
-            let mut keep = 256;
+        if entries.iter().filter(|e| !matches!(e.status.as_str(), "scheduled" | "preparing")).count() > 10_000 {
+            let mut keep = 10_000;
             entries.reverse();
             entries.retain(|e| {
                 if matches!(e.status.as_str(), "scheduled" | "preparing") {

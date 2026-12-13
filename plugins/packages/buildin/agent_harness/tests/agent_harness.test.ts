@@ -7,10 +7,10 @@ import {
   planFallbackTiers, summarizeUsage, usageCost, verifyHashline,
 } from "../src/core.js";
 
-test("config defaults and clamping", () => {
+test("config defaults and no artificial caps", () => {
   const cfg = normalizeAgentHarnessConfig({ minHillClimbScore: 999, hashlineLength: 1, maxGoals: 0 });
   assert.equal(cfg.minHillClimbScore, 100);
-  assert.equal(cfg.hashlineLength, 4);
+  assert.equal(cfg.hashlineLength, 1);
   assert.equal(cfg.maxGoals, 1);
   assert.equal(defaultAgentHarnessConfig().enforceConfidenceStepping, true);
 });

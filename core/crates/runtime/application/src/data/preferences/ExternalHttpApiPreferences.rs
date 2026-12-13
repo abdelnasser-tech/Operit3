@@ -85,16 +85,16 @@ pub struct ExternalHttpApiConfig {
     pub enableThinking: bool,
     /// Record token usage for external calls like in-app calls.
     pub recordTokenUsage: bool,
-    /// Turns of history kept per conversation context, 0 to 200.
+    /// Turns of history kept per conversation context, 0 or more.
     /// 0 means every request is stateless unless it sends full messages.
     pub historyTurns: i32,
-    /// Completed A2A tasks retained for `tasks/get`, 1 to 1000.
+    /// Completed A2A tasks retained for `tasks/get`, 1 or more.
     pub maxTasks: i32,
-    /// Minutes a finished A2A task is retained, 1 to 10080.
+    /// Minutes a finished A2A task is retained, 1 or more.
     pub taskRetentionMinutes: i32,
-    /// Largest accepted request body in bytes, 1024 to 10485760.
+    /// Largest accepted request body in bytes, 1 or more.
     pub maxRequestBytes: i32,
-    /// Model call timeout in seconds, 5 to 1800.
+    /// Model call timeout in seconds, 1 or more.
     pub requestTimeoutSeconds: i32,
     /// A2A `message/send` waits for completion when the caller does not
     /// say. Callers can still override per request.
@@ -196,20 +196,20 @@ impl ExternalHttpApiConfig {
         {
             return Err("Public base URL must start with http:// or https://, or be empty.".to_string());
         }
-        if !(0..=200).contains(&self.historyTurns) {
-            return Err("History turns must be between 0 and 200.".to_string());
+        if self.historyTurns < 0 {
+            return Err("History turns must be 0 or more.".to_string());
         }
-        if !(1..=1000).contains(&self.maxTasks) {
-            return Err("Max retained tasks must be between 1 and 1000.".to_string());
+        if self.maxTasks < 1 {
+            return Err("Max retained tasks must be 1 or more.".to_string());
         }
-        if !(1..=10_080).contains(&self.taskRetentionMinutes) {
-            return Err("Task retention must be between 1 and 10080 minutes.".to_string());
+        if self.taskRetentionMinutes < 1 {
+            return Err("Task retention must be 1 minute or more.".to_string());
         }
-        if !(1024..=10_485_760).contains(&self.maxRequestBytes) {
-            return Err("Max request size must be between 1024 and 10485760 bytes.".to_string());
+        if self.maxRequestBytes < 1 {
+            return Err("Max request size must be 1 byte or more.".to_string());
         }
-        if !(5..=1800).contains(&self.requestTimeoutSeconds) {
-            return Err("Request timeout must be between 5 and 1800 seconds.".to_string());
+        if self.requestTimeoutSeconds < 1 {
+            return Err("Request timeout must be 1 second or more.".to_string());
         }
         if self.enabled && !self.a2aEnabled && !self.externalChatEnabled && !self.webUiEnabled {
             return Err(

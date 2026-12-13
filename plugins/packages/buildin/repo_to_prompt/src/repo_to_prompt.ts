@@ -18,8 +18,8 @@ export interface NetCaller {
   http(options: { url: string; method?: string; headers?: Record<string, string> }): Promise<{ statusCode: number; content: string }>;
 }
 
-const MAX_LOCAL_FILES = 1000;
-const MAX_LOCAL_DEPTH = 12;
+const MAX_LOCAL_FILES = Number.MAX_SAFE_INTEGER;
+const MAX_LOCAL_DEPTH = Number.MAX_SAFE_INTEGER;
 
 function joinPath(dir: string, name: string): string {
   return dir === "" ? name : `${dir}/${name}`;

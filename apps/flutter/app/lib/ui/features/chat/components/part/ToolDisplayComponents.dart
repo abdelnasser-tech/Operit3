@@ -161,11 +161,15 @@ class ToolDisplayDeclaration {
   final String? targetParameter;
   final ToolResultRenderer resultRenderer;
 
+  // English-only build: tool labels resolve to English first, so a
+  // French app locale cannot surface the Chinese label.
   String labelFor(Locale locale, String fallback) =>
-      labels[locale.toLanguageTag()] ??
-      labels[locale.languageCode] ??
-      labels['default'] ??
       labels['en'] ??
+      labels['default'] ??
+      labels.entries
+          .where((entry) => !entry.key.toLowerCase().startsWith('zh'))
+          .map((entry) => entry.value)
+          .firstOrNull ??
       (labels.isNotEmpty ? labels.values.first : fallback);
 }
 

@@ -127,8 +127,8 @@ impl UiToolExecutor {
                 .transpose()
                 .map_err(|_| "duration must be an integer in milliseconds")?
                 .unwrap_or(300);
-            if !(1..=60_000).contains(&duration) {
-                return Err("duration must be between 1 and 60000 ms".into());
+            if duration == 0 {
+                return Err("duration must be 1 ms or more".into());
             }
             parameters.insert("duration".into(), Value::from(duration));
         }

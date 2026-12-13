@@ -429,6 +429,65 @@ test("copied dependency clients match their provider api", () => {
   assert.ok(copies > 0, "dependency client scan looks empty");
 });
 
+// Settings redundancy gate (Dec 13, 2026): one canonical screen per
+// setting. Function model assignment and speech providers live inside
+// Models and AI; a standalone Settings entry for either, a second route
+// to the same panel, a category listed twice, or a search control title
+// declared twice all fail here. Tool ids, subpackage ids, and preference
+// declarations are covered by the gates above.
+test("settings routes, panels, and search controls are not duplicated", () => {
+  const settingsDir = join(repoRoot,
+    "apps/flutter/app/lib/ui/features/settings");
+  const models = readFileSync(
+    join(settingsDir, "models/SettingsModels.dart"), "utf8");
+  const detail = readFileSync(
+    join(settingsDir, "components/SettingsDetailView.dart"), "utf8");
+
+  assert.ok(!existsSync(join(settingsDir, "model/FunctionalConfigPanel.dart")),
+    "standalone Function model assignment panel is back; it lives inside Models and AI");
+  for (const removed of ["functionalConfig", "SettingsCategory.tts"]) {
+    assert.ok(!models.includes(removed) && !detail.includes(removed),
+      "duplicate settings entry is back: " + removed);
+  }
+
+  const groups = models.split("settingsListGroups")[1]
+    .split("searchSettingsCategories")[0];
+  const listed = [...groups.matchAll(/SettingsCategory\.(\w+)/g)]
+    .map(match => match[1]);
+  assert.ok(listed.length > 15, "settings list scan looks empty");
+  assert.deepEqual(duplicates(listed), [],
+    "settings category listed twice");
+
+  const panels = [...detail.matchAll(
+    /SettingsCategory\.(\w+) =>\s*(?:const )?(\w+)\(/g)];
+  assert.ok(panels.length > 15, "settings detail scan looks empty");
+  assert.deepEqual(duplicates(panels.map(match => match[1])), [],
+    "settings category routed twice");
+  assert.deepEqual(duplicates(panels.map(match => match[2])), [],
+    "two settings categories open the same panel");
+
+  const index = models.split("settingsListGroups")[0];
+  const controls = [...index.matchAll(/^\s*'([^']+)',$/gm)]
+    .map(match => match[1].toLowerCase());
+  assert.ok(controls.length > 50, "settings search index scan looks empty");
+  assert.deepEqual(duplicates(controls), [],
+    "settings search control declared twice");
+  assert.equal(
+    controls.filter(control => control === "function model assignment").length,
+    1, "search must find function model assignment exactly once");
+
+  // The canonical screen keeps every assignment action the standalone
+  // panel had, on the same stored bindings.
+  const canonical = readFileSync(
+    join(settingsDir, "model/ModelSettingsPanel.dart"), "utf8");
+  for (const action of ["setModelForFunction", "setFunctionFollowChat",
+      "setAllFunctionsFollowChat", "testFunctionModelConnection",
+      "resetFunctionConfig", "resetAllFunctionConfigs"]) {
+    assert.ok(canonical.includes(action),
+      "Models and AI lost function assignment action: " + action);
+  }
+});
+
 // Gate the gates: the Dec 12 errors each had a test that existed but was not
 // wired into CI, or no test at all. Fail if a later edit drops one of these
 // steps from the workflow instead of silently losing the coverage.

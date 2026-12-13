@@ -17,8 +17,8 @@ pub fn execute(operation: &str, args: &[String]) -> Result<String, String> {
 /// Generates bounded cryptographically secure random bytes as hexadecimal.
 fn random_hex(length: &str) -> Result<String, String> {
     let length = length.parse::<usize>().map_err(|error| error.to_string())?;
-    if !(1..=64).contains(&length) {
-        return Err("Random byte count must be between 1 and 64".into());
+    if !(1..=1_048_576).contains(&length) {
+        return Err("Random byte count must be between 1 and 1048576".into());
     }
 
     let mut bytes = vec![0; length];

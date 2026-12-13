@@ -3,6 +3,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
     <uses-permission android:name="com.hamondev.shevery.permission.PRIVILEGED_API" />
@@ -192,6 +194,47 @@
         <receiver
             android:name=".HostEventScheduleReceiver"
             android:exported="false" />
+        <!-- Native background triggers: webhook, push, polling, exact schedules. -->
+        <service
+            android:name=".trigger.TriggerService"
+            android:enabled="${operitAppCoreEnabled}"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:stopWithTask="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled webhook, push, polling and schedule triggers that wake the agent" />
+        </service>
+        <activity
+            android:name=".trigger.TriggerSettingsActivity"
+            android:exported="true"
+            android:label="Background triggers"
+            android:theme="@style/AppTheme" />
+        <receiver
+            android:name=".trigger.TriggerBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.USER_UNLOCKED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+        <receiver
+            android:name=".trigger.TriggerAlarmReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".trigger.UnifiedPushReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="org.unifiedpush.android.distributor.NEW_ENDPOINT" />
+                <action android:name="org.unifiedpush.android.distributor.MESSAGE" />
+                <action android:name="org.unifiedpush.android.distributor.REGISTRATION_FAILED" />
+                <action android:name="org.unifiedpush.android.distributor.UNREGISTERED" />
+            </intent-filter>
+        </receiver>
         <activity
             android:name=".TaskerEditActivity"
             android:exported="true"

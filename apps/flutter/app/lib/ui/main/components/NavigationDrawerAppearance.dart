@@ -33,6 +33,15 @@ NavigationDrawerAppearance navigationDrawerAppearanceOf(BuildContext context) {
     buttonSurfaceStyle: snapshot.surfaceStyleFor(
       ThemeSurfaceRegion.sidebarButton,
     ),
+    customBackgroundColor:
+        snapshot.navDrawerBackgroundEnabled &&
+            snapshot.navDrawerBackgroundColor != null
+        ? Color(snapshot.navDrawerBackgroundColor!)
+        : null,
+    customAccentColor:
+        snapshot.navDrawerAccentEnabled && snapshot.navDrawerAccentColor != null
+        ? Color(snapshot.navDrawerAccentColor!)
+        : null,
   );
   return NavigationDrawerAppearance(
     containerColor: palette.containerColor,

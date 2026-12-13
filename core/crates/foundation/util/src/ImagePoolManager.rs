@@ -64,7 +64,7 @@ struct PoolState {
 impl Default for PoolState {
     fn default() -> Self {
         Self {
-            max_pool_size: 20,
+            max_pool_size: 1000,
             image_pool: HashMap::new(),
             order: VecDeque::new(),
         }
@@ -217,7 +217,7 @@ fn trim_locked(state: &mut PoolState) {
 fn decode_image_base64(input: &str) -> Result<Vec<u8>, String> {
     let trimmed = input.trim();
     if trimmed.len() > MAX_SOURCE_BYTES.div_ceil(3) * 4 + 1024 {
-        return Err("Image Base64 input exceeds 32 MiB".into());
+        return Err("Image Base64 input exceeds 128 MiB".into());
     }
     let payload = if let Some(rest) = trimmed.strip_prefix("data:") {
         let (header, payload) = rest

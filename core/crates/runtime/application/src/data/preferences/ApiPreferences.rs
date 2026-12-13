@@ -518,7 +518,7 @@ impl ApiPreferences {
             Ok(preferences
                 .getTyped::<i32>(&stringPreferencesKey("mcp_startup_timeout_seconds"))?
                 .unwrap_or(Self::DEFAULT_MCP_STARTUP_TIMEOUT_SECONDS)
-                .clamp(1, 60))
+                .clamp(1, i32::MAX))
         })
     }
 
@@ -529,7 +529,7 @@ impl ApiPreferences {
             Ok(preferences
                 .getTyped::<i32>(&stringPreferencesKey("toolpkg_pre_hook_timeout_seconds"))?
                 .unwrap_or(Self::DEFAULT_TOOLPKG_PRE_HOOK_TIMEOUT_SECONDS)
-                .clamp(1, 60))
+                .clamp(1, i32::MAX))
         })
     }
 
@@ -657,7 +657,7 @@ impl ApiPreferences {
         self.apiDataStore.edit(|preferences| {
             preferences.set(
                 &stringPreferencesKey("mcp_startup_timeout_seconds"),
-                seconds.clamp(1, 60),
+                seconds.clamp(1, i32::MAX),
             );
         })
     }
@@ -671,7 +671,7 @@ impl ApiPreferences {
         self.apiDataStore.edit(|preferences| {
             preferences.set(
                 &stringPreferencesKey("toolpkg_pre_hook_timeout_seconds"),
-                seconds.clamp(1, 60),
+                seconds.clamp(1, i32::MAX),
             );
         })
     }
@@ -682,7 +682,7 @@ impl ApiPreferences {
         Ok(preferences
             .getTyped::<i32>(&stringPreferencesKey("mcp_startup_timeout_seconds"))?
             .unwrap_or(Self::DEFAULT_MCP_STARTUP_TIMEOUT_SECONDS)
-            .clamp(1, 60))
+            .clamp(1, i32::MAX))
     }
 
     /// Reads the total timeout for one ToolPkg pre-hook dispatch chain in seconds.
@@ -692,7 +692,7 @@ impl ApiPreferences {
         Ok(preferences
             .getTyped::<i32>(&stringPreferencesKey("toolpkg_pre_hook_timeout_seconds"))?
             .unwrap_or(Self::DEFAULT_TOOLPKG_PRE_HOOK_TIMEOUT_SECONDS)
-            .clamp(1, 60))
+            .clamp(1, i32::MAX))
     }
 }
 
@@ -724,13 +724,16 @@ mod tests {
         assert_eq!(preferences.getMcpStartupTimeoutSeconds().unwrap(), 30);
     }
 
-    /// Out-of-range input is bounded identically by the saver and the reader.
+    /// Only the lower bound is enforced: a timeout above 60 seconds is kept
+    /// exactly, with no artificial upper cap.
     #[test]
-    fn mcpStartupTimeoutClampsToBounds() {
+    fn mcpStartupTimeoutHasNoUpperCap() {
         let preferences = isolatedPreferences();
         preferences.saveMcpStartupTimeoutSeconds(0).unwrap();
         assert_eq!(preferences.getMcpStartupTimeoutSeconds().unwrap(), 1);
         preferences.saveMcpStartupTimeoutSeconds(600).unwrap();
-        assert_eq!(preferences.getMcpStartupTimeoutSeconds().unwrap(), 60);
+        assert_eq!(preferences.getMcpStartupTimeoutSeconds().unwrap(), 600);
+        preferences.saveToolPkgPreHookTimeoutSeconds(3600).unwrap();
+        assert_eq!(preferences.getToolPkgPreHookTimeoutSeconds().unwrap(), 3600);
     }
 }

@@ -25,6 +25,7 @@ import '../dialogs/A2AImportDialog.dart';
 import '../dialogs/A2ATaskDialog.dart';
 import '../dialogs/MCPToolRunDialog.dart';
 import '../dialogs/PackageToolRunDialog.dart';
+import '../dialogs/SkillBulkManagerDialog.dart';
 import '../../../common/device/DeviceSpaceState.dart';
 import '../market/MarketEntryTranslator.dart';
 import '../model/ExtensionCatalogController.dart';
@@ -404,7 +405,11 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
                 children: <Widget>[
                   Icon(Icons.hub_outlined, size: 14),
                   SizedBox(width: 6),
-                  Flexible(child: Text('The enabled state is synced across all devices in the device space')),
+                  Flexible(
+                    child: Text(
+                      'The enabled state is synced across all devices in the device space',
+                    ),
+                  ),
                 ],
               )
             : null,
@@ -428,8 +433,14 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
                 ? _mcpDescriptionActions(entry, details)
                 : null,
             child: entry.description.trim().isEmpty
-                ? const _EmptyLine(text: 'No description yet. You can fill one in manually or have AI generate one.')
-                : StoreExpandableText(text: entry.description, clients: _clients),
+                ? const _EmptyLine(
+                    text:
+                        'No description yet. You can fill one in manually or have AI generate one.',
+                  )
+                : StoreExpandableText(
+                    text: entry.description,
+                    clients: _clients,
+                  ),
           ),
         _availability(entry, busy),
         ..._kindSections(entry, enabled),
@@ -536,7 +547,8 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
             ? 'Synced to ${devices.length} devices in the device space, with the enabled state and configuration synced together; conversations on every device can use it.'
             : 'Already shared to the device space; devices that join later will sync it and its configuration.',
       'device' => 'Only on $here; only conversations running here can use it.',
-      'localOnly' => 'An MCP started by a local command can only run on $here and cannot be shared.',
+      'localOnly' =>
+        'An MCP started by a local command can only run on $here and cannot be shared.',
       _ => throw StateError('Unknown extension scope: ${entry.scope}'),
     };
     final movable = entry.scope == 'device' || entry.scope == 'space';
@@ -606,7 +618,9 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
           if (movable)
             StoreInlineConfirm(
               message: message,
-              confirmLabel: target == 'space' ? 'Share to device space' : 'Move back to this device',
+              confirmLabel: target == 'space'
+                  ? 'Share to device space'
+                  : 'Move back to this device',
               onConfirm: () => _run(() => _controller.moveScope(entry, target)),
               trigger: (context, requestConfirm) => summary(requestConfirm),
             )
@@ -708,7 +722,9 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
         title: 'Capabilities',
         count: skills.length,
         child: skills.isEmpty
-            ? const _EmptyLine(text: 'The Agent Card does not provide capability details yet.')
+            ? const _EmptyLine(
+                text: 'The Agent Card does not provide capability details yet.',
+              )
             : StoreGroupedList(
                 children: <Widget>[
                   for (final skill in skills)
@@ -864,7 +880,9 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
               StoreListRow(
                 leading: const StoreRowGlyph(icon: Icons.widgets_outlined),
                 title: 'Manage desktop widgets',
-                subtitle: enabled ? 'View and add widgets provided by this plugin' : 'Available after enabling the plugin',
+                subtitle: enabled
+                    ? 'View and add widgets provided by this plugin'
+                    : 'Available after enabling the plugin',
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: enabled ? () => _openDesktopWidgets(runtime) : null,
               ),
@@ -883,12 +901,18 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
               label: 'Navigation entries',
               count: runtime.navigationEntries.length,
             ),
-            _ContentCount(label: 'Desktop widgets', count: runtime.desktopWidgets.length),
+            _ContentCount(
+              label: 'Desktop widgets',
+              count: runtime.desktopWidgets.length,
+            ),
             _ContentCount(
               label: 'Workspace templates',
               count: runtime.workspaceTemplates.length,
             ),
-            _ContentCount(label: 'AI providers', count: runtime.aiProviders.length),
+            _ContentCount(
+              label: 'AI providers',
+              count: runtime.aiProviders.length,
+            ),
           ],
         ),
       ),
@@ -927,7 +951,9 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
             enabled: enabled,
           );
       if (!success) {
-        throw StateError('Failed to switch subpackage state: ${subpackage.packageName}');
+        throw StateError(
+          'Failed to switch subpackage state: ${subpackage.packageName}',
+        );
       }
       await _loadDetails();
     } catch (error, stackTrace) {
@@ -1120,11 +1146,45 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
     return <Widget>[
       StoreDetailSection(
         title: 'SKILL.md',
-        child: content == null || content.trim().isEmpty
-            ? const _EmptyLine(text: 'Cannot read the skill content.')
-            : _CollapsibleCode(text: content),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            if (content == null || content.trim().isEmpty)
+              const _EmptyLine(text: 'Cannot read the skill content.')
+            else
+              _CollapsibleCode(text: content),
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: content == null
+                    ? null
+                    : () => unawaited(_editSkillContent(content)),
+                icon: const Icon(Icons.edit_note_outlined, size: 18),
+                label: const Text('Edit SKILL.md'),
+              ),
+            ),
+          ],
+        ),
       ),
     ];
+  }
+
+  Future<void> _editSkillContent(String content) async {
+    final repository = _clients.application.skillRepository();
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (context) => SkillMarkdownEditorDialog(
+        skillId: widget.id,
+        initialContent: content,
+        onSave: (next) =>
+            repository.writeSkillContent(skillName: widget.id, content: next),
+      ),
+    );
+    if (saved == true) {
+      await _controller.refresh();
+      await _loadDetails();
+    }
   }
 
   // ---------------------------------------------------------------------- mcp
@@ -1157,7 +1217,9 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
                     : Icons.pause_circle_outline_rounded,
                 color: running ? success : null,
               ),
-              title: running ? 'Running' : (enabled ? 'Not running' : 'Disabled'),
+              title: running
+                  ? 'Running'
+                  : (enabled ? 'Not running' : 'Disabled'),
               subtitle: entry.scope == 'localOnly'
                   ? 'Started by a local command, it only runs on this device.'
                   : 'Connects to a remote service.',
@@ -1228,7 +1290,10 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
         title: 'Tools',
         count: tools.length,
         child: tools.isEmpty
-            ? const _EmptyLine(text: 'No cached tools yet; they will be fetched automatically after the service starts.')
+            ? const _EmptyLine(
+                text:
+                    'No cached tools yet; they will be fetched automatically after the service starts.',
+              )
             : StoreGroupedList(
                 children: <Widget>[
                   for (final tool in tools)
@@ -1451,7 +1516,9 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
         StoreInfoItem('API version', details.package.apiVersion),
         StoreInfoItem(
           'Default state',
-          details.package.enabledByDefault ? 'Enabled by default' : 'Disabled by default',
+          details.package.enabledByDefault
+              ? 'Enabled by default'
+              : 'Disabled by default',
         ),
       ],
       if (marketEntryId != null) StoreInfoItem('Market entry', marketEntryId),
@@ -1463,7 +1530,10 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
     final customized = entry.isCustomized;
     final removable = entry.source != 'builtin' || customized;
     if (!removable) {
-      return const _EmptyLine(text: 'Built-in extensions cannot be removed, but you can disable them.');
+      return const _EmptyLine(
+        text:
+            'Built-in extensions cannot be removed, but you can disable them.',
+      );
     }
     final name = '"${entry.displayName}"';
     final message = customized
@@ -1485,8 +1555,12 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
                   : Icons.delete_outline_rounded,
               color: colorScheme.error,
             ),
-            title: customized ? 'Uninstall customized version' : 'Remove extension',
-            subtitle: customized ? 'Restore the built-in version' : 'Delete this extension and its files',
+            title: customized
+                ? 'Uninstall customized version'
+                : 'Remove extension',
+            subtitle: customized
+                ? 'Restore the built-in version'
+                : 'Delete this extension and its files',
             trailing: TextButton(
               onPressed: busy ? null : requestConfirm,
               style: SettingsControlStyles.sectionTextButton().copyWith(
@@ -1578,7 +1652,10 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
           StoreBadge(label: kind.label, icon: kind.icon),
           if (candidate.version.trim().isNotEmpty)
             StoreBadge(label: 'v${candidate.version}'),
-          const StoreBadge(label: 'No internet needed', icon: Icons.offline_bolt_outlined),
+          const StoreBadge(
+            label: 'No internet needed',
+            icon: Icons.offline_bolt_outlined,
+          ),
         ],
         actions: <Widget>[
           StoreGetButton(
@@ -1609,7 +1686,8 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
             )
           else
             StoreBadge(
-              label: 'Can only be installed on ${storeScopeLabel(requiredScope)}',
+              label:
+                  'Can only be installed on ${storeScopeLabel(requiredScope)}',
               icon: storeScopeIcon(requiredScope),
             ),
         ],
@@ -1621,7 +1699,10 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
             if (candidate.version.trim().isNotEmpty)
               StoreStat(label: 'Version', value: candidate.version),
             if (candidate.subpackageCount > 0)
-              StoreStat(label: 'Subpackages', value: '${candidate.subpackageCount}'),
+              StoreStat(
+                label: 'Subpackages',
+                value: '${candidate.subpackageCount}',
+              ),
             if (candidate.kind == 'script' && candidate.toolCount > 0)
               StoreStat(label: 'Tools', value: '${candidate.toolCount}'),
             StoreStat(
@@ -1634,7 +1715,10 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
         if (candidate.description.trim().isNotEmpty)
           StoreDetailSection(
             title: 'Description',
-            child: StoreExpandableText(text: candidate.description, clients: _clients),
+            child: StoreExpandableText(
+              text: candidate.description,
+              clients: _clients,
+            ),
           ),
         StoreDetailSection(
           title: 'Install location',

@@ -352,13 +352,9 @@ pub(super) fn migrateUnboundAppearance(
     } else {
         let id = Uuid::new_v4().to_string();
         let now = tryCurrentTimeMillis().map_err(PreferencesDataStoreError::Message)?;
-        let name = match preferences
-            .get(&stringPreferencesKey("app_language"))
-            .and_then(Value::as_str)
-        {
-            Some(language) if language.starts_with("zh") => "默认主题",
-            _ => "Default theme",
-        };
+        // English-only build: the migrated default theme name is English
+        // even when a stale zh language preference is stored.
+        let name = "Default theme";
         state.configs.push(ThemeConfig {
             id: id.clone(),
             name: name.to_string(),

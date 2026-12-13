@@ -1649,7 +1649,7 @@ fn startup_appearance_migration_preserves_background_and_runs_once() {
     migrateAppearance(&fixture).unwrap();
     let manager = fixture.manager();
     let active = manager.getActive().unwrap().unwrap();
-    assert_eq!(active.name, "默认主题");
+    assert_eq!(active.name, "Default theme");
     assert_eq!(active.snapshot["themeMode"], json!("dark"));
     assert_eq!(
         active.snapshot["backgroundImageUri"],

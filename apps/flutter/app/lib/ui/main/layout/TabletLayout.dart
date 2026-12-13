@@ -165,20 +165,32 @@ class _TabletLayoutState extends State<TabletLayout> {
                   top: contentInsets.top,
                   bottom: contentInsets.bottom,
                 ),
-                child: ValueListenableBuilder<DrawerConversationState>(
-                  valueListenable: widget.drawerConversationState,
-                  builder: (context, drawerState, _) => CollapsedDrawerContent(
-                    bridge: widget.bridge,
-                    navigationEntries: widget.navigationEntries,
-                    pluginEntries: widget.pluginSidebarEntries,
-                    selectedRouteId: widget.selectedRouteId,
-                    appearance: appearance,
-                    currentChatId: drawerState.currentChatId,
-                    histories: drawerState.histories,
-                    onNavigationEntrySelected: widget.onNavigationEntrySelected,
-                    onConversationNavigationPressed:
-                        _handleConversationNavigationPressed,
-                    onConversationActivated: widget.onConversationActivated,
+                // The sidebar surface extends to the screen edge, but
+                // its controls clear the navigation bar. The phone
+                // drawer already does this; the tablet sidebars sit
+                // outside the page safe area, so they carry their own.
+                child: SafeArea(
+                  top: false,
+                  left: false,
+                  right: false,
+                  child: ValueListenableBuilder<DrawerConversationState>(
+                    valueListenable: widget.drawerConversationState,
+                    builder: (context, drawerState, _) =>
+                        CollapsedDrawerContent(
+                          bridge: widget.bridge,
+                          navigationEntries: widget.navigationEntries,
+                          pluginEntries: widget.pluginSidebarEntries,
+                          selectedRouteId: widget.selectedRouteId,
+                          appearance: appearance,
+                          currentChatId: drawerState.currentChatId,
+                          histories: drawerState.histories,
+                          onNavigationEntrySelected:
+                              widget.onNavigationEntrySelected,
+                          onConversationNavigationPressed:
+                              _handleConversationNavigationPressed,
+                          onConversationActivated:
+                              widget.onConversationActivated,
+                        ),
                   ),
                 ),
               ),
@@ -302,36 +314,43 @@ class _TabletLayoutState extends State<TabletLayout> {
           decoration: BoxDecoration(
             border: Border(right: BorderSide(color: appearance.dividerColor)),
           ),
-          child: isChatRoute
-              ? AnimatedSwitcher(
-                  duration: _sidebarContentFadeDuration,
-                  child: _isSidebarContentExpanded
-                      ? ValueListenableBuilder<DrawerConversationState>(
-                          key: const ValueKey('conversationSidebarContent'),
-                          valueListenable: widget.drawerConversationState,
-                          builder: (context, drawerState, _) => DrawerContent(
-                            bridge: widget.bridge,
-                            navigationEntries: widget.navigationEntries,
-                            pluginEntries: const [],
-                            selectedRouteId: widget.selectedRouteId,
-                            appearance: appearance,
-                            histories: drawerState.histories,
-                            activeStreamingChatIds:
-                                drawerState.activeStreamingChatIds,
-                            currentChatId: drawerState.currentChatId,
-                            errorMessage: drawerState.errorMessage,
-                            loading: drawerState.loading,
-                            onNavigationEntrySelected:
-                                widget.onNavigationEntrySelected,
-                            onConversationActivated:
-                                widget.onConversationActivated,
-                            onCollapseSidebar: widget.onCollapseSidebar,
-                            conversationsOnly: true,
-                          ),
-                        )
-                      : const SizedBox.shrink(),
-                )
-              : const SizedBox.shrink(),
+          // Surface extends to the edge; controls clear the nav bar.
+          child: SafeArea(
+            top: false,
+            left: false,
+            right: false,
+            child: isChatRoute
+                ? AnimatedSwitcher(
+                    duration: _sidebarContentFadeDuration,
+                    child: _isSidebarContentExpanded
+                        ? ValueListenableBuilder<DrawerConversationState>(
+                            key: const ValueKey('conversationSidebarContent'),
+                            valueListenable: widget.drawerConversationState,
+                            builder: (context, drawerState, _) =>
+                                DrawerContent(
+                                  bridge: widget.bridge,
+                                  navigationEntries: widget.navigationEntries,
+                                  pluginEntries: const [],
+                                  selectedRouteId: widget.selectedRouteId,
+                                  appearance: appearance,
+                                  histories: drawerState.histories,
+                                  activeStreamingChatIds:
+                                      drawerState.activeStreamingChatIds,
+                                  currentChatId: drawerState.currentChatId,
+                                  errorMessage: drawerState.errorMessage,
+                                  loading: drawerState.loading,
+                                  onNavigationEntrySelected:
+                                      widget.onNavigationEntrySelected,
+                                  onConversationActivated:
+                                      widget.onConversationActivated,
+                                  onCollapseSidebar: widget.onCollapseSidebar,
+                                  conversationsOnly: true,
+                                ),
+                          )
+                        : const SizedBox.shrink(),
+                  )
+                : const SizedBox.shrink(),
+          ),
         ),
       ),
     ),

@@ -15,6 +15,7 @@ import '../../../theme/OperitTheme.dart';
 import '../../../theme/OperitThemeAssets.dart';
 import '../../packages/components/StoreVisuals.dart';
 import '../../packages/screens/GitHubOAuthLoginDialog.dart';
+import 'MemorySpacesCard.dart';
 import 'UserProfileSummaryTile.dart';
 
 enum _IdentityAction { rename, chooseAvatar, clearAvatar, delete }
@@ -141,6 +142,8 @@ class _UserProfileSettingsPanelState extends State<UserProfileSettingsPanel> {
                   ],
                 ),
               ),
+              const SizedBox(height: 16),
+              MemorySpacesCard(clients: _clients),
               const SizedBox(height: 16),
               _buildGitHubCard(l10n),
             ],

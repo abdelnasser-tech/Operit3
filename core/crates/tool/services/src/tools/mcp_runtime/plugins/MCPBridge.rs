@@ -15,10 +15,10 @@ use crate::tools::mcp_runtime::MCPLocalServer::RemoteTransport;
 #[path = "MCPStreamableHttp.rs"]
 mod streamable_http;
 
-const REQUEST_TIMEOUT_MS: u64 = 180_000;
+const REQUEST_TIMEOUT_MS: u64 = 3_600_000;
 const SPAWN_TIMEOUT_MS: u64 = 180_000;
-const REMOTE_RESULT_TIMEOUT_MS: u64 = 60_000;
-const REMOTE_CONNECT_TIMEOUT_SECONDS: u64 = 15;
+const REMOTE_RESULT_TIMEOUT_MS: u64 = 3_600_000;
+const REMOTE_CONNECT_TIMEOUT_SECONDS: u64 = 3600;
 const LATEST_REMOTE_PROTOCOL_VERSION: &str = "2025-11-25";
 const SUPPORTED_REMOTE_PROTOCOL_VERSIONS: &[&str] = &[
     LATEST_REMOTE_PROTOCOL_VERSION,
@@ -27,7 +27,7 @@ const SUPPORTED_REMOTE_PROTOCOL_VERSIONS: &[&str] = &[
     "2024-11-05",
 ];
 /// Size cap for one service's in-memory diagnostics log.
-const MAX_SERVICE_LOG_BYTES: usize = 256 * 1024;
+const MAX_SERVICE_LOG_BYTES: usize = 16 * 1024 * 1024;
 /// Newest bytes kept after one service log eviction pass.
 const KEEP_SERVICE_LOG_BYTES: usize = 128 * 1024;
 

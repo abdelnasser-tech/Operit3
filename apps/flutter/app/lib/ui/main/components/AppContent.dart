@@ -251,7 +251,29 @@ class _AppContentState extends State<AppContent> {
     final contentColor = backgroundVisible || transparentSurface
         ? Colors.transparent
         : theme.colorScheme.surface;
-    final appBarContentColor = theme.colorScheme.onSurface;
+    final appBarContentColor = themeSnapshot.forceAppBarContentColorEnabled
+        ? switch (themeSnapshot.appBarContentColorMode) {
+            'light' => Colors.white,
+            'dark' => Colors.black,
+            _ => theme.colorScheme.onSurface,
+          }
+        : theme.colorScheme.onSurface;
+    final appBarColor =
+        themeSnapshot.appBarTransparent ||
+            themeSnapshot.toolbarTransparent ||
+            themeSnapshot.chatHeaderTransparent ||
+            themeSnapshot.chatHeaderOverlayMode == 'overlay'
+        ? Colors.transparent
+        : themeSnapshot.customAppBarColorEnabled &&
+              themeSnapshot.customAppBarColor != null
+        ? Color(themeSnapshot.customAppBarColor!)
+        : themeSnapshot.surfaceStyleFor(ThemeSurfaceRegion.topBar) ==
+                  ThemeSurfaceStyle.normal &&
+              backgroundVisible
+        ? Colors.transparent
+        : theme.colorScheme.surface;
+    final chatHeaderHidden = themeSnapshot.chatHeaderOverlayMode == 'hidden';
+    final chatHeaderOverlay = themeSnapshot.chatHeaderOverlayMode == 'overlay';
     final topPadding = MediaQuery.paddingOf(context).top;
     final mainLayoutController = MainLayoutScope.of(context);
     final currentScreenKey = _currentScreenKey;
@@ -278,19 +300,16 @@ class _AppContentState extends State<AppContent> {
     return AnimatedBuilder(
       animation: mainLayoutController,
       builder: (context, _) {
-        final frame = Column(
-          key: _frameKey,
-          children: <Widget>[
-            // Pages that own their top chrome, like the browser with its
-            // tab strip and address bar, hide the shell bar so there is no
-            // double bar. Only the status bar inset stays reserved.
-            if (widget.currentScreen.hidesAppShellTopBar)
-              ColoredBox(
+        // Pages that own their top chrome, like the browser with its
+        // tab strip and address bar, hide the shell bar so there is no
+        // double bar. Only the status bar inset stays reserved.
+        final Widget topBar =
+            widget.currentScreen.hidesAppShellTopBar || chatHeaderHidden
+            ? ColoredBox(
                 color: contentColor,
                 child: SizedBox(height: topPadding, width: double.infinity),
               )
-            else
-              AnimatedBuilder(
+            : AnimatedBuilder(
                 animation: widget.topBarController,
                 builder: (context, _) {
                   final titleContent = widget.topBarController.titleContent;
@@ -314,14 +333,7 @@ class _AppContentState extends State<AppContent> {
                     onNavigationPressed: widget.canGoBack
                         ? widget.onGoBack
                         : widget.onNavigationButtonPressed,
-                    contentColor:
-                        themeSnapshot.surfaceStyleFor(
-                                  ThemeSurfaceRegion.topBar,
-                                ) ==
-                                ThemeSurfaceStyle.normal &&
-                            backgroundVisible
-                        ? Colors.transparent
-                        : theme.colorScheme.surface,
+                    contentColor: appBarColor,
                     surfaceStyle: themeSnapshot.surfaceStyleFor(
                       ThemeSurfaceRegion.topBar,
                     ),
@@ -334,52 +346,86 @@ class _AppContentState extends State<AppContent> {
                         IconButton(
                           tooltip: entry.title,
                           onPressed: () => widget.onAppBarEntrySelected(entry),
-                          icon: Icon(entry.icon, color: appBarContentColor),
+                          icon: Icon(
+                            entry.icon,
+                            color:
+                                entry.icon == Icons.history ||
+                                    entry.icon == Icons.history_rounded ||
+                                    entry.icon == Icons.history_outlined
+                                ? themeSnapshot.headerHistoryIconColor != null
+                                      ? Color(
+                                          themeSnapshot.headerHistoryIconColor!,
+                                        )
+                                      : appBarContentColor
+                                : entry.icon == Icons.picture_in_picture ||
+                                      entry.icon ==
+                                          Icons.picture_in_picture_alt ||
+                                      entry.icon ==
+                                          Icons.picture_in_picture_outlined
+                                ? themeSnapshot.headerPipIconColor != null
+                                      ? Color(themeSnapshot.headerPipIconColor!)
+                                      : appBarContentColor
+                                : appBarContentColor,
+                          ),
                         ),
                     ],
                   );
                 },
-              ),
-            Expanded(
-              child: ColoredBox(
-                color: contentColor,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: <Widget>[
-                    for (final screenKey in renderKeys)
-                      _AnimatedScreenSlot(
-                        key: ValueKey<String>(screenKey),
-                        screenKey: screenKey,
-                        isActiveInStack:
-                            screenKey == currentScreenKey ||
-                            screenKey == effectivePreviousKey,
-                        isCurrentScreen: screenKey == currentScreenKey,
-                        snapshotDuringExit:
-                            screenKey == effectivePreviousKey &&
-                            screenKey != currentScreenKey,
-                        snapshotDuringDrawerMotion:
-                            screenKey == _drawerSnapshotScreenKey &&
-                            screenKey == currentScreenKey,
-                        isNavigatingBack: widget.isNavigatingBack,
-                        enableNavigationAnimation:
-                            widget.enableNavigationAnimation,
-                        allowCrossfade: _transitionAllowsCrossfade,
-                        preserveBackdrop: transparentSurface,
-                        duration: _activeTransitionDuration,
-                        pageOffset: widget.useTabletLayout
-                            ? _tabletPageTransitionOffset
-                            : _phonePageTransitionOffset,
-                        child: MainScreenActivityScope(
-                          isCurrentScreen: screenKey == currentScreenKey,
-                          child: _screenCache[screenKey]!,
-                        ),
-                      ),
-                  ],
+              );
+        final Widget body = ColoredBox(
+          color: contentColor,
+          child: Stack(
+            fit: StackFit.expand,
+            children: <Widget>[
+              for (final screenKey in renderKeys)
+                _AnimatedScreenSlot(
+                  key: ValueKey<String>(screenKey),
+                  screenKey: screenKey,
+                  isActiveInStack:
+                      screenKey == currentScreenKey ||
+                      screenKey == effectivePreviousKey,
+                  isCurrentScreen: screenKey == currentScreenKey,
+                  snapshotDuringExit:
+                      screenKey == effectivePreviousKey &&
+                      screenKey != currentScreenKey,
+                  snapshotDuringDrawerMotion:
+                      screenKey == _drawerSnapshotScreenKey &&
+                      screenKey == currentScreenKey,
+                  isNavigatingBack: widget.isNavigatingBack,
+                  enableNavigationAnimation: widget.enableNavigationAnimation,
+                  allowCrossfade: _transitionAllowsCrossfade,
+                  preserveBackdrop: transparentSurface,
+                  duration: _activeTransitionDuration,
+                  pageOffset: widget.useTabletLayout
+                      ? _tabletPageTransitionOffset
+                      : _phonePageTransitionOffset,
+                  child: MainScreenActivityScope(
+                    isCurrentScreen: screenKey == currentScreenKey,
+                    child: _screenCache[screenKey]!,
+                  ),
                 ),
-              ),
-            ),
-          ],
+            ],
+          ),
         );
+        final Widget frame =
+            chatHeaderOverlay &&
+                !widget.currentScreen.hidesAppShellTopBar &&
+                !chatHeaderHidden
+            ? Stack(
+                key: _frameKey,
+                fit: StackFit.expand,
+                children: <Widget>[
+                  body,
+                  Positioned(top: 0, left: 0, right: 0, child: topBar),
+                ],
+              )
+            : Column(
+                key: _frameKey,
+                children: <Widget>[
+                  topBar,
+                  Expanded(child: body),
+                ],
+              );
         // Scaffold avoids the keyboard, but not system navigation controls.
         // Pages that own the bottom inset can extend their surfaces beneath
         // system controls. Other pages keep the shared safe boundary. The top

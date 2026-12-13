@@ -19,6 +19,14 @@ void main() {
       colors.keys,
       containsAll(['surfaceContainer', 'tertiary', 'onError']),
     );
+    // Opaque chrome tokens for plugin UI: themeBackground and
+    // colorSchemeBackground carry the real surface, unlike the
+    // transparent hosted-page background above.
+    expect(colors['themeBackground'], colors['surface']);
+    expect(colors['colorSchemeBackground'], colors['surface']);
+    expect(colors['onBackground'], colors['onSurface']);
+    expect(colors['surfaceVariant'], colors['surfaceContainerHighest']);
+    expect(colors['inverseOnSurface'], colors['onInverseSurface']);
     expect(
       colors.values.every((value) => RegExp(r'^#[0-9a-f]{8}$').hasMatch(value)),
       isTrue,

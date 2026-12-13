@@ -12,9 +12,12 @@ import 'package:video_player/video_player.dart';
 
 import '../../core/application/OperitBuildIdentity.dart';
 import '../../core/errors/UnhandledErrorReporter.dart';
+import '../../core/bridge/ProxyCoreRuntimeBridge.dart';
 import '../../core/host/AppToastController.dart';
+import '../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../core/logging/ClientLogger.dart';
 import '../../core/runtime/RuntimeBootstrapManager.dart';
+import '../../data/preferences/SystemSettingsStore.dart';
 import '../../data/preferences/UserPreferencesManager.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../common/AppToastHost.dart';
@@ -25,6 +28,7 @@ import '../common/layout/ApplicationZoomPreferences.dart';
 import '../features/chat/tts/TtsFloatingPanel.dart';
 import '../features/startup/RuntimeActivityOverlay.dart';
 import '../main/SystemSettingsOverlay.dart';
+import '../main/components/StaleImeInsetGuard.dart';
 import '../../core/host/browser/RuntimeBrowserOwnerHost.dart';
 import '../window/DesktopWindowChrome.dart';
 import 'OperitThemeAssets.dart';
@@ -148,7 +152,9 @@ class _OperitThemeState extends State<OperitTheme> {
 
   void _syncAssetContext() {
     final snapshot = _controller.themePreferenceSnapshot;
-    if (_assetSnapshot != null && mapEquals(_assetSnapshot!.toJson(), snapshot.toJson())) return;
+    if (_assetSnapshot != null &&
+        mapEquals(_assetSnapshot!.toJson(), snapshot.toJson()))
+      return;
     _assetSnapshot = snapshot;
     _assetDiagnostics.updateContext(
       themeRevision: ++_assetRevision,
@@ -200,7 +206,8 @@ class _OperitThemeState extends State<OperitTheme> {
     try {
       await startFuture;
       final zoom = await _zoomPreferences.load();
-      final appLanguage = await const UserPreferencesManager().loadAppLanguage();
+      final appLanguage = await const UserPreferencesManager()
+          .loadAppLanguage();
       final enterSendsMessage = await const UserPreferencesManager()
           .loadEnterSendsMessage();
       final chatScrollNavigatorOnLeft = await const UserPreferencesManager()
@@ -421,6 +428,7 @@ class _OperitThemeState extends State<OperitTheme> {
                     AnnotatedRegion<SystemUiOverlayStyle>(
                       value: operitSystemUiOverlayStyle(
                         Theme.of(context).colorScheme,
+                        snapshot: _controller.themePreferenceSnapshot,
                       ),
                       child: DesktopWindowFrame(child: child!),
                     ),
@@ -495,7 +503,10 @@ class _OperitMaterialApp extends StatelessWidget {
       builder: (context, materialChild) {
         final appContent = ThemeCircularRevealHost(
           child: AnnotatedRegion<SystemUiOverlayStyle>(
-            value: operitSystemUiOverlayStyle(Theme.of(context).colorScheme),
+            value: operitSystemUiOverlayStyle(
+              Theme.of(context).colorScheme,
+              snapshot: themePreferenceSnapshot,
+            ),
             child: OperitThemeBackground(
               themePreferenceSnapshot: themePreferenceSnapshot,
               child: DesktopWindowFrame(
@@ -510,11 +521,18 @@ class _OperitMaterialApp extends StatelessWidget {
           zoom: zoom,
           shortcutsEnabled: zoomShortcutsEnabled,
           onZoomChanged: onZoomChanged,
-          child: SystemSettingsOverlay(
-            child: AppToastHost(
-              child: ThemeAssetNoticeHost(
-                diagnostics: assetDiagnostics,
-                child: MacNoticeScaffoldMessenger(child: appContent),
+          // The stale IME guard wraps the whole navigator, not just the
+          // main scaffold, so dialogs, bottom sheets, drawers, plugin
+          // UI and browser chrome also recover after switching apps
+          // with the keyboard open: a stale keyboard inset is clamped
+          // and the navigation bar padding is restored for every route.
+          child: StaleImeInsetGuard(
+            child: SystemSettingsOverlay(
+              child: AppToastHost(
+                child: ThemeAssetNoticeHost(
+                  diagnostics: assetDiagnostics,
+                  child: MacNoticeScaffoldMessenger(child: appContent),
+                ),
               ),
             ),
           ),
@@ -593,7 +611,9 @@ class _ThemeAssetNoticeHostState extends State<ThemeAssetNoticeHost> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scheduled = false;
       if (!mounted) return;
-      final l10n = AppLocalizations.of(context) ?? lookupAppLocalizations(const Locale('en'));
+      final l10n =
+          AppLocalizations.of(context) ??
+          lookupAppLocalizations(const Locale('en'));
       final failures = widget.diagnostics.failures;
       final current = failures.map(_noticeKey).toSet();
       _shown.retainAll(current);
@@ -641,7 +661,9 @@ class _ThemeAssetNoticeHostState extends State<ThemeAssetNoticeHost> {
   Widget build(BuildContext context) {
     final failures = widget.diagnostics.failures;
     final failure = failures.isEmpty ? null : failures.first;
-    final l10n = AppLocalizations.of(context) ?? lookupAppLocalizations(const Locale('en'));
+    final l10n =
+        AppLocalizations.of(context) ??
+        lookupAppLocalizations(const Locale('en'));
     final colors = Theme.of(context).colorScheme;
     // This parent is stable even as notices appear, disappear, or are retried.
     return Stack(
@@ -651,7 +673,9 @@ class _ThemeAssetNoticeHostState extends State<ThemeAssetNoticeHost> {
           Positioned(
             left: 8,
             right: 8,
-            bottom: 8,
+            // Clear of the navigation bar when this host is not already
+            // inside a safe area (padding is zero when it is).
+            bottom: 8 + MediaQuery.paddingOf(context).bottom,
             child: Material(
               color: colors.errorContainer,
               borderRadius: BorderRadius.circular(8),
@@ -673,7 +697,8 @@ class _ThemeAssetNoticeHostState extends State<ThemeAssetNoticeHost> {
                       ),
                     ),
                     TextButton(
-                      onPressed: () => widget.diagnostics.retry(failure.reference),
+                      onPressed: () =>
+                          widget.diagnostics.retry(failure.reference),
                       child: Text(l10n.settingsAppearanceAssetRetry),
                     ),
                   ],
@@ -695,7 +720,8 @@ String _themeAssetFailureMessage(
     failure.reference,
   ).replaceAll('\\', '/').split('/').last;
   final extension = reference.split('.').last.toLowerCase();
-  final video = failure.stage == ThemeAssetStage.videoOpen ||
+  final video =
+      failure.stage == ThemeAssetStage.videoOpen ||
       failure.stage == ThemeAssetStage.playback ||
       const {'mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi'}.contains(extension);
   final message = failure.retainedPrevious
@@ -715,6 +741,7 @@ Set<String> _themeAssetReferences(ThemePreferenceSnapshot snapshot) {
   void add(String? reference) {
     if (reference != null && reference.isNotEmpty) references.add(reference);
   }
+
   if (snapshot.useBackgroundImage) add(snapshot.backgroundImageUri);
   if (snapshot.useSidebarBackgroundImage) {
     add(snapshot.sidebarBackgroundImageUri);
@@ -731,7 +758,7 @@ Set<String> _themeAssetReferences(ThemePreferenceSnapshot snapshot) {
 }
 
 /// Observes and edits the ordinary synchronized appearance configuration.
-class OperitThemeController {
+class OperitThemeController with WidgetsBindingObserver {
   /// Creates the controller that owns the effective application theme.
   OperitThemeController({
     required VoidCallback onChanged,
@@ -748,6 +775,9 @@ class OperitThemeController {
   StreamSubscription<ThemePreferenceSnapshot>? _appearanceSubscription;
   ThemePreferenceSnapshot _themePreferenceSnapshot =
       UserPreferencesManager.defaultThemePreferenceSnapshot;
+  String? _activeCardId;
+  String? _activeGroupId;
+  bool _listeningToScopedTheme = false;
   Object? _themeLoadError;
   bool _themeIsPreparing = false;
   bool _hasLoadedState = false;
@@ -755,9 +785,103 @@ class OperitThemeController {
   int _lifecycleRevision = 0;
   bool _suppressThemeAnimation = false;
 
-  ThemeMode get themeMode => _themePreferenceSnapshot.themeMode;
-  ThemePreferenceSnapshot get themePreferenceSnapshot =>
+  ThemeMode get themeMode => themePreferenceSnapshot.themeMode;
+
+  /// The global appearance without any per-card or per-group
+  /// override. Settings editors for the global target read this.
+  ThemePreferenceSnapshot get globalThemePreferenceSnapshot =>
       _themePreferenceSnapshot;
+
+  String? get activeThemeCardId => _activeCardId;
+  String? get activeThemeGroupId => _activeGroupId;
+
+  /// The effective appearance: the global snapshot with the active
+  /// character card or group override applied, matching Operit 1
+  /// resolveThemePreferenceSnapshot(cardId/groupId).
+  ThemePreferenceSnapshot get themePreferenceSnapshot {
+    final override = SystemSettingsStore.current.value.scopedTheme.overrideFor(
+      cardId: _activeCardId,
+      groupId: _activeGroupId,
+    );
+    if (override == null || override.isEmpty) {
+      return _themePreferenceSnapshot;
+    }
+    return _themePreferenceSnapshot.copyWithFields(<String, Object?>{
+      if (override.themeMode != null) 'themeMode': override.themeMode,
+      if (override.useCustomColors != null)
+        'useCustomColors': override.useCustomColors,
+      if (override.customPrimaryColor != null)
+        'customPrimaryColor': override.customPrimaryColor,
+      if (override.customSecondaryColor != null)
+        'customSecondaryColor': override.customSecondaryColor,
+      ...override.chrome,
+    });
+  }
+
+  /// Reads the active character card or group from the Characters
+  /// package and reapplies its theme override. Called on start,
+  /// on app resume, and whenever appearance settings open; a missing or disabled
+  /// Characters package keeps the global theme.
+  Future<void> refreshScopedThemeTarget() async {
+    if (!_listeningToScopedTheme) {
+      _listeningToScopedTheme = true;
+      WidgetsBinding.instance.addObserver(this);
+      SystemSettingsStore.current.addListener(_handleScopedThemeChanged);
+      unawaited(SystemSettingsStore.instance.load());
+    }
+    try {
+      final clients = const GeneratedCoreProxyClients(ProxyCoreRuntimeBridge());
+      final raw = await clients.application
+          .packageManager()
+          .invokeToolPkgPublicApi(
+            packageName: 'com.operit.character_cards',
+            methodName: 'activePrompt.get',
+            payload: const <String, Object?>{},
+          );
+      String? cardId;
+      String? groupId;
+      if (raw is Map) {
+        final card = raw['CharacterCard'];
+        final group = raw['CharacterGroup'];
+        if (card is Map && card['id'] is String) cardId = card['id'] as String;
+        if (group is Map && group['id'] is String) {
+          groupId = group['id'] as String;
+        }
+      }
+      if (cardId != _activeCardId || groupId != _activeGroupId) {
+        _activeCardId = cardId;
+        _activeGroupId = groupId;
+        _applyStatusBarVisibility();
+        _onChanged();
+      }
+    } catch (_) {
+      // Characters disabled or not loaded yet: global theme stays.
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(refreshScopedThemeTarget());
+    }
+  }
+
+  void _handleScopedThemeChanged() {
+    _applyStatusBarVisibility();
+    _onChanged();
+  }
+
+  /// Hides or restores the status bar per the effective snapshot.
+  void _applyStatusBarVisibility() {
+    unawaited(
+      SystemChrome.setEnabledSystemUIMode(
+        themePreferenceSnapshot.statusBarHidden
+            ? SystemUiMode.immersiveSticky
+            : SystemUiMode.edgeToEdge,
+      ),
+    );
+  }
+
   Object? get themeLoadError => _themeLoadError;
   bool get themeIsPreparing => _themeIsPreparing;
 
@@ -778,6 +902,7 @@ class OperitThemeController {
     if (lifecycle != _lifecycleRevision) return;
     await _reloadThemePreferenceSnapshot();
     if (lifecycle != _lifecycleRevision) return;
+    unawaited(refreshScopedThemeTarget());
     _appearanceSubscription = _preferencesManager
         .themePreferenceSnapshotFlow()
         .listen(
@@ -808,6 +933,11 @@ class OperitThemeController {
   void dispose() {
     _lifecycleRevision++;
     _themePreferenceRevision++;
+    if (_listeningToScopedTheme) {
+      _listeningToScopedTheme = false;
+      WidgetsBinding.instance.removeObserver(this);
+      SystemSettingsStore.current.removeListener(_handleScopedThemeChanged);
+    }
     unawaited(_appearanceSubscription?.cancel());
     _appearanceSubscription = null;
     _themePreferenceSnapshot =
@@ -1130,6 +1260,7 @@ class OperitThemeController {
       if (!current()) return;
       _loadedCustomFontFamilies.addAll(families);
       _themePreferenceSnapshot = snapshot;
+      _applyStatusBarVisibility();
       _themeLoadError = null;
       _themeIsPreparing = false;
       _hasLoadedState = true;
@@ -1217,7 +1348,8 @@ class _OperitThemePreviewState extends State<OperitThemePreview> {
     final visual = widget.visual;
     final runtime = widget.assets ?? _assets;
     if (_boundRuntime == null ||
-        !identical(_boundVisual, visual) || !identical(_boundRuntime, runtime)) {
+        !identical(_boundVisual, visual) ||
+        !identical(_boundRuntime, runtime)) {
       _resolver = visual == null
           ? runtime
           : _PreviewAssetResolver(visual: visual.resources, runtime: runtime);
@@ -1358,120 +1490,15 @@ ThemePreferenceSnapshot _themePreferenceSnapshotWith(
   double? backgroundBlurRadius,
   double? fontScale,
 }) {
-  return ThemePreferenceSnapshot(
-    themeMode: snapshot.themeMode,
-    themePaletteJson: snapshot.themePaletteJson,
-    useCustomColors: snapshot.useCustomColors,
-    customPrimaryColor: snapshot.customPrimaryColor,
-    customSecondaryColor: snapshot.customSecondaryColor,
-    useBackgroundImage: snapshot.useBackgroundImage,
-    backgroundImageUri: snapshot.backgroundImageUri,
-    backgroundMediaType: snapshot.backgroundMediaType,
-    backgroundImageOpacity:
-        backgroundImageOpacity ?? snapshot.backgroundImageOpacity,
-    videoBackgroundMuted: snapshot.videoBackgroundMuted,
-    videoBackgroundLoop: snapshot.videoBackgroundLoop,
-    useBackgroundBlur: snapshot.useBackgroundBlur,
-    backgroundBlurRadius: backgroundBlurRadius ?? snapshot.backgroundBlurRadius,
-    transparentSurfaceEnabled: snapshot.transparentSurfaceEnabled,
-    surfaceStyles: snapshot.surfaceStyles,
-    sidebarBackgroundColor: snapshot.sidebarBackgroundColor,
-    useSidebarBackgroundImage: snapshot.useSidebarBackgroundImage,
-    sidebarBackgroundImageUri: snapshot.sidebarBackgroundImageUri,
-    sidebarBackgroundImageOpacity:
-        sidebarBackgroundImageOpacity ?? snapshot.sidebarBackgroundImageOpacity,
-    chatInputFloating: snapshot.chatInputFloating,
-    inputStyle: snapshot.inputStyle,
-    inputBackgroundColor: snapshot.inputBackgroundColor,
-    inputRoundedCornersEnabled: snapshot.inputRoundedCornersEnabled,
-    inputUseImage: snapshot.inputUseImage,
-    inputImageUri: snapshot.inputImageUri,
-    inputImageRenderMode: snapshot.inputImageRenderMode,
-    inputImageCropLeft: snapshot.inputImageCropLeft,
-    inputImageCropTop: snapshot.inputImageCropTop,
-    inputImageCropRight: snapshot.inputImageCropRight,
-    inputImageCropBottom: snapshot.inputImageCropBottom,
-    inputImageRepeatStart: snapshot.inputImageRepeatStart,
-    inputImageRepeatEnd: snapshot.inputImageRepeatEnd,
-    inputImageRepeatYStart: snapshot.inputImageRepeatYStart,
-    inputImageRepeatYEnd: snapshot.inputImageRepeatYEnd,
-    inputImageScale: snapshot.inputImageScale,
-    inputSettingsAsset: snapshot.inputSettingsAsset,
-    inputSettingsAssetSize: snapshot.inputSettingsAssetSize,
-    inputAttachmentAsset: snapshot.inputAttachmentAsset,
-    inputAttachmentAssetSize: snapshot.inputAttachmentAssetSize,
-    inputMicAsset: snapshot.inputMicAsset,
-    inputMicAssetSize: snapshot.inputMicAssetSize,
-    inputSendAsset: snapshot.inputSendAsset,
-    inputSendAssetSize: snapshot.inputSendAssetSize,
-    inputStopAsset: snapshot.inputStopAsset,
-    inputStopAssetSize: snapshot.inputStopAssetSize,
-    userChatStyle: snapshot.userChatStyle,
-    aiChatStyle: snapshot.aiChatStyle,
-    bubbleShowAvatar: snapshot.bubbleShowAvatar,
-    bubbleWideLayoutEnabled: snapshot.bubbleWideLayoutEnabled,
-    cursorUserBubbleColor: snapshot.cursorUserBubbleColor,
-    bubbleUserBubbleColor: snapshot.bubbleUserBubbleColor,
-    bubbleAiBubbleColor: snapshot.bubbleAiBubbleColor,
-    bubbleUserTextColor: snapshot.bubbleUserTextColor,
-    bubbleAiTextColor: snapshot.bubbleAiTextColor,
-    bubbleUserUseImage: snapshot.bubbleUserUseImage,
-    bubbleAiUseImage: snapshot.bubbleAiUseImage,
-    bubbleUserImageUri: snapshot.bubbleUserImageUri,
-    bubbleAiImageUri: snapshot.bubbleAiImageUri,
-    bubbleUserImageRenderMode: snapshot.bubbleUserImageRenderMode,
-    bubbleAiImageRenderMode: snapshot.bubbleAiImageRenderMode,
-    bubbleUserImageCropLeft: snapshot.bubbleUserImageCropLeft,
-    bubbleUserImageCropTop: snapshot.bubbleUserImageCropTop,
-    bubbleUserImageCropRight: snapshot.bubbleUserImageCropRight,
-    bubbleUserImageCropBottom: snapshot.bubbleUserImageCropBottom,
-    bubbleUserImageRepeatStart: snapshot.bubbleUserImageRepeatStart,
-    bubbleUserImageRepeatEnd: snapshot.bubbleUserImageRepeatEnd,
-    bubbleUserImageRepeatYStart: snapshot.bubbleUserImageRepeatYStart,
-    bubbleUserImageRepeatYEnd: snapshot.bubbleUserImageRepeatYEnd,
-    bubbleUserImageScale: snapshot.bubbleUserImageScale,
-    bubbleAiImageCropLeft: snapshot.bubbleAiImageCropLeft,
-    bubbleAiImageCropTop: snapshot.bubbleAiImageCropTop,
-    bubbleAiImageCropRight: snapshot.bubbleAiImageCropRight,
-    bubbleAiImageCropBottom: snapshot.bubbleAiImageCropBottom,
-    bubbleAiImageRepeatStart: snapshot.bubbleAiImageRepeatStart,
-    bubbleAiImageRepeatEnd: snapshot.bubbleAiImageRepeatEnd,
-    bubbleAiImageRepeatYStart: snapshot.bubbleAiImageRepeatYStart,
-    bubbleAiImageRepeatYEnd: snapshot.bubbleAiImageRepeatYEnd,
-    bubbleAiImageScale: snapshot.bubbleAiImageScale,
-    bubbleUserRoundedCornersEnabled: snapshot.bubbleUserRoundedCornersEnabled,
-    bubbleAiRoundedCornersEnabled: snapshot.bubbleAiRoundedCornersEnabled,
-    bubbleUserContentPaddingLeft: snapshot.bubbleUserContentPaddingLeft,
-    bubbleUserContentPaddingRight: snapshot.bubbleUserContentPaddingRight,
-    bubbleAiContentPaddingLeft: snapshot.bubbleAiContentPaddingLeft,
-    bubbleAiContentPaddingRight: snapshot.bubbleAiContentPaddingRight,
-    chatContentHorizontalPadding: snapshot.chatContentHorizontalPadding,
-    customUserAvatarUri: snapshot.customUserAvatarUri,
-    avatarShape: snapshot.avatarShape,
-    avatarCornerRadius: snapshot.avatarCornerRadius,
-    useCustomFont: snapshot.useCustomFont,
-    fontType: snapshot.fontType,
-    systemFontName: snapshot.systemFontName,
-    customFontPath: snapshot.customFontPath,
-    fontScale: fontScale ?? snapshot.fontScale,
-    bubbleUserUseCustomFont: snapshot.bubbleUserUseCustomFont,
-    bubbleUserFontType: snapshot.bubbleUserFontType,
-    bubbleUserSystemFontName: snapshot.bubbleUserSystemFontName,
-    bubbleUserCustomFontPath: snapshot.bubbleUserCustomFontPath,
-    bubbleAiUseCustomFont: snapshot.bubbleAiUseCustomFont,
-    bubbleAiFontType: snapshot.bubbleAiFontType,
-    bubbleAiSystemFontName: snapshot.bubbleAiSystemFontName,
-    bubbleAiCustomFontPath: snapshot.bubbleAiCustomFontPath,
-    showThinkingProcess: snapshot.showThinkingProcess,
-    showModelProvider: snapshot.showModelProvider,
-    showModelName: snapshot.showModelName,
-    showRoleName: snapshot.showRoleName,
-    showUserName: snapshot.showUserName,
-    showMessageTokenStats: snapshot.showMessageTokenStats,
-    showMessageTimingStats: snapshot.showMessageTimingStats,
-    showMessageTimestamp: snapshot.showMessageTimestamp,
-    showInputProcessingStatus: snapshot.showInputProcessingStatus,
-  );
+  return snapshot.copyWithFields(<String, Object?>{
+    if (backgroundImageOpacity != null)
+      'backgroundImageOpacity': backgroundImageOpacity,
+    if (sidebarBackgroundImageOpacity != null)
+      'sidebarBackgroundImageOpacity': sidebarBackgroundImageOpacity,
+    if (backgroundBlurRadius != null)
+      'backgroundBlurRadius': backgroundBlurRadius,
+    if (fontScale != null) 'fontScale': fontScale,
+  });
 }
 
 /// Application adapter for the shared background, including private video presets.
@@ -1623,7 +1650,8 @@ class _VideoThemeBackgroundState extends State<_VideoThemeBackground> {
       if (failure != null && failure.reference == widget.mediaPath) {
         widget.diagnostics?.report(failure, owner: this);
       }
-      if (_boundReference == widget.mediaPath && identical(_boundResolver, widget.resolver)) {
+      if (_boundReference == widget.mediaPath &&
+          identical(_boundResolver, widget.resolver)) {
         // Keep a successful player and pending request; only the diagnostic
         // owner moves. Its retry epoch now belongs to the new scope.
         _retryEpoch = epoch;

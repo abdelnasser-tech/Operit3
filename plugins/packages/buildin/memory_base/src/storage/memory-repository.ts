@@ -317,7 +317,7 @@ export class DatabaseMemoryRepository {
   /** Reads bounded relationships and their endpoint titles without loading memory bodies. */
   async readMemoryLinks(ownerKey: string, filter: import("../model").MemoryLinkFilter): Promise<import("../model").MemoryLinkView[]> {
     requireId(ownerKey, "memory owner");
-    if (!Number.isInteger(filter.limit) || filter.limit < 1 || filter.limit > 1000) throw new Error("Memory link limit must be between 1 and 1000");
+    if (!Number.isInteger(filter.limit) || filter.limit < 1) throw new Error("Memory link limit must be 1 or more");
     const conditions = ["l.collection='links'", "l.key>=?", "l.key<?"], params: Storage.SqlValue[] = [ownerKey + "/", ownerKey + "0"];
     if (filter.linkId !== undefined) { conditions.push("l.key=?"); params.push(key(ownerKey, filter.linkId)); }
     for (const [field, value] of [["sourceMemoryId", filter.sourceMemoryId], ["targetMemoryId", filter.targetMemoryId], ["type_", filter.linkType]] as const) if (value !== undefined) { conditions.push("json_extract(l.value,'$.record." + field + "')=?"); params.push(value); }

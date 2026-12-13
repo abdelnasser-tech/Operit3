@@ -54,12 +54,9 @@ export async function inputMenu(event: ToolPkg.InputMenuToggleHookEvent): Promis
   const rule = await currentRule(chatId);
   if (!rule) return;
   if (action === "create") {
-    const chinese = getLang().toLowerCase().startsWith("zh");
-    return { toggles: [{ id: TOGGLE_ID, title: chinese ? "AI 分段对话" : "AI Segmented Chat",
+    return { toggles: [{ id: TOGGLE_ID, title: "AI Segmented Chat",
       icon: "AutoAwesome", isChecked: rule.enabled,
-      description: chinese
-        ? "仅展示 AI 主动发布的消息，内部记录保留在子对话中。使用前请关闭本聊天的 Waifu。"
-        : "Only show messages explicitly published by AI; keep internal records in a child chat. Disable Waifu for this chat.",
+      description: "Only show messages explicitly published by AI; keep internal records in a child chat. Disable Waifu for this chat.",
     }] };
   }
   await prepareRule({ ...rule, enabled: !rule.enabled });

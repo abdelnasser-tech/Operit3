@@ -400,6 +400,9 @@ pub enum ToolPkgBroadcastDataTypeMap {
     /// Maps Bluetooth adapter power changes to adapter data.
     #[serde(rename = "bluetooth.adapter.powered_changed")]
     BluetoothAdapterPoweredChanged(ToolPkgBroadcastAdapterData),
+    /// Maps external webhook, push, poll and schedule triggers to trigger data.
+    #[serde(rename = "external.trigger.received")]
+    ExternalTriggerReceived(ToolPkgBroadcastExternalTriggerData),
 }
 /// Carries metadata and topic-specific data for a host broadcast.
 pub struct ToolPkgHostEventBroadcastPayloadWithData<TTopic> {
@@ -2809,6 +2812,9 @@ pub enum ToolPkgBroadcastTopic {
     BluetoothAdapterConnectionStateChanged,
     #[serde(rename = "bluetooth.adapter.powered_changed")]
     BluetoothAdapterPoweredChanged,
+    /// Maps external webhook, push, poll and schedule triggers to trigger data.
+    #[serde(rename = "external.trigger.received")]
+    ExternalTriggerReceived,
 }
 /// Marks Rust types that represent one published ToolPkg broadcast topic key.
 pub trait ToolPkgBroadcastTopicKey {}
@@ -2988,6 +2994,27 @@ pub struct ToolPkgBroadcastAdapterData {
     /// Reports whether the adapter has an active device connection when known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub connected: Option<bool>,
+}
+/// Carries one external trigger delivery: webhook, GitHub, ntfy,
+/// UnifiedPush, polling change, schedule fire or test delivery.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ToolPkgBroadcastExternalTriggerData {
+    /// Unique delivery identity used for dedup and acknowledgement.
+    pub deliveryId: String,
+    /// Route, poll or schedule identity that fired.
+    pub routeId: String,
+    /// Source kind: webhook, github, ntfy, unifiedpush, poll, schedule or test.
+    pub kind: String,
+    /// Source event name, for example a GitHub event or fired.
+    pub event: String,
+    /// Target chat, empty means create a fresh background chat.
+    pub chatId: String,
+    /// Rendered prompt the agent executes with tools.
+    pub prompt: String,
+    /// Raw payload text, capped by the host.
+    pub payload: String,
+    /// Whether to notify when the agent reply finishes.
+    pub notifyReply: bool,
 }
 /// Resolves a broadcast topic to the data shape delivered for that topic.
 pub type ToolPkgBroadcastDataForTopic<TTopic> =

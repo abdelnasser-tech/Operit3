@@ -56,7 +56,7 @@ enum FloatingModeKind {
   screenOcr,
 }
 
-enum ScheduleKind { once, daily, hourly, manual }
+enum ScheduleKind { once, daily, hourly, interval, cron, manual }
 
 /// What a fired schedule does: notify only, execute the prompt in
 /// chat, or remind with snooze and done actions in the Scheduler panel.
@@ -659,6 +659,16 @@ class ScheduledAutomation {
     this.action = ScheduleAction.notify,
     this.snoozedUntilMs = 0,
     this.doneAtMs = 0,
+    this.intervalSeconds = 3600,
+    this.cron = '',
+    this.exact = true,
+    this.missedPolicy = 'catch_up_once',
+    this.maxCatchUp = 10,
+    this.retryCount = 0,
+    this.retryDelaySeconds = 60,
+    this.openApp = false,
+    this.floating = false,
+    this.notifyReply = true,
   });
 
   factory ScheduledAutomation.fromJson(Object? value) {
@@ -680,6 +690,16 @@ class ScheduledAutomation {
       ),
       snoozedUntilMs: _int(json['snoozedUntilMs'], 0, 0, 1 << 62),
       doneAtMs: _int(json['doneAtMs'], 0, 0, 1 << 62),
+      intervalSeconds: _int(json['intervalSeconds'], 3600, 5, 1 << 40),
+      cron: _string(json['cron'], '', maxLength: 128),
+      exact: _bool(json['exact'], true),
+      missedPolicy: _string(json['missedPolicy'], 'catch_up_once', maxLength: 32),
+      maxCatchUp: _int(json['maxCatchUp'], 10, 1, 100000),
+      retryCount: _int(json['retryCount'], 0, 0, 100000),
+      retryDelaySeconds: _int(json['retryDelaySeconds'], 60, 5, 1 << 40),
+      openApp: _bool(json['openApp'], false),
+      floating: _bool(json['floating'], false),
+      notifyReply: _bool(json['notifyReply'], true),
     );
   }
 
@@ -699,6 +719,26 @@ class ScheduledAutomation {
 
   /// Last time the user marked this schedule done in the panel.
   final int doneAtMs;
+
+  /// Interval kind period in seconds, 5 or more, no upper cap.
+  final int intervalSeconds;
+
+  /// Cron kind expression, minute hour day month weekday.
+  final String cron;
+
+  /// Exact alarm when Android allows it, inexact allow-while-idle otherwise.
+  final bool exact;
+
+  /// catch_up_once, catch_up_all or skip for slots missed while off.
+  final String missedPolicy;
+  final int maxCatchUp;
+
+  /// Delivery retries, 0 means retry until acknowledged.
+  final int retryCount;
+  final int retryDelaySeconds;
+  final bool openApp;
+  final bool floating;
+  final bool notifyReply;
 
   /// Next fire time after [now], or null for manual and disabled and
   /// already fired once schedules. Daily and hourly never double-send:
@@ -732,6 +772,18 @@ class ScheduledAutomation {
           candidate = candidate.add(const Duration(hours: 1));
         }
         return candidate;
+      case ScheduleKind.interval:
+        final base = lastFiredAtMs > 0
+            ? lastFired
+            : DateTime.fromMillisecondsSinceEpoch(createdAtMs);
+        var candidate = base.add(Duration(seconds: intervalSeconds));
+        while (!candidate.isAfter(now)) {
+          candidate = candidate.add(Duration(seconds: intervalSeconds));
+        }
+        return candidate;
+      case ScheduleKind.cron:
+        // Native exact alarms own cron firing. Dart only displays it.
+        return null;
       case ScheduleKind.manual:
         return null;
     }
@@ -764,6 +816,11 @@ class ScheduledAutomation {
         now.hour,
         minute,
       ),
+      ScheduleKind.interval => DateTime.fromMillisecondsSinceEpoch(
+        (lastFiredAtMs > 0 ? lastFiredAtMs : createdAtMs) +
+            intervalSeconds * 1000,
+      ),
+      ScheduleKind.cron => now.add(const Duration(days: 36500)),
       ScheduleKind.manual => now,
     };
     if (now.isBefore(slot)) return false;
@@ -781,6 +838,16 @@ class ScheduledAutomation {
     ScheduleAction? action,
     int? snoozedUntilMs,
     int? doneAtMs,
+    int? intervalSeconds,
+    String? cron,
+    bool? exact,
+    String? missedPolicy,
+    int? maxCatchUp,
+    int? retryCount,
+    int? retryDelaySeconds,
+    bool? openApp,
+    bool? floating,
+    bool? notifyReply,
   }) {
     return ScheduledAutomation(
       id: id,
@@ -795,6 +862,16 @@ class ScheduledAutomation {
       action: action ?? this.action,
       snoozedUntilMs: snoozedUntilMs ?? this.snoozedUntilMs,
       doneAtMs: doneAtMs ?? this.doneAtMs,
+      intervalSeconds: intervalSeconds ?? this.intervalSeconds,
+      cron: cron ?? this.cron,
+      exact: exact ?? this.exact,
+      missedPolicy: missedPolicy ?? this.missedPolicy,
+      maxCatchUp: maxCatchUp ?? this.maxCatchUp,
+      retryCount: retryCount ?? this.retryCount,
+      retryDelaySeconds: retryDelaySeconds ?? this.retryDelaySeconds,
+      openApp: openApp ?? this.openApp,
+      floating: floating ?? this.floating,
+      notifyReply: notifyReply ?? this.notifyReply,
     );
   }
 
@@ -811,6 +888,16 @@ class ScheduledAutomation {
     'action': action.name,
     'snoozedUntilMs': snoozedUntilMs,
     'doneAtMs': doneAtMs,
+    'intervalSeconds': intervalSeconds,
+    'cron': cron,
+    'exact': exact,
+    'missedPolicy': missedPolicy,
+    'maxCatchUp': maxCatchUp,
+    'retryCount': retryCount,
+    'retryDelaySeconds': retryDelaySeconds,
+    'openApp': openApp,
+    'floating': floating,
+    'notifyReply': notifyReply,
   };
 }
 
@@ -1488,6 +1575,648 @@ class ProviderNetworkSettings {
   };
 }
 
+/// One user SAF bookmark: a display name plus the Storage Access
+/// Framework tree URI the user picked. Operit 1 stored these as
+/// SAF_BOOKMARKS_JSON (uri + name, add and remove). Enabled bookmarks
+/// are listed in the system prompt next to the attached repository
+/// mounts, so the model can address the folder by name and URI.
+class SafBookmarkSetting {
+  const SafBookmarkSetting({
+    this.name = '',
+    this.uri = '',
+    this.enabled = true,
+  });
+
+  factory SafBookmarkSetting.fromJson(Object? value) {
+    final json = _map(value);
+    return SafBookmarkSetting(
+      name: _string(json['name'], '', maxLength: 120),
+      uri: _string(json['uri'], '', maxLength: 2048),
+      enabled: _bool(json['enabled'], true),
+    );
+  }
+
+  final String name;
+  final String uri;
+  final bool enabled;
+
+  /// A bookmark only reaches the prompt with both parts present.
+  bool get isUsable =>
+      enabled && name.trim().isNotEmpty && uri.trim().isNotEmpty;
+
+  SafBookmarkSetting copyWith({String? name, String? uri, bool? enabled}) {
+    return SafBookmarkSetting(
+      name: name ?? this.name,
+      uri: uri ?? this.uri,
+      enabled: enabled ?? this.enabled,
+    );
+  }
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'name': name,
+    'uri': uri,
+    'enabled': enabled,
+  };
+}
+
+/// Validates a SAF bookmark name and URI. The URI must be a content
+/// URI from the system picker or an absolute path, matching what the
+/// file tools can resolve.
+String? validateSafBookmark(String name, String uri) {
+  if (name.trim().isEmpty) return 'Bookmark name cannot be empty.';
+  if (name.trim().length > 120) {
+    return 'Bookmark name is too long (120 characters max).';
+  }
+  final value = uri.trim();
+  if (value.isEmpty) return 'Bookmark URI cannot be empty.';
+  if (!value.startsWith('content://') && !value.startsWith('/')) {
+    return 'Bookmark URI must be a content:// URI from the folder picker or an absolute path.';
+  }
+  return null;
+}
+
+/// Persisted prompt ordering for tools, plugins and skills. Operit 1
+/// stored TOOL_PROMPT_ORDER_JSON, PLUGIN_ORDER_JSON and
+/// SKILL_ORDER_JSON. Names listed here come first in the system
+/// prompt, in this order; everything else keeps its existing order
+/// after them. Blank and duplicate names are dropped on read.
+class PromptOrderSettings {
+  const PromptOrderSettings({
+    this.toolOrder = const <String>[],
+    this.pluginOrder = const <String>[],
+    this.skillOrder = const <String>[],
+  });
+
+  factory PromptOrderSettings.fromJson(Object? value) {
+    final json = _map(value);
+    return PromptOrderSettings(
+      toolOrder: _nameList(json['toolOrder']),
+      pluginOrder: _nameList(json['pluginOrder']),
+      skillOrder: _nameList(json['skillOrder']),
+    );
+  }
+
+  final List<String> toolOrder;
+  final List<String> pluginOrder;
+  final List<String> skillOrder;
+
+  PromptOrderSettings copyWith({
+    List<String>? toolOrder,
+    List<String>? pluginOrder,
+    List<String>? skillOrder,
+  }) {
+    return PromptOrderSettings(
+      toolOrder: _nameList(toolOrder ?? this.toolOrder),
+      pluginOrder: _nameList(pluginOrder ?? this.pluginOrder),
+      skillOrder: _nameList(skillOrder ?? this.skillOrder),
+    );
+  }
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'toolOrder': toolOrder,
+    'pluginOrder': pluginOrder,
+    'skillOrder': skillOrder,
+  };
+}
+
+List<String> _nameList(Object? value) {
+  final seen = <String>{};
+  final names = <String>[];
+  for (final entry in (value as List? ?? const <Object?>[])) {
+    if (entry is! String) continue;
+    final name = entry.trim();
+    if (name.isEmpty || name.length > 200 || !seen.add(name)) continue;
+    names.add(name);
+    if (names.length >= 512) break;
+  }
+  return names;
+}
+
+/// Sorts [names] so entries in [order] come first in that order and
+/// the rest keep their relative order. Used by the prompt ordering
+/// editor preview; the Rust prompt composer applies the same rule.
+List<String> applyPromptOrder(List<String> names, List<String> order) {
+  final rank = <String, int>{
+    for (var i = 0; i < order.length; i++) order[i]: i,
+  };
+  final indexed = <(int, String)>[
+    for (var i = 0; i < names.length; i++) (i, names[i]),
+  ];
+  indexed.sort((a, b) {
+    final rankA = rank[a.$2];
+    final rankB = rank[b.$2];
+    if (rankA != null && rankB != null) return rankA.compareTo(rankB);
+    if (rankA != null) return -1;
+    if (rankB != null) return 1;
+    return a.$1.compareTo(b.$1);
+  });
+  return <String>[for (final entry in indexed) entry.$2];
+}
+
+/// Planning and execution model split, from AndroidHarness
+/// planningModelsEnabled with a planning and an execution
+/// provider and model. When enabled, the first [planningRounds]
+/// model rounds of a chat send run on the planning model and later
+/// tool-result rounds run on the execution model. A blank target
+/// keeps the chat model for that phase. An explicit per-chat model
+/// override always wins over both phases.
+class PlanningSettings {
+  const PlanningSettings({
+    this.enabled = false,
+    this.planningProviderId = '',
+    this.planningModelId = '',
+    this.executionProviderId = '',
+    this.executionModelId = '',
+    this.planningRounds = 1,
+    this.applyToSubtasks = false,
+  });
+
+  factory PlanningSettings.fromJson(Object? value) {
+    final json = _map(value);
+    return PlanningSettings(
+      enabled: _bool(json['enabled'], false),
+      planningProviderId: _string(
+        json['planningProviderId'],
+        '',
+        maxLength: 200,
+      ),
+      planningModelId: _string(json['planningModelId'], '', maxLength: 200),
+      executionProviderId: _string(
+        json['executionProviderId'],
+        '',
+        maxLength: 200,
+      ),
+      executionModelId: _string(json['executionModelId'], '', maxLength: 200),
+      planningRounds: _int(json['planningRounds'], 1, 1, 10),
+      applyToSubtasks: _bool(json['applyToSubtasks'], false),
+    );
+  }
+
+  final bool enabled;
+  final String planningProviderId;
+  final String planningModelId;
+  final String executionProviderId;
+  final String executionModelId;
+
+  /// Model rounds on the planning model before execution takes
+  /// over, 1 to 10. Default 1, the AndroidHarness shape.
+  final int planningRounds;
+  final bool applyToSubtasks;
+
+  bool get hasPlanningTarget =>
+      planningProviderId.trim().isNotEmpty && planningModelId.trim().isNotEmpty;
+  bool get hasExecutionTarget =>
+      executionProviderId.trim().isNotEmpty &&
+      executionModelId.trim().isNotEmpty;
+
+  /// Half-filled targets are a configuration error, not a silent
+  /// fallback, so the editor can say what is missing.
+  String? validate() {
+    if (!enabled) return null;
+    if (planningProviderId.trim().isEmpty != planningModelId.trim().isEmpty) {
+      return 'Planning provider and planning model must be set together.';
+    }
+    if (executionProviderId.trim().isEmpty != executionModelId.trim().isEmpty) {
+      return 'Execution provider and execution model must be set together.';
+    }
+    if (!hasPlanningTarget && !hasExecutionTarget) {
+      return 'Set a planning model, an execution model, or both.';
+    }
+    return null;
+  }
+
+  PlanningSettings copyWith({
+    bool? enabled,
+    String? planningProviderId,
+    String? planningModelId,
+    String? executionProviderId,
+    String? executionModelId,
+    int? planningRounds,
+    bool? applyToSubtasks,
+  }) {
+    return PlanningSettings(
+      enabled: enabled ?? this.enabled,
+      planningProviderId: planningProviderId ?? this.planningProviderId,
+      planningModelId: planningModelId ?? this.planningModelId,
+      executionProviderId: executionProviderId ?? this.executionProviderId,
+      executionModelId: executionModelId ?? this.executionModelId,
+      planningRounds: (planningRounds ?? this.planningRounds).clamp(1, 10),
+      applyToSubtasks: applyToSubtasks ?? this.applyToSubtasks,
+    );
+  }
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'enabled': enabled,
+    'planningProviderId': planningProviderId,
+    'planningModelId': planningModelId,
+    'executionProviderId': executionProviderId,
+    'executionModelId': executionModelId,
+    'planningRounds': planningRounds,
+    'applyToSubtasks': applyToSubtasks,
+  };
+}
+
+/// Current market agreement version. Bumping this string re-prompts
+/// every user, matching Operit 1 MarketAgreementPreferences where
+/// acceptance is stored per version and isAgreementAccepted gates
+/// market installs.
+const String currentMarketAgreementVersion = '2026-08-08.1';
+
+/// One denied plugin import: a SHA-256 of the package file, plus an
+/// optional package name and the reason shown when an import is
+/// blocked. Operit 1 PluginDenylistRepository matched imports by
+/// hash against a remote list.
+class PluginDenylistEntry {
+  const PluginDenylistEntry({
+    this.sha256 = '',
+    this.packageName = '',
+    this.reason = '',
+  });
+
+  factory PluginDenylistEntry.fromJson(Object? value) {
+    final json = _map(value);
+    return PluginDenylistEntry(
+      sha256: _string(json['sha256'], '', maxLength: 64).toLowerCase(),
+      packageName: _string(json['packageName'], '', maxLength: 200),
+      reason: _string(json['reason'], '', maxLength: 500),
+    );
+  }
+
+  final String sha256;
+  final String packageName;
+  final String reason;
+
+  bool get isUsable =>
+      RegExp(r'^[0-9a-f]{64}$').hasMatch(sha256) ||
+      packageName.trim().isNotEmpty;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'sha256': sha256,
+    'packageName': packageName,
+    'reason': reason,
+  };
+}
+
+/// Market agreement acceptance plus the remote plugin denylist.
+/// The denylist pointer URL returns JSON naming the payload URL,
+/// the payload returns the denied entries; both fetches time out
+/// after 8 seconds, matching Operit 1 refreshFromRemote. Cached
+/// entries keep blocking imports while offline.
+class MarketSettings {
+  const MarketSettings({
+    this.acceptedAgreementVersion = '',
+    this.agreementAcceptedAtMs = 0,
+    this.denylistEnabled = true,
+    this.denylistPointerUrl = '',
+    this.denylistEntries = const <PluginDenylistEntry>[],
+    this.denylistLastRefreshMs = 0,
+    this.denylistRefreshIntervalHours = 24,
+    this.denylistFailOpen = true,
+  });
+
+  factory MarketSettings.fromJson(Object? value) {
+    final json = _map(value);
+    return MarketSettings(
+      acceptedAgreementVersion: _string(
+        json['acceptedAgreementVersion'],
+        '',
+        maxLength: 64,
+      ),
+      agreementAcceptedAtMs: _int(json['agreementAcceptedAtMs'], 0, 0, 1 << 62),
+      denylistEnabled: _bool(json['denylistEnabled'], true),
+      denylistPointerUrl: _string(
+        json['denylistPointerUrl'],
+        '',
+        maxLength: 2048,
+      ),
+      denylistEntries: <PluginDenylistEntry>[
+        for (final entry
+            in (json['denylistEntries'] as List? ?? const <Object?>[]))
+          if (entry is Map) PluginDenylistEntry.fromJson(entry),
+      ].where((entry) => entry.isUsable).take(4096).toList(),
+      denylistLastRefreshMs: _int(json['denylistLastRefreshMs'], 0, 0, 1 << 62),
+      denylistRefreshIntervalHours: _int(
+        json['denylistRefreshIntervalHours'],
+        24,
+        1,
+        168,
+      ),
+      denylistFailOpen: _bool(json['denylistFailOpen'], true),
+    );
+  }
+
+  final String acceptedAgreementVersion;
+  final int agreementAcceptedAtMs;
+  final bool denylistEnabled;
+  final String denylistPointerUrl;
+  final List<PluginDenylistEntry> denylistEntries;
+  final int denylistLastRefreshMs;
+
+  /// Hours between automatic denylist refreshes, 1 to 168.
+  final int denylistRefreshIntervalHours;
+
+  /// When a refresh fails, imports continue with the cached list
+  /// (fail open, the Operit 1 behavior) or are blocked until a
+  /// refresh succeeds (fail closed).
+  final bool denylistFailOpen;
+
+  bool get isAgreementAccepted =>
+      acceptedAgreementVersion == currentMarketAgreementVersion;
+
+  bool denylistRefreshDue(int nowMs) {
+    if (!denylistEnabled || denylistPointerUrl.trim().isEmpty) return false;
+    if (denylistLastRefreshMs <= 0) return true;
+    final intervalMs = denylistRefreshIntervalHours * 60 * 60 * 1000;
+    return nowMs - denylistLastRefreshMs >= intervalMs;
+  }
+
+  /// The denied entry matching an import by hash first, then by
+  /// package name, or null when the import is allowed.
+  PluginDenylistEntry? findDeniedImport({
+    String sha256 = '',
+    String packageName = '',
+  }) {
+    if (!denylistEnabled) return null;
+    final hash = sha256.trim().toLowerCase();
+    for (final entry in denylistEntries) {
+      if (hash.isNotEmpty && entry.sha256 == hash) return entry;
+    }
+    final name = packageName.trim();
+    if (name.isNotEmpty) {
+      for (final entry in denylistEntries) {
+        if (entry.packageName.trim() == name) return entry;
+      }
+    }
+    return null;
+  }
+
+  MarketSettings copyWith({
+    String? acceptedAgreementVersion,
+    int? agreementAcceptedAtMs,
+    bool? denylistEnabled,
+    String? denylistPointerUrl,
+    List<PluginDenylistEntry>? denylistEntries,
+    int? denylistLastRefreshMs,
+    int? denylistRefreshIntervalHours,
+    bool? denylistFailOpen,
+  }) {
+    return MarketSettings(
+      acceptedAgreementVersion:
+          acceptedAgreementVersion ?? this.acceptedAgreementVersion,
+      agreementAcceptedAtMs:
+          agreementAcceptedAtMs ?? this.agreementAcceptedAtMs,
+      denylistEnabled: denylistEnabled ?? this.denylistEnabled,
+      denylistPointerUrl: denylistPointerUrl ?? this.denylistPointerUrl,
+      denylistEntries: (denylistEntries ?? this.denylistEntries)
+          .where((entry) => entry.isUsable)
+          .take(4096)
+          .toList(),
+      denylistLastRefreshMs:
+          denylistLastRefreshMs ?? this.denylistLastRefreshMs,
+      denylistRefreshIntervalHours:
+          (denylistRefreshIntervalHours ?? this.denylistRefreshIntervalHours)
+              .clamp(1, 168),
+      denylistFailOpen: denylistFailOpen ?? this.denylistFailOpen,
+    );
+  }
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'acceptedAgreementVersion': acceptedAgreementVersion,
+    'agreementAcceptedAtMs': agreementAcceptedAtMs,
+    'denylistEnabled': denylistEnabled,
+    'denylistPointerUrl': denylistPointerUrl,
+    'denylistEntries': denylistEntries.map((entry) => entry.toJson()).toList(),
+    'denylistLastRefreshMs': denylistLastRefreshMs,
+    'denylistRefreshIntervalHours': denylistRefreshIntervalHours,
+    'denylistFailOpen': denylistFailOpen,
+  };
+}
+
+/// Parses a denylist pointer document. Accepts a JSON object with a
+/// payloadUrl, url or payload field, or a bare URL string. Returns
+/// null when no usable http or https payload URL is present.
+String? parseDenylistPointer(Object? value) {
+  String? candidate;
+  if (value is String) {
+    candidate = value.trim();
+  } else if (value is Map) {
+    for (final key in const <String>['payloadUrl', 'url', 'payload']) {
+      final field = value[key];
+      if (field is String && field.trim().isNotEmpty) {
+        candidate = field.trim();
+        break;
+      }
+    }
+  }
+  if (candidate == null || candidate.isEmpty) return null;
+  final uri = Uri.tryParse(candidate);
+  if (uri == null || uri.host.isEmpty) return null;
+  if (uri.scheme != 'http' && uri.scheme != 'https') return null;
+  return candidate;
+}
+
+/// Parses a denylist payload: a JSON list of entries, or an object
+/// with an entries, denied or denylist list. Entry fields accept
+/// sha256 or hash, packageName or name or id, and reason.
+List<PluginDenylistEntry> parseDenylistPayload(Object? value) {
+  Object? list = value;
+  if (value is Map) {
+    for (final key in const <String>['entries', 'denied', 'denylist']) {
+      if (value[key] is List) {
+        list = value[key];
+        break;
+      }
+    }
+  }
+  if (list is! List) return const <PluginDenylistEntry>[];
+  final entries = <PluginDenylistEntry>[];
+  for (final raw in list) {
+    if (raw is String) {
+      entries.add(PluginDenylistEntry(sha256: raw.trim().toLowerCase()));
+    } else if (raw is Map) {
+      entries.add(
+        PluginDenylistEntry(
+          sha256: '${raw['sha256'] ?? raw['hash'] ?? ''}'.trim().toLowerCase(),
+          packageName: '${raw['packageName'] ?? raw['name'] ?? raw['id'] ?? ''}'
+              .trim(),
+          reason: '${raw['reason'] ?? ''}'.trim(),
+        ),
+      );
+    }
+    if (entries.length >= 4096) break;
+  }
+  return entries.where((entry) => entry.isUsable).toList();
+}
+
+/// Theme overrides scoped to one character card or group. Operit 1
+/// stored character_card_theme_{id}_* and
+/// character_group_theme_{id}_* preference keys and resolved the
+/// snapshot for the active card or group. A null field inherits the
+/// global appearance; the override only carries fields the user set
+/// for that target.
+class ScopedThemeOverride {
+  const ScopedThemeOverride({
+    this.themeMode,
+    this.useCustomColors,
+    this.customPrimaryColor,
+    this.customSecondaryColor,
+    this.chrome = const <String, Object?>{},
+  });
+
+  factory ScopedThemeOverride.fromJson(Object? value) {
+    final json = _map(value);
+    final mode = json['themeMode'];
+    return ScopedThemeOverride(
+      themeMode:
+          mode is String &&
+              const <String>{'light', 'dark', 'system'}.contains(mode)
+          ? mode
+          : null,
+      useCustomColors: json['useCustomColors'] is bool
+          ? json['useCustomColors'] as bool
+          : null,
+      customPrimaryColor: json['customPrimaryColor'] is num
+          ? (json['customPrimaryColor'] as num).toInt()
+          : null,
+      customSecondaryColor: json['customSecondaryColor'] is num
+          ? (json['customSecondaryColor'] as num).toInt()
+          : null,
+      chrome: _map(json['chrome']),
+    );
+  }
+
+  /// light, dark or system, or null to inherit.
+  final String? themeMode;
+  final bool? useCustomColors;
+  final int? customPrimaryColor;
+  final int? customSecondaryColor;
+
+  /// Chrome color fields by snapshot field name, for example
+  /// customAppBarColor. Only set fields are present.
+  final Map<String, Object?> chrome;
+
+  bool get isEmpty =>
+      themeMode == null &&
+      useCustomColors == null &&
+      customPrimaryColor == null &&
+      customSecondaryColor == null &&
+      chrome.isEmpty;
+
+  ScopedThemeOverride copyWith({
+    String? themeMode,
+    bool clearThemeMode = false,
+    bool? useCustomColors,
+    int? customPrimaryColor,
+    bool clearPrimaryColor = false,
+    int? customSecondaryColor,
+    bool clearSecondaryColor = false,
+    Map<String, Object?>? chrome,
+  }) {
+    return ScopedThemeOverride(
+      themeMode: clearThemeMode ? null : themeMode ?? this.themeMode,
+      useCustomColors: useCustomColors ?? this.useCustomColors,
+      customPrimaryColor: clearPrimaryColor
+          ? null
+          : customPrimaryColor ?? this.customPrimaryColor,
+      customSecondaryColor: clearSecondaryColor
+          ? null
+          : customSecondaryColor ?? this.customSecondaryColor,
+      chrome: chrome ?? this.chrome,
+    );
+  }
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'themeMode': themeMode,
+    'useCustomColors': useCustomColors,
+    'customPrimaryColor': customPrimaryColor,
+    'customSecondaryColor': customSecondaryColor,
+    'chrome': chrome,
+  };
+}
+
+/// Per-card and per-group theme overrides, keyed by card id and
+/// group id. The theme controller resolves the override for the
+/// active character card or group over the global appearance.
+class ScopedThemeSettings {
+  const ScopedThemeSettings({
+    this.cardOverrides = const <String, ScopedThemeOverride>{},
+    this.groupOverrides = const <String, ScopedThemeOverride>{},
+  });
+
+  factory ScopedThemeSettings.fromJson(Object? value) {
+    final json = _map(value);
+    Map<String, ScopedThemeOverride> read(Object? raw) {
+      final result = <String, ScopedThemeOverride>{};
+      for (final entry in _map(raw).entries) {
+        if (entry.key.trim().isEmpty || entry.key.length > 200) continue;
+        final override = ScopedThemeOverride.fromJson(entry.value);
+        if (!override.isEmpty) result[entry.key] = override;
+        if (result.length >= 256) break;
+      }
+      return result;
+    }
+
+    return ScopedThemeSettings(
+      cardOverrides: read(json['cardOverrides']),
+      groupOverrides: read(json['groupOverrides']),
+    );
+  }
+
+  final Map<String, ScopedThemeOverride> cardOverrides;
+  final Map<String, ScopedThemeOverride> groupOverrides;
+
+  ScopedThemeOverride? overrideFor({String? cardId, String? groupId}) {
+    if (groupId != null && groupId.isNotEmpty) {
+      return groupOverrides[groupId];
+    }
+    if (cardId != null && cardId.isNotEmpty) return cardOverrides[cardId];
+    return null;
+  }
+
+  ScopedThemeSettings withCardOverride(
+    String cardId,
+    ScopedThemeOverride? override,
+  ) {
+    final next = Map<String, ScopedThemeOverride>.from(cardOverrides);
+    if (override == null || override.isEmpty) {
+      next.remove(cardId);
+    } else {
+      next[cardId] = override;
+    }
+    return ScopedThemeSettings(
+      cardOverrides: next,
+      groupOverrides: groupOverrides,
+    );
+  }
+
+  ScopedThemeSettings withGroupOverride(
+    String groupId,
+    ScopedThemeOverride? override,
+  ) {
+    final next = Map<String, ScopedThemeOverride>.from(groupOverrides);
+    if (override == null || override.isEmpty) {
+      next.remove(groupId);
+    } else {
+      next[groupId] = override;
+    }
+    return ScopedThemeSettings(
+      cardOverrides: cardOverrides,
+      groupOverrides: next,
+    );
+  }
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'cardOverrides': <String, Object?>{
+      for (final entry in cardOverrides.entries)
+        entry.key: entry.value.toJson(),
+    },
+    'groupOverrides': <String, Object?>{
+      for (final entry in groupOverrides.entries)
+        entry.key: entry.value.toJson(),
+    },
+  };
+}
+
 class SystemSettings {
   const SystemSettings({
     this.browser = const BrowserSettings(),
@@ -1500,6 +2229,11 @@ class SystemSettings {
     this.fallback = const FallbackSettings(),
     this.providerNetwork = const ProviderNetworkSettings(),
     this.schedules = const <ScheduledAutomation>[],
+    this.safBookmarks = const <SafBookmarkSetting>[],
+    this.promptOrder = const PromptOrderSettings(),
+    this.planning = const PlanningSettings(),
+    this.market = const MarketSettings(),
+    this.scopedTheme = const ScopedThemeSettings(),
   });
 
   factory SystemSettings.fromJson(Object? value) {
@@ -1520,6 +2254,15 @@ class SystemSettings {
         for (final entry in (json['schedules'] as List? ?? const <Object?>[]))
           if (entry is Map) ScheduledAutomation.fromJson(entry),
       ],
+      safBookmarks: <SafBookmarkSetting>[
+        for (final entry
+            in (json['safBookmarks'] as List? ?? const <Object?>[]))
+          if (entry is Map) SafBookmarkSetting.fromJson(entry),
+      ].take(128).toList(),
+      promptOrder: PromptOrderSettings.fromJson(json['promptOrder']),
+      planning: PlanningSettings.fromJson(json['planning']),
+      market: MarketSettings.fromJson(json['market']),
+      scopedTheme: ScopedThemeSettings.fromJson(json['scopedTheme']),
     );
   }
 
@@ -1536,6 +2279,11 @@ class SystemSettings {
   /// SystemSettingsStore never writes this into system_settings_v1.
   final ProviderNetworkSettings providerNetwork;
   final List<ScheduledAutomation> schedules;
+  final List<SafBookmarkSetting> safBookmarks;
+  final PromptOrderSettings promptOrder;
+  final PlanningSettings planning;
+  final MarketSettings market;
+  final ScopedThemeSettings scopedTheme;
 
   SystemSettings copyWith({
     BrowserSettings? browser,
@@ -1548,6 +2296,11 @@ class SystemSettings {
     FallbackSettings? fallback,
     ProviderNetworkSettings? providerNetwork,
     List<ScheduledAutomation>? schedules,
+    List<SafBookmarkSetting>? safBookmarks,
+    PromptOrderSettings? promptOrder,
+    PlanningSettings? planning,
+    MarketSettings? market,
+    ScopedThemeSettings? scopedTheme,
   }) {
     return SystemSettings(
       browser: browser ?? this.browser,
@@ -1560,6 +2313,11 @@ class SystemSettings {
       fallback: fallback ?? this.fallback,
       providerNetwork: providerNetwork ?? this.providerNetwork,
       schedules: schedules ?? this.schedules,
+      safBookmarks: (safBookmarks ?? this.safBookmarks).take(128).toList(),
+      promptOrder: promptOrder ?? this.promptOrder,
+      planning: planning ?? this.planning,
+      market: market ?? this.market,
+      scopedTheme: scopedTheme ?? this.scopedTheme,
     );
   }
 
@@ -1574,6 +2332,11 @@ class SystemSettings {
     'fallback': fallback.toJson(),
     'providerNetwork': providerNetwork.toJson(),
     'schedules': schedules.map((item) => item.toJson()).toList(),
+    'safBookmarks': safBookmarks.map((item) => item.toJson()).toList(),
+    'promptOrder': promptOrder.toJson(),
+    'planning': planning.toJson(),
+    'market': market.toJson(),
+    'scopedTheme': scopedTheme.toJson(),
   };
 
   /// The object written to system_settings_v1: everything except the

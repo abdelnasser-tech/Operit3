@@ -114,7 +114,7 @@ export default function Settings(ctx: ComposeDslContext): ComposeNode {
       section([
         choiceRow("Default hash algorithm", "Used by hash_text when no algorithm is given.", hashAlgorithm, ["sha256", "md5"], (v) => setHashAlgorithm(v === "md5" ? "md5" : "sha256")),
         choiceRow("Default UUID version", "v4 is random, v7 is time-ordered.", uuidVersion, ["v4", "v7"], (v) => setUuidVersion(v === "v7" ? "v7" : "v4")),
-        UI.Text({ text: "JSON indent (0-8 spaces)", style: "titleMedium", color: colors.onSurface }),
+        UI.Text({ text: "JSON indent (0-10 spaces)", style: "titleMedium", color: colors.onSurface }),
         UI.TextField({
           key: "json-indent",
           fillMaxWidth: true,

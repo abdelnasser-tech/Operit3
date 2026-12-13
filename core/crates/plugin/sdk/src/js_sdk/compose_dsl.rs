@@ -1504,6 +1504,17 @@ pub struct ComposeWebViewController {
     /// Identity linking the controller to its WebView node across renders.
     pub key: String,
 }
+/// Page JavaScript dialog waiting for a user or agent response.
+pub struct ComposeWebViewDialog {
+    /// Dialog kind: alert, confirm, or prompt.
+    pub r#type: String,
+    /// Message text shown by the page.
+    pub message: String,
+    /// URL of the page that opened the dialog.
+    pub url: String,
+    /// Default prompt text; empty for alert and confirm.
+    pub defaultValue: String,
+}
 /// Imperative navigation, script, and bridge operations for a controlled WebView.
 pub trait ComposeWebViewControllerMethods: Send + Sync {
     /// Loads a URL with optional request headers in the controlled WebView.
@@ -1529,6 +1540,15 @@ pub trait ComposeWebViewControllerMethods: Send + Sync {
         -> JsFuture<()>;
     /// Removes a previously installed JavaScript interface object.
     fn removeJavascriptInterface(&self, name: String) -> JsFuture<()>;
+    /// Returns the pending page dialog, or null when none is open.
+    /// Bypasses the controller command queue, so it answers while an
+    /// evaluate or click call is blocked on that dialog.
+    fn getDialog(&self) -> JsFuture<JsOptional<ComposeWebViewDialog>>;
+    /// Accepts the pending dialog; promptText answers a prompt, and
+    /// omitting it keeps the prompt default text.
+    fn dialogAccept(&self, promptText: Option<String>) -> JsFuture<JsOptional<ComposeWebViewDialog>>;
+    /// Dismisses the pending dialog: confirm resolves false, prompt null.
+    fn dialogDismiss(&self) -> JsFuture<JsOptional<ComposeWebViewDialog>>;
 }
 /// Policy for HTTP subresources requested by an HTTPS page.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -3635,7 +3655,15 @@ pub enum ComposeThemeListenerOutput {
     Variant2(JsFuture<()>),
 }
 /// Host theme service independent of any WebView or rendering framework.
-pub struct ComposeTheme;
+pub struct ComposeTheme {
+    /// Semantic color tokens for node props, resolved by the host renderer.
+    pub colorScheme: ComposeColorScheme,
+    /// Effective host brightness, either light or dark; null outside a UI host.
+    pub brightness: JsOptional<String>,
+    /// Resolved color roles as CSS RRGGBBAA hex, including themeBackground
+    /// and colorSchemeBackground for opaque plugin chrome; null outside a UI host.
+    pub colors: JsOptional<BTreeMap<String, String>>,
+}
 /// Public theme operations scoped to the current UI execution context.
 pub trait ComposeThemeMethods: Send + Sync {
     /// Returns the current resolved theme; throws when no UI host supplied a theme.
@@ -3650,8 +3678,12 @@ pub trait ComposeThemeMethods: Send + Sync {
 pub struct ComposeDslContext {
     /// Reads and observes the resolved theme of the current plugin UI host.
     pub Theme: ComposeTheme,
+    /// Lowercase alias of Theme, same host theme service.
+    pub theme: ComposeTheme,
     /// Active Material theme values resolved by the host.
     pub MaterialTheme: ComposeMaterialTheme,
+    /// Lowercase alias of MaterialTheme, same color scheme tokens.
+    pub materialTheme: ComposeMaterialTheme,
     /// Empty modifier chain from which node modifiers are built.
     pub Modifier: ComposeModifierProxy,
     /// Core, Material 3, and host-registered component factories.

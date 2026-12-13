@@ -9,6 +9,7 @@ import '../../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
 import '../../../../data/preferences/UserPreferencesManager.dart';
 import '../../../common/contributions/ChatSidebarTabHost.dart';
 import '../../../main/navigation/ToolPkgCatalogChangeBus.dart';
+import '../market/MarketGate.dart';
 import '../market/MarketInstallStateStore.dart';
 import '../utils/MCPCommandRunner.dart';
 
@@ -420,8 +421,12 @@ class ExtensionCatalogController extends ChangeNotifier {
       }
       final marketEntryId = entry.marketEntryId;
       if (marketEntryId == null || marketEntryId.trim().isEmpty) {
-        throw StateError('"${entry.displayName}"has no available update source.');
+        throw StateError(
+          '"${entry.displayName}"has no available update source.',
+        );
       }
+      await MarketGate.requireAgreementAccepted();
+      await MarketGate.checkImport(packageName: entry.id);
       await clients.application.installMarketEntry(
         entryId: marketEntryId,
         versionId: null,
@@ -454,6 +459,7 @@ class ExtensionCatalogController extends ChangeNotifier {
     required bool requireToolPkg,
   }) {
     return _mutate('import:$path', () async {
+      await MarketGate.checkImportFile(path);
       final result = await clients.application
           .packageManager()
           .addPackageFileFromExternalStorageResult(filePath: path);

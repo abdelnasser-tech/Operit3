@@ -355,7 +355,7 @@ Widget _withModifier(
         current = DecoratedBox(
           decoration: BoxDecoration(
             color: brush['colors'] == null
-                ? _color(context, args.firstOrNull)
+                ? _backgroundColor(context, args.firstOrNull)
                 : null,
             gradient: brush['colors'] == null
                 ? null
@@ -540,7 +540,7 @@ Widget _withDirectModifierProps(
       );
     }
     final decoration = BoxDecoration(
-      color: _color(
+      color: _backgroundColor(
         context,
         visualProps['backgroundColor'] ?? visualProps['background'],
       ),
@@ -610,7 +610,7 @@ Widget _withDirectModifierProps(
   if (!boxVisuals && (background != null || brush != null)) {
     current = DecoratedBox(
       decoration: BoxDecoration(
-        color: brush == null ? _color(context, background) : null,
+        color: brush == null ? _backgroundColor(context, background) : null,
         gradient: brush == null
             ? null
             : _backgroundGradient(context, _stringMap(brush)),

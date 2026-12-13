@@ -9,6 +9,7 @@ import '../../settings/components/SettingsControlStyles.dart';
 import '../components/ExtensionEntryTiles.dart';
 import '../components/StoreDetailKit.dart';
 import '../components/StoreVisuals.dart';
+import '../dialogs/SkillBulkManagerDialog.dart';
 import '../model/ExtensionCatalogController.dart';
 import 'SubpackagesOverviewScreen.dart';
 
@@ -115,14 +116,16 @@ class _ExtensionsPaneState extends State<ExtensionsPane> {
           id: 'space',
           title: storeScopeLabel('space'),
           icon: storeScopeIcon('space'),
-          subtitle: 'Synced to all devices in the device space; conversations there can use it',
+          subtitle:
+              'Synced to all devices in the device space; conversations there can use it',
           entries: where((entry) => entry.scope == 'space'),
         ),
         _Group(
           id: 'device',
           title: storeScopeLabel('device'),
           icon: storeScopeIcon('device'),
-          subtitle: 'Only on this device; only conversations running here can use it',
+          subtitle:
+              'Only on this device; only conversations running here can use it',
           entries: where((entry) => entry.scope == 'device'),
         ),
         _Group(
@@ -273,6 +276,15 @@ class _ExtensionsPaneState extends State<ExtensionsPane> {
                     subpackagesOff: subpackagesOff,
                     onShowSubpackages: () => unawaited(
                       SubpackagesOverviewScreen.open(
+                        context,
+                        controller: _controller,
+                      ),
+                    ),
+                    skillCount: snapshot.installed
+                        .where((entry) => entry.kind == 'skill')
+                        .length,
+                    onManageSkills: () => unawaited(
+                      SkillBulkManagerDialog.show(
                         context,
                         controller: _controller,
                       ),
@@ -449,6 +461,7 @@ class _ExtensionsPaneState extends State<ExtensionsPane> {
 
   Future<void> _showDiagnostics() {
     return showModalBottomSheet<void>(
+      useSafeArea: true,
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -480,7 +493,10 @@ class _ExtensionsPaneState extends State<ExtensionsPane> {
                   ),
                   const SizedBox(height: 14),
                   if (diagnostics.isEmpty)
-                    Text('Everything has been handled.', style: theme.textTheme.bodyMedium)
+                    Text(
+                      'Everything has been handled.',
+                      style: theme.textTheme.bodyMedium,
+                    )
                   else
                     Flexible(
                       child: SingleChildScrollView(
@@ -555,6 +571,8 @@ class _SummaryBar extends StatelessWidget {
     required this.subpackageTotal,
     required this.subpackagesOff,
     required this.onShowSubpackages,
+    required this.skillCount,
+    required this.onManageSkills,
   });
 
   final int total;
@@ -566,6 +584,8 @@ class _SummaryBar extends StatelessWidget {
   final int subpackageTotal;
   final int subpackagesOff;
   final VoidCallback onShowSubpackages;
+  final int skillCount;
+  final VoidCallback onManageSkills;
 
   @override
   Widget build(BuildContext context) {
@@ -618,21 +638,29 @@ class _SummaryBar extends StatelessWidget {
                         ? 'Subpackages · $subpackagesOff off'
                         : 'Subpackages',
                     style: TextStyle(
-                      color: subpackagesOff > 0
-                          ? colorScheme.error
-                          : null,
-                      fontWeight: subpackagesOff > 0
-                          ? FontWeight.w600
-                          : null,
+                      color: subpackagesOff > 0 ? colorScheme.error : null,
+                      fontWeight: subpackagesOff > 0 ? FontWeight.w600 : null,
                     ),
                   ),
+                ),
+              ),
+            if (skillCount > 0)
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: TextButton.icon(
+                  onPressed: onManageSkills,
+                  style: SettingsControlStyles.sectionTextButton(),
+                  icon: const Icon(Icons.psychology_outlined, size: 18),
+                  label: Text('Skills · $skillCount'),
                 ),
               ),
             if (lastCheck != null && !checking)
               Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: Text(
-                  updates > 0 ? 'Found $updates updates' : 'No updates available',
+                  updates > 0
+                      ? 'Found $updates updates'
+                      : 'No updates available',
                   style: theme.textTheme.labelSmall?.copyWith(
                     color: colorScheme.onSurfaceVariant,
                   ),
@@ -725,7 +753,8 @@ class _AttentionBlock extends StatelessWidget {
                   color: theme.colorScheme.tertiary,
                 ),
                 title: '${diagnostics.length} load diagnostics',
-                subtitle: 'View load errors and duplicate installation warnings',
+                subtitle:
+                    'View load errors and duplicate installation warnings',
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: onShowDiagnostics,
               ),
@@ -756,14 +785,18 @@ class _EmptyLibrary extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           Text(
-            query.isEmpty ? 'No extensions installed yet' : 'No match for "$query"',
+            query.isEmpty
+                ? 'No extensions installed yet'
+                : 'No match for "$query"',
             style: theme.textTheme.titleMedium?.copyWith(
               fontWeight: FontWeight.w600,
             ),
           ),
           const SizedBox(height: 4),
           Text(
-            query.isEmpty ? 'Get them from the market, or import your own plugins, skills, and MCPs.' : 'Try a different keyword.',
+            query.isEmpty
+                ? 'Get them from the market, or import your own plugins, skills, and MCPs.'
+                : 'Try a different keyword.',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),

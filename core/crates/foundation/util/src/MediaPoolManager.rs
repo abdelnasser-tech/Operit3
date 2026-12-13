@@ -9,7 +9,7 @@ use crate::AppLogger::AppLogger;
 use crate::ImagePoolManager::{decode_base64, encode_base64};
 
 const TAG: &str = "MediaPoolManager";
-const MAX_INPUT_BYTES: usize = 20 * 1024 * 1024;
+const MAX_INPUT_BYTES: usize = 256 * 1024 * 1024;
 
 #[derive(Debug, Clone, Eq, PartialEq, Serialize, Deserialize)]
 pub struct MediaData {
@@ -27,7 +27,7 @@ struct PoolState {
 impl Default for PoolState {
     fn default() -> Self {
         Self {
-            max_pool_size: 12,
+            max_pool_size: 1000,
             media_pool: HashMap::new(),
             order: VecDeque::new(),
         }

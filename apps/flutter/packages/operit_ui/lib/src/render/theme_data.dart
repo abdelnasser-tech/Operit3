@@ -17,11 +17,29 @@ ThemeData buildOperitThemeData(
       themePreferenceSnapshot.backgroundImageUri != null &&
       themePreferenceSnapshot.backgroundImageUri!.isNotEmpty;
   final appBarBackgroundColor =
-      backgroundVisible ||
-          themePreferenceSnapshot.surfaceStyleFor(ThemeSurfaceRegion.topBar) !=
-              ThemeSurfaceStyle.normal
+      themePreferenceSnapshot.appBarTransparent ||
+          themePreferenceSnapshot.toolbarTransparent ||
+          themePreferenceSnapshot.chatHeaderTransparent ||
+          themePreferenceSnapshot.chatHeaderOverlayMode == 'overlay'
+      ? Colors.transparent
+      : themePreferenceSnapshot.customAppBarColorEnabled &&
+            themePreferenceSnapshot.customAppBarColor != null
+      ? Color(themePreferenceSnapshot.customAppBarColor!)
+      : backgroundVisible ||
+            themePreferenceSnapshot.surfaceStyleFor(
+                  ThemeSurfaceRegion.topBar,
+                ) !=
+                ThemeSurfaceStyle.normal
       ? Colors.transparent
       : colorScheme.surface;
+  final appBarContentColor =
+      themePreferenceSnapshot.forceAppBarContentColorEnabled
+      ? switch (themePreferenceSnapshot.appBarContentColorMode) {
+          'light' => Colors.white,
+          'dark' => Colors.black,
+          _ => colorScheme.onSurface,
+        }
+      : colorScheme.onSurface;
   final baseTextTheme = typography.englishLike.merge(
     colorScheme.brightness == Brightness.dark
         ? typography.white
@@ -66,15 +84,18 @@ ThemeData buildOperitThemeData(
     progressIndicatorTheme: const ProgressIndicatorThemeData(year2023: false),
     appBarTheme: AppBarTheme(
       backgroundColor: appBarBackgroundColor,
-      foregroundColor: colorScheme.onSurface,
+      foregroundColor: appBarContentColor,
       surfaceTintColor: Colors.transparent,
-      systemOverlayStyle: operitSystemUiOverlayStyle(colorScheme),
+      systemOverlayStyle: operitSystemUiOverlayStyle(
+        colorScheme,
+        snapshot: themePreferenceSnapshot,
+      ),
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: false,
       toolbarHeight: 64,
       titleTextStyle: textTheme.titleSmall?.copyWith(
-        color: colorScheme.onSurface,
+        color: appBarContentColor,
         fontFamily: fontFamily,
         fontFamilyFallback: fontFamilyFallback,
         fontWeight: FontWeight.w600,
@@ -288,17 +309,36 @@ InputDecorationTheme _inputDecorationTheme(
   );
 }
 
-/// Keeps system bars transparent so application inset surfaces remain visible.
-SystemUiOverlayStyle operitSystemUiOverlayStyle(ColorScheme colorScheme) {
+/// System bar colors from the chrome settings. Defaults keep both
+/// bars transparent so application inset surfaces remain visible; a
+/// custom color with its toggle on paints that bar, and turning
+/// transparency off without a custom color uses the theme surface.
+SystemUiOverlayStyle operitSystemUiOverlayStyle(
+  ColorScheme colorScheme, {
+  ThemePreferenceSnapshot? snapshot,
+}) {
   final iconBrightness = colorScheme.brightness == Brightness.dark
       ? Brightness.light
       : Brightness.dark;
+  final statusBarColor = snapshot == null || snapshot.statusBarTransparent
+      ? Colors.transparent
+      : snapshot.customStatusBarColorEnabled &&
+            snapshot.customStatusBarColor != null
+      ? Color(snapshot.customStatusBarColor!)
+      : colorScheme.surface;
+  final navigationBarColor =
+      snapshot == null || snapshot.navigationBarTransparent
+      ? Colors.transparent
+      : snapshot.customNavigationBarColorEnabled &&
+            snapshot.customNavigationBarColor != null
+      ? Color(snapshot.customNavigationBarColor!)
+      : colorScheme.surface;
   return SystemUiOverlayStyle(
-    statusBarColor: Colors.transparent,
+    statusBarColor: statusBarColor,
     statusBarIconBrightness: iconBrightness,
     statusBarBrightness: colorScheme.brightness,
     systemStatusBarContrastEnforced: false,
-    systemNavigationBarColor: Colors.transparent,
+    systemNavigationBarColor: navigationBarColor,
     systemNavigationBarDividerColor: Colors.transparent,
     systemNavigationBarIconBrightness: iconBrightness,
     systemNavigationBarContrastEnforced: false,

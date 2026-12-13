@@ -18,6 +18,9 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_all/webview_all.dart';
 
 import '../../../../core/bridge/ProxyCoreRuntimeBridge.dart';
+import '../../../../core/browser/BrowserAgentActivity.dart';
+import '../../../../core/host/browser/RuntimeBrowserDialogs.dart';
+import '../../chat/components/workspace/browser/chrome/WorkspaceBrowserJavaScriptDialogs.dart';
 import '../../../../core/logging/ClientLogger.dart';
 import '../../../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../../common/interactions/ChainedScrollController.dart';
@@ -189,6 +192,7 @@ class ComposeDslWebViewHostRegistry {
     required Future<void> Function() prepareDocumentStartBridge,
     required Future<void> Function(String html, String? baseUrl) loadHtml,
     required ComposeDslWebViewStateSnapshot state,
+    required RuntimeBrowserDialogs dialogs,
   }) {
     if (executionContextKey.trim().isEmpty || controllerKey.trim().isEmpty) {
       return;
@@ -209,6 +213,7 @@ class ComposeDslWebViewHostRegistry {
       prepareDocumentStartBridge: prepareDocumentStartBridge,
       loadHtml: loadHtml,
       state: state,
+      dialogs: dialogs,
       javascriptInterfaceActionIds: registeredInterfaces.map(
         (name, methods) => MapEntry(name, Map<String, String>.of(methods)),
       ),
@@ -459,11 +464,14 @@ class ComposeDslWebViewHostRegistry {
               'webview controller loadUrl requires a non-empty url',
             );
           }
-          await controller.loadRequest(
-            await binding.resolveNavigationUri(url),
-            headers: _toStringMap(commandPayload['headers']),
-          );
-          return _bridgeSuccess(null);
+          final loadResult = await binding.dialogs.observeResult(() async {
+            await controller.loadRequest(
+              await binding.resolveNavigationUri(url),
+              headers: _toStringMap(commandPayload['headers']),
+            );
+            return null;
+          });
+          return _bridgeSuccess(loadResult);
         case 'loadHtml':
           final html = _string(commandPayload['html']);
           final options = _stringMap(commandPayload['options']);
@@ -486,7 +494,12 @@ class ComposeDslWebViewHostRegistry {
           return _bridgeSuccess(null);
         case 'evaluateJavascript':
           final script = _string(commandPayload['script']);
-          final result = await controller.runJavaScriptReturningResult(script);
+          // A script that opens alert, confirm, or prompt blocks in
+          // the page until the dialog resolves. Report the dialog to
+          // the agent at once instead of hanging the tool call.
+          final result = await binding.dialogs.observeResult(
+            () => controller.runJavaScriptReturningResult(script),
+          );
           final decoded = _decodePlainJsonValue(result);
           ClientLogger.v(
             'event=controller_command_done context=$executionContextKey '
@@ -497,6 +510,25 @@ class ComposeDslWebViewHostRegistry {
           return _bridgeSuccess(decoded);
         case 'getState':
           return _bridgeSuccess(binding.state.toPayload());
+        case 'getDialog':
+          return _bridgeSuccess(
+            jsonDecode(binding.dialogs.dialog(action: 'get')),
+          );
+        case 'dialogAccept':
+          return _bridgeSuccess(
+            jsonDecode(
+              binding.dialogs.dialog(
+                action: 'accept',
+                promptText: commandPayload.containsKey('promptText')
+                    ? _string(commandPayload['promptText'])
+                    : null,
+              ),
+            ),
+          );
+        case 'dialogDismiss':
+          return _bridgeSuccess(
+            jsonDecode(binding.dialogs.dialog(action: 'dismiss')),
+          );
         case 'addJavascriptInterface':
           final result = _registerJavascriptInterfaceCommand(
             executionContextKey: executionContextKey,
@@ -641,6 +673,11 @@ class _ComposeDslWebViewState extends State<ComposeDslWebView> {
   String? _bridgeUserScriptIdentifier;
   String? _bridgeUserScriptSource;
   bool _scrollChaining = false;
+
+  /// Alert, confirm, and prompt waits for this page. The host dialog
+  /// and the agent dialogAccept and dialogDismiss commands race to
+  /// resolve the same pending dialog, first answer wins.
+  final RuntimeBrowserDialogs _dialogs = RuntimeBrowserDialogs();
   ScrollHoldController? _scrollHold;
   Drag? _outerDrag;
 
@@ -699,15 +736,106 @@ class _ComposeDslWebViewState extends State<ComposeDslWebView> {
       _controller.setOnConsoleMessage(_handleConsoleMessage);
     }
     if (_supportsJavaScriptDialogCallbacks) {
+      // Real JsDialog routing. The old callbacks swallowed alert,
+      // auto-accepted confirm, and answered prompt with its default,
+      // so no user or agent ever saw the dialog and any page flow
+      // blocked on one silently took the accept branch.
       _controller
-        ..setOnJavaScriptAlertDialog((request) async {})
-        ..setOnJavaScriptConfirmDialog((request) async => true)
-        ..setOnJavaScriptTextInputDialog(
-          (request) async => request.defaultText ?? '',
-        );
+        ..setOnJavaScriptAlertDialog((request) async {
+          await _openJsDialog(
+            type: 'alert',
+            message: request.message,
+            url: request.url,
+            present: (dismissed) =>
+                showWorkspaceBrowserAlertDialog(context, request, dismissed),
+          );
+        })
+        ..setOnJavaScriptConfirmDialog((request) async {
+          final result = await _openJsDialog(
+            type: 'confirm',
+            message: request.message,
+            url: request.url,
+            present: (dismissed) =>
+                showWorkspaceBrowserConfirmDialog(context, request, dismissed),
+          );
+          return result == true;
+        })
+        ..setOnJavaScriptTextInputDialog((request) async {
+          final result = await _openJsDialog(
+            type: 'prompt',
+            message: request.message,
+            url: request.url,
+            defaultText: request.defaultText,
+            present: (dismissed) =>
+                showWorkspaceBrowserPromptDialog(context, request, dismissed),
+          );
+          return result is String ? result : null;
+        });
     }
     _applyControllerSettingsIfNeeded(force: true);
     _bindControllerIfNeeded();
+  }
+
+  /// Opens one page dialog for the user and the agent at once.
+  ///
+  /// The themed host dialog is presented to the user, the pending
+  /// dialog is published to the agent status bar, and the agent can
+  /// resolve it with the controller dialogAccept and dialogDismiss
+  /// commands or the Visible Browser dialog_accept and
+  /// dialog_dismiss bridge actions. Errors resolve to the dismiss
+  /// answer instead of leaving the page blocked forever.
+  Future<Object?> _openJsDialog({
+    required String type,
+    required String message,
+    required String url,
+    String? defaultText,
+    required Future<Object?> Function(Future<void> dismissed) present,
+  }) async {
+    ClientLogger.i(
+      'event=js_dialog_open type=$type url=$url messageChars=${message.length}',
+      tag: 'BrowserJsDialog',
+    );
+    BrowserAgentActivity.instance.noteDialogOpened(
+      type: type,
+      message: message,
+    );
+    try {
+      final result = await _dialogs.open(
+        type: type,
+        message: message,
+        url: url,
+        defaultText: defaultText,
+        present: (dismissed) {
+          if (!mounted) {
+            throw StateError('WebView host is not mounted');
+          }
+          return present(dismissed);
+        },
+      );
+      final accepted = switch (type) {
+        'confirm' => result == true,
+        'prompt' => result is String,
+        _ => true,
+      };
+      ClientLogger.i(
+        'event=js_dialog_resolved type=$type accepted=$accepted',
+        tag: 'BrowserJsDialog',
+      );
+      BrowserAgentActivity.instance.noteDialogResolved(accepted: accepted);
+      return result;
+    } catch (error, stackTrace) {
+      ClientLogger.e(
+        'event=js_dialog_failed type=$type url=$url',
+        tag: 'BrowserJsDialog',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      BrowserAgentActivity.instance.noteDialogResolved(accepted: false);
+      return switch (type) {
+        'confirm' => false,
+        _ => null,
+      };
+    }
   }
 
   /// Applies the resolved app theme before the first navigation and on theme changes.
@@ -783,6 +911,7 @@ class _ComposeDslWebViewState extends State<ComposeDslWebView> {
   /// Unbinds this page before its browser surface unmounts.
   @override
   void dispose() {
+    _dialogs.close();
     _finishOuterScroll(cancel: true);
     _emitLifecycle('disposed', forceEmit: true);
     final descriptor = _boundControllerDescriptor;
@@ -1343,6 +1472,7 @@ class _ComposeDslWebViewState extends State<ComposeDslWebView> {
       prepareDocumentStartBridge: _prepareDocumentStartBridge,
       loadHtml: _loadHtml,
       state: _stateSnapshot(),
+      dialogs: _dialogs,
     );
     if (publishInitial) _emitControllerSnapshot(descriptor, _stateSnapshot());
   }
@@ -1784,6 +1914,7 @@ class _ComposeDslWebViewControllerBinding {
     required this.prepareDocumentStartBridge,
     required this.loadHtml,
     required this.state,
+    required this.dialogs,
     required this.javascriptInterfaceActionIds,
   });
 
@@ -1795,6 +1926,10 @@ class _ComposeDslWebViewControllerBinding {
   final Future<void> Function() prepareDocumentStartBridge;
   final Future<void> Function(String html, String? baseUrl) loadHtml;
   ComposeDslWebViewStateSnapshot state;
+
+  /// Page dialogs for this WebView, shared with the owning widget so
+  /// the user dialog and the agent dialog commands resolve one wait.
+  final RuntimeBrowserDialogs dialogs;
   final Map<String, Map<String, String>> javascriptInterfaceActionIds;
 }
 

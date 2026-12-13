@@ -19,7 +19,7 @@ use std::sync::{
     Arc, Mutex,
 };
 
-const MAX_OBSERVATIONS: usize = 32;
+const MAX_OBSERVATIONS: usize = 1024;
 const MAX_QUEUED_BYTES: usize = 1024 * 1024;
 const DEFAULT_WAIT_MS: u64 = 20_000;
 

@@ -77,15 +77,15 @@ export const DEFAULT_SETTINGS: CodingSettings = {
 
 /** Numeric ranges enforced on save and clamped on read. 0 means unlimited where noted. */
 export const SETTING_RANGES = {
-    agentsMdMaxChars: [0, 200000],
-    checkTimeoutSeconds: [1, 3600],
-    maxFailedVerifications: [0, 20],
-    memoryAutoLoadMaxChars: [100, 100000],
-    memoryMaxEntries: [0, 10000],
-    memoryMaxChars: [0, 10000000],
-    memorySummaryMaxWords: [10, 2000],
-    memoryExtractionWindowChars: [1000, 200000],
-    memoryHistoryLimit: [1, 100],
+    agentsMdMaxChars: [0, Number.MAX_SAFE_INTEGER],
+    checkTimeoutSeconds: [1, Number.MAX_SAFE_INTEGER],
+    maxFailedVerifications: [0, Number.MAX_SAFE_INTEGER],
+    memoryAutoLoadMaxChars: [0, Number.MAX_SAFE_INTEGER],
+    memoryMaxEntries: [0, Number.MAX_SAFE_INTEGER],
+    memoryMaxChars: [0, Number.MAX_SAFE_INTEGER],
+    memorySummaryMaxWords: [1, Number.MAX_SAFE_INTEGER],
+    memoryExtractionWindowChars: [1, Number.MAX_SAFE_INTEGER],
+    memoryHistoryLimit: [1, Number.MAX_SAFE_INTEGER],
 } as const;
 
 function clampNumber(value: unknown, fallback: number, range: readonly [number, number]): number {
@@ -121,8 +121,7 @@ function normalizeOverrides(value: unknown): Record<string, string> {
     if (!value || typeof value !== "object" || Array.isArray(value)) return {};
     const overrides: Record<string, string> = {};
     for (const [key, prompt] of Object.entries(value as Record<string, unknown>)) {
-        if (Object.keys(overrides).length >= 50) break;
-        if (key.trim() !== "" && typeof prompt === "string" && prompt.length <= 20000) {
+        if (key.trim() !== "" && typeof prompt === "string") {
             overrides[key] = prompt;
         }
     }
@@ -197,15 +196,11 @@ export function validateSettings(input: unknown): CodingSettings {
         throw new Error("Invalid coding settings: projectPromptOverrides must be an object mapping workspace paths to prompts");
     }
     const entries = Object.entries(overrides as Record<string, unknown>);
-    if (entries.length > 50) throw new Error("Invalid coding settings: at most 50 project prompt overrides");
     for (const [key, prompt] of entries) {
         if (key.trim() === "") throw new Error("Invalid coding settings: project prompt override keys must not be empty");
-        if (typeof prompt !== "string" || prompt.length > 20000) {
-            throw new Error(`Invalid coding settings: project prompt override for ${key} must be text up to 20000 characters`);
+        if (typeof prompt !== "string") {
+            throw new Error(`Invalid coding settings: project prompt override for ${key} must be text`);
         }
-    }
-    if ((source.checkCommand as string).length > 2000) {
-        throw new Error("Invalid coding settings: checkCommand must be at most 2000 characters");
     }
     return normalizeSettings(source as Partial<CodingSettings>);
 }

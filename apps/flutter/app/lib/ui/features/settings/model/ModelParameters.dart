@@ -15,6 +15,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../../../l10n/generated/app_localizations.dart';
+import '../../../common/layout/SystemBottomInset.dart';
 
 /// One model parameter, mirroring the Rust `ModelParameter<Value>` JSON shape.
 class ModelParameterData {
@@ -1223,6 +1224,9 @@ Future<void> showChatModelParametersSheet({
   await showModalBottomSheet<_ChatParametersLoad>(
     context: context,
     isScrollControlled: true,
+    // Without this the sheet runs under the system navigation bar and
+    // its bottom row (reset, use defaults, save) is clipped by it.
+    useSafeArea: true,
     builder: (sheetContext) => _ChatParametersSheetLoader(
       clients: clients,
       chatId: chatId,
@@ -1392,59 +1396,65 @@ class _ChatParametersSheetState extends State<_ChatParametersSheet> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Text(
-            l10n.settingsModelChatParameters,
-            style: theme.textTheme.titleLarge,
-          ),
-          const SizedBox(height: 4),
-          Text(
-            l10n.settingsModelChatParametersDescription,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Expanded(
-            child: SingleChildScrollView(
-              controller: widget.scrollController,
-              child: ModelParametersEditor(
-                parameters: _parameters,
-                onChanged: (updated) {
-                  setState(() {
-                    _parameters = updated;
-                  });
-                },
-                onReset: () => _save(clear: true),
-              ),
-            ),
-          ),
-          if (_error != null) ...<Widget>[
-            const SizedBox(height: 8),
+    // useSafeArea on the sheet route already cleared the navigation
+    // bar. NavBarSafePadding adds the keyboard inset on top of that
+    // (padding bottom is zero while the keyboard is up), so editing a
+    // parameter never hides the reset and save row behind the keyboard.
+    return NavBarSafePadding(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
             Text(
-              '${l10n.failed}: $_error',
-              style: TextStyle(color: theme.colorScheme.error),
+              l10n.settingsModelChatParameters,
+              style: theme.textTheme.titleLarge,
             ),
-          ],
-          const SizedBox(height: 12),
-          Row(
-            children: <Widget>[
-              TextButton(
-                onPressed: _saving ? null : () => _save(clear: true),
-                child: Text(l10n.settingsModelChatParametersUseDefaults),
+            const SizedBox(height: 4),
+            Text(
+              l10n.settingsModelChatParametersDescription,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
               ),
-              const Spacer(),
-              FilledButton(
-                onPressed: _saving ? null : () => _save(clear: false),
-                child: Text(l10n.save),
+            ),
+            const SizedBox(height: 12),
+            Expanded(
+              child: SingleChildScrollView(
+                controller: widget.scrollController,
+                child: ModelParametersEditor(
+                  parameters: _parameters,
+                  onChanged: (updated) {
+                    setState(() {
+                      _parameters = updated;
+                    });
+                  },
+                  onReset: () => _save(clear: true),
+                ),
+              ),
+            ),
+            if (_error != null) ...<Widget>[
+              const SizedBox(height: 8),
+              Text(
+                '${l10n.failed}: $_error',
+                style: TextStyle(color: theme.colorScheme.error),
               ),
             ],
-          ),
-        ],
+            const SizedBox(height: 12),
+            Row(
+              children: <Widget>[
+                TextButton(
+                  onPressed: _saving ? null : () => _save(clear: true),
+                  child: Text(l10n.settingsModelChatParametersUseDefaults),
+                ),
+                const Spacer(),
+                FilledButton(
+                  onPressed: _saving ? null : () => _save(clear: false),
+                  child: Text(l10n.save),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

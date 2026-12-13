@@ -11,7 +11,7 @@ use crate::ImagePoolManager::{
     DEFAULT_SCALE_PERCENT,
 };
 
-pub(crate) const MAX_SOURCE_BYTES: usize = 32 * 1024 * 1024;
+pub(crate) const MAX_SOURCE_BYTES: usize = 128 * 1024 * 1024;
 const MAX_PIXELS: u64 = 64 * 1024 * 1024;
 const MAX_DECODE_BYTES: u64 = 256 * 1024 * 1024;
 
@@ -44,7 +44,7 @@ impl ImageBitmapLimiter {
         options: &ImageRegistrationOptions,
     ) -> Result<PreparedImage, String> {
         if bytes.is_empty() || bytes.len() > MAX_SOURCE_BYTES {
-            return Err("Image input must contain 1 byte to 32 MiB".into());
+            return Err("Image input must contain 1 byte to 128 MiB".into());
         }
         let mut image = decode(bytes, options.normalize_exif)?;
         let scale = options

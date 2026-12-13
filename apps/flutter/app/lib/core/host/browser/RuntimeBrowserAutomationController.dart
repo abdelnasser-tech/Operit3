@@ -8,6 +8,7 @@ import 'package:flutter/gestures.dart';
 import 'package:webview_all/webview_all.dart';
 import 'package:webview_all_windows/webview_all_windows.dart';
 
+import '../../browser/BrowserSnapshotScript.dart';
 import 'RuntimeBrowserFileUpload.dart';
 import 'RuntimeBrowserDialogs.dart';
 import 'RuntimeBrowserSurfaceStream.dart';
@@ -348,65 +349,172 @@ $code
     return _fileUpload.upload(filesJson);
   }
 
-  Future<Object?> snapshot() {
-    return controller.runJavaScriptReturningResult(r'''
-JSON.stringify((function() {
-  const selector = 'a,button,input,textarea,select,[role]';
-  const result = [];
-  function collect(doc, framePath, originX, originY) {
-    Array.from(doc.querySelectorAll(selector)).slice(0, 200).forEach(function(el, index) {
-      const rect = el.getBoundingClientRect();
-      const label = el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.title || '';
-      result.push({
-        ref: framePath.concat([index]).join(':'),
-        tag: el.tagName.toLowerCase(),
-        role: el.getAttribute('role') || '',
-        label: String(label).trim().slice(0, 160),
-        text: (el.innerText || el.value || label || '').trim().slice(0, 160),
-        x: Math.round(originX + rect.x),
-        y: Math.round(originY + rect.y),
-        width: Math.round(rect.width),
-        height: Math.round(rect.height)
-      });
-    });
-    Array.from(doc.querySelectorAll('iframe')).forEach(function(frame, frameIndex) {
-      try {
-        const rect = frame.getBoundingClientRect();
-        if (frame.contentDocument) {
-          collect(frame.contentDocument, framePath.concat(['f' + frameIndex]), originX + rect.x, originY + rect.y);
-        }
-      } catch (error) {}
-    });
+  /// Semantic snapshot with stable refs, visibility filtering, element
+  /// state, and login or captcha challenge detection. See
+  /// BrowserSnapshotScript for why index refs were replaced.
+  Future<Object?> snapshot({String? selector, int? depth}) {
+    return controller.runJavaScriptReturningResult(
+      browserSnapshotScriptFor(selector: selector, depth: depth),
+    );
   }
-  collect(document, ['el'], 0, 0);
-  return result.slice(0, 300);
+
+  /// Page text and links for extraction without a full snapshot.
+  Future<Object?> extract({int maxChars = 20000}) {
+    final cap = maxChars.clamp(1000, 100000);
+    return controller.runJavaScriptReturningResult('''
+JSON.stringify((function() {
+  const text = (document.body ? document.body.innerText : '') || '';
+  const links = Array.from(document.querySelectorAll('a[href]')).slice(0, 200).map(function(a) {
+    return { text: String(a.innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 120), href: a.href };
+  });
+  return {
+    url: location.href,
+    title: document.title,
+    text: text.slice(0, $cap),
+    textChars: text.length,
+    truncated: text.length > $cap,
+    links: links
+  };
 })())
 ''');
   }
 
-  /// Clicks the exact target and captures any file chooser it opens.
-  Future<void> click(String selector) {
-    return _fileUpload.run("${_resolverScript(selector)}?.click();");
+  /// Fails loudly when a ref or selector no longer resolves, instead
+  /// of silently doing nothing while the agent believes it acted.
+  /// A stale snapshot ref means the page changed: re-snapshot first.
+  Future<void> _requireElement(String selector) async {
+    final found = await controller.runJavaScriptReturningResult(
+      '!!(${_resolverScript(selector)})',
+    );
+    if (found != true && found != 'true') {
+      throw StateError(
+        'Browser element not found: $selector. The page may have '
+        'changed since the snapshot. Take a new browser_snapshot and '
+        'use a fresh ref.',
+      );
+    }
   }
 
-  Future<void> type(String selector, String text) {
-    return controller.runJavaScript('''
-var el = ${_resolverScript(selector)};
-if (el) {
-  el.focus();
-  el.value = ${jsonEncode(text)};
-  el.dispatchEvent(new Event('input', { bubbles: true }));
-  el.dispatchEvent(new Event('change', { bubbles: true }));
-}
+  /// Clicks the exact target and captures any file chooser it opens.
+  /// Double, right, middle, and modified clicks dispatch the full
+  /// pointer and mouse sequence; plain left click keeps el.click().
+  Future<void> click(
+    String selector, {
+    bool doubleClick = false,
+    String button = 'left',
+    List<String> modifiers = const <String>[],
+  }) async {
+    await _requireElement(selector);
+    final buttonIndex = switch (button) {
+      'middle' => 1,
+      'right' => 2,
+      _ => 0,
+    };
+    return _fileUpload.run('''
+(function() {
+  const el = ${_resolverScript(selector)};
+  if (!el) return;
+  el.scrollIntoView({ block: 'center' });
+  if (el.focus) el.focus();
+  const rect = el.getBoundingClientRect();
+  const mods = ${jsonEncode(modifiers)};
+  const init = {
+    bubbles: true, cancelable: true, view: window,
+    clientX: rect.left + rect.width / 2,
+    clientY: rect.top + rect.height / 2,
+    button: $buttonIndex,
+    buttons: ${buttonIndex == 0
+        ? 1
+        : buttonIndex == 1
+        ? 4
+        : 2},
+    altKey: mods.includes('Alt'),
+    ctrlKey: mods.includes('Control') || mods.includes('ControlOrMeta'),
+    metaKey: mods.includes('Meta') || mods.includes('ControlOrMeta'),
+    shiftKey: mods.includes('Shift')
+  };
+  const plain = $buttonIndex === 0 && mods.length === 0;
+  if (plain && !${doubleClick ? 'true' : 'false'}) { el.click(); return; }
+  el.dispatchEvent(new PointerEvent('pointerdown', init));
+  el.dispatchEvent(new MouseEvent('mousedown', init));
+  el.dispatchEvent(new PointerEvent('pointerup', init));
+  el.dispatchEvent(new MouseEvent('mouseup', init));
+  if ($buttonIndex === 2) {
+    el.dispatchEvent(new MouseEvent('contextmenu', init));
+  } else {
+    el.dispatchEvent(new MouseEvent('click', init));
+    if (${doubleClick ? 'true' : 'false'}) {
+      el.dispatchEvent(new MouseEvent('click', init));
+      el.dispatchEvent(new MouseEvent('dblclick', init));
+    }
+  }
+})()
 ''');
   }
 
+  /// React-safe typing: native prototype value setter so controlled
+  /// inputs keep the value, contenteditable support, and slowly
+  /// types per character with key events.
+  Future<void> type(String selector, String text, {bool slowly = false}) async {
+    await _requireElement(selector);
+    return controller.runJavaScript('''
+(function() {
+  const el = ${_resolverScript(selector)};
+  if (!el) return;
+  el.scrollIntoView({ block: 'center' });
+  el.focus();
+  const text = ${jsonEncode(text)};
+  const slowly = ${slowly ? 'true' : 'false'};
+  function setValue(value) {
+    if (el.isContentEditable) {
+      el.textContent = value;
+    } else {
+      const proto = el.tagName === 'TEXTAREA'
+        ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, 'value');
+      if (setter && setter.set) setter.set.call(el, value);
+      else el.value = value;
+    }
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, data: value }));
+  }
+  if (!slowly) {
+    setValue(text);
+  } else {
+    let current = '';
+    for (const ch of text) {
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: ch, bubbles: true }));
+      current += ch;
+      setValue(current);
+      el.dispatchEvent(new KeyboardEvent('keyup', { key: ch, bubbles: true }));
+    }
+  }
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+})()
+''');
+  }
+
+  /// Full key sequence with code and modifiers. Accepts chords such
+  /// as Control+A and named keys such as Enter, Escape, ArrowDown.
   Future<void> pressKey(String key) {
     return controller.runJavaScript('''
-document.activeElement && document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {
-  key: ${jsonEncode(key)},
-  bubbles: true
-}));
+(function() {
+  const target = document.activeElement || document.body;
+  const parts = ${jsonEncode(key)}.split('+').map(function(p) { return p.trim(); });
+  const name = parts[parts.length - 1];
+  const mods = parts.slice(0, -1);
+  const init = {
+    key: name,
+    code: name.length === 1 ? 'Key' + name.toUpperCase() : name,
+    bubbles: true, cancelable: true,
+    altKey: mods.includes('Alt'),
+    ctrlKey: mods.includes('Control') || mods.includes('ControlOrMeta'),
+    metaKey: mods.includes('Meta') || mods.includes('ControlOrMeta'),
+    shiftKey: mods.includes('Shift')
+  };
+  target.dispatchEvent(new KeyboardEvent('keydown', init));
+  if (name.length === 1) target.dispatchEvent(new KeyboardEvent('keypress', init));
+  target.dispatchEvent(new KeyboardEvent('keyup', init));
+})()
 ''');
   }
 
@@ -445,15 +553,31 @@ document.activeElement && document.activeElement.dispatchEvent(new KeyboardEvent
     }
   }
 
-  String networkRequests() {
-    return jsonEncode(_networkRequests);
+  String networkRequests({bool includeStatic = false}) {
+    if (includeStatic) return jsonEncode(_networkRequests);
+    final staticPattern = RegExp(
+      r'\.(?:css|js|mjs|png|jpe?g|gif|svg|webp|ico|woff2?|ttf|map)(?:\?|$)',
+      caseSensitive: false,
+    );
+    return jsonEncode(
+      _networkRequests
+          .where((item) => !staticPattern.hasMatch('${item['url'] ?? ''}'))
+          .toList(growable: false),
+    );
+  }
+
+  /// Clears captured console and network logs.
+  void clearLogs() {
+    _consoleMessages.clear();
+    _networkRequests.clear();
   }
 
   String networkRequest(int index) {
     return jsonEncode(_networkRequests[index]);
   }
 
-  Future<void> selectOption(String selector, List<String> values) {
+  Future<void> selectOption(String selector, List<String> values) async {
+    await _requireElement(selector);
     return controller.runJavaScript('''
 var el = ${_resolverScript(selector)};
 if (el) {
@@ -467,11 +591,18 @@ if (el) {
 ''');
   }
 
-  Future<void> hover(String selector) {
+  Future<void> hover(String selector) async {
+    await _requireElement(selector);
     return controller.runJavaScript('''
 var el = ${_resolverScript(selector)};
 if (el) {
   const rect = el.getBoundingClientRect();
+  el.scrollIntoView({ block: 'center' });
+  el.dispatchEvent(new PointerEvent('pointerover', {
+    bubbles: true,
+    clientX: rect.left + rect.width / 2,
+    clientY: rect.top + rect.height / 2
+  }));
   el.dispatchEvent(new MouseEvent('mouseover', {
     bubbles: true,
     clientX: rect.left + rect.width / 2,
@@ -486,7 +617,9 @@ if (el) {
 ''');
   }
 
-  Future<void> drag(String startSelector, String endSelector) {
+  Future<void> drag(String startSelector, String endSelector) async {
+    await _requireElement(startSelector);
+    await _requireElement(endSelector);
     return controller.runJavaScript('''
 var start = ${_resolverScript(startSelector)};
 var end = ${_resolverScript(endSelector)};
@@ -512,7 +645,12 @@ if (start && end) {
     clientX: endX,
     clientY: endY
   }));
-  end.dispatchEvent(new DragEvent('drop', { bubbles: true }));
+  const transfer = new DataTransfer();
+  start.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: transfer }));
+  end.dispatchEvent(new DragEvent('dragenter', { bubbles: true, dataTransfer: transfer }));
+  end.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+  end.dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: transfer }));
+  start.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: transfer }));
 }
 ''');
   }
@@ -521,6 +659,40 @@ if (start && end) {
     for (final entry in fields.entries) {
       await type(entry.key, entry.value);
     }
+  }
+
+  /// Waits for a selector to be visible or a URL substring, polling
+  /// from the owner runtime. Returns false on timeout; the host
+  /// turns that into a named error.
+  Future<bool> waitForCondition({
+    String? selector,
+    String? urlContains,
+    Duration timeout = const Duration(seconds: 10),
+  }) async {
+    final stopwatch = Stopwatch()..start();
+    while (stopwatch.elapsed < timeout) {
+      var matched = true;
+      if (urlContains != null) {
+        final url = await controller.currentUrl() ?? '';
+        matched = url.contains(urlContains);
+      }
+      if (matched && selector != null) {
+        final result = await controller.runJavaScriptReturningResult('''
+(function() {
+  const el = document.querySelector(${jsonEncode(selector)});
+  if (!el) return false;
+  const rect = el.getBoundingClientRect();
+  const style = getComputedStyle(el);
+  return rect.width > 0 && rect.height > 0 &&
+    style.display !== 'none' && style.visibility !== 'hidden';
+})()
+''');
+        matched = result == true || result == 'true';
+      }
+      if (matched) return true;
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    return false;
   }
 
   Future<Object?> waitForText(String text) => _waitForText(text, present: true);
@@ -563,26 +735,7 @@ if (start && end) {
   }
 
   String _resolverScript(String selectorOrRef) {
-    final encoded = jsonEncode(selectorOrRef);
-    return '''
-(function() {
-  const target = $encoded;
-  const selector = 'a,button,input,textarea,select,[role]';
-  const refParts = target.split(':');
-  if (refParts[0] === 'el') {
-    let doc = document;
-    for (let index = 1; index < refParts.length - 1; index++) {
-      const frameMatch = /^f(\\d+)\$/.exec(refParts[index]);
-      if (!frameMatch) return null;
-      const frame = Array.from(doc.querySelectorAll('iframe'))[Number(frameMatch[1])];
-      if (!frame || !frame.contentDocument) return null;
-      doc = frame.contentDocument;
-    }
-    return Array.from(doc.querySelectorAll(selector))[Number(refParts[refParts.length - 1])] || null;
-  }
-  return document.querySelector(target);
-})()
-''';
+    return browserElementResolverScript(selectorOrRef);
   }
 
   /// Returns the Windows controller required by compositor surface operations.

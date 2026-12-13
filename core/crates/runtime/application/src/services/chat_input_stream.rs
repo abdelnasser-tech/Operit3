@@ -2,13 +2,13 @@
 use operit_host_api::HostManager::defaultHostRuntimeTaskSchedulerHost;
 use operit_host_api::HostRuntimeTurnFuture;
 use operit_util::stream::ReverseStream::ReverseStream;
-const MAX_TEXT: usize = 16384;
-const CHUNK: usize = 2048;
+const MAX_TEXT: usize = 16 * 1024 * 1024;
+const CHUNK: usize = 1024 * 1024;
 
 pub(super) async fn receive(input: ReverseStream<String>, expected: i64) -> Result<String, String> {
     let scheduler = defaultHostRuntimeTaskSchedulerHost();
     receive_with_timeout(input, expected, || {
-        scheduler.waitForHostRuntimeDelay(30_000)
+        scheduler.waitForHostRuntimeDelay(600_000)
     })
     .await
 }
@@ -20,7 +20,7 @@ async fn receive_with_timeout(
     timeout: impl Fn() -> HostRuntimeTurnFuture,
 ) -> Result<String, String> {
     if expected <= 0 || expected > MAX_TEXT as i64 {
-        return Err("Text length must be 1..16384 UTF-8 bytes".into());
+        return Err("Text length must be 1..16777216 UTF-8 bytes".into());
     }
     let mut result = String::with_capacity(expected as usize);
     let mut committed = false;
@@ -100,9 +100,9 @@ mod tests {
             (vec!["prefix".into()], 6),
             (vec!["prefix".into(), "".into()], 20),
             (vec!["prefix".into(), "".into(), "extra".into()], 11),
-            (vec!["x".repeat(2049), "".into()], 2049),
+            (vec!["x".repeat(1024 * 1024 + 1), "".into()], 1024 * 1024 + 1),
             (vec!["x".into(), "".into()], 0),
-            (vec!["x".into(), "".into()], 16385),
+            (vec!["x".into(), "".into()], 16 * 1024 * 1024 + 1),
         ] {
             assert!(upload(chunks, length).await.is_err());
         }

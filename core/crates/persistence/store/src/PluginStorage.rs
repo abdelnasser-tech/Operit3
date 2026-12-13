@@ -1245,7 +1245,7 @@ fn redirectAliasedMutations(
 /// Reads journal identities and their current records in one snapshot; no vector JSON is examined on idle polls.
 fn objectChanges(database: &Database, tx: &mut SqliteTransaction<'_>, after: Option<String>, limit: u32) -> Result<StorageChangePage, SqliteStoreError> {
     if database.kind != StorageKind::Objects { return Err(failure("Changes require an object database")); }
-    if limit == 0 || limit > 1000 { return Err(failure("Change page limit must be between 1 and 1000")); }
+    if limit == 0 { return Err(failure("Change page limit must be 1 or more")); }
     let bounds = tx.queryOne("SELECT COALESCE((SELECT revision FROM _operit_changes ORDER BY revision LIMIT 1),0),COALESCE((SELECT revision FROM _operit_changes ORDER BY revision DESC LIMIT 1),0)", Vec::new())?.ok_or_else(|| failure("Missing change journal bounds"))?;
     let oldest = bounds.get::<_, i64>(0)?;
     let head = bounds.get::<_, i64>(1)?;

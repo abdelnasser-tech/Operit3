@@ -67,11 +67,11 @@ test("settings round-trip: keys are stored but never returned", async () => {
   assert.equal(shown.defaultProvider, "elevenlabs");
   assert.equal(shown.elevenlabsKeyConfigured, true);
   assert.equal(JSON.stringify(shown).includes("el-key"), false);
-  // Unknown provider falls back to the default; bad numbers are clamped.
+  // Unknown provider falls back to the default; large numbers are kept, no upper cap.
   const clamped = await call("update_voice_studio_settings", { default_provider: "nope", default_speed: 99, chunk_chars: 1 });
   assert.equal(clamped.defaultProvider, "elevenlabs");
-  assert.equal(clamped.defaultSpeed, 4);
-  assert.equal(clamped.chunkChars, 200);
+  assert.equal(clamped.defaultSpeed, 99);
+  assert.equal(clamped.chunkChars, 1);
 });
 
 test("tts_list_voices: built-in catalogs without a key, Fish Audio needs a key", async () => {

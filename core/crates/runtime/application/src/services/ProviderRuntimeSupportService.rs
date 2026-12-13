@@ -368,7 +368,7 @@ fn nativeModelExecution(profile: ChatParticipantProfile) -> Result<ChatConfigura
 }
 
 /// Bounds configuration scripts using the engine deadline, which also interrupts synchronous JavaScript.
-const CONFIGURATION_TIMEOUT_MILLIS: u64 = 10_000;
+const CONFIGURATION_TIMEOUT_MILLIS: u64 = 300_000;
 
 /// Reports plugin failure independently of the send result; a broken notification host cannot abort fallback.
 fn reportConfigurationFallback(context: &operit_host_api::HostManager::HostManager, owner: &str, error: &str) {
@@ -378,7 +378,7 @@ fn reportConfigurationFallback(context: &operit_host_api::HostManager::HostManag
         if let Err(error) = host.toast(&message) {
             operit_util::AppLogger::AppLogger::e(
                 "ChatConfigurationFallback",
-                &format!("插件错误提示显示失败：{error}"),
+                &format!("Failed to show the plugin error toast: {error}"),
             );
         }
     }

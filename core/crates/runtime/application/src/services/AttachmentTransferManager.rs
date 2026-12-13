@@ -15,7 +15,7 @@ use super::ChatServiceCore::getMimeTypeFromPath;
 
 const ATTACHMENT_UPLOAD_MAX_CHUNK_BYTES: usize = 1024 * 1024;
 // Leave room for reference suffixes and the Host writer's private staging filename.
-const ATTACHMENT_FILE_NAME_MAX_BYTES: usize = 180;
+const ATTACHMENT_FILE_NAME_MAX_BYTES: usize = 255;
 
 /// Imports attachments through the shared policy into their final file or source location.
 #[derive(Clone)]

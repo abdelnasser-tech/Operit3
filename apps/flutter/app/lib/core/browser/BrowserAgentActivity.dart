@@ -39,7 +39,10 @@ String browserAgentActionLabel(String toolName) {
     'fill_form' => 'Fill form',
     'select_option' => 'Select option',
     'press_key' => 'Press key',
-    'dialog' => 'Handle dialog',
+    'dialog' ||
+    'dialog_get' ||
+    'dialog_accept' ||
+    'dialog_dismiss' => 'Handle dialog',
     'upload' || 'file_upload' => 'Upload files',
     'resize' => 'Resize browser',
     _ =>
@@ -104,6 +107,37 @@ class BrowserAgentActivity extends ChangeNotifier {
     _stopCompleter = Completer<void>();
     notifyListeners();
     return _stopCompleter!.future;
+  }
+
+  /// Publishes a page dialog waiting on the user or the agent, so the
+  /// status bar in chat and browser chrome names it exactly. A tool
+  /// call already running keeps its request id and Stop control; only
+  /// the label and detail change until the dialog resolves.
+  void noteDialogOpened({required String type, required String message}) {
+    final detail = message.trim().isEmpty ? type : '$type: ${message.trim()}';
+    if (_state != BrowserAgentActionState.running) {
+      _state = BrowserAgentActionState.running;
+      _requestId = 'js-dialog';
+      _stopCompleter = null;
+      _startedAt = DateTime.now();
+    }
+    _label = 'Handle dialog';
+    _detail = detail.length > 120 ? '${detail.substring(0, 120)}...' : detail;
+    notifyListeners();
+  }
+
+  /// Marks a dialog published by [noteDialogOpened] resolved. A tool
+  /// call that owned the bar keeps running under its own completion.
+  void noteDialogResolved({required bool accepted}) {
+    if (_label != 'Handle dialog') {
+      return;
+    }
+    _detail = accepted ? 'Dialog accepted' : 'Dialog dismissed';
+    if (_requestId == 'js-dialog') {
+      _state = BrowserAgentActionState.completed;
+      _stopCompleter = null;
+    }
+    notifyListeners();
   }
 
   void complete(String requestId) =>

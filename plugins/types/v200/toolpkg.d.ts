@@ -428,6 +428,8 @@ export namespace ToolPkg {
      * Maps Bluetooth adapter power changes to adapter data.
      */
     "bluetooth.adapter.powered_changed": BroadcastAdapterData;
+    /** Maps external triggers to trigger data. */
+    "external.trigger.received": BroadcastExternalTriggerData;
   }
 
   /**
@@ -3471,7 +3473,7 @@ export namespace ToolPkg {
   /**
    * Identifies a supported broadcast topic.
    */
-  export type BroadcastTopic = "app.lifecycle.resumed" | "app.lifecycle.inactive" | "app.lifecycle.paused" | "app.lifecycle.detached" | "app.lifecycle.hidden" | "system.boot.completed" | "system.power.connected" | "system.power.disconnected" | "system.power.sleep" | "system.power.wake" | "system.battery.low" | "system.battery.okay" | "system.screen.on" | "system.screen.off" | "system.user.present" | "system.time.tick" | "system.date.changed" | "system.timezone.changed" | "system.airplane_mode.changed" | "system.headset.plug" | "system.session.lock" | "system.session.unlock" | "system.network.changed" | "bluetooth.device.found" | "bluetooth.device.name_changed" | "bluetooth.device.connected" | "bluetooth.device.disconnected" | "bluetooth.device.bond_state_changed" | "bluetooth.adapter.connection_state_changed" | "bluetooth.adapter.powered_changed";
+  export type BroadcastTopic = "app.lifecycle.resumed" | "app.lifecycle.inactive" | "app.lifecycle.paused" | "app.lifecycle.detached" | "app.lifecycle.hidden" | "system.boot.completed" | "system.power.connected" | "system.power.disconnected" | "system.power.sleep" | "system.power.wake" | "system.battery.low" | "system.battery.okay" | "system.screen.on" | "system.screen.off" | "system.user.present" | "system.time.tick" | "system.date.changed" | "system.timezone.changed" | "system.airplane_mode.changed" | "system.headset.plug" | "system.session.lock" | "system.session.unlock" | "system.network.changed" | "bluetooth.device.found" | "bluetooth.device.name_changed" | "bluetooth.device.connected" | "bluetooth.device.disconnected" | "bluetooth.device.bond_state_changed" | "bluetooth.adapter.connection_state_changed" | "bluetooth.adapter.powered_changed" | "external.trigger.received";
 
   /**
    * Names one normalized application lifecycle state.
@@ -3691,6 +3693,20 @@ export namespace ToolPkg {
   /**
    * Resolves a broadcast topic to the data shape delivered for that topic.
    */
+  /**
+   * Carries one external trigger delivery.
+   */
+  export interface BroadcastExternalTriggerData {
+    deliveryId: string;
+    routeId: string;
+    kind: string;
+    event: string;
+    chatId: string;
+    prompt: string;
+    payload: string;
+    notifyReply: boolean;
+  }
+
   export type BroadcastDataForTopic<TTopic> = BroadcastDataTypeMap[TTopic & keyof BroadcastDataTypeMap];
 
   /**

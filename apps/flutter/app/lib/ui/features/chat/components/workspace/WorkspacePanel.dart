@@ -205,7 +205,8 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
     _embeddedContributions.setLanguage(
       Localizations.localeOf(context).languageCode,
     );
-    final useEnglish = Localizations.localeOf(context).languageCode == 'en';
+    // English-only build: workspace contributions never resolve to Chinese.
+    const useEnglish = true;
     if (_workspaceOverviewUseEnglish != useEnglish) {
       _workspaceOverviewUseEnglish = useEnglish;
       _refreshWorkspaceOverviewContributions();

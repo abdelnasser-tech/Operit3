@@ -2,6 +2,7 @@
 
 import 'package:flutter/material.dart';
 
+import '../../../../../../../core/browser/BrowserDiagnostics.dart';
 import '../../../../../../../l10n/generated/app_localizations.dart';
 import '../userscripts/WorkspaceUserscriptModels.dart';
 
@@ -42,6 +43,7 @@ class WorkspaceBrowserMenuSheet extends StatefulWidget {
     this.onFullscreen,
     this.isFullscreen = false,
     this.onCloseBrowser,
+    this.onDiagnostics,
   });
 
   final VoidCallback onHistory;
@@ -82,6 +84,10 @@ class WorkspaceBrowserMenuSheet extends StatefulWidget {
   final VoidCallback? onFullscreen;
   final bool isFullscreen;
   final VoidCallback? onCloseBrowser;
+
+  /// One-tap diagnostics export. The footer below always shows the
+  /// baked build head, so a menu screenshot proves the installed build.
+  final VoidCallback? onDiagnostics;
 
   @override
   State<WorkspaceBrowserMenuSheet> createState() =>
@@ -298,6 +304,26 @@ class _WorkspaceBrowserMenuSheetState extends State<WorkspaceBrowserMenuSheet> {
               danger: true,
               onTap: widget.onCloseAllTabs!,
             ),
+          if (widget.onDiagnostics != null)
+            _MenuTile(
+              icon: Icons.bug_report_outlined,
+              title: 'Browser diagnostics',
+              value: BrowserDiagnostics.buildHeadShort,
+              onTap: widget.onDiagnostics!,
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+            child: Text(
+              'Built-in browser · build '
+              '${BrowserDiagnostics.buildHeadLabel}',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                fontFamily: 'monospace',
+              ),
+            ),
+          ),
         ],
       ),
     );

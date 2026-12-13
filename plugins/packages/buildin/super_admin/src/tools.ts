@@ -295,7 +295,7 @@ type PersistedTerminalOutput = {
  * Creates the super admin terminal tool exports.
  */
 const superAdmin = (function () {
-    const MAX_INLINE_TERMINAL_OUTPUT_CHARS = 12000;
+    const MAX_INLINE_TERMINAL_OUTPUT_CHARS = 1000000;
     const DEFAULT_TERMINAL_SESSION_PREFIX = "super_admin_default_session";
 
     /**

@@ -28,6 +28,7 @@ import '../dialogs/A2AImportDialog.dart';
 import '../dialogs/PackageEnvironmentVariablesDialog.dart';
 import '../dialogs/QuickPluginCreatorDialog.dart';
 import '../dialogs/SkillImportDialog.dart';
+import '../market/MarketGate.dart';
 import '../market/PluginCreationIntent.dart';
 import '../../../common/device/DeviceSpaceState.dart';
 import '../model/ExtensionCatalogController.dart';
@@ -59,7 +60,7 @@ class PackageManagerScreen extends StatefulWidget {
 
 enum _AddAction { toolpkg, script, skill, mcp, a2a, create }
 
-enum _MoreAction { add, checkUpdates, environment, refresh }
+enum _MoreAction { add, checkUpdates, environment, marketGate, refresh }
 
 class _PackageManagerScreenState extends State<PackageManagerScreen>
     with PageActivityMixin<PackageManagerScreen> {
@@ -252,7 +253,9 @@ class _PackageManagerScreenState extends State<PackageManagerScreen>
           ValueListenableBuilder<bool>(
             valueListenable: _searchOpen,
             builder: (context, open, child) => IconButton(
-              tooltip: open ? l10n.extensionsCloseSearch : l10n.extensionsSearchShortcut,
+              tooltip: open
+                  ? l10n.extensionsCloseSearch
+                  : l10n.extensionsSearchShortcut,
               onPressed: open ? _closeSearch : _openSearch,
               icon: Icon(open ? Icons.close_rounded : Icons.search_rounded),
             ),
@@ -288,6 +291,13 @@ class _PackageManagerScreenState extends State<PackageManagerScreen>
                 child: ListTile(
                   leading: const Icon(Icons.key_outlined),
                   title: Text(l10n.extensionsEnvironment),
+                ),
+              ),
+              PopupMenuItem<_MoreAction>(
+                value: _MoreAction.marketGate,
+                child: ListTile(
+                  leading: const Icon(Icons.shield_outlined),
+                  title: const Text('Market and denylist'),
                 ),
               ),
               PopupMenuItem<_MoreAction>(
@@ -361,6 +371,8 @@ class _PackageManagerScreenState extends State<PackageManagerScreen>
           context: context,
           clients: widget.clients,
         );
+      case _MoreAction.marketGate:
+        await MarketGateSettingsDialog.show(context);
       case _MoreAction.refresh:
         await _controller.refresh();
     }
@@ -421,6 +433,7 @@ class _PackageManagerScreenState extends State<PackageManagerScreen>
 
   Future<void> _showAddSheet() async {
     final action = await showModalBottomSheet<_AddAction>(
+      useSafeArea: true,
       context: context,
       showDragHandle: true,
       isScrollControlled: true,

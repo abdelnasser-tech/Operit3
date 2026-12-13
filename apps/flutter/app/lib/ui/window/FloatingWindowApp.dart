@@ -12,6 +12,7 @@ import '../../data/preferences/UserPreferencesManager.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../features/chat/voice_input/VoiceFloatingWindow.dart';
 import '../features/packages/screens/ToolPkgUiLauncherScreen.dart';
+import '../main/components/StaleImeInsetGuard.dart';
 import '../theme/OperitTheme.dart' show operitColorScheme;
 import 'FloatingModeWindow.dart';
 import 'FloatingWindowFrame.dart';
@@ -171,6 +172,10 @@ class _FloatingWindowAppState extends State<FloatingWindowApp>
       darkTheme: transparentTheme(Brightness.dark),
       themeMode: appearance.themeMode,
       themeAnimationDuration: Duration.zero,
+      // Same stale keyboard guard as the main window, so plugin UI in
+      // a floating window recovers after app switches too.
+      builder: (context, child) =>
+          StaleImeInsetGuard(child: child ?? const SizedBox.shrink()),
       home: UnhandledErrorHost(
         child: Material(
           type: MaterialType.transparency,
@@ -183,7 +188,17 @@ class _FloatingWindowAppState extends State<FloatingWindowApp>
               fullscreen: fullscreen,
               toolbar: toolbar,
               resizeHandle: resizeHandle,
-              child: launcher,
+              // A windowed floating window owns its bounds and can be
+              // dragged anywhere, so it takes no system inset. A
+              // fullscreen one covers the navigation bar, so its
+              // content must clear it like any other screen.
+              child: SafeArea(
+                top: false,
+                left: false,
+                right: false,
+                bottom: fullscreen,
+                child: launcher,
+              ),
             ),
           ),
         ),

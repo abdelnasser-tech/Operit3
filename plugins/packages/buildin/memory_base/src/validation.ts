@@ -130,7 +130,7 @@ function assertMetadata(value: unknown): asserts value is Record<string, string>
 /** Validates explicit search filters before passing them to the scoped repository. */
 export function assertSearchOptions(value: unknown): asserts value is MemorySearchOptions {
   assertObject(value, "Memory search parameters");
-  if (value.limit !== undefined) { assertInteger(value.limit, "search limit", 1); if (value.limit > 1000) throw new Error("Memory search limit exceeds 1000"); }
+  if (value.limit !== undefined) assertInteger(value.limit, "search limit", 1);
   if (value.excludeIds !== undefined) assertStrings(value.excludeIds, "excluded memory ids");
   assertString(value.ownerKey, "Memory library ID");
   assertString(value.query, "Search text");
@@ -141,7 +141,7 @@ export function assertSearchOptions(value: unknown): asserts value is MemorySear
 }
 
 export const MEMORY_SETTINGS_DEFAULTS = { cloudEmbeddingBatchSize: 20, rebuildWindowMessageCount: 32 } as const;
-export const MEMORY_REBUILD_WINDOW_RANGE = { min: 8, max: 48 } as const;
+export const MEMORY_REBUILD_WINDOW_RANGE = { min: 1, max: Number.MAX_SAFE_INTEGER } as const;
 
 /** Supplies only fields absent from settings written before batching and window preferences. */
 export function normalizeMemorySettings(value: unknown): MemorySettings {
@@ -159,11 +159,10 @@ export function normalizeMemorySettings(value: unknown): MemorySettings {
 export function assertMemorySettings(value: unknown): asserts value is MemorySettings {
   assertObject(value, "Memory settings");
   assertInteger(value.autoSaveIntervalMinutes, "Auto-save interval", 1);
-  if (value.autoSaveIntervalMinutes > 30) throw new Error("Auto-save interval must be between 1 and 30 minutes");
   assertInteger(value.nextAutoSaveRunAtMs, "Next auto-save time", 0);
   assertInteger(value.cloudEmbeddingBatchSize, "Embedding items per batch", 1);
   assertInteger(value.rebuildWindowMessageCount, "Window message count", MEMORY_REBUILD_WINDOW_RANGE.min);
-  if (value.rebuildWindowMessageCount > MEMORY_REBUILD_WINDOW_RANGE.max) throw new Error("Window message count must be between 8 and 48");
+  if (value.rebuildWindowMessageCount > MEMORY_REBUILD_WINDOW_RANGE.max) throw new Error("Window message count must be 1 or more");
   for (const field of ["memoryExtractionCustomRules", "cloudEmbeddingEndpoint", "cloudEmbeddingApiKey", "cloudEmbeddingModel"] as const) assertString(value[field], field);
   for (const field of ["profileAutoUpdateEnabled", "profileAutoUpdateLocked", "cloudEmbeddingEnabled"] as const) assertBoolean(value[field], field);
 }

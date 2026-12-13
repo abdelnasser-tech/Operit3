@@ -111,7 +111,7 @@ async function record(db: Database, run: Run): Promise<void> {
   const entries = db.runs.filter(item => item.id !== run.id);
   entries.push(copy(run));
   const running = entries.filter(item => item.status === "RUNNING");
-  const finished = entries.filter(item => item.status !== "RUNNING").sort((a, b) => b.startedAt - a.startedAt).slice(0, 100);
+  const finished = entries.filter(item => item.status !== "RUNNING").sort((a, b) => b.startedAt - a.startedAt).slice(0, 10000);
   db.runs = [...running, ...finished];
   await persist(db);
 }

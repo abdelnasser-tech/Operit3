@@ -17,17 +17,17 @@ export interface ModelCompareConfig {
   defaultSort: ModelCompareSort;
   /** Sort descending instead of ascending (intelligence and speed already sort best-first; this flips the order). */
   sortDescending: boolean;
-  /** Default input tokens per task for cost-per-task estimates, 1-1000000. */
+  /** Default input tokens per task for cost-per-task estimates, 1 or more, no upper limit. */
   defaultInputTokens: number;
-  /** Default output tokens per task for cost-per-task estimates, 1-1000000. */
+  /** Default output tokens per task for cost-per-task estimates, 1 or more, no upper limit. */
   defaultOutputTokens: number;
-  /** Default cached input tokens per task (subset of input tokens), 0-1000000. */
+  /** Default cached input tokens per task (subset of input tokens), 0 or more, no upper limit. */
   defaultCachedInputTokens: number;
-  /** Default tasks per month for monthly cost estimates, 1-100000. */
+  /** Default tasks per month for monthly cost estimates, 1 or more, no upper limit. */
   tasksPerMonth: number;
-  /** Hours a fetched price table stays fresh; 0 disables the cache, 1-720. */
+  /** Hours a fetched price table stays fresh; 0 disables the cache, otherwise 1 or more, no upper limit. */
   cacheTtlHours: number;
-  /** Default rows returned by list_model_prices, 1-500. */
+  /** Default rows returned by list_model_prices, 1 or more, no upper limit. */
   defaultLimit: number;
   /** Default models for compare_models, comma-separated "provider/model" or bare model ids. Empty means none prefilled. */
   compareModels: string;
@@ -37,7 +37,7 @@ export interface ModelCompareConfig {
   useFunctionBindings: boolean;
   /** Include per-model cost estimates in compare results when true. */
   includeCostsInCompare: boolean;
-  /** Max characters of compare answers sent to the Leader, 500-32000. */
+  /** Max characters of compare answers sent to the Leader, 1 or more, no upper limit. */
   synthesisMaxChars: number;
   /** Include free ($0) models in list_model_prices when true. */
   includeFreeModels: boolean;
@@ -87,17 +87,17 @@ export function normalizeModelCompareConfig(input: unknown): ModelCompareConfig 
     priceSource,
     defaultSort,
     sortDescending: c.sortDescending === true,
-    defaultInputTokens: clampInt(c.defaultInputTokens, 1, 1000000, base.defaultInputTokens),
-    defaultOutputTokens: clampInt(c.defaultOutputTokens, 1, 1000000, base.defaultOutputTokens),
-    defaultCachedInputTokens: clampInt(c.defaultCachedInputTokens, 0, 1000000, base.defaultCachedInputTokens),
-    tasksPerMonth: clampInt(c.tasksPerMonth, 1, 100000, base.tasksPerMonth),
-    cacheTtlHours: clampInt(c.cacheTtlHours, 0, 720, base.cacheTtlHours),
-    defaultLimit: clampInt(c.defaultLimit, 1, 500, base.defaultLimit),
+    defaultInputTokens: clampInt(c.defaultInputTokens, 1, Number.MAX_SAFE_INTEGER, base.defaultInputTokens),
+    defaultOutputTokens: clampInt(c.defaultOutputTokens, 1, Number.MAX_SAFE_INTEGER, base.defaultOutputTokens),
+    defaultCachedInputTokens: clampInt(c.defaultCachedInputTokens, 0, Number.MAX_SAFE_INTEGER, base.defaultCachedInputTokens),
+    tasksPerMonth: clampInt(c.tasksPerMonth, 1, Number.MAX_SAFE_INTEGER, base.tasksPerMonth),
+    cacheTtlHours: clampInt(c.cacheTtlHours, 0, Number.MAX_SAFE_INTEGER, base.cacheTtlHours),
+    defaultLimit: clampInt(c.defaultLimit, 1, Number.MAX_SAFE_INTEGER, base.defaultLimit),
     compareModels: typeof c.compareModels === "string" ? c.compareModels.trim() : "",
     leaderSynthesis: c.leaderSynthesis !== false,
     useFunctionBindings: c.useFunctionBindings === true,
     includeCostsInCompare: c.includeCostsInCompare !== false,
-    synthesisMaxChars: clampInt(c.synthesisMaxChars, 500, 32000, base.synthesisMaxChars),
+    synthesisMaxChars: clampInt(c.synthesisMaxChars, 1, Number.MAX_SAFE_INTEGER, base.synthesisMaxChars),
     includeFreeModels: c.includeFreeModels !== false,
   };
 }

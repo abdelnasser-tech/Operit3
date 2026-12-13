@@ -604,9 +604,9 @@ impl SystemToolPrompts {
             });
             if should_expose_intent {
                 tool.description = if use_english {
-                    "Read the content of a file. For media files, you can also provide an 'intent' parameter to use a backend recognition model for analysis. For image files (jpg, jpeg, png, gif, bmp, webp, heic, heif), text is otherwise extracted automatically using OCR. Text output is limited to 2000 lines or 50 KiB, whichever comes first. Use offset/limit for a range; truncated results specify the next offset.".to_string()
+                    "Read the content of a file. For media files, you can also provide an 'intent' parameter to use a backend recognition model for analysis. For image files (jpg, jpeg, png, gif, bmp, webp, heic, heif), text is otherwise extracted automatically using OCR. Text output defaults to 2000 lines and at most 4 MiB per page. An explicit limit is honored in full up to the 4 MiB page cap. Use offset/limit for a range; truncated results specify the next offset.".to_string()
                 } else {
-                    "读取文件。对于媒体文件，你也可以提供 intent 参数，使用后端识别模型进行分析。图片文件（jpg、jpeg、png、gif、bmp、webp、heic、heif）默认使用 OCR 自动提取文本。文本输出最多 2000 行或 50 KiB，先达到哪个就截断。通过 offset/limit 读取分段，截断结果会给出下一次 offset。".to_string()
+                    "读取文件。对于媒体文件，你也可以提供 intent 参数，使用后端识别模型进行分析。图片文件（jpg、jpeg、png、gif、bmp、webp、heic、heif）默认使用 OCR 自动提取文本。文本输出默认 2000 行，每页最多 4 MiB；显式 limit 在 4 MiB 上限内完整生效。通过 offset/limit 读取分段，截断结果会给出下一次 offset。".to_string()
                 };
             }
         }
@@ -1000,10 +1000,10 @@ fn basic_tools_cn() -> SystemToolPromptCategory {
 fn file_system_tools_en() -> SystemToolPromptCategory {
     category("File System Tools", vec![
         tool("list_files", "List files in a directory.", vec![param("path", "string", "VFS directory path, e.g. \"/operitapp/workspaces/<workspace-id>\" or \"/virtual/android/sdcard/Download\"", true, None)]),
-        tool("read_file", "Read a file. For image files (jpg, jpeg, png, gif, bmp, webp, heic, heif), it automatically extracts text using OCR. Text output is limited to 2000 lines or 50 KiB, whichever comes first. Use offset/limit for a range; truncated results specify the next offset. Media handling is selected by the runtime.", vec![
+        tool("read_file", "Read a file. For image files (jpg, jpeg, png, gif, bmp, webp, heic, heif), it automatically extracts text using OCR. Text output defaults to 2000 lines and at most 4 MiB per page. An explicit limit is honored in full up to the 4 MiB page cap. Use offset/limit for a range; truncated results specify the next offset. Media handling is selected by the runtime.", vec![
             param("path", "string", "VFS file path", true, None),
             param("offset", "integer", "Starting line, 1-indexed. Defaults to 1.", false, Some("1")),
-            param("limit", "integer", "Maximum lines to read. Output is capped at 2000 lines or 50 KiB.", false, None),
+            param("limit", "integer", "Maximum lines to read, honored in full up to the 4 MiB page cap. Defaults to 2000 lines.", false, None),
             param("intent", "string", "optional, your question about the media/file (used for backend recognition)", false, None),
             param("direct_image", "boolean", "optional, when true: return an <link type=\"image\"> tag for models that support vision", false, None),
             param("direct_audio", "boolean", "optional, when true: return an <link type=\"audio\"> tag for models that support audio", false, None),
@@ -1025,10 +1025,10 @@ fn file_system_tools_en() -> SystemToolPromptCategory {
 fn file_system_tools_cn() -> SystemToolPromptCategory {
     category("文件系统工具", vec![
         tool("list_files", "列出目录中的文件。", vec![param("path", "string", "VFS 目录路径，例如 \"/operitapp/workspaces/<workspace-id>\" 或 \"/virtual/android/sdcard/Download\"", true, None)]),
-        tool("read_file", "读取文件。图片文件（jpg、jpeg、png、gif、bmp、webp、heic、heif）会自动使用 OCR 提取文本。文本输出最多 2000 行或 50 KiB，先达到哪个就截断。通过 offset/limit 读取分段，截断结果会给出下一次 offset。媒体处理方式由运行时决定。", vec![
+        tool("read_file", "读取文件。图片文件（jpg、jpeg、png、gif、bmp、webp、heic、heif）会自动使用 OCR 提取文本。文本输出默认 2000 行，每页最多 4 MiB；显式 limit 在 4 MiB 上限内完整生效。通过 offset/limit 读取分段，截断结果会给出下一次 offset。媒体处理方式由运行时决定。", vec![
             param("path", "string", "VFS 文件路径", true, None),
             param("offset", "integer", "起始行号，从 1 开始；默认 1。", false, Some("1")),
-            param("limit", "integer", "最多读取的行数；输出上限为 2000 行或 50 KiB。", false, None),
+            param("limit", "integer", "最多读取的行数，在 4 MiB 页上限内完整生效；默认 2000 行。", false, None),
             param("intent", "string", "可选, 字符串, 你对媒体/文件的问题（用于后端识别）", false, None),
             param("direct_image", "boolean", "可选, boolean, 为 true 时返回 <link type=\"image\"> 标签，供支持识图的模型使用", false, None),
             param("direct_audio", "boolean", "可选, boolean, 为 true 时返回 <link type=\"audio\"> 标签，供支持音频的模型使用", false, None),

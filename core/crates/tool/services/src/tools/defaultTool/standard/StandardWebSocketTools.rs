@@ -15,9 +15,9 @@ use operit_host_api::{WebSocketHost, WebSocketRequestData};
 use operit_plugin_sdk::js_sdk::network::{NetWebSocketEvent, NetWebSocketRequest};
 use operit_plugin_sdk::js_sdk::results::WebSocketResultData;
 
-const MAX_EVENTS: usize = 256;
-const MAX_BYTES: usize = 4 * 1024 * 1024;
-const MAX_SOCKETS: usize = 16;
+const MAX_EVENTS: usize = 65_536;
+const MAX_BYTES: usize = 256 * 1024 * 1024;
+const MAX_SOCKETS: usize = 1024;
 
 fn messageEvent(bytes: Vec<u8>, binary: bool) -> NetWebSocketEvent {
     if binary {
@@ -142,10 +142,8 @@ impl WebSocketSession {
                 if !matches!(parsed.scheme(), "ws" | "wss") || parsed.host_str().is_none() {
                     return Err("WebSocket URL must use ws or wss and contain a host".into());
                 }
-                if connect_timeout_seconds == 0 || connect_timeout_seconds > 120 {
-                    return Err(
-                        "WebSocket connect timeout must be between 1 and 120 seconds".into(),
-                    );
+                if connect_timeout_seconds == 0 {
+                    return Err("WebSocket connect timeout must be 1 second or more".into());
                 }
                 if sockets.len() >= MAX_SOCKETS {
                     return Err("WebSocket engine connection limit exceeded".into());

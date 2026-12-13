@@ -82,9 +82,9 @@ export interface VoiceStudioConfig {
   kokoroServerUrl: string;
   /** Model name sent to the Kokoro server (kokoro-fastapi expects "kokoro"). */
   kokoroServerModel: string;
-  /** Default speech speed, 0.25-4. Honored by Kokoro server and host speech; ElevenLabs, Cartesia (via experimental speed) and Fish handle it per provider, see tts.ts. */
+  /** Default speech speed, 0.01-100. Providers apply their own ranges on top. Honored by Kokoro server and host speech; ElevenLabs, Cartesia (via experimental speed) and Fish handle it per provider, see tts.ts. */
   defaultSpeed: number;
-  /** Default host-speech pitch, 0.5-2. Cloud providers do not expose pitch; see tts.ts. */
+  /** Default host-speech pitch, 0.01-100. Cloud providers do not expose pitch; see tts.ts. */
   defaultPitch: number;
   /** Default emotion, e.g. "positivity:highest" for Cartesia Sonic-3. Empty means none. */
   defaultEmotion: string;
@@ -92,11 +92,11 @@ export interface VoiceStudioConfig {
   outputFormat: AudioFormat;
   /** Workspace folder audio files are written to. Empty means the workspace root. */
   outputDir: string;
-  /** Max characters per TTS request, 200-5000. */
+  /** Max characters per TTS request, 1 or more, no upper limit. Providers apply their own per-request limits. */
   chunkChars: number;
-  /** Max characters per audiobook chapter section for plain .txt without headings, 1000-20000. */
+  /** Max characters per audiobook chapter section for plain .txt without headings, 1 or more, no upper limit. */
   audiobookChapterChars: number;
-  /** Max chapters converted per audiobook run, 1-500. */
+  /** Max chapters converted per audiobook run, 1 or more, no upper limit. */
   audiobookMaxChapters: number;
   /** Also write one combined .mp3 for audiobooks (byte-concatenated MP3 frames; WAV has no combined file). */
   audiobookCombineMp3: boolean;
@@ -210,14 +210,14 @@ export function normalizeVoiceStudioConfig(input: unknown): VoiceStudioConfig {
     kokoroVoice: cleanString(c.kokoroVoice, base.kokoroVoice) || base.kokoroVoice,
     kokoroServerUrl: cleanString(c.kokoroServerUrl, "").replace(/\/+$/, ""),
     kokoroServerModel: cleanString(c.kokoroServerModel, base.kokoroServerModel) || base.kokoroServerModel,
-    defaultSpeed: clampNumber(c.defaultSpeed, 0.25, 4, base.defaultSpeed),
-    defaultPitch: clampNumber(c.defaultPitch, 0.5, 2, base.defaultPitch),
+    defaultSpeed: clampNumber(c.defaultSpeed, 0.01, 100, base.defaultSpeed),
+    defaultPitch: clampNumber(c.defaultPitch, 0.01, 100, base.defaultPitch),
     defaultEmotion: cleanString(c.defaultEmotion, ""),
     outputFormat: outputFormat === "wav" ? "wav" : "mp3",
     outputDir: cleanString(c.outputDir, base.outputDir),
-    chunkChars: clampInt(c.chunkChars, 200, 5000, base.chunkChars),
-    audiobookChapterChars: clampInt(c.audiobookChapterChars, 1000, 20000, base.audiobookChapterChars),
-    audiobookMaxChapters: clampInt(c.audiobookMaxChapters, 1, 500, base.audiobookMaxChapters),
+    chunkChars: clampInt(c.chunkChars, 1, Number.MAX_SAFE_INTEGER, base.chunkChars),
+    audiobookChapterChars: clampInt(c.audiobookChapterChars, 1, Number.MAX_SAFE_INTEGER, base.audiobookChapterChars),
+    audiobookMaxChapters: clampInt(c.audiobookMaxChapters, 1, Number.MAX_SAFE_INTEGER, base.audiobookMaxChapters),
     audiobookCombineMp3: c.audiobookCombineMp3 === undefined ? true : c.audiobookCombineMp3 === true,
     lalalApiKey: cleanString(c.lalalApiKey, ""),
     separationMode: separationMode === "local_server" ? "local_server" : "lalal",

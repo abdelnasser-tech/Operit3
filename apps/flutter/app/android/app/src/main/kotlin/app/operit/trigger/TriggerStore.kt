@@ -1,0 +1,224 @@
+package app.operit.trigger
+
+import android.content.Context
+import android.util.Log
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/**
+ * Durable trigger state in private preferences, plus a redacted status and
+ * delivery log in app-specific external storage so the agent ToolPkg can read
+ * them. Secrets never leave private preferences and are never logged.
+ */
+object TriggerStore {
+    private const val TAG = "TriggerStore"
+    private const val PREFS = "operit_background_triggers"
+    private const val KEY_CONFIG = "config"
+    private const val KEY_PENDING = "pending"
+    private const val KEY_LOG = "delivery_log"
+    private const val KEY_SEEN = "seen_delivery_ids"
+    const val MAX_LOG = 200
+    const val MAX_PENDING = 500
+    const val MAX_SEEN = 1000
+
+    private val lock = Any()
+
+    fun load(context: Context): TriggerConfig = synchronized(lock) {
+        val raw = prefs(context).getString(KEY_CONFIG, null)
+        val config = if (raw.isNullOrBlank()) TriggerConfig()
+        else runCatching { TriggerConfig.fromJson(JSONObject(raw)) }
+            .getOrElse { Log.e(TAG, "trigger config unreadable, using defaults", it); TriggerConfig() }
+        if (config.globalToken.isEmpty()) {
+            val withToken = config.copy(globalToken = TriggerCrypto.newToken())
+            saveLocked(context, withToken)
+            withToken
+        } else config
+    }
+
+    fun save(context: Context, config: TriggerConfig) = synchronized(lock) {
+        saveLocked(context, config)
+        writeStatusLocked(context, config)
+    }
+
+    private fun saveLocked(context: Context, config: TriggerConfig) {
+        val committed = prefs(context).edit()
+            .putString(KEY_CONFIG, config.toJson(includeSecrets = true).toString())
+            .commit()
+        check(committed) { "failed to persist trigger config" }
+    }
+
+    fun update(context: Context, change: (TriggerConfig) -> TriggerConfig): TriggerConfig =
+        synchronized(lock) {
+            val next = change(load(context))
+            saveLocked(context, next)
+            writeStatusLocked(context, next)
+            next
+        }
+
+    /** Returns false when this delivery id was already accepted. Single instance dedup. */
+    fun enqueue(context: Context, event: TriggerEvent): Boolean = synchronized(lock) {
+        val seen = readArray(context, KEY_SEEN)
+        for (i in 0 until seen.length()) {
+            if (seen.optString(i) == event.deliveryId) return false
+        }
+        seen.put(event.deliveryId)
+        while (seen.length() > MAX_SEEN) seen.remove(0)
+        val pending = readArray(context, KEY_PENDING)
+        pending.put(event.toJson())
+        while (pending.length() > MAX_PENDING) {
+            Log.w(TAG, "pending trigger queue at cap $MAX_PENDING, dropping oldest")
+            pending.remove(0)
+        }
+        val committed = prefs(context).edit()
+            .putString(KEY_SEEN, seen.toString())
+            .putString(KEY_PENDING, pending.toString())
+            .commit()
+        check(committed) { "failed to persist pending trigger" }
+        true
+    }
+
+    fun pending(context: Context): List<TriggerEvent> = synchronized(lock) {
+        val array = readArray(context, KEY_PENDING)
+        (0 until array.length()).mapNotNull {
+            runCatching { TriggerEvent.fromJson(array.getJSONObject(it)) }.getOrNull()
+        }
+    }
+
+    fun ack(context: Context, deliveryIds: Collection<String>) = synchronized(lock) {
+        if (deliveryIds.isEmpty()) return@synchronized
+        val ids = deliveryIds.toSet()
+        val kept = JSONArray()
+        for (event in pending(context)) {
+            if (event.deliveryId !in ids) kept.put(event.toJson())
+        }
+        prefs(context).edit().putString(KEY_PENDING, kept.toString()).commit()
+    }
+
+    /** Delivery log entries carry route, kind, event and status only. No payload, no secrets. */
+    fun log(
+        context: Context, routeId: String, kind: String, event: String,
+        deliveryId: String, status: String, detail: String = "",
+    ) = synchronized(lock) {
+        val entry = JSONObject()
+            .put("atMillis", System.currentTimeMillis())
+            .put("routeId", routeId).put("kind", kind).put("event", event)
+            .put("deliveryId", deliveryId).put("status", status)
+            .put("detail", detail.take(300))
+        val array = readArray(context, KEY_LOG)
+        array.put(entry)
+        while (array.length() > MAX_LOG) array.remove(0)
+        prefs(context).edit().putString(KEY_LOG, array.toString()).apply()
+        Log.i(TAG, "route=$routeId kind=$kind event=$event delivery=$deliveryId status=$status $detail")
+        writeStatusLocked(context, load(context))
+    }
+
+    fun deliveryLog(context: Context): JSONArray = synchronized(lock) {
+        readArray(context, KEY_LOG)
+    }
+
+    /**
+     * Agent-writable import file in app-specific external storage. The ToolPkg
+     * writes routes, polls and schedules here without secrets. Native code
+     * merges by id and deletes the file. Secret fields in the import are
+     * ignored, so an import can never plant or read a token.
+     */
+    fun importFile(context: Context): File = File(externalDir(context), "import.json")
+
+    fun ackFile(context: Context): File = File(externalDir(context), "ack.json")
+
+    fun externalDir(context: Context): File {
+        val base = context.getExternalFilesDir(null) ?: context.filesDir
+        return File(base, "background_triggers").apply { mkdirs() }
+    }
+
+    /** Imports agent-written definitions. Returns the merged config. */
+    fun importDefinitions(context: Context): TriggerConfig {
+        val file = importFile(context)
+        if (!file.isFile) return load(context)
+        return try {
+            val incoming = TriggerConfig.fromJson(JSONObject(file.readText()))
+            val current = load(context)
+            fun <T> merge(old: List<T>, new: List<T>, id: (T) -> String): List<T> {
+                if (new.isEmpty()) return old
+                val byId = old.associateBy(id).toMutableMap()
+                for (item in new) byId[id(item)] = item
+                return byId.values.toList()
+            }
+            // Preserve stored secrets for routes, polls and ntfy by id.
+            val routes = merge(current.routes, incoming.routes) { it.id }.map { route ->
+                val old = current.routes.firstOrNull { it.id == route.id }
+                if (old == null) route else route.copy(token = old.token, secret = old.secret)
+            }
+            val polls = merge(current.polls, incoming.polls) { it.id }.map { poll ->
+                val old = current.polls.firstOrNull { it.id == poll.id }
+                if (old == null) poll else poll.copy(
+                    authHeader = old.authHeader, headersJson = old.headersJson,
+                    etag = old.etag, lastModified = old.lastModified,
+                    bodyHash = old.bodyHash, failures = old.failures,
+                    nextPollAtMillis = old.nextPollAtMillis,
+                )
+            }
+            val ntfy = merge(current.ntfy, incoming.ntfy) { it.id }.map { sub ->
+                val old = current.ntfy.firstOrNull { it.id == sub.id }
+                if (old == null) sub else sub.copy(token = old.token)
+            }
+            val merged = current.copy(
+                enabled = incoming.enabled || current.enabled,
+                routes = routes, polls = polls,
+                schedules = merge(current.schedules, incoming.schedules) { it.id },
+                ntfy = ntfy,
+            )
+            save(context, merged)
+            file.delete()
+            log(context, "-", "import", "definitions", "-", "imported",
+                "routes=${routes.size} polls=${polls.size} schedules=${merged.schedules.size}")
+            merged
+        } catch (error: Exception) {
+            Log.e(TAG, "trigger import failed", error)
+            file.renameTo(File(file.parentFile, "import.failed.json"))
+            load(context)
+        }
+    }
+
+    /** Reads agent acknowledgements written by the background_triggers ToolPkg. */
+    fun importAcks(context: Context) {
+        val file = ackFile(context)
+        if (!file.isFile) return
+        runCatching {
+            val ids = JSONArray(file.readText())
+            ack(context, (0 until ids.length()).map { ids.optString(it) })
+            file.delete()
+        }.onFailure { Log.w(TAG, "trigger ack import failed", it) }
+    }
+
+    fun writeStatus(context: Context) = synchronized(lock) {
+        writeStatusLocked(context, load(context))
+    }
+
+    private fun writeStatusLocked(context: Context, config: TriggerConfig) {
+        runCatching {
+            val status = JSONObject()
+                .put("enabled", config.enabled)
+                .put("exited", config.exited)
+                .put("port", config.port)
+                .put("bindMode", config.bindMode.name)
+                .put("addresses", JSONArray(TriggerNetwork.addresses().map {
+                    JSONObject().put("interface", it.first).put("address", it.second)
+                }))
+                .put("config", config.toJson(includeSecrets = false))
+                .put("pendingCount", pending(context).size)
+                .put("deliveryLog", readArray(context, KEY_LOG))
+                .put("updatedAtMillis", System.currentTimeMillis())
+            File(externalDir(context), "status.json").writeText(status.toString(2))
+        }.onFailure { Log.w(TAG, "trigger status write failed", it) }
+    }
+
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private fun readArray(context: Context, key: String): JSONArray {
+        val raw = prefs(context).getString(key, "[]") ?: "[]"
+        return runCatching { JSONArray(raw) }.getOrElse { JSONArray() }
+    }
+}

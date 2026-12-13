@@ -14,7 +14,7 @@ const GOAL_SLOT_ID = "goal_mode_above_input";
 const GOAL_INPUT_MENU_HOOK_ID = "goal_mode_input_menu";
 const GOAL_INPUT_SLOT_TOGGLE_ID = "goal_mode_input_slot";
 const GOAL_CHAT_INPUT_HOOK_ID = "goal_mode_chat_input";
-const MAX_GOAL_OBJECTIVE_LENGTH = 4000;
+const MAX_GOAL_OBJECTIVE_LENGTH = Number.MAX_SAFE_INTEGER;
 const reviewedMessageTimestamps = new Set<string>();
 
 type GoalReviewDecision = "completed" | "incomplete" | "insufficient";
@@ -409,7 +409,7 @@ export async function goalRead(event: ToolPkg.PublicApiEvent<{ chatId: string }>
 }
 export async function goalCreate(event: ToolPkg.PublicApiEvent<{ chatId: string; objective: string }>) {
   const { chatId, objective } = event.payload ?? {};
-  if (typeof chatId !== "string" || !chatId.trim() || typeof objective !== "string" || !objective.trim() || objective.length > MAX_GOAL_OBJECTIVE_LENGTH) throw new Error("A chatId and objective of at most 4000 characters are required");
+  if (typeof chatId !== "string" || !chatId.trim() || typeof objective !== "string" || !objective.trim() || objective.length > MAX_GOAL_OBJECTIVE_LENGTH) throw new Error("A chatId and objective are required");
   const existing = await GoalService.read(chatId);
   if (existing !== null && existing.status !== "completed") throw new Error("This chat already has an unfinished goal");
   return GoalService.set(chatId, objective);

@@ -149,7 +149,7 @@ export default function Settings(ctx: ComposeDslContext): ComposeNode {
 
   const content: ComposeNode[] = [
     UI.Text({
-      text: "Model Compare lists model prices from keyless sources (llm-prices.com, Models.dev, OpenRouter, or your configured models) with a bundled offline fallback, estimates cost per task, and compares 2-5 models side by side with a Leader synthesis from the configured chat model. Prices are list prices: verify before spending. Intelligence and speed scores appear only when a source supplies them; Artificial Analysis and LMArena have no free JSON API and are not fetched. A ToolPkg cannot call an arbitrary configured model by id, so per-model answers are supplied by the caller or gathered through the distinct function-model bindings (CHAT, MEMORY, TRANSLATION, SUMMARY, GREP).",
+      text: "Model Compare lists model prices from keyless sources (llm-prices.com, Models.dev, OpenRouter, or your configured models) with a bundled offline fallback, estimates cost per task, and compares 2 or more models side by side, with no upper limit with a Leader synthesis from the configured chat model. Prices are list prices: verify before spending. Intelligence and speed scores appear only when a source supplies them; Artificial Analysis and LMArena have no free JSON API and are not fetched. A ToolPkg cannot call an arbitrary configured model by id, so per-model answers are supplied by the caller or gathered through the distinct function-model bindings (CHAT, MEMORY, TRANSLATION, SUMMARY, GREP).",
       style: "bodyMedium",
       color: colors.onSurfaceVariant,
     }),
@@ -161,19 +161,19 @@ export default function Settings(ctx: ComposeDslContext): ComposeNode {
         choiceRow("Price source", "auto tries llm-prices.com, then Models.dev, then OpenRouter, then your configured models, then the bundled fallback. No API key is used for any source.", priceSource, ["auto", "llm_prices", "models_dev", "openrouter", "configured"], (v) => setPriceSource(v as ModelComparePriceSource)),
         choiceRow("Default sort", "Price sorts by blended cost per million (3 input to 1 output). Intelligence and speed fall back to price order when a source supplies no score.", defaultSort, ["price", "intelligence", "speed", "context", "name"], (v) => setDefaultSort(v as ModelCompareSort)),
         toggleRow("Sort descending", "Flip the default sort order.", sortDescending, setSortDescending),
-        textRow("default-input-tokens", "Default input tokens per task (1-1000000)", "Used for cost-per-task estimates when a call does not name its own token counts.", defaultInputTokens, setDefaultInputTokens),
-        textRow("default-output-tokens", "Default output tokens per task (1-1000000)", "Used for cost-per-task estimates when a call does not name its own token counts.", defaultOutputTokens, setDefaultOutputTokens),
-        textRow("default-cached-input-tokens", "Default cached input tokens per task (0-1000000)", "Subset of the input tokens priced at the cached rate when the provider publishes one.", defaultCachedInputTokens, setDefaultCachedInputTokens),
-        textRow("tasks-per-month", "Tasks per month (1-100000)", "Used for monthly cost estimates.", tasksPerMonth, setTasksPerMonth),
-        textRow("cache-ttl-hours", "Price cache lifetime in hours (0-720)", "0 disables the cache: every price list fetches fresh. Otherwise a fetched table is reused until it expires.", cacheTtlHours, setCacheTtlHours),
-        textRow("default-limit", "Default rows listed (1-500)", "How many price rows list_model_prices returns when no limit is given.", defaultLimit, setDefaultLimit),
+        textRow("default-input-tokens", "Default input tokens per task (1 or more)", "Used for cost-per-task estimates when a call does not name its own token counts.", defaultInputTokens, setDefaultInputTokens),
+        textRow("default-output-tokens", "Default output tokens per task (1 or more)", "Used for cost-per-task estimates when a call does not name its own token counts.", defaultOutputTokens, setDefaultOutputTokens),
+        textRow("default-cached-input-tokens", "Default cached input tokens per task (0 or more)", "Subset of the input tokens priced at the cached rate when the provider publishes one.", defaultCachedInputTokens, setDefaultCachedInputTokens),
+        textRow("tasks-per-month", "Tasks per month (1 or more)", "Used for monthly cost estimates.", tasksPerMonth, setTasksPerMonth),
+        textRow("cache-ttl-hours", "Price cache lifetime in hours (0 or more)", "0 disables the cache: every price list fetches fresh. Otherwise a fetched table is reused until it expires.", cacheTtlHours, setCacheTtlHours),
+        textRow("default-limit", "Default rows listed (1 or more)", "How many price rows list_model_prices returns when no limit is given.", defaultLimit, setDefaultLimit),
       ]),
       section([
         textRow("compare-models", "Default compare models", "Comma-separated, e.g. anthropic/claude-sonnet-5, openai/gpt-5. Used when compare_models does not name its own models.", compareModels, setCompareModels),
         toggleRow("Leader synthesis", "Merge the compared answers into one best answer with the configured chat model after each compare.", leaderSynthesis, setLeaderSynthesis),
         toggleRow("Function-binding compare", "When compare_models has no supplied answers, answer through the distinct function-model bindings (CHAT, MEMORY, TRANSLATION, SUMMARY, GREP) in parallel. Each answer is labeled by its function type; bind different models to different functions in Settings to compare different models.", useFunctionBindings, setUseFunctionBindings),
         toggleRow("Include costs in compares", "Show the estimated cost of each compared answer next to it.", includeCostsInCompare, setIncludeCostsInCompare),
-        textRow("synthesis-max-chars", "Max characters sent to the Leader (500-32000)", "Compare answers are truncated to this many characters before the Leader synthesis.", synthesisMaxChars, setSynthesisMaxChars),
+        textRow("synthesis-max-chars", "Max characters sent to the Leader (1 or more)", "Compare answers are truncated to this many characters before the Leader synthesis.", synthesisMaxChars, setSynthesisMaxChars),
         toggleRow("Include free models", "Include $0 models in price lists.", includeFreeModels, setIncludeFreeModels),
       ]),
       UI.Button({

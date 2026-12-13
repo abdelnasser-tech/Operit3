@@ -212,7 +212,7 @@ test("ffmpeg command building exposes every option and quotes paths", () => {
   );
 });
 
-test("config normalization clamps and rejects bad enum values", () => {
+test("config normalization keeps large values and rejects bad enum values", () => {
   const cfg = normalizeToolboxConfig({
     angleUnit: "parsecs",
     decimalPlaces: 99,
@@ -226,11 +226,11 @@ test("config normalization clamps and rejects bad enum values", () => {
   assert.equal(cfg.angleUnit, "deg");
   assert.equal(cfg.decimalPlaces, 15);
   assert.equal(cfg.hexBytesPerLine, 16);
-  assert.equal(cfg.hexMaxBytes, 1024);
+  assert.equal(cfg.hexMaxBytes, 10);
   assert.equal(cfg.convertDelimiter, ",");
-  assert.equal(cfg.readerMaxChars, 1000);
+  assert.equal(cfg.readerMaxChars, 5);
   assert.equal(cfg.ffmpegBinary, "ffmpeg");
-  assert.equal(cfg.ffmpegTimeoutMs, 3600000);
+  assert.equal(cfg.ffmpegTimeoutMs, 99999999);
   assert.deepEqual(normalizeToolboxConfig(null), defaultToolboxConfig());
   assert.deepEqual(normalizeToolboxConfig("junk"), defaultToolboxConfig());
 });

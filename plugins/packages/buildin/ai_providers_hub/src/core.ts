@@ -29,23 +29,23 @@ export interface ProvidersConfig {
   poolsideApiKey: string;
   /** Default Poolside model id. */
   poolsideModel: string;
-  /** Default temperature for Poolside chat, 0-2. */
+  /** Default temperature for Poolside chat, 0 or more, no upper limit. */
   poolsideTemperature: number;
-  /** Default max output tokens for Poolside chat, 1-128000. */
+  /** Default max output tokens for Poolside chat, 1 or more, no upper limit. */
   poolsideMaxTokens: number;
   /** Querit API key. */
   queritApiKey: string;
-  /** Default Querit result count, 1-50. */
+  /** Default Querit result count, 1 or more, no upper limit. */
   queritCount: number;
   /** Hugging Face token. Optional, raises Hub rate limits. */
   huggingFaceToken: string;
-  /** Default Hugging Face result limit, 1-100. */
+  /** Default Hugging Face result limit, 1 or more; the Hugging Face API caps one page at 1000. */
   hfLimit: number;
   /** Default Hugging Face sort: downloads, likes, lastModified, trendingScore, createdAt. */
   hfSort: string;
   /** A2A bearer token sent to remote agents when a call does not name one. */
   a2aBearerToken: string;
-  /** HTTP timeout in seconds for provider calls, 5-300. */
+  /** HTTP timeout in seconds for provider calls, 1 or more, no upper limit. */
   timeoutSeconds: number;
 }
 
@@ -90,15 +90,15 @@ export function normalizeProvidersConfig(input: unknown): ProvidersConfig {
     poolsideBaseUrl: cleanString(c.poolsideBaseUrl, ""),
     poolsideApiKey: cleanString(c.poolsideApiKey, ""),
     poolsideModel: cleanString(c.poolsideModel, base.poolsideModel) || base.poolsideModel,
-    poolsideTemperature: clampNum(c.poolsideTemperature, 0, 2, base.poolsideTemperature),
-    poolsideMaxTokens: clampInt(c.poolsideMaxTokens, 1, 128000, base.poolsideMaxTokens),
+    poolsideTemperature: clampNum(c.poolsideTemperature, 0, Number.MAX_SAFE_INTEGER, base.poolsideTemperature),
+    poolsideMaxTokens: clampInt(c.poolsideMaxTokens, 1, Number.MAX_SAFE_INTEGER, base.poolsideMaxTokens),
     queritApiKey: cleanString(c.queritApiKey, ""),
-    queritCount: clampInt(c.queritCount, 1, 50, base.queritCount),
+    queritCount: clampInt(c.queritCount, 1, Number.MAX_SAFE_INTEGER, base.queritCount),
     huggingFaceToken: cleanString(c.huggingFaceToken, ""),
-    hfLimit: clampInt(c.hfLimit, 1, 100, base.hfLimit),
+    hfLimit: clampInt(c.hfLimit, 1, Number.MAX_SAFE_INTEGER, base.hfLimit),
     hfSort: HF_SORTS.includes(c.hfSort as string) ? (c.hfSort as string) : base.hfSort,
     a2aBearerToken: cleanString(c.a2aBearerToken, ""),
-    timeoutSeconds: clampInt(c.timeoutSeconds, 5, 300, base.timeoutSeconds),
+    timeoutSeconds: clampInt(c.timeoutSeconds, 1, Number.MAX_SAFE_INTEGER, base.timeoutSeconds),
   };
 }
 
@@ -305,7 +305,7 @@ export function hfSearchUrl(cfg: ProvidersConfig, kind: HfKind, options: HfSearc
   if (options.search) add("search", options.search);
   add("sort", options.sort && HF_SORTS.includes(options.sort) ? options.sort : cfg.hfSort);
   add("direction", String(options.direction === 1 ? 1 : -1));
-  add("limit", String(Math.min(100, Math.max(1, Math.floor(options.limit ?? cfg.hfLimit)))));
+  add("limit", String(Math.min(1000, Math.max(1, Math.floor(options.limit ?? cfg.hfLimit)))));
   if (options.pipelineTag && kind === "models") add("pipeline_tag", options.pipelineTag);
   if (options.author) add("author", options.author);
   for (const filter of options.filters ?? []) add("filter", filter);
