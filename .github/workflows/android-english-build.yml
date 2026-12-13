@@ -366,7 +366,7 @@ jobs:
         working-directory: apps/flutter/app/android
         run: |
           printf 'flutter.sdk=%s\nsdk.dir=%s\n' "$GITHUB_WORKSPACE/apps/flutter/app/.fvm/flutter_sdk" "$ANDROID_HOME" > local.properties
-          ./gradlew :app:testDebugUnitTest --no-daemon
+          ./gradlew :app:testDebugUnitTest --no-daemon -Ptarget-platform=android-arm64
       # Catalog parity gate: browser page controls, Shower virtual
       # display tools and the avatar model renderer must stay wired
       # through catalog, registration, SDK and hosts together.
