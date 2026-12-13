@@ -658,7 +658,7 @@ jobs:
         working-directory: plugins/packages/external/openui
         run: |
           npm install --no-save --no-package-lock --no-audit --no-fund esbuild@0.25.10
-          "$GITHUB_WORKSPACE/.ci-tools/typescript/node_modules/.bin/tsc" -p tsconfig.json
+          node scripts/build.mjs
           node --test tests/plugin.test.mjs
       - name: Project Maintenance web host node tests
         if: matrix.shard == 'node'
