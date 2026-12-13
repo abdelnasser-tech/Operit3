@@ -1436,21 +1436,16 @@ fn healRelocatedMemoryDatabase(
             "SELECT origin,sequence,created_at,payload FROM _operit_log ORDER BY created_at,origin,sequence",
             Vec::new(),
         )?;
-        let mut cached = Some((database.manifest(), Database {
-            store: database.store.clone(),
-            path: database.path.clone(),
-            owner: database.owner.clone(),
-            kind: database.kind.clone(),
-            sync: database.sync,
-            merge: database.merge.clone(),
-            origin: database.origin.clone(),
-        }));
+        let mut operations = Vec::with_capacity(rows.len());
         for row in rows {
             let payload: Value = serde_json::from_str(&row.get::<_, String>(3)?)
                 .map_err(|error| failure(error.to_string()))?;
-            let operation = storageOperation(&row.get::<_, String>(0)?, row.get(1)?, row.get(2)?, payload);
-            applyOperationInternal(host.clone(), storage.clone(), &operation, &BTreeMap::new(), &mut cached)?;
+            operations.push(storageOperation(&row.get::<_, String>(0)?, row.get(1)?, row.get(2)?, payload));
         }
+        // applyOperations resolves pre-split memory manifests to the
+        // relocated Memory Base dataset, same destination as `database`.
+        let _ = database;
+        applyOperations(host.clone(), storage.clone(), &operations, &BTreeMap::new())?;
     }
     unregisterDatabase(host, MEMORY_DATABASE_OLD_PATH)
 }
