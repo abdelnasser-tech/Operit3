@@ -1989,7 +1989,7 @@ impl EnhancedAIService {
                     Err(error) => {
                         if isLastAttempt
                             || matches!(error, AiServiceError::RequestCancelled)
-                            || !producerStream.current_render_content().is_empty()
+                            || producerStream.current_parts().iter().any(|part| !part.content.is_empty())
                         {
                             return Err(error);
                         }
@@ -2032,7 +2032,7 @@ impl EnhancedAIService {
                         || self.shared_state().execution_generation != executionGeneration;
                     if wasCancelled
                         || isLastAttempt
-                        || !producerStream.current_render_content().is_empty()
+                        || producerStream.current_parts().iter().any(|part| !part.content.is_empty())
                     {
                         return Err(error);
                     }

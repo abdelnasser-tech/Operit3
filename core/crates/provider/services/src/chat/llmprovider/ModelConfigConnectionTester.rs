@@ -282,7 +282,7 @@ impl ModelConfigConnectionTester {
                     .await;
                     ImagePoolManager::remove_image(&imageId);
                     let response = response?;
-                    if MediaCapabilityProbe::matches_image(&response) {
+                    if MediaCapabilityProbe::matches_image(&response.iter().map(|part| part.content.as_str()).collect::<String>()) {
                         Ok(ModelConnectionTestOutcome::PASSED)
                     } else {
                         Ok(ModelConnectionTestOutcome::UNVERIFIED)
@@ -322,7 +322,7 @@ impl ModelConfigConnectionTester {
                     .await;
                     MediaPoolManager::remove_media(&audioId);
                     let response = response?;
-                    if MediaCapabilityProbe::matches_audio(&response) {
+                    if MediaCapabilityProbe::matches_audio(&response.iter().map(|part| part.content.as_str()).collect::<String>()) {
                         Ok(ModelConnectionTestOutcome::PASSED)
                     } else {
                         Ok(ModelConnectionTestOutcome::UNVERIFIED)
@@ -362,7 +362,7 @@ impl ModelConfigConnectionTester {
                     .await;
                     MediaPoolManager::remove_media(&videoId);
                     let response = response?;
-                    if MediaCapabilityProbe::matches_video(&response) {
+                    if MediaCapabilityProbe::matches_video(&response.iter().map(|part| part.content.as_str()).collect::<String>()) {
                         Ok(ModelConnectionTestOutcome::PASSED)
                     } else {
                         Ok(ModelConnectionTestOutcome::UNVERIFIED)
