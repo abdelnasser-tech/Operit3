@@ -70,7 +70,9 @@ export function flutterArchitectureViolations() {
   const violations = [];
   const retiredFlutter = /\b(?:CharacterAvatar(?:Image|Store)?|MemoryGraph(?:Canvas|Controller|Screen)?|GeneratedRepositoryMemoryRepositoryCoreProxy|repositoryMemoryRepositoryForOwner|characterAvatarsDirPath|chatHistoryGroupingModeFlow|loadChatHistoryGroupingMode|saveChatHistoryGroupingMode|CHAT_HISTORY_GROUPING_CHARACTER|CHAT_HISTORY_GROUPING_WORKSPACE|_KEY_CHAT_HISTORY_GROUPING_MODE)\b/;
   for (const file of sourceFiles("apps/flutter/app/lib").filter(file => file.endsWith(".dart"))) {
-    const text = source(file), match = retiredBusiness.exec(text) ?? retiredFlutter.exec(text) ?? /\brole_response_planner_(?:planning|failed|member_replying)\b/.exec(text);
+    // Quoted CharacterCard/CharacterGroup keys are the plugin public API
+    // raw payload boundary (activePrompt.get), not Flutter business types.
+    const text = source(file).replace(/'(?:CharacterCard|CharacterGroup)'/g, "''"), match = retiredBusiness.exec(text) ?? retiredFlutter.exec(text) ?? /\brole_response_planner_(?:planning|failed|member_replying)\b/.exec(text);
     if (match !== null) violations.push(`${file}: retired character/memory business must be removed from Flutter: ${match[0]}`);
   }
   return violations;
