@@ -43,7 +43,7 @@ const {
   pruneMemoryContent,
 } = configModule;
 
-test("normalize fills defaults for old stored config and clamps ranges", () => {
+test("normalize fills defaults for old stored config and keeps unlimited ranges", () => {
   const normalized = normalizeSettings({ prompt: "old prompt", memoryEnabled: false });
   assert.equal(normalized.prompt, "old prompt");
   assert.equal(normalized.memoryEnabled, false);
@@ -59,7 +59,7 @@ test("normalize fills defaults for old stored config and clamps ranges", () => {
     memoryPathLeaf: "/absolute.md",
     promptPosition: "sideways",
   });
-  assert.equal(clamped.checkTimeoutSeconds, 3600);
+  assert.equal(clamped.checkTimeoutSeconds, 99999);
   assert.equal(clamped.memoryHistoryLimit, 1);
   assert.equal(clamped.agentsMdPath, "AGENTS.md");
   assert.equal(clamped.memoryPathLeaf, ".operit/coding-memory.md");
