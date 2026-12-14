@@ -97,6 +97,25 @@ void main() {
     });
   });
 
+  group('root scope unlimited migration', () {
+    test('pre-v3 session migrates to unlimited, explicit v3 session stays', () {
+      for (final version in <Object?>[null, 1, 2]) {
+        final migrated = DeviceSettings.fromJson(<String, Object?>{
+          'rootScope': 'session',
+          'rootScopeVersion': version,
+        });
+        expect(migrated.rootScope, 'unlimited', reason: 'version $version');
+      }
+      final explicit = DeviceSettings.fromJson(<String, Object?>{
+        'rootScope': 'session',
+        'rootScopeVersion': 3,
+      });
+      expect(explicit.rootScope, 'session');
+      expect(const DeviceSettings().rootScope, 'unlimited');
+      expect(const DeviceSettings().toJson()['rootScopeVersion'], 3);
+    });
+  });
+
   group('validation', () {
     test('browser URL and search template and su command', () {
       expect(validateBrowserUrl(''), isNull);

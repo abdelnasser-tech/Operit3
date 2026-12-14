@@ -299,3 +299,48 @@ class UnifiedPushReceiver : BroadcastReceiver() {
         }
     }
 }
+
+/**
+ * Real wake entry point for agent-written import.json. TriggerService and
+ * the boot receiver are exported=false, so `am startservice` and a shell
+ * BOOT_COMPLETED broadcast can never reach them (Dec 13, 2026: import.json
+ * sat unconsumed, status enabled:false, next-fire none). This receiver is
+ * exported with one custom action; it only imports definitions from the
+ * app's own external dir and arms them, respecting Exit/Stop latches, and
+ * always writes status.json so failure is loud, never a false "armed".
+ * Wake: am broadcast -a app.operit3.action.TRIGGER_WAKE
+ *       -n app.operit3/app.operit.trigger.TriggerWakeReceiver
+ */
+class TriggerWakeReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        Log.i(TAG, "wake receiver action=${intent.action}")
+        val pending = goAsync()
+        Thread({
+            try {
+                val config = TriggerStore.importDefinitions(context)
+                if (config.isHeldOff()) {
+                    TriggerStore.log(context, "-", "import", "wake", "-",
+                        if (config.exited) "dropped_exited" else "dropped_stopped",
+                        "import consumed but triggers held off")
+                    TriggerStore.writeStatus(context)
+                    return@Thread
+                }
+                val started = TriggerEngine.ensureStarted(context, "wake_receiver")
+                if (started) TriggerService.start(context)
+                TriggerStore.writeStatus(context)
+                TriggerStore.log(context, "-", "import", "wake", "-",
+                    if (started) "armed" else "not_started",
+                    "schedules=${config.schedules.size} enabled=${config.enabled}")
+            } catch (error: Exception) {
+                Log.e(TAG, "wake import failed", error)
+                runCatching {
+                    TriggerStore.log(context, "-", "import", "wake", "-",
+                        "failed", error.message ?: error.javaClass.simpleName)
+                    TriggerStore.writeStatus(context)
+                }
+            } finally {
+                pending.finish()
+            }
+        }, "operit-trigger-wake").start()
+    }
+}

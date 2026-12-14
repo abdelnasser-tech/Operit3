@@ -205,6 +205,16 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="User-enabled webhook, push, polling and schedule triggers that wake the agent" />
         </service>
+        <!-- Exported wake entry for agent import.json; service and boot
+             receiver stay non-exported. See TriggerWakeReceiver. -->
+        <receiver
+            android:name=".trigger.TriggerWakeReceiver"
+            android:enabled="${operitAppCoreEnabled}"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="app.operit3.action.TRIGGER_WAKE" />
+            </intent-filter>
+        </receiver>
         <activity
             android:name=".trigger.TriggerSettingsActivity"
             android:exported="true"

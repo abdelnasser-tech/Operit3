@@ -239,9 +239,22 @@ object TriggerStore {
                 "routes=${routes.size} polls=${polls.size} schedules=${merged.schedules.size}")
             merged
         } catch (error: Exception) {
+            // Fail loudly: status.json carries importError, never armed.
             Log.e(TAG, "trigger import failed", error)
             file.renameTo(File(file.parentFile, "import.failed.json"))
-            load(context)
+            val config = load(context)
+            log(context, "-", "import", "definitions", "-", "failed",
+                error.message ?: error.javaClass.simpleName)
+            runCatching {
+                val statusFile = File(externalDir(context), "status.json")
+                val status = if (statusFile.isFile) {
+                    runCatching { JSONObject(statusFile.readText()) }.getOrElse { JSONObject() }
+                } else JSONObject()
+                status.put("importError", error.message ?: error.javaClass.simpleName)
+                status.put("enabled", config.enabled)
+                statusFile.writeText(status.toString(2))
+            }
+            config
         }
     }
 
@@ -278,6 +291,7 @@ object TriggerStore {
                 }))
                 .put("config", config.toJson(includeSecrets = false))
                 .put("pendingCount", pending(context).size)
+                .put("importPending", importFile(context).isFile)
                 .put("schedulesArmed", JSONArray(config.schedules.filter { it.enabled }.map {
                     JSONObject().put("id", it.id)
                         .put("nextFireAtMillis", it.nextFireAtMillis)

@@ -935,7 +935,7 @@ class DeviceSettings {
         RootExecutionMode.auto,
       ),
       customSuCommand: _string(json['customSuCommand'], 'su'),
-      // Unlimited is the default. A stored pre-v2 'session' was the old
+      // Unlimited is the default. A stored pre-v3 'session' was the old
       // forced default, not a user choice, so it migrates to unlimited.
       // Narrower scopes apply only when the user explicitly picks them.
       rootScope:
@@ -946,7 +946,7 @@ class DeviceSettings {
             'action',
             'projects',
           }.contains(scope)
-          ? (scope == 'session' && scopeVersion != 2 ? 'unlimited' : scope)
+          ? (scope == 'session' && scopeVersion != 3 ? 'unlimited' : scope)
           : 'unlimited',
     );
   }
@@ -982,7 +982,7 @@ class DeviceSettings {
     'rootExecutionMode': rootExecutionMode.name,
     'customSuCommand': customSuCommand,
     'rootScope': rootScope,
-    'rootScopeVersion': 2,
+    'rootScopeVersion': 3,
   };
 }
 

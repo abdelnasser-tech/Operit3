@@ -32,6 +32,15 @@ class TriggerSettingsActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Opening settings must consume a pending import.json and arm it.
+        // Dec 13, 2026: settings-open left import unconsumed, enabled:false.
+        runCatching {
+            TriggerStore.importDefinitions(this)
+            if (TriggerEngine.ensureStarted(this, "settings_open")) {
+                TriggerService.start(this)
+            }
+            TriggerStore.writeStatus(this)
+        }
         config = TriggerStore.load(this)
         val scroll = ScrollView(this).apply { setBackgroundColor(Color.BLACK) }
         root = LinearLayout(this).apply {
@@ -46,6 +55,7 @@ class TriggerSettingsActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        runCatching { TriggerStore.importDefinitions(this) }
         config = TriggerStore.load(this)
         render()
     }

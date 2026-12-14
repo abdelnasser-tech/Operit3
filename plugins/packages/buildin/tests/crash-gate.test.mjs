@@ -50,3 +50,28 @@ test("crash checklist file covers every surface", () => {
   for (const s of ["screen","button","toggle","sheet","dialog","drawer","browser","plugin","floating","keyboard","scroll capture","scheduler","trigger","webhook","root","ai-to-ai","chat export","settings search","model picker","workspace","tool permissions","notification exit","negative","empty","huge","rotate","app-switch","swipe-kill","reboot"])
     assert.ok(c.includes(s), "checklist missing " + s);
 });
+
+test("schedule wake: exported receiver, import consumed, loud failure", () => {
+  const manifest = read("apps/flutter/app/android/app/src/main/AndroidManifest.xml");
+  assert.match(manifest, /TriggerWakeReceiver/);
+  assert.match(manifest, /app\.operit3\.action\.TRIGGER_WAKE/);
+  const receivers = read("apps/flutter/app/android/app/src/main/kotlin/app/operit/trigger/TriggerReceivers.kt");
+  assert.match(receivers, /class TriggerWakeReceiver/);
+  assert.match(receivers, /importDefinitions/);
+  const settings = read("apps/flutter/app/android/app/src/main/kotlin/app/operit/trigger/TriggerSettingsActivity.kt");
+  assert.match(settings, /importDefinitions\(this\)/);
+  const store = read("apps/flutter/app/android/app/src/main/kotlin/app/operit/trigger/TriggerStore.kt");
+  assert.match(store, /importError/);
+  assert.match(store, /importPending/);
+  const tools = read("plugins/packages/buildin/background_triggers/src/packages/background_trigger_tools.ts");
+  assert.match(tools, /TRIGGER_WAKE/);
+  assert.doesNotMatch(tools, /BOOT_COMPLETED/);
+});
+
+test("root unlimited v3 migration and call_id wire cap", () => {
+  const dart = read("apps/flutter/app/lib/data/preferences/SystemSettings.dart");
+  assert.match(dart, /scopeVersion != 3/);
+  const bridge = read("core/crates/provider/services/src/chat/llmprovider/StructuredToolCallBridge.rs");
+  assert.match(bridge, /wire_tool_call_id/);
+  assert.match(bridge, /Sha256/);
+});

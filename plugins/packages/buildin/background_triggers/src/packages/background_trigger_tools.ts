@@ -403,9 +403,8 @@ async function importDefinitions(definitions: Record<string, unknown>): Promise<
   await Tools.System.terminal.run({
     sessionName: "background-triggers",
     command:
-      "am startservice -n app.operit3/app.operit.trigger.TriggerService " +
-      "|| am broadcast -a android.intent.action.BOOT_COMPLETED " +
-      "-n app.operit3/app.operit.trigger.TriggerBootReceiver",
+      "am broadcast -a app.operit3.action.TRIGGER_WAKE " +
+      "-n app.operit3/app.operit.trigger.TriggerWakeReceiver",
     waitMs: 5000,
   });
   // Proof, not a claim: wait for native status showing enabled config
@@ -414,7 +413,8 @@ async function importDefinitions(definitions: Record<string, unknown>): Promise<
     try {
       const status = JSON.parse(await readFile(`${DIR}/status.json`));
       const schedules = status?.config?.schedules ?? [];
-      if (status.enabled === true && schedules.length > 0) {
+      const armed = status.schedulesArmed ?? [];
+      if (status.enabled === true && status.importPending !== true && !status.importError && schedules.length > 0 && (armed.length === 0 || armed.some((a) => a.nextFireAtMillis > 0))) {
         return JSON.stringify({
           armed: true,
           enabled: true,

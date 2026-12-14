@@ -68,6 +68,9 @@ class SystemSettingsStore {
           'providerNetwork': storedNetwork,
         };
         current.value = SystemSettings.fromJson(merged);
+        // Persist migrations (e.g. rootScope session -> unlimited) so the
+        // stored file matches live settings, not just in-memory state.
+        await save(current.value);
       }
     } catch (_) {
       // Core not ready yet, for example during early startup or in

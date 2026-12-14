@@ -54,8 +54,8 @@ object AndroidPrivilegeAuthorization {
     fun rootScope(context: Context): String {
         val preferences = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
         val stored = preferences.getString(ROOT_SCOPE_KEY, "unlimited") ?: "unlimited"
-        // Pre-v2 "session" was the forced default, not a user choice.
-        return if (stored == "session" && !preferences.getBoolean("root_scope_v2", false)) {
+        // Pre-v3 "session" was the forced default, not a user choice.
+        return if (stored == "session" && !preferences.getBoolean("root_scope_v3", false)) {
             "unlimited"
         } else {
             stored
@@ -136,7 +136,7 @@ object AndroidPrivilegeAuthorization {
             .putString(DEVICE_ACCESS_MODE_KEY, mode)
             .putBoolean(DEVICE_AUTO_FALLBACK_KEY, autoFallback)
             .putString(ROOT_SCOPE_KEY, rootScope)
-            .putBoolean("root_scope_v2", true)
+            .putBoolean("root_scope_v3", true)
         // Tightening the scope drops consent granted under the wider one.
         if (rootScope(context) != rootScope &&
             rootScope in setOf("action", "chat")
