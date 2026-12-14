@@ -27,6 +27,27 @@ import java.util.function.Consumer
  * the frames and stops when content stops moving or the user ends capture.
  */
 object ScrollCaptureSupport {
+    data class CaptureBounds(val left: Int, val top: Int, val width: Int, val height: Int)
+
+    /**
+     * Clamp a system capture request into the bitmap. Rect.intersect leaves a
+     * non-intersecting rect unchanged, so Samsung can hand back a negative top
+     * that Bitmap.createBitmap rejects with "y must be >= 0" and crashes main.
+     * Returns null for empty, inverted, or fully offscreen requests.
+     */
+    fun clampCaptureBounds(
+        reqLeft: Int, reqTop: Int, reqRight: Int, reqBottom: Int,
+        bitmapWidth: Int, bitmapHeight: Int,
+    ): CaptureBounds? {
+        if (bitmapWidth <= 0 || bitmapHeight <= 0) return null
+        val left = reqLeft.coerceIn(0, bitmapWidth)
+        val top = reqTop.coerceIn(0, bitmapHeight)
+        val right = reqRight.coerceIn(0, bitmapWidth)
+        val bottom = reqBottom.coerceIn(0, bitmapHeight)
+        if (right <= left || bottom <= top) return null
+        return CaptureBounds(left, top, right - left, bottom - top)
+    }
+
     fun register(activity: Activity) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
         val decor = activity.window?.decorView ?: return
@@ -49,7 +70,7 @@ decor.setScrollCaptureCallback(FlutterScrollCaptureCallback(activity, decor))
             onReady: Consumer<Rect>,
         ) {
             // Whole window is the scrollable region, every screen.
-            onReady.accept(Rect(0, 0, decor.width, decor.height))
+            runCatching { onReady.accept(Rect(0, 0, decor.width.coerceAtLeast(0), decor.height.coerceAtLeast(0))) }
         }
 
         override fun onScrollCaptureStart(
@@ -58,7 +79,7 @@ decor.setScrollCaptureCallback(FlutterScrollCaptureCallback(activity, decor))
             onReady: Runnable,
         ) {
             capturing = true
-            onReady.run()
+            runCatching { onReady.run() }
         }
 
         override fun onScrollCaptureImageRequest(
@@ -67,36 +88,48 @@ decor.setScrollCaptureCallback(FlutterScrollCaptureCallback(activity, decor))
             captureArea: Rect,
             onComplete: Consumer<Rect>,
         ) {
-            val width = decor.width.coerceAtLeast(1)
-            val height = decor.height.coerceAtLeast(1)
-            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            decor.draw(Canvas(bitmap))
-            val area = Rect(captureArea).apply {
-                intersect(0, 0, width, height)
-            }
-            val frame = if (area.width() > 0 && area.height() > 0 &&
-                (area.width() != width || area.height() != height)
-            ) {
-                Bitmap.createBitmap(bitmap, area.left, area.top, area.width(), area.height())
-            } else {
-                bitmap
-            }
-            // Draw the frame into the session surface, report captured rect.
-            runCatching {
-                val canvas = session.surface.lockCanvas(null)
+            // Never crash main: any failure reports an empty capture.
+            val result = runCatching {
+                val width = decor.width
+                val height = decor.height
+                val bounds = clampCaptureBounds(
+                    captureArea.left, captureArea.top, captureArea.right, captureArea.bottom,
+                    width, height,
+                ) ?: return@runCatching Rect(0, 0, 0, 0)
+                val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                 try {
-                    canvas.drawBitmap(frame, 0f, 0f, null)
+                    decor.draw(Canvas(bitmap))
+                    val frame = if (bounds.width != width || bounds.height != height ||
+                        bounds.left != 0 || bounds.top != 0
+                    ) {
+                        Bitmap.createBitmap(bitmap, bounds.left, bounds.top, bounds.width, bounds.height)
+                    } else {
+                        bitmap
+                    }
+                    try {
+                        val canvas = session.surface.lockCanvas(null)
+                        try {
+                            canvas.drawBitmap(frame, 0f, 0f, null)
+                        } finally {
+                            session.surface.unlockCanvasAndPost(canvas)
+                        }
+                    } finally {
+                        if (frame !== bitmap) frame.recycle()
+                    }
+                    Rect(0, 0, bounds.width, bounds.height)
                 } finally {
-                    session.surface.unlockCanvasAndPost(canvas)
+                    bitmap.recycle()
                 }
+            }.getOrElse { Rect(0, 0, 0, 0) }
+            runCatching { onComplete.accept(result) }
+            if (capturing && result.width() > 0 && result.height() > 0) {
+                runCatching { scrollFlutterContent() }
             }
-            onComplete.accept(Rect(0, 0, frame.width, frame.height))
-            if (capturing) scrollFlutterContent()
         }
 
         override fun onScrollCaptureEnd(onReady: Runnable) {
             capturing = false
-            onReady.run()
+            runCatching { onReady.run() }
         }
 
         /** Synthetic upward swipe so the next frame shows the next page. */
@@ -111,32 +144,20 @@ decor.setScrollCaptureCallback(FlutterScrollCaptureCallback(activity, decor))
             Handler(Looper.getMainLooper()).postDelayed({
                 if (!capturing || activity.isFinishing) return@postDelayed
                 val steps = 12
-                decor.dispatchTouchEvent(
-                    MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x, startY, 0),
-                )
+                fun dispatch(action: Int, eventTime: Long, y: Float) {
+                    val event = MotionEvent.obtain(downTime, eventTime, action, x, y, 0)
+                    try {
+                        runCatching { decor.dispatchTouchEvent(event) }
+                    } finally {
+                        event.recycle()
+                    }
+                }
+                dispatch(MotionEvent.ACTION_DOWN, downTime, startY)
                 for (i in 1..steps) {
                     val y = startY + (endY - startY) * i / steps
-                    decor.dispatchTouchEvent(
-                        MotionEvent.obtain(
-                            downTime,
-                            downTime + i * 16L,
-                            MotionEvent.ACTION_MOVE,
-                            x,
-                            y,
-                            0,
-                        ),
-                    )
+                    dispatch(MotionEvent.ACTION_MOVE, downTime + i * 16L, y)
                 }
-                decor.dispatchTouchEvent(
-                    MotionEvent.obtain(
-                        downTime,
-                        downTime + steps * 16L + 16L,
-                        MotionEvent.ACTION_UP,
-                        x,
-                        endY,
-                        0,
-                    ),
-                )
+                dispatch(MotionEvent.ACTION_UP, downTime + steps * 16L + 16L, endY)
             }, 120L)
         }
     }

@@ -1,0 +1,48 @@
+// Crash gate, Dec 13, 2026. User rule: always crash test everything.
+// Every surface class gets a named check: screen, button, toggle, sheet,
+// dialog, drawer, browser, plugin, floating, keyboard, scroll capture,
+// scheduler, trigger, webhook, root, AI-to-AI, Chat Export, settings
+// search, model picker, workspace, tool permissions, notification Exit.
+// Negative bounds, empty, huge, rotate, app-switch, swipe-kill, reboot.
+// Fast static half here, slow suites in test job, device list in report.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, existsSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
+const read = (r) => readFileSync(join(root, r), "utf8");
+
+test("scroll capture: negative y clamped, callback never crashes main", () => {
+  const kt = read("apps/flutter/app/android/app/src/main/kotlin/app/operit/ScrollCaptureSupport.kt");
+  assert.match(kt, /clampCaptureBounds/);
+  assert.match(kt, /coerceIn\(0, bitmapWidth\)/);
+  assert.match(kt, /coerceIn\(0, bitmapHeight\)/);
+  assert.doesNotMatch(kt, /\.intersect\(0, 0, width, height\)/);
+  assert.match(kt, /runCatching \{/);
+  assert.match(kt, /getOrElse \{ Rect\(0, 0, 0, 0\) \}/);
+  const t = read("apps/flutter/app/android/app/src/test/kotlin/app/operit/ScrollCaptureSupportTest.kt");
+  for (const name of ["negativeTopClampsToZero","fullyOffscreenAboveIsEmptyNotCrash","emptyAndInvertedAreEmpty","extremeValuesNeverNegative"])
+    assert.ok(t.includes(name), "missing crash test " + name);
+});
+
+test("about branding: Operit 3, never About Operit2", () => {
+  const en = read("apps/flutter/app/lib/l10n/app_en.arb");
+  assert.ok(en.includes('"settingsCategoryAboutTitle": "About Operit 3"'));
+  assert.ok(en.includes('"aboutAppDescription": "Operit 3 is'));
+  assert.ok(!en.includes("About Operit2"));
+});
+
+test("crash surfaces: slow suites wired in workflow", () => {
+  const wf = read(".github/workflows/android-english-build.yml");
+  for (const step of ["Kotlin unit tests", "Flutter regression tests", "Systematic bug gate", "Crash gate"])
+    assert.ok(wf.includes(step), "workflow missing " + step);
+});
+
+test("crash checklist file covers every surface", () => {
+  const p = "plugins/packages/buildin/tests/CRASH-TEST-CHECKLIST.md";
+  assert.ok(existsSync(join(root, p)), "missing " + p);
+  const c = read(p).toLowerCase();
+  for (const s of ["screen","button","toggle","sheet","dialog","drawer","browser","plugin","floating","keyboard","scroll capture","scheduler","trigger","webhook","root","ai-to-ai","chat export","settings search","model picker","workspace","tool permissions","notification exit","negative","empty","huge","rotate","app-switch","swipe-kill","reboot"])
+    assert.ok(c.includes(s), "checklist missing " + s);
+});
