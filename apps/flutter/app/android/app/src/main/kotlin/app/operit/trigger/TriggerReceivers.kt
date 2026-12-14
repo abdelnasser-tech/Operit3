@@ -313,7 +313,7 @@ class UnifiedPushReceiver : BroadcastReceiver() {
  */
 class TriggerWakeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        Log.i(TAG, "wake receiver action=${intent.action}")
+        Log.i("TriggerWakeReceiver", "wake receiver action=${intent.action}")
         val pending = goAsync()
         Thread({
             try {
@@ -332,7 +332,7 @@ class TriggerWakeReceiver : BroadcastReceiver() {
                     if (started) "armed" else "not_started",
                     "schedules=${config.schedules.size} enabled=${config.enabled}")
             } catch (error: Exception) {
-                Log.e(TAG, "wake import failed", error)
+                Log.e("TriggerWakeReceiver", "wake import failed", error)
                 runCatching {
                     TriggerStore.log(context, "-", "import", "wake", "-",
                         "failed", error.message ?: error.javaClass.simpleName)
