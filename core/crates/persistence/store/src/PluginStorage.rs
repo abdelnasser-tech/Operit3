@@ -1437,6 +1437,20 @@ fn healRelocatedMemoryDatabase(
     }
     {
         let original = openSyncedDatabase(host.clone(), MEMORY_DATABASE_OLD_PATH)?;
+        let rows = original.store.queryRows(
+            "SELECT origin,sequence,created_at,payload FROM _operit_log ORDER BY created_at,origin,sequence",
+            Vec::new(),
+        )?;
+        let mut operations = Vec::with_capacity(rows.len());
+        for row in rows {
+            let payload: Value = serde_json::from_str(&row.get::<_, String>(3)?)
+                .map_err(|error| failure(error.to_string()))?;
+            operations.push(storageOperation(&row.get::<_, String>(0)?, row.get(1)?, row.get(2)?, payload));
+        }
+        // applyOperations resolves pre-split memory manifests to the
+        // relocated Memory Base dataset, same destination as `database`.
+        let _ = database;
+        applyOperations(host.clone(), storage.clone(), &operations, &BTreeMap::new())?;
         // Compacted operations have no log payload to replay. If the new
         // database does not already cover the old compacted sequences,
         // retiring the old row would strand that state: keep the marker.
@@ -1455,25 +1469,15 @@ fn healRelocatedMemoryDatabase(
                     vec![SqliteValue::Text(origin)],
                 )?;
                 let covered_max: i64 = covered.map(|r| r.get::<_, Option<i64>>(0)).transpose()?.flatten().unwrap_or(0);
-                if covered_max < sequence {
+                let log_max: i64 = original.store.queryOne(
+                    "SELECT MAX(sequence) FROM _operit_log WHERE origin=?1",
+                    vec![SqliteValue::Text(row.get::<_, String>(0)?)],
+                )?.map(|r| r.get::<_, Option<i64>>(0)).transpose()?.flatten().unwrap_or(0);
+                if covered_max < sequence && sequence > log_max {
                     return Ok(());
                 }
             }
         }
-        let rows = original.store.queryRows(
-            "SELECT origin,sequence,created_at,payload FROM _operit_log ORDER BY created_at,origin,sequence",
-            Vec::new(),
-        )?;
-        let mut operations = Vec::with_capacity(rows.len());
-        for row in rows {
-            let payload: Value = serde_json::from_str(&row.get::<_, String>(3)?)
-                .map_err(|error| failure(error.to_string()))?;
-            operations.push(storageOperation(&row.get::<_, String>(0)?, row.get(1)?, row.get(2)?, payload));
-        }
-        // applyOperations resolves pre-split memory manifests to the
-        // relocated Memory Base dataset, same destination as `database`.
-        let _ = database;
-        applyOperations(host.clone(), storage.clone(), &operations, &BTreeMap::new())?;
     }
     unregisterDatabase(host, MEMORY_DATABASE_OLD_PATH)
 }
