@@ -135,4 +135,23 @@ class ScrollCaptureSupportTest {
         assertEquals(session, ScrollCaptureSupport.adoptSessionBounds(
             ScrollCaptureSupport.SimpleRect(0, 0, 0, 0), session))
     }
+
+    @Test fun dartBoundsWithoutFlutterViewOriginStillAccepted() {
+        // Reply 23: Dart bounds 0,352-1440,2550 on 1440x3120 were
+        // rejected because FlutterView lookup failed, delta stayed 0.
+        val rect = ScrollCaptureSupport.dartRectToContaining(
+            0, 352, 1440, 2550, null, null, 0, 0, 1440, 3120,
+        )
+        assertEquals(ScrollCaptureSupport.SimpleRect(0, 352, 1440, 2550), rect)
+    }
+
+    @Test fun dartBoundsShiftByFlutterOrigin() {
+        val rect = ScrollCaptureSupport.dartRectToContaining(
+            0, 100, 1080, 2000, 0, 80, 0, 0, 1080, 2400,
+        )
+        assertEquals(ScrollCaptureSupport.SimpleRect(0, 180, 1080, 2080), rect)
+        assertNull(ScrollCaptureSupport.dartRectToContaining(
+            0, 5000, 1080, 6000, null, null, 0, 0, 1080, 2400,
+        ))
+    }
 }

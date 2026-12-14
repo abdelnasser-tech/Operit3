@@ -66,6 +66,12 @@ test("schedule wake: exported receiver, import consumed, loud failure", () => {
   const tools = read("plugins/packages/buildin/background_triggers/src/packages/background_trigger_tools.ts");
   // Native direct control plane, no import.json creation path.
   assert.match(tools, /127\.0\.0\.1:8766\/control/);
+  // Reply 23: bare /sdcard Tools.Files paths land in plugin identity
+  // data, native files live in real Android storage.
+  assert.match(tools, /\/virtual\/android\/sdcard\/Android\/data\/app\.operit3/);
+  assert.doesNotMatch(tools, /const DIR = "\/sdcard\//);
+  const mainTs = read("plugins/packages/buildin/background_triggers/src/main.ts");
+  assert.match(mainTs, /\/virtual\/android\/sdcard\/Android\/data\/app\.operit3/);
   assert.match(tools, /Tools\.Net\.http/);
   assert.doesNotMatch(tools, /BOOT_COMPLETED/);
   assert.doesNotMatch(tools, /Files\.write\(`\$\{DIR\}\/import\.json`/);
@@ -92,4 +98,16 @@ test("apk size: no bundled HarmonyOS SC weights, Roboto default", () => {
   const theme = read("apps/flutter/app/lib/ui/theme/OperitTheme.dart");
   assert.match(theme, /_defaultFontFamily = 'Roboto'/);
   assert.match(theme, /Noto Sans SC/);
+});
+
+test("visible long screenshot button in chat toolbar and settings", () => {
+  const chat = read("apps/flutter/app/lib/ui/features/chat/screens/AIChatScreen.dart");
+  assert.match(chat, /chat-long-screenshot-button/);
+  assert.match(chat, /captureLongScreenshot/);
+  const about = read("apps/flutter/app/lib/ui/features/settings/about/AboutOperitScreen.dart");
+  assert.match(about, /settings-long-screenshot-button/);
+  const kt = read("apps/flutter/app/android/app/src/main/kotlin/app/operit/ScrollCaptureSupport.kt");
+  assert.match(kt, /view is FlutterView/);
+  assert.match(kt, /dartRectToContaining/);
+  assert.match(kt, /unregisterScrollCaptureCallback/);
 });

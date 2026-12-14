@@ -390,12 +390,17 @@
  * Secrets never pass through these tools.
  */
 
-const DIR = "/sdcard/Android/data/app.operit3/files/background_triggers";
+// Tools.Files virtual path to real Android storage. Bare /sdcard landed
+// in the plugin identity data dir, so control.token/status.json reads
+// missed the files native code wrote (reply 23).
+const DIR = "/virtual/android/sdcard/Android/data/app.operit3/files/background_triggers";
 const CONTROL = "http://127.0.0.1:8766/control";
 
 async function readFile(path: string): Promise<string> {
   const result: any = await Tools.Files.read(path);
-  return typeof result?.content === "string" ? result.content : "";
+  const content = typeof result?.content === "string" ? result.content : "";
+  if (!content) throw new Error(`empty or missing file at ${path}`);
+  return content;
 }
 
 /**
@@ -484,18 +489,23 @@ function wakeOptions(params: Record<string, unknown>): Record<string, unknown> {
 }
 
 export async function background_trigger_status(): Promise<string> {
+  let controlError: unknown = null;
   try {
     return JSON.stringify(await controlRequest("GET", "/status"));
-  } catch {
-    try {
-      return await readFile(`${DIR}/status.json`);
-    } catch {
-      return JSON.stringify({
-        ok: false,
-        error: "No status yet. Open Operit 3 once so the native control server starts, then retry.",
-        settings: "background_trigger_open_settings",
-      });
-    }
+  } catch (error) {
+    controlError = error;
+  }
+  try {
+    return await readFile(`${DIR}/status.json`);
+  } catch (fileError) {
+    return JSON.stringify({
+      ok: false,
+      error: "No status yet. Open Operit 3 once so the native control server starts, then retry.",
+      controlError: String(controlError),
+      statusFileError: String(fileError),
+      statusPath: `${DIR}/status.json`,
+      settings: "background_trigger_open_settings",
+    });
   }
 }
 

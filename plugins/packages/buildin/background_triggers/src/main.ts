@@ -93,8 +93,11 @@ export function extractTrigger(event: unknown): TriggerData | null {
 
 function externalDir(): string {
   // App-specific external storage, where native code writes status.json
-  // and reads ack.json and import.json.
-  return "/sdcard/Android/data/app.operit3/files/background_triggers";
+  // and reads ack.json. Tools.Files paths are virtual: a bare /sdcard
+  // path lands in the plugin identity data dir (reply 23: import.json
+  // there, status.json unreadable), /virtual/android/sdcard is the real
+  // Android storage native code uses.
+  return "/virtual/android/sdcard/Android/data/app.operit3/files/background_triggers";
 }
 
 function realHost(): TriggerHost {

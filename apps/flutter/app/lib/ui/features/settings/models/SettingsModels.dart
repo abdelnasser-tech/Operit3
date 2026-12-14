@@ -465,6 +465,8 @@ const Map<SettingsCategory, List<String>> settingsControlIndex =
         'OpenAI-compatible URL',
       ],
       SettingsCategory.about: <String>[
+        'Long screenshot',
+        'Screenshot',
         'Updates',
         'Check for updates',
         'Project',

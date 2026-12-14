@@ -14,6 +14,7 @@ import '../../../../core/application/PluginHotReload.dart';
 import '../../../../core/host/FileSaveService.dart';
 import '../../../../core/host/SelectedFileInput.dart';
 import '../../../../core/host/IncomingAttachmentService.dart';
+import '../../../../core/host/ScrollCaptureService.dart';
 import '../../../../core/link/CoreLinkProtocol.dart';
 import '../../../../core/logging/ClientLogger.dart';
 import '../../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
@@ -3388,6 +3389,21 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
     }
     controller.setActions((context) {
       return <Widget>[
+        IconButton(
+          key: const ValueKey('chat-long-screenshot-button'),
+          icon: const Icon(Icons.screenshot_monitor),
+          tooltip: 'Long screenshot',
+          onPressed: () {
+            final size = MediaQuery.sizeOf(context);
+            ScrollCaptureService.captureLongScreenshot(
+              sharePositionOrigin: Rect.fromCenter(
+                center: Offset(size.width / 2, size.height / 2),
+                width: 1,
+                height: 1,
+              ),
+            );
+          },
+        ),
         IconButton(
           key: const ValueKey('chat-search-messages-button'),
           icon: const Icon(Icons.search),

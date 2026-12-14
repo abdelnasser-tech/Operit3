@@ -203,6 +203,7 @@ object TriggerControlServer {
             .put("watchdogArmed", TriggerEngine.isWatchdogArmed())
             .put("controlListening", isListening())
             .put("controlPort", PORT)
+            .put("externalDir", TriggerStore.externalDir(context).absolutePath)
             .put("exactAlarmAllowed", TriggerEngine.canExact(context))
             .put("batteryExempt", TriggerEngine.isBatteryExempt(context))
             .put("nextFireAtMillis", nextFireAtMillis(config))
@@ -226,6 +227,7 @@ object TriggerControlServer {
         } else JSONObject()
         status.put("controlListening", isListening())
         status.put("controlPort", PORT)
+        status.put("externalDir", TriggerStore.externalDir(context).absolutePath)
         status.put("nextFireAtMillis", nextFireAtMillis(config))
         return status
     }

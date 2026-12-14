@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:operit_ui/operit_ui.dart' show OperitFontWeight;
 
 import '../../../../core/application/OperitBuildIdentity.dart';
+import '../../../../core/host/ScrollCaptureService.dart';
 import '../../../../core/update/AppUpdateController.dart';
 import '../../../../core/update/AppUpdateModels.dart';
 import '../../../common/OperitLogoMark.dart';
@@ -94,6 +95,30 @@ class AboutOperitScreen extends StatelessWidget {
                 children: <Widget>[
                   const _AboutHeroContributionStage(),
                   const SizedBox(height: 10),
+                  SatinSectionCard(
+                    title: 'Long screenshot',
+                    icon: Icons.screenshot_monitor,
+                    children: <Widget>[
+                      ListTile(
+                        key: const ValueKey('settings-long-screenshot-button'),
+                        leading: const Icon(Icons.screenshot_monitor),
+                        title: const Text('Long screenshot'),
+                        subtitle: const Text(
+                          'Capture this whole scrollable screen as one image',
+                        ),
+                        onTap: () {
+                          final size = MediaQuery.sizeOf(context);
+                          ScrollCaptureService.captureLongScreenshot(
+                            sharePositionOrigin: Rect.fromCenter(
+                              center: Offset(size.width / 2, size.height / 2),
+                              width: 1,
+                              height: 1,
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
                   if (updates.enabled)
                     SatinSectionCard(
                       title: l10n.aboutUpdateSection,

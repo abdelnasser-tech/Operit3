@@ -19,6 +19,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import androidx.annotation.RequiresApi
+import io.flutter.embedding.android.FlutterView
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.atomic.AtomicBoolean
@@ -183,8 +184,30 @@ object ScrollCaptureSupport {
         } else clamped
     }
 
+    /**
+     * Dart bounds in Flutter-view physical px, shifted into containing-view
+     * coordinates. Reply 23 root cause: Dart answered search in 1ms with
+     * real bounds, but native required findFlutterView() by class-name
+     * string, which fails in the release build (registered on DecorView),
+     * so every search fell back dart=false and delta stayed 0. A missing
+     * FlutterView origin now means same origin, never rejection. Pure.
+     */
+    fun dartRectToContaining(
+        left: Int, top: Int, right: Int, bottom: Int,
+        flutterX: Int?, flutterY: Int?, containingX: Int, containingY: Int,
+        containingWidth: Int, containingHeight: Int,
+    ): SimpleRect? {
+        val dx = (flutterX ?: containingX) - containingX
+        val dy = (flutterY ?: containingY) - containingY
+        return clampToContaining(
+            SimpleRect(left + dx, top + dy, right + dx, bottom + dy),
+            containingWidth, containingHeight,
+        )
+    }
+
     @Volatile private var channel: MethodChannel? = null
     @Volatile private var registeredView: View? = null
+    @Volatile private var registeredCallback: ScrollCaptureCallback? = null
 
     /** Dart ScrollCaptureService channel, set from MainActivity. */
     fun configureChannel(messenger: BinaryMessenger) {
@@ -217,13 +240,26 @@ object ScrollCaptureSupport {
         // only when no FlutterView exists yet.
         val target = findFlutterView(decor) ?: decor
         val previous = registeredView
+        val previousCallback = registeredCallback
         if (previous !== null && previous !== target) {
             runCatching { previous.setScrollCaptureCallback(null) }
         }
-        // Always re-register: an identity guard strands a callback bound
-        // to a destroyed activity when the FlutterView instance is reused.
+        // One callback instance only. Reply 23 logs show 8 search calls
+        // per capture: every attach created a new callback and registered
+        // it on the window without unregistering the old ones, so Samsung
+        // probed competing instances with separate delta state.
+        val callback = if (previous === target && previousCallback != null) {
+            previousCallback
+        } else {
+            if (previousCallback != null) {
+                runCatching {
+                    activity.window?.unregisterScrollCaptureCallback(previousCallback)
+                }
+            }
+            FlutterScrollCaptureCallback(activity, target)
+        }
         registeredView = target
-        val callback = FlutterScrollCaptureCallback(activity, target)
+        registeredCallback = callback
         // Hint INCLUDE on the target and every ancestor: AOSP selection
         // prefers INCLUDE and EXCLUDE on an ancestor wins over a custom
         // callback, and Samsung's own search is undocumented, so no
@@ -246,7 +282,9 @@ object ScrollCaptureSupport {
     }
 
     private fun findFlutterView(view: View): View? {
-        if (view.javaClass.name == "io.flutter.embedding.android.FlutterView") return view
+        // instanceof, not class-name string: release shrinking renames
+        // the embedding class, which is why registration fell to DecorView.
+        if (view is FlutterView) return view
         if (view is ViewGroup) {
             for (i in 0 until view.childCount) {
                 findFlutterView(view.getChildAt(i))?.let { return it }
@@ -276,15 +314,26 @@ object ScrollCaptureSupport {
             val top = num("top") ?: return null
             val right = num("right") ?: return null
             val bottom = num("bottom") ?: return null
-            val decor = activity.window?.decorView ?: return null
-            val flutter = findFlutterView(decor) ?: return null
+            val decor = activity.window?.decorView
+            val flutter = decor?.let { findFlutterView(it) }
             val fLoc = IntArray(2); val cLoc = IntArray(2)
-            runCatching { flutter.getLocationInWindow(fLoc); containing.getLocationInWindow(cLoc) }
-            val rect = SimpleRect(
-                left + fLoc[0] - cLoc[0], top + fLoc[1] - cLoc[1],
-                right + fLoc[0] - cLoc[0], bottom + fLoc[1] - cLoc[1],
+            val haveFlutter = flutter != null &&
+                runCatching { flutter.getLocationInWindow(fLoc) }.isSuccess
+            runCatching { containing.getLocationInWindow(cLoc) }
+            val rect = dartRectToContaining(
+                left, top, right, bottom,
+                if (haveFlutter) fLoc[0] else null,
+                if (haveFlutter) fLoc[1] else null,
+                cLoc[0], cLoc[1], containing.width, containing.height,
             )
-            return clampToContaining(rect, containing.width, containing.height)
+            if (rect == null) {
+                log(
+                    "dart bounds rejected left=$left top=$top right=$right " +
+                        "bottom=$bottom flutterFound=$haveFlutter " +
+                        "containing=${containing.width}x${containing.height}",
+                )
+            }
+            return rect
         }
 
         private fun computeBounds(): SimpleRect {
@@ -304,8 +353,10 @@ object ScrollCaptureSupport {
             onReady: Consumer<Rect>,
         ) {
             val answered = AtomicBoolean(false)
+            var timeout: Runnable? = null
             fun answer(rect: SimpleRect, dart: Boolean) {
                 if (answered.compareAndSet(false, true)) {
+                    timeout?.let { handler.removeCallbacks(it) }
                     bounds = rect
                     dartActive = dart
                     log("search view=${containing.javaClass.simpleName} " +
@@ -322,7 +373,11 @@ object ScrollCaptureSupport {
             if (ch == null) {
                 answer(computeBounds(), dart = false); return
             }
-            handler.postDelayed({ log("search dart timeout, fallback bounds"); answer(computeBounds(), dart = false) }, 400L)
+            timeout = Runnable {
+                log("search dart timeout, fallback bounds")
+                answer(computeBounds(), dart = false)
+            }
+            handler.postDelayed(timeout!!, 1500L)
             runCatching {
                 ch.invokeMethod("search", null, object : MethodChannel.Result {
                     override fun success(result: Any?) {
