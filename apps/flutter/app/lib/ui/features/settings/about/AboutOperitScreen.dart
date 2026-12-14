@@ -578,7 +578,7 @@ class _CenterLogoMedallion extends StatelessWidget {
         ],
       ),
       child: Center(
-        child: OperitLogoMark(size: logoSize, color: scheme.primary),
+        child: OperitLogoMark(size: logoSize, color: const Color(0xFFFF0000)),
       ),
     );
   }

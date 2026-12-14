@@ -7,7 +7,7 @@ class OperitLogoMark extends StatelessWidget {
     super.key,
     this.size = 32,
     this.contentScale = 0.88,
-    this.color = const Color(0xFF3882C7),
+    this.color = const Color(0xFFFF0000),
   });
 
   final double size;

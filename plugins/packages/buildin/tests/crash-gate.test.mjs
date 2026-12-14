@@ -111,3 +111,20 @@ test("visible long screenshot button in chat toolbar and settings", () => {
   assert.match(kt, /dartRectToContaining/);
   assert.match(kt, /unregisterScrollCaptureCallback/);
 });
+
+test("launcher icon pure red on pure black, same shape", () => {
+  const fg = read("apps/flutter/app/android/app/src/main/res/drawable/ic_launcher_simple_foreground.xml");
+  assert.match(fg, /android:fillColor="#FF0000"/);
+  assert.doesNotMatch(fg, /3882C7/);
+  const bg = read("apps/flutter/app/android/app/src/main/res/drawable/ic_launcher_background_simple.xml");
+  assert.match(bg, /#FF000000/);
+  const adaptive = read("apps/flutter/app/android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml");
+  assert.match(adaptive, /<monochrome/);
+  const splash = read("apps/flutter/app/android/app/src/main/res/drawable-v21/launch_background.xml");
+  assert.match(splash, /@android:color\/black/);
+  assert.match(splash, /@mipmap\/ic_launcher/);
+  const logo = read("apps/flutter/app/lib/ui/common/OperitLogoMark.dart");
+  assert.match(logo, /0xFFFF0000/);
+  const shortcuts = read("apps/flutter/app/android/app/src/main/res/xml/shortcuts.xml");
+  assert.match(shortcuts, /@mipmap\/ic_launcher/);
+});
