@@ -50,11 +50,6 @@ const ALLOWLIST = [
     reason: "legacy shipped Chinese card caption, mapped to English at display time",
   },
   {
-    file: "apps/flutter/app/lib/ui/features/settings/about/AboutOperitScreen.dart",
-    pattern: /_qqChannelId/,
-    reason: "QQ channel identifier copied verbatim, not UI copy",
-  },
-  {
     file: "core/crates/provider/services/src/chat/config/SystemPromptConfig.rs",
     pattern: /./,
     reason: "Chinese prompt table, never selected: getSystemPrompt forces English",
