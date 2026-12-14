@@ -20,9 +20,13 @@ test("scroll capture: negative y clamped, callback never crashes main", () => {
   assert.match(kt, /coerceIn\(0, bitmapHeight\)/);
   assert.doesNotMatch(kt, /\.intersect\(0, 0, width, height\)/);
   assert.match(kt, /runCatching \{/);
-  assert.match(kt, /getOrElse \{ Rect\(0, 0, 0, 0\) \}/);
+  assert.match(kt, /SCROLL_CAPTURE_HINT_INCLUDE/);
+  assert.match(kt, /PixelCopy\.request/);
+  assert.match(kt, /availablePortion/);
+  assert.match(kt, /scrollBoundsFor/);
+  assert.match(kt, /findFlutterView/);
   const t = read("apps/flutter/app/android/app/src/test/kotlin/app/operit/ScrollCaptureSupportTest.kt");
-  for (const name of ["negativeTopClampsToZero","fullyOffscreenAboveIsEmptyNotCrash","emptyAndInvertedAreEmpty","extremeValuesNeverNegative"])
+  for (const name of ["negativeTopClampsToZero","fullyOffscreenAboveIsEmptyNotCrash","emptyAndInvertedAreEmpty","extremeValuesNeverNegative","boundsInsetPastFixedChrome","availablePortionTracksScrollDelta","availablePortionNegativeTopProbe","neededScrollAlignsAndClamps"])
     assert.ok(t.includes(name), "missing crash test " + name);
 });
 

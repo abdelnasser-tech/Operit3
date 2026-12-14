@@ -50,6 +50,14 @@ class MainActivity : FlutterActivity() {
         super.onResume()
         activeActivity = this
         requestHighestRefreshRate()
+        // Re-register scroll capture: FlutterView may attach or replace
+        // views after onCreate, and Samsung picks the best candidate.
+        ScrollCaptureSupport.register(this)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) ScrollCaptureSupport.register(this)
     }
 
     override fun onDestroy() {

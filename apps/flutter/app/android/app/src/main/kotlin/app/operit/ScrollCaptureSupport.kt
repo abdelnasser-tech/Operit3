@@ -9,25 +9,59 @@ import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import android.view.MotionEvent
+import android.view.PixelCopy
 import android.view.ScrollCaptureCallback
 import android.view.ScrollCaptureSession
 import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
 import androidx.annotation.RequiresApi
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.function.Consumer
+import kotlin.math.abs
 
 /**
  * Samsung/Android long screenshot (scroll capture) for Flutter screens.
  *
- * Flutter renders one surface with no native scrollable view, so the system
- * reported "Scroll capture isn't available on this screen" everywhere.
- * Registering a ScrollCaptureCallback on the decor view makes every screen
- * eligible: each image request renders the current window, then a synthetic
- * swipe scrolls the Flutter content for the next frame. The system stitches
- * the frames and stops when content stops moving or the user ends capture.
+ * Why the first version failed on device (Dec 13, 2026):
+ *  - It drew the decor view into a Canvas. Flutter renders into a
+ *    SurfaceView, whose pixels are NOT in the view hierarchy draw, so the
+ *    frame handed to Samsung was blank and Samsung reported
+ *    "Scroll capture isn't supported". Frames now come from PixelCopy of
+ *    the window, which includes the Flutter surface.
+ *  - It reported the whole window as scroll bounds. Android docs say
+ *    bounds must inset to only the content that tracks scrolling; fixed
+ *    app bars / input bars inside the bounds break stitching. Bounds now
+ *    inset past the fixed chrome.
+ *  - It swiped after answering, by a fixed amount, and never tracked the
+ *    scroll delta the protocol requires. Now each image request first
+ *    drags the content so the requested strip is visible, tracks the
+ *    delta, renders that strip, and returns the available portion in
+ *    capture-area coordinates. Position is restored when capture ends.
+ *  - No SCROLL_CAPTURE_HINT_INCLUDE was set, so the decor callback lost
+ *    target selection to descendants. The callback is now registered on
+ *    the FlutterView itself (plus content/decor fallbacks) with the
+ *    include hint, re-registered on resume/focus.
+ *
+ * Sources: developer.android.com ScrollCaptureCallback (single scrolling
+ * element, system selects best candidate, inset bounds to scrolling
+ * content, empty rect excludes, capture area relative to scroll bounds,
+ * track scroll delta, restore original position); Samsung support
+ * Scroll Capture (toolbar icon, page auto-scrolls). Samsung's own drive
+ * of custom surfaces is not documented; this implements the platform
+ * contract exactly and logs every step under OperitScrollCapture.
  */
 object ScrollCaptureSupport {
+    private const val TAG = "OperitScrollCapture"
+
     data class CaptureBounds(val left: Int, val top: Int, val width: Int, val height: Int)
+    data class SimpleRect(val left: Int, val top: Int, val right: Int, val bottom: Int) {
+        val width: Int get() = right - left
+        val height: Int get() = bottom - top
+        val isEmpty: Boolean get() = width <= 0 || height <= 0
+    }
 
     /**
      * Clamp a system capture request into the bitmap. Rect.intersect leaves a
@@ -48,29 +82,128 @@ object ScrollCaptureSupport {
         return CaptureBounds(left, top, right - left, bottom - top)
     }
 
+    /**
+     * Scroll bounds inside the containing view: inset past fixed chrome
+     * (status/app bar at top, input/bottom bar at bottom) so only content
+     * that tracks scrolling is captured. Pure for crash tests.
+     */
+    fun scrollBoundsFor(width: Int, height: Int, statusTop: Int, navBottom: Int): SimpleRect {
+        if (width <= 0 || height <= 0) return SimpleRect(0, 0, 0, 0)
+        var top = maxOf(statusTop.coerceAtLeast(0), height * 8 / 100)
+        var bottomInset = maxOf(navBottom.coerceAtLeast(0), height * 14 / 100)
+        // Never inset away the screen: keep at least 40% of the height.
+        val maxInset = height * 60 / 100
+        if (top + bottomInset > maxInset) {
+            val excess = top + bottomInset - maxInset
+            bottomInset = (bottomInset - excess).coerceAtLeast(0)
+            if (top + bottomInset > maxInset) top = (maxInset - bottomInset).coerceAtLeast(0)
+        }
+        return SimpleRect(0, top, width, height - bottomInset)
+    }
+
+    /**
+     * Portion of [capture] (starting-position coordinates, relative to
+     * scroll bounds) that is currently visible after scrolling by
+     * [scrollDelta]. Visible strip in starting coordinates is
+     * [scrollDelta, scrollDelta + boundsHeight]. Pure for crash tests.
+     */
+    fun availablePortion(
+        capture: SimpleRect, scrollDelta: Int, boundsWidth: Int, boundsHeight: Int,
+    ): SimpleRect {
+        if (boundsWidth <= 0 || boundsHeight <= 0 || capture.isEmpty) {
+            return SimpleRect(0, 0, 0, 0)
+        }
+        val left = maxOf(capture.left, 0)
+        val right = minOf(capture.right, boundsWidth)
+        val top = maxOf(capture.top, scrollDelta)
+        val bottom = minOf(capture.bottom, scrollDelta + boundsHeight)
+        if (right <= left || bottom <= top) return SimpleRect(0, 0, 0, 0)
+        return SimpleRect(left, top, right, bottom)
+    }
+
+    /** Drag distance still needed to align [captureTop] with the visible strip. */
+    fun neededScroll(captureTop: Int, scrollDelta: Int, boundsHeight: Int): Int {
+        if (boundsHeight <= 0) return 0
+        val needed = captureTop - scrollDelta
+        if (abs(needed) < 8) return 0
+        return needed.coerceIn(-boundsHeight, boundsHeight)
+    }
+
     fun register(activity: Activity) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
         val decor = activity.window?.decorView ?: return
-        decor.post {
-            runCatching {
-decor.setScrollCaptureCallback(FlutterScrollCaptureCallback(activity, decor))
+        val handler = Handler(Looper.getMainLooper())
+        // Now, after FlutterView attaches, and late: registration must win
+        // even if the embedding replaces views after onCreate.
+        for (delay in longArrayOf(0L, 700L, 2000L)) {
+            handler.postDelayed({
+                runCatching {
+                    if (!activity.isFinishing && !activity.isDestroyed) attach(activity, decor)
+                }.onFailure { Log.w(TAG, "register failed", it) }
+            }, delay)
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun attach(activity: Activity, decor: View) {
+        val targets = LinkedHashSet<View>()
+        findFlutterView(decor)?.let { targets.add(it) }
+        decor.findViewById<View>(android.R.id.content)?.let { targets.add(it) }
+        targets.add(decor)
+        for (target in targets) {
+            target.scrollCaptureHint = View.SCROLL_CAPTURE_HINT_INCLUDE
+            target.setScrollCaptureCallback(FlutterScrollCaptureCallback(activity, target))
+        }
+        Log.i(TAG, "registered on ${targets.map { it.javaClass.simpleName }}")
+    }
+
+    private fun findFlutterView(view: View): View? {
+        if (view.javaClass.name == "io.flutter.embedding.android.FlutterView") return view
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                findFlutterView(view.getChildAt(i))?.let { return it }
             }
         }
+        return null
     }
 
     @RequiresApi(Build.VERSION_CODES.S)
     private class FlutterScrollCaptureCallback(
         private val activity: Activity,
-        private val decor: View,
+        private val containing: View,
     ) : ScrollCaptureCallback {
+        private val handler = Handler(Looper.getMainLooper())
         private var capturing = false
+        private var bounds = SimpleRect(0, 0, 0, 0)
+        private var scrollDelta = 0
+        private var lastFrameHash: Int? = null
+        private var lastHashDelta = 0
+
+        private fun computeBounds(): SimpleRect {
+            val insets = runCatching {
+                containing.rootWindowInsets?.getInsets(
+                    WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars(),
+                )
+            }.getOrNull()
+            return scrollBoundsFor(
+                containing.width, containing.height,
+                insets?.top ?: 0, insets?.bottom ?: 0,
+            )
+        }
 
         override fun onScrollCaptureSearch(
             cancellationSignal: CancellationSignal,
             onReady: Consumer<Rect>,
         ) {
-            // Whole window is the scrollable region, every screen.
-            runCatching { onReady.accept(Rect(0, 0, decor.width.coerceAtLeast(0), decor.height.coerceAtLeast(0))) }
+            runCatching {
+                bounds = computeBounds()
+                Log.i(TAG, "search view=${containing.javaClass.simpleName} " +
+                    "${containing.width}x${containing.height} bounds=$bounds")
+                onReady.accept(Rect(bounds.left, bounds.top, bounds.right, bounds.bottom))
+            }.onFailure {
+                Log.w(TAG, "search failed", it)
+                runCatching { onReady.accept(Rect(0, 0, 0, 0)) }
+            }
         }
 
         override fun onScrollCaptureStart(
@@ -79,6 +212,10 @@ decor.setScrollCaptureCallback(FlutterScrollCaptureCallback(activity, decor))
             onReady: Runnable,
         ) {
             capturing = true
+            scrollDelta = 0
+            lastFrameHash = null
+            if (bounds.isEmpty) bounds = computeBounds()
+            Log.i(TAG, "start bounds=$bounds sessionBounds=${session.scrollBounds}")
             runCatching { onReady.run() }
         }
 
@@ -88,77 +225,225 @@ decor.setScrollCaptureCallback(FlutterScrollCaptureCallback(activity, decor))
             captureArea: Rect,
             onComplete: Consumer<Rect>,
         ) {
-            // Never crash main: any failure reports an empty capture.
-            val result = runCatching {
-                val width = decor.width
-                val height = decor.height
-                val bounds = clampCaptureBounds(
-                    captureArea.left, captureArea.top, captureArea.right, captureArea.bottom,
-                    width, height,
-                ) ?: return@runCatching Rect(0, 0, 0, 0)
-                val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                try {
-                    decor.draw(Canvas(bitmap))
-                    val frame = if (bounds.width != width || bounds.height != height ||
-                        bounds.left != 0 || bounds.top != 0
-                    ) {
-                        Bitmap.createBitmap(bitmap, bounds.left, bounds.top, bounds.width, bounds.height)
-                    } else {
-                        bitmap
-                    }
-                    try {
-                        val canvas = session.surface.lockCanvas(null)
-                        try {
-                            canvas.drawBitmap(frame, 0f, 0f, null)
-                        } finally {
-                            session.surface.unlockCanvasAndPost(canvas)
-                        }
-                    } finally {
-                        if (frame !== bitmap) frame.recycle()
-                    }
-                    Rect(0, 0, bounds.width, bounds.height)
-                } finally {
-                    bitmap.recycle()
+            val done = AtomicBoolean(false)
+            fun complete(rect: Rect) {
+                if (done.compareAndSet(false, true)) {
+                    Log.i(TAG, "request $captureArea delta=$scrollDelta -> $rect")
+                    runCatching { onComplete.accept(rect) }
                 }
-            }.getOrElse { Rect(0, 0, 0, 0) }
-            runCatching { onComplete.accept(result) }
-            if (capturing && result.width() > 0 && result.height() > 0) {
-                runCatching { scrollFlutterContent() }
+            }
+            runCatching {
+                if (bounds.isEmpty) bounds = computeBounds()
+                val capture = SimpleRect(
+                    captureArea.left, captureArea.top, captureArea.right, captureArea.bottom,
+                )
+                if (bounds.isEmpty || capture.isEmpty || cancellationSignal.isCanceled) {
+                    complete(Rect(0, 0, 0, 0)); return
+                }
+                scrollToCapture(capture, cancellationSignal, attempts = 0) {
+                    renderStrip(session, capture, cancellationSignal, ::complete)
+                }
+            }.onFailure {
+                Log.w(TAG, "image request failed", it)
+                complete(Rect(0, 0, 0, 0))
             }
         }
 
-        override fun onScrollCaptureEnd(onReady: Runnable) {
-            capturing = false
-            runCatching { onReady.run() }
+        /** Drag until the requested strip aligns with the visible bounds. */
+        private fun scrollToCapture(
+            capture: SimpleRect,
+            signal: CancellationSignal,
+            attempts: Int,
+            then: () -> Unit,
+        ) {
+            val needed = neededScroll(capture.top, scrollDelta, bounds.height)
+            // Cap total travel so a runaway request cannot scroll forever.
+            val capped = abs(scrollDelta) > bounds.height * 30
+            if (needed == 0 || attempts >= 3 || capped || signal.isCanceled || !capturing) {
+                then(); return
+            }
+            drag(needed) {
+                scrollDelta += needed
+                scrollToCapture(capture, signal, attempts + 1, then)
+            }
         }
 
-        /** Synthetic upward swipe so the next frame shows the next page. */
-        private fun scrollFlutterContent() {
-            val width = decor.width.toFloat()
-            val height = decor.height.toFloat()
-            if (width <= 0f || height <= 0f) return
-            val x = width / 2f
-            val startY = height * 0.8f
-            val endY = height * 0.2f
-            val downTime = SystemClock.uptimeMillis()
-            Handler(Looper.getMainLooper()).postDelayed({
-                if (!capturing || activity.isFinishing) return@postDelayed
-                val steps = 12
-                fun dispatch(action: Int, eventTime: Long, y: Float) {
-                    val event = MotionEvent.obtain(downTime, eventTime, action, x, y, 0)
-                    try {
-                        runCatching { decor.dispatchTouchEvent(event) }
-                    } finally {
-                        event.recycle()
+        private fun renderStrip(
+            session: ScrollCaptureSession,
+            capture: SimpleRect,
+            signal: CancellationSignal,
+            complete: (Rect) -> Unit,
+        ) {
+            val available = availablePortion(capture, scrollDelta, bounds.width, bounds.height)
+            if (available.isEmpty || signal.isCanceled) {
+                complete(Rect(0, 0, 0, 0)); return
+            }
+            val loc = IntArray(2)
+            runCatching { containing.getLocationInWindow(loc) }
+            val srcLeft = loc[0] + bounds.left + available.left
+            val srcTop = loc[1] + bounds.top + (available.top - scrollDelta)
+            val src = Rect(srcLeft, srcTop, srcLeft + available.width, srcTop + available.height)
+            val bitmap = runCatching {
+                Bitmap.createBitmap(available.width, available.height, Bitmap.Config.ARGB_8888)
+            }.getOrElse { complete(Rect(0, 0, 0, 0)); return }
+
+            fun deliver(copied: Boolean) {
+                runCatching {
+                    if (!copied) drawFallback(bitmap, src)
+                    // End-of-content / non-scrollable detection: identical
+                    // frame after claiming to scroll means nothing moved.
+                    val hash = frameHash(bitmap)
+                    if (lastFrameHash == hash && scrollDelta != lastHashDelta) {
+                        Log.i(TAG, "frame unchanged at delta=$scrollDelta, content ended")
+                        scrollDelta = lastHashDelta
+                        val retry = availablePortion(capture, scrollDelta, bounds.width, bounds.height)
+                        if (retry.isEmpty || retry.top >= capture.bottom) {
+                            complete(Rect(0, 0, 0, 0)); return@runCatching
+                        }
                     }
+                    lastFrameHash = hash
+                    lastHashDelta = scrollDelta
+                    val dest = Rect(0, 0, available.width, available.height)
+                    val canvas = session.surface.lockCanvas(dest)
+                    try {
+                        canvas.drawBitmap(bitmap, 0f, 0f, null)
+                    } finally {
+                        session.surface.unlockCanvasAndPost(canvas)
+                    }
+                    complete(Rect(available.left, available.top, available.right, available.bottom))
+                }.onFailure {
+                    Log.w(TAG, "deliver failed", it)
+                    complete(Rect(0, 0, 0, 0))
                 }
-                dispatch(MotionEvent.ACTION_DOWN, downTime, startY)
+                runCatching { bitmap.recycle() }
+            }
+
+            val window = activity.window
+            if (window == null) {
+                deliver(false); return
+            }
+            runCatching {
+                PixelCopy.request(
+                    window, src, bitmap,
+                    PixelCopy.OnPixelCopyFinishedListener { result ->
+                        handler.post { deliver(result == PixelCopy.SUCCESS) }
+                    },
+                    handler,
+                )
+            }.onFailure {
+                Log.w(TAG, "PixelCopy request failed", it)
+                deliver(false)
+            }
+        }
+
+        /** Native-view fallback only; Flutter surface needs PixelCopy. */
+        private fun drawFallback(bitmap: Bitmap, srcInWindow: Rect) {
+            runCatching {
+                val decor = activity.window?.decorView ?: return
+                val full = Bitmap.createBitmap(
+                    decor.width.coerceAtLeast(1), decor.height.coerceAtLeast(1),
+                    Bitmap.Config.ARGB_8888,
+                )
+                try {
+                    decor.draw(Canvas(full))
+                    val clamped = clampCaptureBounds(
+                        srcInWindow.left, srcInWindow.top, srcInWindow.right, srcInWindow.bottom,
+                        full.width, full.height,
+                    ) ?: return
+                    Canvas(bitmap).drawBitmap(
+                        full,
+                        Rect(clamped.left, clamped.top, clamped.left + clamped.width, clamped.top + clamped.height),
+                        Rect(0, 0, bitmap.width, bitmap.height),
+                        null,
+                    )
+                } finally {
+                    full.recycle()
+                }
+            }
+        }
+
+        private fun frameHash(bitmap: Bitmap): Int {
+            var hash = bitmap.width * 31 + bitmap.height
+            runCatching {
+                val stepX = (bitmap.width / 16).coerceAtLeast(1)
+                val stepY = (bitmap.height / 32).coerceAtLeast(1)
+                var y = stepY / 2
+                while (y < bitmap.height) {
+                    var x = stepX / 2
+                    while (x < bitmap.width) {
+                        hash = hash * 31 + bitmap.getPixel(x, y)
+                        x += stepX
+                    }
+                    y += stepY
+                }
+            }
+            return hash
+        }
+
+        override fun onScrollCaptureEnd(onReady: Runnable) {
+            val done = AtomicBoolean(false)
+            fun ready() {
+                if (done.compareAndSet(false, true)) runCatching { onReady.run() }
+            }
+            Log.i(TAG, "end delta=$scrollDelta, restoring")
+            capturing = false
+            val restore = -scrollDelta
+            scrollDelta = 0
+            lastFrameHash = null
+            if (restore == 0 || activity.isFinishing) {
+                ready(); return
+            }
+            // Restore original position, but never hang the screenshot UI.
+            handler.postDelayed({ ready() }, 1200L)
+            runCatching {
+                drag(restore.coerceIn(-bounds.height.coerceAtLeast(1), bounds.height.coerceAtLeast(1))) {
+                    ready()
+                }
+            }.onFailure { ready() }
+        }
+
+        /**
+         * Precise drag: finger moves [distance] px of scroll (positive =
+         * reveal content below, finger moves up), slow steps plus a hold
+         * before release so Flutter does not fling past the target strip.
+         */
+        private fun drag(distance: Int, then: () -> Unit) {
+            val width = containing.width.toFloat()
+            val height = containing.height.toFloat()
+            if (width <= 0f || height <= 0f || distance == 0) {
+                then(); return
+            }
+            val x = width / 2f
+            val topY = (bounds.top + bounds.height * 0.1f).coerceIn(1f, height - 1f)
+            val bottomY = (bounds.bottom - bounds.height * 0.1f).coerceIn(1f, height - 1f)
+            val startY = if (distance > 0) bottomY else topY
+            val endY = (startY - distance).coerceIn(1f, height - 1f)
+            val downTime = SystemClock.uptimeMillis()
+            val steps = (abs(distance) / 40).coerceIn(8, 40)
+            fun dispatch(action: Int, y: Float) {
+                val event = MotionEvent.obtain(
+                    downTime, SystemClock.uptimeMillis(), action, x, y, 0,
+                )
+                try {
+                    runCatching { containing.dispatchTouchEvent(event) }
+                } finally {
+                    event.recycle()
+                }
+            }
+            runCatching {
+                dispatch(MotionEvent.ACTION_DOWN, startY)
                 for (i in 1..steps) {
                     val y = startY + (endY - startY) * i / steps
-                    dispatch(MotionEvent.ACTION_MOVE, downTime + i * 16L, y)
+                    handler.postDelayed({ dispatch(MotionEvent.ACTION_MOVE, y) }, i * 16L)
                 }
-                dispatch(MotionEvent.ACTION_UP, downTime + steps * 16L + 16L, endY)
-            }, 120L)
+                val holdAt = steps * 16L + 140L
+                handler.postDelayed({ dispatch(MotionEvent.ACTION_UP, endY) }, holdAt)
+                // Let Flutter render the settled frame before PixelCopy.
+                handler.postDelayed({ runCatching { then() } }, holdAt + 280L)
+            }.onFailure {
+                Log.w(TAG, "drag failed", it)
+                then()
+            }
         }
     }
 }

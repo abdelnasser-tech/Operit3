@@ -53,4 +53,50 @@ class ScrollCaptureSupportTest {
     @Test fun normalAreaUnchanged() {
         assertEquals(ScrollCaptureSupport.CaptureBounds(10, 20, 100, 200), clamp(10, 20, 110, 220))
     }
+
+    // Dec 13, 2026 unsupported-toast fix: bounds, delta, available portion.
+
+    @Test fun boundsInsetPastFixedChrome() {
+        val b = ScrollCaptureSupport.scrollBoundsFor(1080, 2400, statusTop = 80, navBottom = 60)
+        assertEquals(192, b.top) // 8% app bar inset wins over status bar
+        assertEquals(2400 - 336, b.bottom) // 14% input bar inset
+        assertTrue(b.height > 2400 * 40 / 100)
+    }
+
+    @Test fun boundsZeroAndExtremeNeverCrash() {
+        assertTrue(ScrollCaptureSupport.scrollBoundsFor(0, 0, 0, 0).isEmpty)
+        assertTrue(ScrollCaptureSupport.scrollBoundsFor(-5, -5, -1, -1).isEmpty)
+        val b = ScrollCaptureSupport.scrollBoundsFor(100, 100, Int.MAX_VALUE, Int.MAX_VALUE)
+        assertTrue(b.top >= 0 && b.bottom <= 100 && b.height >= 40)
+    }
+
+    @Test fun availablePortionTracksScrollDelta() {
+        val capture = ScrollCaptureSupport.SimpleRect(0, 1872, 1080, 3744)
+        // Not scrolled yet: strip below visible bounds, nothing available.
+        assertTrue(ScrollCaptureSupport.availablePortion(capture, 0, 1080, 1872).isEmpty)
+        // Scrolled exactly one strip: whole request available.
+        assertEquals(capture, ScrollCaptureSupport.availablePortion(capture, 1872, 1080, 1872))
+        // Half scrolled: top half available, in capture coordinates.
+        assertEquals(
+            ScrollCaptureSupport.SimpleRect(0, 1872, 1080, 2808),
+            ScrollCaptureSupport.availablePortion(capture, 936, 1080, 1872),
+        )
+    }
+
+    @Test fun availablePortionNegativeTopProbe() {
+        // Samsung probes above the start; only the on-screen part returns.
+        val capture = ScrollCaptureSupport.SimpleRect(0, -400, 1080, 1472)
+        assertEquals(
+            ScrollCaptureSupport.SimpleRect(0, 0, 1080, 1472),
+            ScrollCaptureSupport.availablePortion(capture, 0, 1080, 1872),
+        )
+    }
+
+    @Test fun neededScrollAlignsAndClamps() {
+        assertEquals(1872, ScrollCaptureSupport.neededScroll(1872, 0, 1872))
+        assertEquals(0, ScrollCaptureSupport.neededScroll(1872, 1870, 1872))
+        assertEquals(-936, ScrollCaptureSupport.neededScroll(936, 1872, 1872))
+        assertEquals(1872, ScrollCaptureSupport.neededScroll(Int.MAX_VALUE, 0, 1872))
+        assertEquals(0, ScrollCaptureSupport.neededScroll(100, 0, 0))
+    }
 }
