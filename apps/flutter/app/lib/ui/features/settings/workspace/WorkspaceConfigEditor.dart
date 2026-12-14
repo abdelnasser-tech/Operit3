@@ -536,10 +536,15 @@ class _WorkspaceConfigEditorState extends State<WorkspaceConfigEditor> {
         // parse failure aborts the save instead of being swallowed.
         final existing = await _read(path);
         if (existing != null) {
-          WorkspaceConfigData.fromJsonText(existing);
-          throw StateError(
-            'Load the existing config at $path before saving over it.',
-          );
+          final parsed = WorkspaceConfigData.fromJsonText(existing);
+          if (_loadedPath != null) {
+            // Values on screen came from another workspace; never write
+            // them over this one.
+            throw StateError(
+              'Load the existing config at $path before saving over it.',
+            );
+          }
+          config = config.withUnknownKeysFrom(parsed);
         }
       }
       final saved = await _write(path, '${config.toJsonText()}\n');
