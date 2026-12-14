@@ -213,6 +213,14 @@ def main() -> int:
         raise RuntimeError("CI build has no git head to bake into the app")
     if build_head:
         command.append(f"--dart-define=OPERIT3_BUILD_HEAD={build_head}")
+        build_date = os.environ.get("OPERIT3_BUILD_DATE", "").strip()
+        if not build_date:
+            import datetime
+
+            build_date = datetime.datetime.now(datetime.timezone.utc).strftime(
+                "%Y-%m-%d"
+            )
+        command.append(f"--dart-define=OPERIT3_BUILD_DATE={build_date}")
     signer = os.environ.get("OPERIT3_SIGNER_SHA256", "").strip()
     if not signer and expected_signer:
         signer = expected_signer

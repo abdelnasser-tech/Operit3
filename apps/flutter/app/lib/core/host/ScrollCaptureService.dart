@@ -118,6 +118,10 @@ class ScrollCaptureService {
     _target = target;
     _startPixels = target.position.pixels;
     return <String, int>{
+      'maxScroll':
+          ((target.position.maxScrollExtent - target.position.minScrollExtent) *
+                  dpr)
+              .round(),
       'left': (rect.left * dpr).round(),
       'top': (rect.top * dpr).round(),
       'right': (rect.right * dpr).round(),

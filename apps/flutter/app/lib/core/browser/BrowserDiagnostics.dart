@@ -2,6 +2,8 @@
 
 import 'package:package_info_plus/package_info_plus.dart';
 
+import '../application/OperitBuildIdentity.dart';
+
 /// Identity of the built-in browser chrome. A screenshot of the browser
 /// menu shows the build head, and the diagnostics export names this
 /// provider, so a device-only plugin screen with the same "Browser"
@@ -78,6 +80,7 @@ class BrowserDiagnostics {
       'generated: ${DateTime.now().toIso8601String()}',
       'app package: ${packageName ?? 'unknown'}',
       'version: ${version ?? 'unknown'}',
+      'build identity: $operitBuildIdentityLabel',
       'versionCode: ${versionCode ?? 'unknown'}',
       'build head: $buildHeadLabel',
       'signer SHA-256: ${signerSha256.trim().isEmpty ? 'not baked in this build' : signerSha256.trim()}',

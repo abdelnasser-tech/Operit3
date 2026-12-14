@@ -1133,43 +1133,60 @@ class _IdentityVersionRow extends StatelessWidget {
             ? l10n.aboutReadingVersion
             : l10n.aboutVersion(snapshot.requireData);
 
-        return Wrap(
-          alignment: WrapAlignment.center,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 10,
-          runSpacing: 6,
+        return Column(
+          mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Text(
-              operitAppDisplayName,
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontWeight: OperitFontWeight.bold,
-                letterSpacing: -0.25,
-              ),
+            Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 10,
+              runSpacing: 6,
+              children: <Widget>[
+                Text(
+                  operitAppDisplayName,
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontWeight: OperitFontWeight.bold,
+                    letterSpacing: -0.25,
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: hasError
+                        ? scheme.errorContainer.withValues(alpha: 0.45)
+                        : _aboutSurfaceFill(theme, satin, hovered: false),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: hasError
+                          ? scheme.error.withValues(alpha: 0.5)
+                          : satin.trackBorder,
+                      width: 0.8,
+                    ),
+                  ),
+                  child: Text(
+                    versionText,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: hasError ? scheme.error : scheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 11.5,
+                      fontFeatures: const <FontFeature>[
+                        FontFeature.tabularFigures(),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: hasError
-                    ? scheme.errorContainer.withValues(alpha: 0.45)
-                    : _aboutSurfaceFill(theme, satin, hovered: false),
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(
-                  color: hasError
-                      ? scheme.error.withValues(alpha: 0.5)
-                      : satin.trackBorder,
-                  width: 0.8,
-                ),
-              ),
-              child: Text(
-                versionText,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: hasError ? scheme.error : scheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 11.5,
-                  fontFeatures: const <FontFeature>[
-                    FontFeature.tabularFigures(),
-                  ],
-                ),
+            const SizedBox(height: 6),
+            SelectableText(
+              operitBuildIdentityLabel,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+                fontWeight: FontWeight.w600,
+                fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
               ),
             ),
           ],
@@ -1255,92 +1272,103 @@ class _AboutUpdateAction extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-        Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: checking ? null : () => _openUpdates(context, controller),
-            borderRadius: BorderRadius.circular(11),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              decoration: BoxDecoration(
-                color: _aboutSurfaceFill(theme, satin, hovered: highlighted),
+            Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: checking
+                    ? null
+                    : () => _openUpdates(context, controller),
                 borderRadius: BorderRadius.circular(11),
-                border: Border.all(
-                  color: highlighted ? satin.primaryBorder : satin.trackBorder,
-                  width: 0.85,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  decoration: BoxDecoration(
+                    color: _aboutSurfaceFill(
+                      theme,
+                      satin,
+                      hovered: highlighted,
+                    ),
+                    borderRadius: BorderRadius.circular(11),
+                    border: Border.all(
+                      color: highlighted
+                          ? satin.primaryBorder
+                          : satin.trackBorder,
+                      width: 0.85,
+                    ),
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  child: Row(
+                    children: <Widget>[
+                      Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          color: scheme.primary.withValues(
+                            alpha: isDark ? 0.16 : 0.11,
+                          ),
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                        child: Icon(
+                          Icons.system_update_alt_rounded,
+                          size: 17,
+                          color: scheme.primary,
+                        ),
+                      ),
+                      const SizedBox(width: 11),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Text(
+                              l10n.extensionsCheckUpdates,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13.5,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              subtitle,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: controller.error != null
+                                    ? scheme.error
+                                    : scheme.onSurfaceVariant,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      checking
+                          ? const SizedBox.square(
+                              dimension: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Icon(
+                              Icons.chevron_right_rounded,
+                              size: 18,
+                              color: highlighted
+                                  ? scheme.primary
+                                  : scheme.onSurfaceVariant,
+                            ),
+                    ],
+                  ),
                 ),
               ),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              child: Row(
-                children: <Widget>[
-                  Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      color: scheme.primary.withValues(
-                        alpha: isDark ? 0.16 : 0.11,
-                      ),
-                      borderRadius: BorderRadius.circular(9),
-                    ),
-                    child: Icon(
-                      Icons.system_update_alt_rounded,
-                      size: 17,
-                      color: scheme.primary,
-                    ),
-                  ),
-                  const SizedBox(width: 11),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        Text(
-                          l10n.extensionsCheckUpdates,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 13.5,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          subtitle,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: controller.error != null
-                                ? scheme.error
-                                : scheme.onSurfaceVariant,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  checking
-                      ? const SizedBox.square(
-                          dimension: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : Icon(
-                          Icons.chevron_right_rounded,
-                          size: 18,
-                          color: highlighted
-                              ? scheme.primary
-                              : scheme.onSurfaceVariant,
-                        ),
-                ],
-              ),
             ),
-          ),
-        ),
-        SwitchListTile(
-          contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-          title: const Text('Check for Operit 3 updates on startup'),
-          subtitle: const Text(
-            'Off means no automatic check and no update dialog on opening. Manual check above still works.',
-          ),
-          value: controller.checkOnStartup,
-          onChanged: (value) => controller.setCheckOnStartup(value),
-        ),
+            SwitchListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+              title: const Text('Check for Operit 3 updates on startup'),
+              subtitle: const Text(
+                'Off means no automatic check and no update dialog on opening. Manual check above still works.',
+              ),
+              value: controller.checkOnStartup,
+              onChanged: (value) => controller.setCheckOnStartup(value),
+            ),
           ],
         );
       },
@@ -1606,10 +1634,7 @@ class _MergedSourceLicenseBarState extends State<_MergedSourceLicenseBar> {
           // wide fallback fonts. The cap only bites when the license
           // label would otherwise starve the source side; its text
           // ellipsizes inside the cap instead of overflowing the row.
-          final licenseMaxWidth = math.max(
-            150.0,
-            constraints.maxWidth - 165,
-          );
+          final licenseMaxWidth = math.max(150.0, constraints.maxWidth - 165);
           return Row(
             children: <Widget>[
               Expanded(
@@ -1931,7 +1956,11 @@ class _SupportSection extends StatelessWidget {
         title: 'Bilibili',
         detail: 'UID 399922717',
         url: 'https://space.bilibili.com/399922717',
-        icon: Icon(Icons.smart_display_outlined, size: 16, color: scheme.primary),
+        icon: Icon(
+          Icons.smart_display_outlined,
+          size: 16,
+          color: scheme.primary,
+        ),
       ),
       (
         title: 'X',

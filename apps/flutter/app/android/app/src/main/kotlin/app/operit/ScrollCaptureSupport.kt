@@ -91,8 +91,8 @@ object ScrollCaptureSupport {
      */
     fun scrollBoundsFor(width: Int, height: Int, statusTop: Int, navBottom: Int): SimpleRect {
         if (width <= 0 || height <= 0) return SimpleRect(0, 0, 0, 0)
-        var top = maxOf(statusTop.coerceAtLeast(0), height * 6 / 100)
-        var bottomInset = maxOf(navBottom.coerceAtLeast(0), height * 10 / 100)
+        var top = maxOf(statusTop.coerceAtLeast(0), height * 2 / 100)
+        var bottomInset = maxOf(navBottom.coerceAtLeast(0), height * 3 / 100)
         // Never inset away the screen: keep at least 40% of the height.
         val maxInset = height * 60 / 100
         if (top + bottomInset > maxInset) {
@@ -149,6 +149,7 @@ object ScrollCaptureSupport {
     }
 
     @Volatile private var channel: MethodChannel? = null
+    @Volatile private var registeredView: View? = null
 
     /** Dart ScrollCaptureService channel, set from MainActivity. */
     fun configureChannel(messenger: BinaryMessenger) {
@@ -173,15 +174,19 @@ object ScrollCaptureSupport {
 
     @RequiresApi(Build.VERSION_CODES.S)
     private fun attach(activity: Activity, decor: View) {
-        val targets = LinkedHashSet<View>()
-        findFlutterView(decor)?.let { targets.add(it) }
-        decor.findViewById<View>(android.R.id.content)?.let { targets.add(it) }
-        targets.add(decor)
-        for (target in targets) {
+        // One callback only (proven Flutter pattern): registering on
+        // FlutterView + content + decor created three competing
+        // candidates with separate state, and Samsung could select a
+        // fallback whose bounds/delta did not match the Dart target,
+        // producing tiny strips. FlutterView wins; decor is fallback
+        // only when no FlutterView exists yet.
+        val target = findFlutterView(decor) ?: decor
+        if (registeredView !== target) {
+            registeredView = target
             target.scrollCaptureHint = View.SCROLL_CAPTURE_HINT_INCLUDE
             target.setScrollCaptureCallback(FlutterScrollCaptureCallback(activity, target))
+            Log.i(TAG, "registered on ${target.javaClass.simpleName}")
         }
-        Log.i(TAG, "registered on ${targets.map { it.javaClass.simpleName }}")
     }
 
     private fun findFlutterView(view: View): View? {
@@ -264,7 +269,7 @@ object ScrollCaptureSupport {
             if (ch == null) {
                 answer(computeBounds(), dart = false); return
             }
-            handler.postDelayed({ answer(computeBounds(), dart = false) }, 450L)
+            handler.postDelayed({ answer(computeBounds(), dart = false) }, 1500L)
             runCatching {
                 ch.invokeMethod("search", null, object : MethodChannel.Result {
                     override fun success(result: Any?) {
@@ -308,7 +313,7 @@ object ScrollCaptureSupport {
             val done = AtomicBoolean(false)
             fun complete(rect: Rect) {
                 if (done.compareAndSet(false, true)) {
-                    Log.i(TAG, "request $captureArea delta=$scrollDelta -> $rect")
+                    Log.i(TAG, "request $captureArea h=${captureArea.height()} boundsH=${bounds.height} delta=$scrollDelta dart=$dartActive -> $rect h=${rect.height()}")
                     runCatching { onComplete.accept(rect) }
                 }
             }
@@ -420,7 +425,7 @@ object ScrollCaptureSupport {
                     // End-of-content / non-scrollable detection: identical
                     // frame after claiming to scroll means nothing moved.
                     val hash = frameHash(bitmap)
-                    if (lastFrameHash == hash && scrollDelta != lastHashDelta) {
+                    if (!dartActive && lastFrameHash == hash && scrollDelta != lastHashDelta) {
                         Log.i(TAG, "frame unchanged at delta=$scrollDelta, content ended")
                         scrollDelta = lastHashDelta
                         val retry = availablePortion(capture, scrollDelta, bounds.width, bounds.height)
@@ -492,8 +497,8 @@ object ScrollCaptureSupport {
         private fun frameHash(bitmap: Bitmap): Int {
             var hash = bitmap.width * 31 + bitmap.height
             runCatching {
-                val stepX = (bitmap.width / 16).coerceAtLeast(1)
-                val stepY = (bitmap.height / 32).coerceAtLeast(1)
+                val stepX = (bitmap.width / 96).coerceAtLeast(1)
+                val stepY = (bitmap.height / 192).coerceAtLeast(1)
                 var y = stepY / 2
                 while (y < bitmap.height) {
                     var x = stepX / 2
@@ -548,8 +553,8 @@ object ScrollCaptureSupport {
                 then(); return
             }
             val x = width / 2f
-            val topY = (bounds.top + bounds.height * 0.1f).coerceIn(1f, height - 1f)
-            val bottomY = (bounds.bottom - bounds.height * 0.1f).coerceIn(1f, height - 1f)
+            val topY = (bounds.top + bounds.height * 0.02f).coerceIn(1f, height - 1f)
+            val bottomY = (bounds.bottom - bounds.height * 0.02f).coerceIn(1f, height - 1f)
             val startY = if (distance > 0) bottomY else topY
             val endY = (startY - distance).coerceIn(1f, height - 1f)
             val downTime = SystemClock.uptimeMillis()

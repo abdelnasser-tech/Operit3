@@ -58,9 +58,9 @@ class ScrollCaptureSupportTest {
 
     @Test fun boundsInsetPastFixedChrome() {
         val b = ScrollCaptureSupport.scrollBoundsFor(1080, 2400, statusTop = 80, navBottom = 60)
-        assertEquals(144, b.top) // 6% app bar inset wins over status bar
-        assertEquals(2400 - 240, b.bottom) // 10% input bar inset, larger strip
-        assertTrue(b.height > 2400 * 40 / 100)
+        assertEquals(80, b.top) // status bar inset wins over 2% floor
+        assertEquals(2400 - 72, b.bottom) // 3% bottom inset, near-full strip
+        assertTrue(b.height > 2400 * 90 / 100)
     }
 
     @Test fun boundsZeroAndExtremeNeverCrash() {
