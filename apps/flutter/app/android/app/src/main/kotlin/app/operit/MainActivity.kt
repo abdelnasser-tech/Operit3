@@ -10,6 +10,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import dev.floating_windows.FloatingWindowsPlugin
 import app.operit.voice.WakeWordChannel
 import app.operit.trigger.TriggerChannel
+import app.operit.trigger.TriggerControlServer
 import app.operit.trigger.TriggerEngine
 import app.operit.trigger.TriggerService
 
@@ -61,6 +62,7 @@ class MainActivity : FlutterActivity() {
         // enabled:false, schedulesArmed empty, zero alarms.
         Thread({
             runCatching {
+                TriggerControlServer.ensureStarted(applicationContext, "resume")
                 if (TriggerEngine.ensureStarted(applicationContext, "resume")) {
                     TriggerService.start(applicationContext)
                 }

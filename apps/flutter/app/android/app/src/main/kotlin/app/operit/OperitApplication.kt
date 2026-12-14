@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.os.Process
 import android.util.Log
 import org.json.JSONObject
+import app.operit.trigger.TriggerControlServer
 
 /** Launches the isolated crash Activity before Android terminates a failed process. */
 class OperitApplication : Application() {
@@ -53,6 +54,11 @@ class OperitApplication : Application() {
                 Process.killProcess(Process.myPid())
             }
         }
+        // Native direct trigger control plane: loopback only, starts with
+        // the process so agent schedule creation never depends on a file
+        // being noticed. See TriggerControlServer.
+        runCatching { TriggerControlServer.ensureStarted(applicationContext, "application") }
+            .onFailure { Log.w("OperitApplication", "trigger control start failed", it) }
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
                 emitActivityLifecycleEvent(RuntimeEvents.Topic.ACTIVITY_LIFECYCLE_CREATE, activity)

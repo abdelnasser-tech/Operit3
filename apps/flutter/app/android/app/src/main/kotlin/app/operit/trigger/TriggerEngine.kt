@@ -137,6 +137,7 @@ object TriggerEngine {
             Log.i(TAG, "not starting source=$source reason=locked_boot")
             return false
         }
+        TriggerControlServer.ensureStarted(appContext, source)
         watchImportFile(appContext)
         TriggerStore.importDefinitions(appContext)
         TriggerStore.importAcks(appContext)

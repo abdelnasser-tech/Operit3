@@ -1,0 +1,277 @@
+package app.operit.trigger
+
+import android.content.Context
+import android.util.Log
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.File
+import java.io.OutputStream
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Native direct control plane for background triggers. Dec 14, 2026 reply 20:
+ * the agent-written import.json path failed on three builds in a row
+ * (import regenerated, never consumed, schedulesArmed empty, zero alarms),
+ * through broadcast, settings-open, resume and FileObserver wake paths.
+ * Schedule creation therefore no longer depends on a file being noticed.
+ *
+ * This server binds loopback only (127.0.0.1:8766), starts with the app
+ * process regardless of whether triggers have work, and requires a bearer
+ * token from control.token in app-specific external storage, which only this
+ * app and its agent ToolPkg can read. The ToolPkg POSTs definitions with
+ * Tools.Net.http, native code merges, clears the Exit/Stop latches (an
+ * explicit create is an explicit enable), arms the exact alarm, starts the
+ * foreground service and expedited work, and returns armed proof with the
+ * next-fire time in the same response. No import file, no broadcast, no
+ * polling for status.
+ *
+ * Endpoints:
+ *   GET  /control/health       loopback liveness, no auth
+ *   GET  /control/status       auth, full redacted status with proof fields
+ *   POST /control/definitions  auth, merge routes/polls/schedules, arm, proof
+ *   POST /control/test/{id}    auth, test delivery for a route
+ */
+object TriggerControlServer {
+    private const val TAG = "TriggerControl"
+    const val PORT = 8766
+    private val started = AtomicBoolean(false)
+    @Volatile private var socket: ServerSocket? = null
+    private val pool = Executors.newFixedThreadPool(4) { runnable ->
+        Thread(runnable, "operit-trigger-control").apply { isDaemon = true }
+    }
+
+    fun isListening(): Boolean = socket?.isClosed == false
+
+    fun tokenFile(context: Context): File =
+        File(TriggerStore.externalDir(context), "control.token")
+
+    /**
+     * Idempotent start. Safe from Application, MainActivity, the foreground
+     * service, boot and the engine. A bind failure is logged loudly and
+     * retried on the next start call, never silently swallowed: status.json
+     * carries controlListening so the agent can see it.
+     */
+    fun ensureStarted(context: Context, source: String) {
+        val appContext = context.applicationContext
+        if (!TriggerStore.isUserUnlocked(appContext)) return
+        if (isListening()) return
+        if (!started.compareAndSet(false, true)) return
+        Thread({
+            try {
+                writeTokenFile(appContext)
+                val serverSocket = ServerSocket()
+                serverSocket.reuseAddress = true
+                serverSocket.bind(
+                    java.net.InetSocketAddress(InetAddress.getByName("127.0.0.1"), PORT), 16,
+                )
+                socket = serverSocket
+                Log.i(TAG, "control listening 127.0.0.1:$PORT source=$source")
+                TriggerStore.writeStatus(appContext)
+                while (!serverSocket.isClosed) {
+                    try {
+                        val client = serverSocket.accept()
+                        pool.execute { handle(appContext, client) }
+                    } catch (error: Exception) {
+                        if (!serverSocket.isClosed) {
+                            Log.w(TAG, "control accept failed", error)
+                        }
+                    }
+                }
+            } catch (error: Exception) {
+                Log.e(TAG, "control server failed source=$source", error)
+                runCatching {
+                    TriggerStore.log(appContext, "-", "control", "server", "-",
+                        "failed", error.message ?: error.javaClass.simpleName)
+                }
+            } finally {
+                socket = null
+                started.set(false)
+            }
+        }, "operit-trigger-control-accept").apply { isDaemon = true; start() }
+    }
+
+    private fun writeTokenFile(context: Context) {
+        val token = TriggerStore.load(context).globalToken
+        check(token.isNotBlank()) { "trigger token missing" }
+        tokenFile(context).writeText(token)
+    }
+
+    private fun handle(context: Context, client: Socket) {
+        client.use { socket ->
+            socket.soTimeout = 15_000
+            val input = BufferedInputStream(socket.getInputStream())
+            val output = socket.getOutputStream()
+            val requestLine = readLine(input) ?: return
+            val parts = requestLine.split(" ")
+            if (parts.size < 2) {
+                respond(output, 400, errorJson("bad request"))
+                return
+            }
+            val method = parts[0].uppercase()
+            val path = parts[1].substringBefore('?')
+            val headers = mutableMapOf<String, String>()
+            while (true) {
+                val line = readLine(input) ?: break
+                if (line.isEmpty()) break
+                val colon = line.indexOf(':')
+                if (colon > 0) {
+                    headers[line.substring(0, colon).trim().lowercase()] =
+                        line.substring(colon + 1).trim()
+                }
+            }
+            if (method == "GET" && path == "/control/health") {
+                respond(output, 200, JSONObject()
+                    .put("ok", true).put("service", "operit3-trigger-control")
+                    .put("port", PORT).toString())
+                return
+            }
+            val config = TriggerStore.load(context)
+            if (!TriggerCrypto.authorized(headers["authorization"], config.globalToken)) {
+                respond(output, 401, errorJson("unauthorized"))
+                TriggerStore.log(context, "-", "control", path, "-", "unauthorized")
+                return
+            }
+            val contentLength = headers["content-length"]?.toLongOrNull() ?: 0
+            if (contentLength > 1024 * 1024) {
+                respond(output, 413, errorJson("body too large"))
+                return
+            }
+            val body = readBody(input, contentLength)
+            try {
+                when {
+                    method == "GET" && path == "/control/status" ->
+                        respond(output, 200, statusJson(context).toString())
+                    method == "POST" && path == "/control/definitions" -> {
+                        val incoming = JSONObject(body.toString(Charsets.UTF_8))
+                        val merged = applyAndArm(context, incoming)
+                        respond(output, 200, proofJson(context, merged).toString())
+                    }
+                    method == "POST" && path.startsWith("/control/test/") -> {
+                        val routeId = path.removePrefix("/control/test/")
+                        val ok = TriggerChannel.testDelivery(context, routeId)
+                        respond(output, if (ok) 200 else 404,
+                            JSONObject().put("ok", ok).put("routeId", routeId).toString())
+                    }
+                    else -> respond(output, 404, errorJson("not found"))
+                }
+            } catch (error: Exception) {
+                Log.e(TAG, "control $method $path failed", error)
+                TriggerStore.log(context, "-", "control", path, "-", "failed",
+                    error.message ?: error.javaClass.simpleName)
+                respond(output, 500, errorJson(error.message ?: "control failed"))
+            }
+        }
+    }
+
+    /**
+     * Merge definitions, treat the explicit create as an explicit enable
+     * (clears Exit/Stop latches), arm every layer, and persist status.
+     * Returns the merged config with next-fire times already stored.
+     */
+    fun applyAndArm(context: Context, incoming: JSONObject): TriggerConfig {
+        val merged = TriggerStore.applyDefinitions(context, incoming)
+        TriggerEngine.clearExited(context)
+        TriggerEngine.clearStopped(context)
+        val startedEngine = TriggerEngine.ensureStarted(context, "control")
+        if (startedEngine) TriggerService.start(context)
+        TriggerWorker.enqueueUnique(context)
+        val current = TriggerStore.load(context)
+        TriggerStore.log(context, "-", "control", "definitions", "-",
+            if (startedEngine) "armed" else "not_started",
+            "schedules=${current.schedules.count { it.enabled }} " +
+                "nextFire=${nextFireAtMillis(current)}")
+        TriggerStore.writeStatus(context)
+        return current
+    }
+
+    fun nextFireAtMillis(config: TriggerConfig): Long =
+        config.schedules.filter { it.enabled && it.nextFireAtMillis > 0 }
+            .minOfOrNull { it.nextFireAtMillis } ?: 0
+
+    fun proofJson(context: Context, config: TriggerConfig): JSONObject {
+        val armed = config.schedules.filter { it.enabled && it.nextFireAtMillis > 0 }
+        return JSONObject()
+            .put("ok", true)
+            .put("armed", armed.isNotEmpty() || config.polls.any { it.enabled })
+            .put("enabled", config.enabled)
+            .put("running", TriggerEngine.isRunning())
+            .put("watchdogArmed", TriggerEngine.isWatchdogArmed())
+            .put("controlListening", isListening())
+            .put("controlPort", PORT)
+            .put("exactAlarmAllowed", TriggerEngine.canExact(context))
+            .put("batteryExempt", TriggerEngine.isBatteryExempt(context))
+            .put("nextFireAtMillis", nextFireAtMillis(config))
+            .put("schedulesArmed", JSONArray(armed.map {
+                JSONObject().put("id", it.id)
+                    .put("nextFireAtMillis", it.nextFireAtMillis)
+                    .put("exact", it.exact)
+            }))
+            .put("schedules", JSONArray(config.schedules.map {
+                JSONObject().put("id", it.id).put("enabled", it.enabled)
+                    .put("nextFireAtMillis", it.nextFireAtMillis)
+            }))
+    }
+
+    fun statusJson(context: Context): JSONObject {
+        TriggerStore.writeStatus(context)
+        val config = TriggerStore.load(context)
+        val statusFile = File(TriggerStore.externalDir(context), "status.json")
+        val status = if (statusFile.isFile) {
+            runCatching { JSONObject(statusFile.readText()) }.getOrElse { JSONObject() }
+        } else JSONObject()
+        status.put("controlListening", isListening())
+        status.put("controlPort", PORT)
+        status.put("nextFireAtMillis", nextFireAtMillis(config))
+        return status
+    }
+
+    private fun errorJson(message: String): String =
+        JSONObject().put("ok", false).put("error", message).toString()
+
+    private fun readLine(input: BufferedInputStream): String? {
+        val bytes = mutableListOf<Byte>()
+        while (true) {
+            val next = input.read()
+            if (next == -1) return if (bytes.isEmpty()) null
+                else bytes.toByteArray().toString(Charsets.UTF_8).trimEnd('\r')
+            if (next == '\n'.code) {
+                return bytes.toByteArray().toString(Charsets.UTF_8).trimEnd('\r')
+            }
+            bytes.add(next.toByte())
+            if (bytes.size > 8192) return bytes.toByteArray().toString(Charsets.UTF_8)
+        }
+    }
+
+    private fun readBody(input: BufferedInputStream, contentLength: Long): ByteArray {
+        if (contentLength <= 0) return ByteArray(0)
+        val body = ByteArray(contentLength.toInt())
+        var offset = 0
+        while (offset < body.size) {
+            val read = input.read(body, offset, body.size - offset)
+            if (read == -1) break
+            offset += read
+        }
+        return if (offset == body.size) body else body.copyOf(offset)
+    }
+
+    private fun respond(output: OutputStream, status: Int, body: String) {
+        val bytes = body.toByteArray(Charsets.UTF_8)
+        val reason = when (status) {
+            200 -> "OK"; 400 -> "Bad Request"; 401 -> "Unauthorized"
+            404 -> "Not Found"; 413 -> "Payload Too Large"; else -> "Error"
+        }
+        output.write(
+            ("HTTP/1.1 $status $reason\r\n" +
+                "Content-Type: application/json\r\n" +
+                "Content-Length: ${bytes.size}\r\n" +
+                "Connection: close\r\n\r\n").toByteArray(Charsets.UTF_8),
+        )
+        output.write(bytes)
+        output.flush()
+    }
+}

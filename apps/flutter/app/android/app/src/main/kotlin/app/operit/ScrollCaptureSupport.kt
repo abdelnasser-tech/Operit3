@@ -128,7 +128,7 @@ object ScrollCaptureSupport {
         if (boundsHeight <= 0) return 0
         val needed = captureTop - scrollDelta
         if (abs(needed) < 8) return 0
-        return needed.coerceIn(-boundsHeight, boundsHeight)
+        return needed.coerceIn(-boundsHeight * 76 / 100, boundsHeight * 76 / 100)
     }
 
     data class DragPlan(val steps: Int, val stepMs: Long, val holdMs: Long, val settleMs: Long) {
@@ -146,6 +146,24 @@ object ScrollCaptureSupport {
     fun dragPlan(distance: Int): DragPlan {
         val steps = (abs(distance) / 140).coerceIn(4, 14)
         return DragPlan(steps = steps, stepMs = 8L, holdMs = 70L, settleMs = 100L)
+    }
+
+    /** Logcat plus Dart ClientLogger, the only log the agent can read. */
+    fun log(message: String) {
+        Log.i(TAG, message)
+        runCatching { channel?.invokeMethod("log", message) }
+    }
+
+    /** Clamp Dart bounds into the containing view instead of rejecting. */
+    fun clampToContaining(rect: SimpleRect, width: Int, height: Int): SimpleRect? {
+        if (width <= 0 || height <= 0) return null
+        val clamped = SimpleRect(
+            rect.left.coerceIn(0, width), rect.top.coerceIn(0, height),
+            rect.right.coerceIn(0, width), rect.bottom.coerceIn(0, height),
+        )
+        return if (clamped.isEmpty || clamped.height < 200 || clamped.width < 100) {
+            null
+        } else clamped
     }
 
     @Volatile private var channel: MethodChannel? = null
@@ -181,12 +199,16 @@ object ScrollCaptureSupport {
         // producing tiny strips. FlutterView wins; decor is fallback
         // only when no FlutterView exists yet.
         val target = findFlutterView(decor) ?: decor
-        if (registeredView !== target) {
-            registeredView = target
-            target.scrollCaptureHint = View.SCROLL_CAPTURE_HINT_INCLUDE
-            target.setScrollCaptureCallback(FlutterScrollCaptureCallback(activity, target))
-            Log.i(TAG, "registered on ${target.javaClass.simpleName}")
+        val previous = registeredView
+        if (previous !== null && previous !== target) {
+            runCatching { previous.setScrollCaptureCallback(null) }
         }
+        // Always re-register: an identity guard strands a callback bound
+        // to a destroyed activity when the FlutterView instance is reused.
+        registeredView = target
+        target.scrollCaptureHint = View.SCROLL_CAPTURE_HINT_INCLUDE
+        target.setScrollCaptureCallback(FlutterScrollCaptureCallback(activity, target))
+        log("registered on ${target.javaClass.simpleName} ${target.width}x${target.height}")
     }
 
     private fun findFlutterView(view: View): View? {
@@ -228,10 +250,7 @@ object ScrollCaptureSupport {
                 left + fLoc[0] - cLoc[0], top + fLoc[1] - cLoc[1],
                 right + fLoc[0] - cLoc[0], bottom + fLoc[1] - cLoc[1],
             )
-            if (rect.isEmpty || rect.height < 200 || rect.width < 100) return null
-            if (rect.left < 0 || rect.top < 0 ||
-                rect.right > containing.width || rect.bottom > containing.height) return null
-            return rect
+            return clampToContaining(rect, containing.width, containing.height)
         }
 
         private fun computeBounds(): SimpleRect {
@@ -255,7 +274,7 @@ object ScrollCaptureSupport {
                 if (answered.compareAndSet(false, true)) {
                     bounds = rect
                     dartActive = dart
-                    Log.i(TAG, "search view=${containing.javaClass.simpleName} " +
+                    log("search view=${containing.javaClass.simpleName} " +
                         "${containing.width}x${containing.height} bounds=$bounds dart=$dart")
                     runCatching {
                         onReady.accept(Rect(rect.left, rect.top, rect.right, rect.bottom))
@@ -269,7 +288,7 @@ object ScrollCaptureSupport {
             if (ch == null) {
                 answer(computeBounds(), dart = false); return
             }
-            handler.postDelayed({ answer(computeBounds(), dart = false) }, 1500L)
+            handler.postDelayed({ log("search dart timeout, fallback bounds"); answer(computeBounds(), dart = false) }, 400L)
             runCatching {
                 ch.invokeMethod("search", null, object : MethodChannel.Result {
                     override fun success(result: Any?) {
@@ -299,7 +318,7 @@ object ScrollCaptureSupport {
             scrollDelta = 0
             lastFrameHash = null
             if (bounds.isEmpty) bounds = computeBounds()
-            Log.i(TAG, "start bounds=$bounds sessionBounds=${session.scrollBounds} dart=$dartActive")
+            log("start bounds=$bounds sessionBounds=${session.scrollBounds} dart=$dartActive")
             if (dartActive) runCatching { channel?.invokeMethod("start", null) }
             runCatching { onReady.run() }
         }
@@ -313,7 +332,7 @@ object ScrollCaptureSupport {
             val done = AtomicBoolean(false)
             fun complete(rect: Rect) {
                 if (done.compareAndSet(false, true)) {
-                    Log.i(TAG, "request $captureArea h=${captureArea.height()} boundsH=${bounds.height} delta=$scrollDelta dart=$dartActive -> $rect h=${rect.height()}")
+                    log("request $captureArea h=${captureArea.height()} boundsH=${bounds.height} delta=$scrollDelta dart=$dartActive -> $rect h=${rect.height()}")
                     runCatching { onComplete.accept(rect) }
                 }
             }
@@ -394,8 +413,8 @@ object ScrollCaptureSupport {
             if (needed == 0 || attempts >= 3 || capped || signal.isCanceled || !capturing) {
                 then(); return
             }
-            drag(needed) {
-                scrollDelta += needed
+            drag(needed) { actual ->
+                scrollDelta += actual
                 scrollToCapture(capture, signal, attempts + 1, then)
             }
         }
@@ -420,13 +439,20 @@ object ScrollCaptureSupport {
             }.getOrElse { complete(Rect(0, 0, 0, 0)); return }
 
             fun deliver(copied: Boolean) {
+                if (!copied) {
+                    // A blank decor strip is what Samsung reports as
+                    // unsupported. Empty rect is the clean end signal.
+                    log("PixelCopy failed, ending capture cleanly")
+                    complete(Rect(0, 0, 0, 0))
+                    runCatching { bitmap.recycle() }
+                    return
+                }
                 runCatching {
-                    if (!copied) drawFallback(bitmap, src)
                     // End-of-content / non-scrollable detection: identical
                     // frame after claiming to scroll means nothing moved.
                     val hash = frameHash(bitmap)
                     if (!dartActive && lastFrameHash == hash && scrollDelta != lastHashDelta) {
-                        Log.i(TAG, "frame unchanged at delta=$scrollDelta, content ended")
+                        log("frame unchanged at delta=$scrollDelta, content ended")
                         scrollDelta = lastHashDelta
                         val retry = availablePortion(capture, scrollDelta, bounds.width, bounds.height)
                         if (retry.isEmpty || retry.top >= capture.bottom) {
@@ -517,7 +543,7 @@ object ScrollCaptureSupport {
             fun ready() {
                 if (done.compareAndSet(false, true)) runCatching { onReady.run() }
             }
-            Log.i(TAG, "end delta=$scrollDelta, restoring dart=$dartActive")
+            log("end delta=$scrollDelta, restoring dart=$dartActive")
             capturing = false
             val restore = -scrollDelta
             val wasDart = dartActive
@@ -535,7 +561,7 @@ object ScrollCaptureSupport {
             // Restore original position, but never hang the screenshot UI.
             handler.postDelayed({ ready() }, 1200L)
             runCatching {
-                drag(restore.coerceIn(-bounds.height.coerceAtLeast(1), bounds.height.coerceAtLeast(1))) {
+                drag(restore.coerceIn(-bounds.height.coerceAtLeast(1), bounds.height.coerceAtLeast(1))) { _ ->
                     ready()
                 }
             }.onFailure { ready() }
@@ -546,15 +572,18 @@ object ScrollCaptureSupport {
          * reveal content below, finger moves up), slow steps plus a hold
          * before release so Flutter does not fling past the target strip.
          */
-        private fun drag(distance: Int, then: () -> Unit) {
+        private fun drag(distance: Int, then: (Int) -> Unit) {
             val width = containing.width.toFloat()
             val height = containing.height.toFloat()
             if (width <= 0f || height <= 0f || distance == 0) {
-                then(); return
+                then(0); return
             }
             val x = width / 2f
-            val topY = (bounds.top + bounds.height * 0.02f).coerceIn(1f, height - 1f)
-            val bottomY = (bounds.bottom - bounds.height * 0.02f).coerceIn(1f, height - 1f)
+            // Start and end inside the list: 2% put the finger on the
+            // input bar / gesture area, where ACTION_DOWN never scrolls.
+            val inset = bounds.height * 0.12f
+            val topY = (bounds.top + inset).coerceIn(1f, height - 1f)
+            val bottomY = (bounds.bottom - inset).coerceIn(1f, height - 1f)
             val startY = if (distance > 0) bottomY else topY
             val endY = (startY - distance).coerceIn(1f, height - 1f)
             val downTime = SystemClock.uptimeMillis()
@@ -581,10 +610,10 @@ object ScrollCaptureSupport {
                 handler.postDelayed({ dispatch(MotionEvent.ACTION_MOVE, endY) }, holdAt)
                 handler.postDelayed({ dispatch(MotionEvent.ACTION_UP, endY) }, holdAt + 16L)
                 // Let Flutter render the settled frame before PixelCopy.
-                handler.postDelayed({ runCatching { then() } }, holdAt + 16L + plan.settleMs)
+                handler.postDelayed({ runCatching { then((startY - endY).toInt()) } }, holdAt + 16L + plan.settleMs)
             }.onFailure {
                 Log.w(TAG, "drag failed", it)
-                then()
+                then(0)
             }
         }
     }

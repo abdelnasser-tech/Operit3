@@ -104,10 +104,21 @@ class ScrollCaptureSupportTest {
     }
 
     @Test fun neededScrollAlignsAndClamps() {
-        assertEquals(1872, ScrollCaptureSupport.neededScroll(1872, 0, 1872))
+        assertEquals(1422, ScrollCaptureSupport.neededScroll(1872, 0, 1872))
         assertEquals(0, ScrollCaptureSupport.neededScroll(1872, 1870, 1872))
         assertEquals(-936, ScrollCaptureSupport.neededScroll(936, 1872, 1872))
-        assertEquals(1872, ScrollCaptureSupport.neededScroll(Int.MAX_VALUE, 0, 1872))
+        assertEquals(1422, ScrollCaptureSupport.neededScroll(Int.MAX_VALUE, 0, 1872))
         assertEquals(0, ScrollCaptureSupport.neededScroll(100, 0, 0))
+    }
+
+    @Test fun clampToContainingOverflowClampsNotRejects() {
+        val rect = ScrollCaptureSupport.SimpleRect(0, 100, 1080, 2401)
+        val clamped = ScrollCaptureSupport.clampToContaining(rect, 1080, 2400)
+        assertEquals(2400, clamped?.bottom)
+        assertEquals(null, ScrollCaptureSupport.clampToContaining(
+            ScrollCaptureSupport.SimpleRect(0, 2500, 1080, 2600), 1080, 2400))
+        assertEquals(null, ScrollCaptureSupport.clampToContaining(
+            ScrollCaptureSupport.SimpleRect(0, 0, 50, 100), 1080, 2400))
+        assertEquals(null, ScrollCaptureSupport.clampToContaining(rect, 0, 2400))
     }
 }

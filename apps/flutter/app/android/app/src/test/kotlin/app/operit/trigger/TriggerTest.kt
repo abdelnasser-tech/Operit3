@@ -98,4 +98,17 @@ class TriggerTest {
         assertFalse(TriggerNetwork.isTailscale("100.128.0.1"))
         assertFalse(TriggerNetwork.isTailscale("192.168.1.2"))
     }
+
+    @Test
+    fun controlProofNextFireIgnoresDisabledAndUnarmed() {
+        val config = TriggerConfig(schedules = listOf(
+            ScheduleTarget("off", enabled = false, nextFireAtMillis = 1000),
+            ScheduleTarget("unarmed", enabled = true, nextFireAtMillis = 0),
+            ScheduleTarget("armed", enabled = true, nextFireAtMillis = 5000),
+            ScheduleTarget("later", enabled = true, nextFireAtMillis = 9000),
+        ))
+        assertEquals(5000, TriggerControlServer.nextFireAtMillis(config))
+        assertEquals(8766, TriggerControlServer.PORT)
+        assertEquals(0, TriggerControlServer.nextFireAtMillis(TriggerConfig()))
+    }
 }

@@ -393,26 +393,81 @@ exports.background_trigger_test = background_trigger_test;
 /**
  * Agent tools for background triggers: status, delivery log, creating
  * routes, polls and schedules, opening native settings, and test
- * delivery. Definitions are written to import.json in app-specific
- * external storage. Native code merges them by id, preserves stored
- * secrets, and deletes the file. Secrets never pass through these tools.
+ * delivery. Definitions go to the native loopback control server, which
+ * merges by id, preserves stored secrets, arms alarms and returns proof.
+ * Secrets never pass through these tools.
  */
 const DIR = "/sdcard/Android/data/app.operit3/files/background_triggers";
+const CONTROL = "http://127.0.0.1:8766/control";
 async function readFile(path) {
     const result = await Tools.Files.read(path);
     return typeof result?.content === "string" ? result.content : "";
 }
+/**
+ * Native direct control plane. Definitions go straight to the loopback
+ * control server in the app process, which merges, arms the exact alarm,
+ * starts the foreground service and returns armed proof with next-fire in
+ * the same response. The old import.json file path failed on device three
+ * builds in a row (written, never consumed, zero alarms), so it is gone:
+ * no file notice, no broadcast, no status polling.
+ */
+async function controlRequest(method, path, body) {
+    const token = (await readFile(`${DIR}/control.token`)).trim();
+    if (!token) {
+        throw new Error("Trigger control token missing. Open Operit 3 once so the native " +
+            "control server starts, then retry.");
+    }
+    let lastError = null;
+    for (let attempt = 0; attempt < 5; attempt++) {
+        try {
+            const response = await Tools.Net.http({
+                url: `${CONTROL}${path}`,
+                method: method,
+                headers: {
+                    Authorization: `Bearer ${token}`,
+                    "Content-Type": "application/json",
+                },
+                body: body === undefined ? undefined : JSON.stringify(body),
+            });
+            const statusCode = typeof response?.statusCode === "number" ? response.statusCode : 0;
+            const content = String(response?.content ?? "");
+            const parsed = content ? JSON.parse(content) : {};
+            if (statusCode >= 200 && statusCode < 300)
+                return parsed;
+            throw new Error(`Trigger control HTTP ${statusCode}: ${parsed.error ?? content}`);
+        }
+        catch (error) {
+            lastError = error;
+            await new Promise((resolve) => setTimeout(resolve, 600));
+        }
+    }
+    throw new Error("Native trigger control server unreachable at 127.0.0.1:8766 after " +
+        `5 attempts (${String(lastError)}). Open Operit 3 once, then retry. ` +
+        "Definitions were NOT written to import.json; nothing is armed.");
+}
 async function importDefinitions(definitions) {
-    await Tools.Files.write(`${DIR}/import.json`, JSON.stringify(definitions));
-    // Wake native code so the import is merged and armed immediately.
-    await Tools.System.terminal.run({
-        sessionName: "background-triggers",
-        command: "am startservice -n app.operit3/app.operit.trigger.TriggerService " +
-            "|| am broadcast -a android.intent.action.BOOT_COMPLETED " +
-            "-n app.operit3/app.operit.trigger.TriggerBootReceiver",
-        waitMs: 5000,
+    const proof = await controlRequest("POST", "/definitions", definitions);
+    const schedules = proof.schedules ?? [];
+    const armed = proof.schedulesArmed ?? [];
+    const hasSchedule = Array.isArray(definitions.schedules);
+    if (proof.enabled !== true || (hasSchedule && (armed.length === 0 ||
+        armed.some((a) => !(a.nextFireAtMillis > 0))))) {
+        throw new Error("Native control accepted definitions but did not arm: " +
+            JSON.stringify(proof));
+    }
+    return JSON.stringify({
+        armed: true,
+        enabled: true,
+        running: proof.running === true,
+        watchdogArmed: proof.watchdogArmed === true,
+        controlListening: proof.controlListening === true,
+        exactAlarmAllowed: proof.exactAlarmAllowed === true,
+        batteryExempt: proof.batteryExempt === true,
+        nextFireAtMillis: proof.nextFireAtMillis ?? 0,
+        schedules: schedules.map((s) => ({
+            id: s.id, enabled: s.enabled, nextFireAtMillis: s.nextFireAtMillis,
+        })),
     });
-    return "Definitions written for native import and armed. Check background_trigger_status.";
 }
 function wakeOptions(params) {
     return {
@@ -424,14 +479,19 @@ function wakeOptions(params) {
 }
 async function background_trigger_status() {
     try {
-        return await readFile(`${DIR}/status.json`);
+        return JSON.stringify(await controlRequest("GET", "/status"));
     }
     catch {
-        return JSON.stringify({
-            ok: false,
-            error: "No status yet. Enable background triggers in native settings or run a test delivery.",
-            settings: "background_trigger_open_settings",
-        });
+        try {
+            return await readFile(`${DIR}/status.json`);
+        }
+        catch {
+            return JSON.stringify({
+                ok: false,
+                error: "No status yet. Open Operit 3 once so the native control server starts, then retry.",
+                settings: "background_trigger_open_settings",
+            });
+        }
     }
 }
 async function background_trigger_log() {
@@ -469,6 +529,7 @@ async function background_trigger_create_poll(params) {
     if (!id || !url)
         throw new Error("id and url are required");
     return importDefinitions({
+        enabled: true,
         polls: [{
                 id,
                 url,
@@ -489,6 +550,7 @@ async function background_trigger_create_schedule(params) {
     if (!id || !prompt)
         throw new Error("id and prompt are required");
     return importDefinitions({
+        enabled: true,
         schedules: [{
                 id,
                 enabled: params.enabled !== false,
@@ -509,15 +571,8 @@ async function background_trigger_create_schedule(params) {
 }
 async function background_trigger_test(params) {
     const routeId = String(params.routeId ?? "generic");
-    // Test through the real HTTP route on loopback. The token is read from
-    // native status only when present there; status is redacted, so the
-    // supported path is the native settings Test button or a sender POST.
-    await Tools.System.terminal.run({
-        sessionName: "background-triggers",
-        command: "am start -n app.operit3/app.operit.trigger.TriggerSettingsActivity",
-        waitMs: 5000,
-    });
-    return `Settings opened. Tap Test ${routeId} for a real test delivery, or POST to /test/${routeId} with the token.`;
+    const result = await controlRequest("POST", `/test/${encodeURIComponent(routeId)}`, {});
+    return JSON.stringify({ ok: result.ok === true, routeId, delivery: "test" });
 }
 async function wrap(handler, params) {
     try {

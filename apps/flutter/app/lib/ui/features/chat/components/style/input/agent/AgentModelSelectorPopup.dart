@@ -21,6 +21,7 @@ import '../../../../../../common/ModelDisplayName.dart';
 import '../../../../../../common/contributions/ChatModelSelection.dart';
 import '../../../../../../common/contributions/ToolPkgChatUiCatalog.dart';
 import '../../../../viewmodel/ChatViewModel.dart';
+import '../../../../../../../core/logging/ClientLogger.dart';
 import '../../../../../settings/model/ProviderLogo.dart';
 import '../../../../../settings/model/ModelFilter.dart';
 import '../../../../../settings/model/ModelParameters.dart';
@@ -218,7 +219,18 @@ class _AgentModelSelectorPopupState extends State<AgentModelSelectorPopup> {
                 body = Padding(
                   key: const ValueKey<String>('error'),
                   padding: const EdgeInsets.all(12),
-                  child: Text(context.l10n.uiAgentModelSelectorPopupChild),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text(context.l10n.uiAgentModelSelectorPopupChild),
+                      TextButton(
+                        onPressed: () => setState(() {
+                          _settingsFuture = _loadSettings(forceRefresh: true);
+                        }),
+                        child: const Text('Retry'),
+                      ),
+                    ],
+                  ),
                 );
               } else if (snapshot.data == null) {
                 body = const _DelayedLoadingSpinner(
@@ -469,8 +481,19 @@ class _AgentModelMenuSectionState extends State<AgentModelMenuSection> {
       builder: (context, snapshot) {
         if (snapshot.hasError && snapshot.data == null) {
           return Padding(
-            padding: EdgeInsets.all(12),
-            child: Text(context.l10n.uiAgentModelSelectorPopupChild),
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(context.l10n.uiAgentModelSelectorPopupChild),
+                TextButton(
+                  onPressed: () => setState(() {
+                    _settingsFuture = _loadSettings(forceRefresh: true);
+                  }),
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
           );
         }
         final data = snapshot.data;
@@ -3084,10 +3107,23 @@ Future<_AgentModelSelectorData> _fetchAndCacheAgentModelSelectorData(
     }
   }
   late final Future<_AgentModelSelectorData> future;
+  // No RPC here may hang the picker on Loading forever (Dec 14, 2026):
+  // 8s timeout, then the last cached list wins over a spinner, and a
+  // cold failure surfaces as the error state with Retry, logged.
   future = _loadAgentModelSelectorData(clients, chatId)
+      .timeout(const Duration(seconds: 8))
       .then((data) {
         cache.entries[chatId] = data;
         return data;
+      })
+      .catchError((Object error) {
+        if (ClientLogger.isInitialized) {
+          ClientLogger.w('model selector load failed: $error',
+              tag: 'ModelPicker');
+        }
+        final cached = cache.entries[chatId];
+        if (cached != null) return cached;
+        throw error;
       })
       .whenComplete(() {
         if (identical(cache.inFlight[chatId], future)) {

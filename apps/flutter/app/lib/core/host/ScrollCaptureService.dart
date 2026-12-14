@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
+import '../logging/ClientLogger.dart';
+
 /// Dart half of Android/Samsung long screenshot (scroll capture).
 ///
 /// Flutter draws into one surface, so the system cannot find or scroll a
@@ -29,6 +31,15 @@ class ScrollCaptureService {
   static double _startPixels = 0;
   static bool _initialized = false;
 
+  static void _log(String message) {
+    // Client logs are the only logs the agent can read. Logcat alone made
+    // the Dec 14, 2026 unsupported-toast diagnosis impossible: a working
+    // capture and a never-invoked callback looked identical.
+    if (ClientLogger.isInitialized) {
+      ClientLogger.i(message, tag: 'ScrollCapture');
+    }
+  }
+
   static void initialize() {
     if (_initialized) return;
     _initialized = true;
@@ -38,15 +49,22 @@ class ScrollCaptureService {
   static Future<Object?> _handle(MethodCall call) async {
     try {
       switch (call.method) {
+        case 'log':
+          _log('${call.arguments}');
+          return true;
         case 'search':
-          return _search();
+          final rect = _search();
+          _log('search -> ${rect ?? 'null, native fallback'}');
+          return rect;
         case 'start':
           _startPixels = _target?.position.pixels ?? 0;
           return _target != null;
         case 'scroll':
           final args = call.arguments as Map<Object?, Object?>;
           final top = (args['top'] as num?)?.toDouble() ?? 0;
-          return await _scrollTo(top);
+          final moved = await _scrollTo(top);
+          _log('scroll top=$top moved=$moved');
+          return moved;
         case 'end':
           final target = _target;
           if (target != null && target.mounted) {
@@ -62,7 +80,8 @@ class ScrollCaptureService {
         default:
           return null;
       }
-    } catch (_) {
+    } catch (e) {
+      _log('error ${call.method}: $e');
       return null;
     }
   }
@@ -112,9 +131,15 @@ class ScrollCaptureService {
     visit(root);
     final target = best;
     final rect = bestRect;
-    if (target == null || rect == null) return null;
+    if (target == null || rect == null) {
+      _log('search null: no vertical scrollable with content');
+      return null;
+    }
     // A tiny inner list would make Samsung capture only that card.
-    if (rect.height < screen.height * 0.35) return null;
+    if (rect.height < screen.height * 0.35) {
+      _log('search null: list height ${rect.height} under 35% of screen');
+      return null;
+    }
     _target = target;
     _startPixels = target.position.pixels;
     return <String, int>{

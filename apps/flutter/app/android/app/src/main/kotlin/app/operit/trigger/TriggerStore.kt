@@ -185,12 +185,14 @@ object TriggerStore {
         return File(base, "background_triggers").apply { mkdirs() }
     }
 
-    /** Imports agent-written definitions. Returns the merged config. */
-    fun importDefinitions(context: Context): TriggerConfig {
-        val file = importFile(context)
-        if (!file.isFile) return load(context)
-        return try {
-            val incoming = TriggerConfig.fromJson(JSONObject(file.readText()))
+    /**
+     * Merges definitions from any entry point (native control server,
+     * settings, legacy import file) by id, preserving stored secrets.
+     * Secret fields in the incoming definitions are ignored, so a caller
+     * can never plant or read a token. Returns the merged config.
+     */
+    fun applyDefinitions(context: Context, incomingJson: JSONObject): TriggerConfig {
+            val incoming = TriggerConfig.fromJson(incomingJson)
             val current = load(context)
             fun <T> merge(old: List<T>, new: List<T>, id: (T) -> String): List<T> {
                 if (new.isEmpty()) return old
@@ -234,9 +236,22 @@ object TriggerStore {
                 ntfy = ntfy,
             )
             save(context, merged)
-            file.delete()
             log(context, "-", "import", "definitions", "-", "imported",
                 "routes=${routes.size} polls=${polls.size} schedules=${merged.schedules.size}")
+            return merged
+    }
+
+    /**
+     * Legacy fallback: imports agent-written import.json when present.
+     * The primary path is TriggerControlServer; this stays so definitions
+     * written by an older ToolPkg still land instead of being lost.
+     */
+    fun importDefinitions(context: Context): TriggerConfig {
+        val file = importFile(context)
+        if (!file.isFile) return load(context)
+        return try {
+            val merged = applyDefinitions(context, JSONObject(file.readText()))
+            file.delete()
             merged
         } catch (error: Exception) {
             // Fail loudly: status.json carries importError, never armed.
@@ -292,6 +307,11 @@ object TriggerStore {
                 .put("config", config.toJson(includeSecrets = false))
                 .put("pendingCount", pending(context).size)
                 .put("importPending", importFile(context).isFile)
+                .put("controlListening", TriggerControlServer.isListening())
+                .put("controlPort", TriggerControlServer.PORT)
+                .put("nextFireAtMillis", config.schedules
+                    .filter { it.enabled && it.nextFireAtMillis > 0 }
+                    .minOfOrNull { it.nextFireAtMillis } ?: 0)
                 .put("schedulesArmed", JSONArray(config.schedules.filter { it.enabled }.map {
                     JSONObject().put("id", it.id)
                         .put("nextFireAtMillis", it.nextFireAtMillis)

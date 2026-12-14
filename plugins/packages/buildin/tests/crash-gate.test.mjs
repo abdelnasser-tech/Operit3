@@ -64,8 +64,18 @@ test("schedule wake: exported receiver, import consumed, loud failure", () => {
   assert.match(store, /importError/);
   assert.match(store, /importPending/);
   const tools = read("plugins/packages/buildin/background_triggers/src/packages/background_trigger_tools.ts");
-  assert.match(tools, /TRIGGER_WAKE/);
+  // Native direct control plane, no import.json creation path.
+  assert.match(tools, /127\.0\.0\.1:8766\/control/);
+  assert.match(tools, /Tools\.Net\.http/);
   assert.doesNotMatch(tools, /BOOT_COMPLETED/);
+  assert.doesNotMatch(tools, /Files\.write\(`\$\{DIR\}\/import\.json`/);
+  const control = read("apps/flutter/app/android/app/src/main/kotlin/app/operit/trigger/TriggerControlServer.kt");
+  assert.match(control, /127\.0\.0\.1/);
+  assert.match(control, /applyDefinitions/);
+  assert.match(control, /nextFireAtMillis/);
+  assert.match(control, /TriggerService\.start/);
+  const app = read("apps/flutter/app/android/app/src/main/kotlin/app/operit/OperitApplication.kt");
+  assert.match(app, /TriggerControlServer\.ensureStarted/);
 });
 
 test("root unlimited v3 migration and call_id wire cap", () => {
