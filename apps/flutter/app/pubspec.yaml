@@ -196,8 +196,6 @@ dependency_overrides:
 flutter:
   generate: true
   uses-material-design: true
-  licenses:
-    - assets/fonts/HarmonyOS-Sans-LICENSE.txt
   assets:
     - android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
     - assets/images/operit_avatar.png
@@ -206,18 +204,6 @@ flutter:
     - assets/operit/plugins/buildin/
     - assets/operit/plugins/external/
   fonts:
-    - family: HarmonyOS Sans SC
-      fonts:
-        - asset: assets/fonts/HarmonyOS_Sans_SC_Thin.ttf
-          weight: 200
-        - asset: assets/fonts/HarmonyOS_Sans_SC_Light.ttf
-          weight: 300
-        - asset: assets/fonts/HarmonyOS_Sans_SC_Regular.ttf
-          weight: 400
-        - asset: assets/fonts/HarmonyOS_Sans_SC_Medium.ttf
-          weight: 500
-        - asset: assets/fonts/HarmonyOS_Sans_SC_Bold.ttf
-          weight: 700
     - family: OperitTerminalMono
       fonts:
         - asset: assets/fonts/CascadiaMono.ttf

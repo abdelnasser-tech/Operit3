@@ -49,14 +49,15 @@ void main() {
     expect(find.text('flutter_math_fork'), findsOneWidget);
     expect(find.text('AGPL-3.0'), findsWidgets);
     await tester.scrollUntilVisible(
-      find.text('HarmonyOS Sans SC'),
+      find.text('webview_all'),
       150,
       scrollable: find.descendant(
         of: find.byType(AlertDialog),
         matching: find.byType(Scrollable),
       ),
     );
-    expect(find.text('HarmonyOS Sans SC'), findsOneWidget);
+    expect(find.text('webview_all'), findsOneWidget);
+    expect(find.text('HarmonyOS Sans SC'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

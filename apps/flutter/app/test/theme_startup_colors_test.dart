@@ -41,7 +41,7 @@ void main() {
             Theme.of(
               tester.element(find.byType(RuntimeBootstrapScreen)),
             ).textTheme.bodyMedium?.fontFamily,
-            'HarmonyOS Sans SC',
+            'Roboto',
           );
           expect(scheme.brightness, brightness);
           expect(scheme.primary, custom ? Color(seed) : expected.primary);

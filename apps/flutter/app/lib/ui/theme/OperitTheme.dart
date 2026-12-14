@@ -2009,8 +2009,17 @@ bool _usesFontAsset(String fontType) =>
 final ThemeFontRegistry _customFontRegistry = ThemeFontRegistry();
 final Map<String, String> _loadedCustomFontFamilies = <String, String>{};
 
-const String _defaultFontFamily = 'HarmonyOS Sans SC';
-const List<String> _defaultFontFamilyFallback = <String>[];
+// English-only build: system Roboto default. Bundling five HarmonyOS Sans
+// SC weights added 28 MB compressed in preview.51/52 and its license
+// forbids subsetting, so the fonts are not bundled. CJK and other scripts
+// fall back to Noto Sans SC (already bundled in operit_ui) and system fonts,
+// so no language or ability is lost.
+const String _defaultFontFamily = 'Roboto';
+const List<String> _defaultFontFamilyFallback = <String>[
+  'Noto Sans SC',
+  'Noto Sans CJK SC',
+  'sans-serif',
+];
 
 const List<String> _serifFontFamilyFallback = <String>[
   'Times New Roman',

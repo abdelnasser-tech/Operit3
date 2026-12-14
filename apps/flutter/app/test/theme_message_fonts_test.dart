@@ -18,7 +18,7 @@ void main() {
     tester,
   ) async {
     await _mountMessages(tester, ThemePreferenceDefaults.snapshot, null);
-    _expectMessageFonts(tester, 'HarmonyOS Sans SC');
+    _expectMessageFonts(tester, 'Roboto');
     expect(tester.takeException(), isNull);
   });
 

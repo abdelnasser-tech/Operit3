@@ -75,3 +75,11 @@ test("root unlimited v3 migration and call_id wire cap", () => {
   assert.match(bridge, /wire_tool_call_id/);
   assert.match(bridge, /Sha256/);
 });
+
+test("apk size: no bundled HarmonyOS SC weights, Roboto default", () => {
+  const pubspec = read("apps/flutter/app/pubspec.yaml");
+  assert.doesNotMatch(pubspec, /HarmonyOS/);
+  const theme = read("apps/flutter/app/lib/ui/theme/OperitTheme.dart");
+  assert.match(theme, /_defaultFontFamily = 'Roboto'/);
+  assert.match(theme, /Noto Sans SC/);
+});
