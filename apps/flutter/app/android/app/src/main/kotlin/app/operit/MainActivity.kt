@@ -53,6 +53,19 @@ class MainActivity : FlutterActivity() {
         // Re-register scroll capture: FlutterView may attach or replace
         // views after onCreate, and Samsung picks the best candidate.
         ScrollCaptureSupport.register(this)
+        // Consume a pending trigger import.json on every resume: the
+        // agent ToolPkg writes it from a terminal that may not be able
+        // to broadcast to Android (proot), and opening the Flutter
+        // Scheduler panel does not recreate this activity. Dec 14,
+        // 2026 reply 17: import regenerated, settings opened, status
+        // enabled:false, schedulesArmed empty, zero alarms.
+        Thread({
+            runCatching {
+                if (TriggerEngine.ensureStarted(applicationContext, "resume")) {
+                    TriggerService.start(applicationContext)
+                }
+            }
+        }, "operit-trigger-resume").start()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

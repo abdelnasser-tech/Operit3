@@ -11,6 +11,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
+import android.os.FileObserver
 import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -79,6 +80,41 @@ object TriggerEngine {
     @Volatile private var networkValidated = false
     @Volatile private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
     private val pollsInFlight = ConcurrentHashMap.newKeySet<String>()
+    @Volatile private var importObserver: FileObserver? = null
+
+    /**
+     * Watch import.json directly. The agent terminal that writes it may
+     * run in proot where `am broadcast` never reaches Android, and the
+     * Flutter Scheduler panel does not recreate MainActivity, so the
+     * broadcast and settings-open paths both missed on Dec 14, 2026
+     * (reply 17: import regenerated, enabled:false, zero alarms).
+     * A file event in our own external dir is the reliable signal.
+     */
+    private fun watchImportFile(context: Context) {
+        if (importObserver != null) return
+        runCatching {
+            val dir = TriggerStore.externalDir(context)
+            val observer = object : FileObserver(
+                dir, CLOSE_WRITE or MOVED_TO or CREATE,
+            ) {
+                override fun onEvent(event: Int, path: String?) {
+                    if (path != "import.json") return
+                    executor.execute {
+                        runCatching {
+                            Log.i(TAG, "import.json event=$event, consuming")
+                            if (ensureStarted(context, "import_file_observer")) {
+                                TriggerService.start(context)
+                            }
+                            TriggerStore.writeStatus(context)
+                        }.onFailure { Log.w(TAG, "import observer failed", it) }
+                    }
+                }
+            }
+            observer.startWatching()
+            importObserver = observer
+            Log.i(TAG, "watching import.json in ${dir.absolutePath}")
+        }.onFailure { Log.w(TAG, "import observer start failed", it) }
+    }
 
     fun isRunning(): Boolean = running.get()
 
@@ -101,6 +137,7 @@ object TriggerEngine {
             Log.i(TAG, "not starting source=$source reason=locked_boot")
             return false
         }
+        watchImportFile(appContext)
         TriggerStore.importDefinitions(appContext)
         TriggerStore.importAcks(appContext)
         val config = TriggerStore.load(appContext)

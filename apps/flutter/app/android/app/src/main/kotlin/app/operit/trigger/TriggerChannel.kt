@@ -65,6 +65,15 @@ class TriggerChannel(
         const val SCHEDULER_PREFIX = "scheduler:"
 
         fun statusJson(context: Context): String {
+            // Status must reflect a pending import, not stale config:
+            // consume import.json and arm before reporting.
+            runCatching {
+                TriggerStore.importDefinitions(context)
+                if (TriggerEngine.ensureStarted(context, "channel_status")) {
+                    TriggerService.start(context)
+                }
+                TriggerStore.writeStatus(context)
+            }
             val config = TriggerStore.load(context)
             return JSONObject()
                 .put("enabled", config.enabled)
@@ -179,6 +188,7 @@ class TriggerChannel(
                 }
                 converted.add(target)
             }
+            runCatching { TriggerStore.importDefinitions(context) }
             val config = TriggerStore.load(context)
             val kept = config.schedules.filter { !it.id.startsWith(SCHEDULER_PREFIX) }
             val removed = config.schedules

@@ -414,7 +414,7 @@ async function importDefinitions(definitions: Record<string, unknown>): Promise<
       const status = JSON.parse(await readFile(`${DIR}/status.json`));
       const schedules = status?.config?.schedules ?? [];
       const armed = status.schedulesArmed ?? [];
-      if (status.enabled === true && status.importPending !== true && !status.importError && schedules.length > 0 && (armed.length === 0 || armed.some((a) => a.nextFireAtMillis > 0))) {
+      if (status.enabled === true && status.importPending !== true && !status.importError && schedules.length > 0 && armed.length > 0 && armed.every((a) => a.nextFireAtMillis > 0)) {
         return JSON.stringify({
           armed: true,
           enabled: true,
