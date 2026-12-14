@@ -257,7 +257,9 @@ class _ToolPermissionSettingsPanelState
             Text(
               'Global mode: ${_modeLabel(data.mode)}. '
               'A per-tool setting overrides it. Forbid blocks the tool, '
-              'Ask always asks first, Allow skips the approval prompt.',
+              'Ask always asks first, Allow skips the approval prompt. '
+              'Tools not listed here (inactive packages, future MCP tools) '
+              'follow the global mode until they appear.',
               style: TextStyle(
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
@@ -300,7 +302,7 @@ class _ToolPermissionSettingsPanelState
                       children: <Widget>[
                         ChoiceChip(
                           key: const ValueKey('tool-permission-scope-all'),
-                          label: Text('All tools (${data.toolNames.length})'),
+                          label: Text('All listed tools (${data.toolNames.length})'),
                           selected: _scope == _BulkScope.all,
                           onSelected: _applying
                               ? null

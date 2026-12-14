@@ -154,4 +154,45 @@ class ScrollCaptureSupportTest {
             0, 5000, 1080, 6000, null, null, 0, 0, 1080, 2400,
         ))
     }
+
+    @Test fun restoreChunkRepeatsUpToFullDelta() {
+        // One drag travels at most 76% of bounds height; restoring a
+        // three-strip delta takes repeated chunks summing to it.
+        assertEquals(-1422, ScrollCaptureSupport.restoreChunk(-5000, 1872))
+        assertEquals(1422, ScrollCaptureSupport.restoreChunk(5000, 1872))
+        assertEquals(-100, ScrollCaptureSupport.restoreChunk(-100, 1872))
+        assertEquals(0, ScrollCaptureSupport.restoreChunk(0, 1872))
+        assertEquals(0, ScrollCaptureSupport.restoreChunk(-5000, 0))
+        var remaining = -5000
+        var iterations = 0
+        while (remaining != 0 && iterations < 48) {
+            remaining -= ScrollCaptureSupport.restoreChunk(remaining, 1872)
+            iterations++
+        }
+        assertEquals(0, remaining)
+        assertEquals(4, iterations)
+    }
+
+    @Test fun reconciledDeltaCountsLateDartJumpOnce() {
+        // Delta before Dart jump 1000, native fallback drags added
+        // 500 (tracked 1500), Dart jump had actually moved to 1872:
+        // physical delta is jump 1872 plus drags 500.
+        assertEquals(
+            2372,
+            ScrollCaptureSupport.reconciledDelta(
+                currentDelta = 1500, deltaBeforeDart = 1000,
+                dartMoved = 1872, maxDelta = 1872 * 30,
+            ),
+        )
+        // No native drags yet: reconciled delta is just the jump.
+        assertEquals(
+            1872,
+            ScrollCaptureSupport.reconciledDelta(1000, 1000, 1872, 1872 * 30),
+        )
+        // Cap still applies.
+        assertEquals(
+            100,
+            ScrollCaptureSupport.reconciledDelta(90, 0, 500, 100),
+        )
+    }
 }

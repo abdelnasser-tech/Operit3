@@ -80,6 +80,13 @@ object TriggerEngine {
     @Volatile private var networkValidated = false
     @Volatile private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
     private val pollsInFlight = ConcurrentHashMap.newKeySet<String>()
+
+    // Schedule ids with a live retry loop. One loop per schedule:
+    // every fire used to spawn another loop, so a frequently firing
+    // schedule accumulated loops all redelivering the same pending
+    // events. A running loop re-reads pending each pass, so it picks
+    // up deliveries from later fires without a second loop.
+    private val retryLoopsInFlight = ConcurrentHashMap.newKeySet<String>()
     @Volatile private var importObserver: FileObserver? = null
 
     /**
@@ -597,6 +604,62 @@ object TriggerEngine {
             "exactAllowed=${canExact(context)}")
     }
 
+    /**
+     * Deterministic delivery id for one schedule slot. The same
+     * slot reached twice (alarm plus boot catch-up, or a retry
+     * after process death) produces the same id, so the store
+     * dedup drops the second copy instead of running the agent
+     * twice for one slot. [slotMillis] is the slot's scheduled
+     * fire time; [index] separates catch-up copies of one slot.
+     */
+    internal fun scheduleDeliveryId(scheduleId: String, slotMillis: Long, index: Int): String =
+        "schedule:$scheduleId:$slotMillis:$index"
+
+    /**
+     * Atomically claims one schedule slot inside a [TriggerStore]
+     * update. The claim only lands when the stored schedule still
+     * shows the exact slot the caller saw ([expectedNextFireAtMillis]
+     * and [expectedLastFiredAtMillis]); a concurrent fire, catch-up
+     * or definition edit that already advanced or changed the slot
+     * makes the claim fail and leaves the config untouched. The
+     * claimed copy is built from the stored schedule, so concurrent
+     * edits to other fields are preserved, not overwritten by a
+     * stale snapshot. Returns the config to persist and the claimed
+     * schedule, or the unchanged config and null when not claimed.
+     */
+    internal fun claimSchedule(
+        config: TriggerConfig,
+        scheduleId: String,
+        expectedNextFireAtMillis: Long,
+        expectedLastFiredAtMillis: Long,
+        claimAtMillis: Long,
+    ): Pair<TriggerConfig, ScheduleTarget?> {
+        if (config.isHeldOff()) return config to null
+        val current = config.schedules.firstOrNull { it.id == scheduleId }
+            ?: return config to null
+        if (!current.enabled) return config to null
+        if (current.nextFireAtMillis != expectedNextFireAtMillis ||
+            current.lastFiredAtMillis != expectedLastFiredAtMillis
+        ) {
+            return config to null
+        }
+        // Stamp strictly past the previous fire so an unarmed slot
+        // (nextFireAtMillis 0, Run now) still changes state and a
+        // duplicate claim against the same snapshot fails.
+        val stamp = maxOf(claimAtMillis, current.lastFiredAtMillis + 1)
+        val claimed = current.copy(
+            lastFiredAtMillis = stamp,
+            nextFireAtMillis = 0,
+            enabled = if (current.atMillis > 0 && current.intervalSeconds == 0L &&
+                current.dailyTime.isBlank() && current.cron.isBlank()
+            ) false else current.enabled,
+        )
+        val next = config.copy(
+            schedules = config.schedules.map { if (it.id == scheduleId) claimed else it },
+        )
+        return next to claimed
+    }
+
     /** Fired by alarm, worker or boot catch-up. Agent execution, not a notification. */
     fun fireSchedule(context: Context, scheduleId: String, missedCount: Long = 0, force: Boolean = false) {
         val appContext = context.applicationContext
@@ -619,63 +682,107 @@ object TriggerEngine {
             ).toInt()
             else -> 1
         }
-        // Persist the next slot before dispatch: no slot fires twice, and a
-        // process death mid-dispatch still leaves the next alarm armed.
-        val advanced = schedule.copy(
-            lastFiredAtMillis = now,
-            nextFireAtMillis = 0,
-            enabled = if (schedule.atMillis > 0 && schedule.intervalSeconds == 0L &&
-                schedule.dailyTime.isBlank() && schedule.cron.isBlank()
-            ) false else schedule.enabled,
-        )
+        // Claim the slot atomically inside the store update, before
+        // dispatch: comparing the expected nextFireAtMillis under
+        // the store lock means exactly one of alarm, worker, boot
+        // catch-up or Run now wins this slot, no slot fires twice,
+        // and a process death mid-dispatch still leaves the claimed
+        // state persisted for the next alarm to arm from.
+        var claimed: ScheduleTarget? = null
         TriggerStore.update(appContext) { cfg ->
-            cfg.copy(schedules = cfg.schedules.map { if (it.id == scheduleId) advanced else it })
+            val (next, won) = claimSchedule(
+                cfg, scheduleId,
+                expectedNextFireAtMillis = schedule.nextFireAtMillis,
+                expectedLastFiredAtMillis = schedule.lastFiredAtMillis,
+                claimAtMillis = now,
+            )
+            claimed = won
+            next
         }
-        if (advanced.enabled) armSchedule(appContext, advanced)
+        val won = claimed ?: run {
+            Log.i(TAG, "schedule fire skipped, slot already claimed id=$scheduleId " +
+                "slot=${schedule.nextFireAtMillis}")
+            return
+        }
+        if (won.enabled) armSchedule(appContext, won)
+        // Slot identity for deterministic delivery ids: the
+        // scheduled fire time, or the claim stamp for an unarmed
+        // Run now slot, which has no scheduled time.
+        val slotMillis = if (schedule.nextFireAtMillis > 0) {
+            schedule.nextFireAtMillis
+        } else {
+            won.lastFiredAtMillis
+        }
         repeat(fires) { index ->
             val payload = JSONObject()
-                .put("scheduleId", schedule.id)
+                .put("scheduleId", won.id)
                 .put("missedCount", missedCount)
                 .put("catchUpIndex", index)
                 .put("firedAtMillis", now)
                 .toString()
             dispatch(appContext, makeEvent(
-                routeId = schedule.id, kind = "schedule", event = "fired",
-                chatId = schedule.chatId, template = schedule.promptTemplate,
-                payload = payload, wake = schedule.wake,
-                deliveryId = "schedule:${schedule.id}:$now:$index",
+                routeId = won.id, kind = "schedule", event = "fired",
+                chatId = won.chatId, template = won.promptTemplate,
+                payload = payload, wake = won.wake,
+                deliveryId = scheduleDeliveryId(won.id, slotMillis, index),
             ))
         }
         if (fires == 0) {
-            TriggerStore.log(appContext, schedule.id, "schedule", "missed", "-",
+            TriggerStore.log(appContext, won.id, "schedule", "missed", "-",
                 "skipped", "missed=$missedCount policy=skip")
         }
-        scheduleRetryCheck(appContext, schedule)
+        scheduleRetryCheck(appContext, won)
+    }
+
+    /** Claims the single retry-loop slot for [scheduleId]; false when one already runs. */
+    internal fun tryAcquireRetryLoop(scheduleId: String): Boolean =
+        retryLoopsInFlight.add(scheduleId)
+
+    /** Releases the retry-loop slot claimed by [tryAcquireRetryLoop]. */
+    internal fun releaseRetryLoop(scheduleId: String) {
+        retryLoopsInFlight.remove(scheduleId)
     }
 
     /**
      * Retry unacknowledged schedule deliveries. retryCount 0 means retry
-     * until acknowledged, bounded by the pending queue cap.
+     * until acknowledged, bounded by the pending queue cap. One loop
+     * per schedule; a fire that finds a loop already running relies
+     * on that loop's next pending re-read.
      */
     private fun scheduleRetryCheck(context: Context, schedule: ScheduleTarget) {
+        if (!tryAcquireRetryLoop(schedule.id)) {
+            // The running loop re-reads pending deliveries each pass,
+            // so this fire's deliveries are retried by that loop.
+            Log.i(TAG, "schedule retry loop already running id=${schedule.id}")
+            return
+        }
         val delayMs = schedule.retryDelaySeconds.coerceAtLeast(5) * 1000
-        executor.execute {
-            var attempt = 0
-            while (running.get()) {
-                Thread.sleep(delayMs)
-                TriggerStore.importAcks(context)
-                val pending = TriggerStore.pending(context)
-                    .filter { it.routeId == schedule.id && it.kind == "schedule" }
-                if (pending.isEmpty()) return@execute
-                attempt++
-                if (schedule.retryCount > 0 && attempt > schedule.retryCount) {
-                    TriggerStore.log(context, schedule.id, "schedule", "retry", "-",
-                        "retry_exhausted", "attempts=$attempt")
-                    return@execute
+        try {
+            executor.execute {
+                try {
+                    var attempt = 0
+                    while (running.get()) {
+                        Thread.sleep(delayMs)
+                        TriggerStore.importAcks(context)
+                        val pending = TriggerStore.pending(context)
+                            .filter { it.routeId == schedule.id && it.kind == "schedule" }
+                        if (pending.isEmpty()) return@execute
+                        attempt++
+                        if (schedule.retryCount > 0 && attempt > schedule.retryCount) {
+                            TriggerStore.log(context, schedule.id, "schedule", "retry", "-",
+                                "retry_exhausted", "attempts=$attempt")
+                            return@execute
+                        }
+                        Log.i(TAG, "schedule retry id=${schedule.id} attempt=$attempt pending=${pending.size}")
+                        pending.forEach { deliver(context, it) }
+                    }
+                } finally {
+                    releaseRetryLoop(schedule.id)
                 }
-                Log.i(TAG, "schedule retry id=${schedule.id} attempt=$attempt pending=${pending.size}")
-                pending.forEach { deliver(context, it) }
             }
+        } catch (error: Exception) {
+            releaseRetryLoop(schedule.id)
+            Log.w(TAG, "schedule retry loop start failed id=${schedule.id}", error)
         }
     }
 

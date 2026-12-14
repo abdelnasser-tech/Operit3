@@ -24,8 +24,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  * process regardless of whether triggers have work, and requires a bearer
  * token from control.token in app-specific external storage, which only this
  * app and its agent ToolPkg can read. The ToolPkg POSTs definitions with
- * Tools.Net.http, native code merges, clears the Exit/Stop latches (an
- * explicit create is an explicit enable), arms the exact alarm, starts the
+ * Tools.Net.http, native code merges, clears the Exit/Stop latches when
+ * the payload actually enables something (an explicit create is an
+ * explicit enable; a disable-only payload must not resurrect past
+ * Exit/Stop), arms the exact alarm, starts the
  * foreground service and expedited work, and returns armed proof with the
  * next-fire time in the same response. No import file, no broadcast, no
  * polling for status.
@@ -41,6 +43,7 @@ object TriggerControlServer {
     const val PORT = 8766
     private val started = AtomicBoolean(false)
     @Volatile private var socket: ServerSocket? = null
+    private val tokenFileLock = Any()
     private val pool = Executors.newFixedThreadPool(4) { runnable ->
         Thread(runnable, "operit-trigger-control").apply { isDaemon = true }
     }
@@ -59,6 +62,13 @@ object TriggerControlServer {
     fun ensureStarted(context: Context, source: String) {
         val appContext = context.applicationContext
         if (!TriggerStore.isUserUnlocked(appContext)) return
+        // Rewrite control.token on every call, even when the server
+        // is already listening: the global token can rotate (settings
+        // regenerate, config restore) while this process lives, and
+        // a stale file would lock the ToolPkg out with 401s until
+        // the next process restart.
+        runCatching { writeTokenFile(appContext) }
+            .onFailure { Log.w(TAG, "control token rewrite failed source=$source", it) }
         if (isListening()) return
         if (!started.compareAndSet(false, true)) return
         Thread({
@@ -98,7 +108,18 @@ object TriggerControlServer {
     private fun writeTokenFile(context: Context) {
         val token = TriggerStore.load(context).globalToken
         check(token.isNotBlank()) { "trigger token missing" }
-        tokenFile(context).writeText(token)
+        // Write-then-rename so a ToolPkg reading control.token during
+        // a rewrite never sees a truncated token. Serialized: several
+        // ensureStarted callers can race here.
+        synchronized(tokenFileLock) {
+            val target = tokenFile(context)
+            val temp = File(target.parentFile, target.name + ".tmp")
+            temp.writeText(token)
+            if (!temp.renameTo(target)) {
+                target.writeText(token)
+                temp.delete()
+            }
+        }
     }
 
     private fun handle(context: Context, client: Socket) {
@@ -169,14 +190,42 @@ object TriggerControlServer {
     }
 
     /**
-     * Merge definitions, treat the explicit create as an explicit enable
-     * (clears Exit/Stop latches), arm every layer, and persist status.
+     * True when [incoming] turns something on: the global enabled
+     * flag, FCM, or any schedule/poll/route/ntfy entry that is
+     * enabled (an entry with no enabled field defaults to enabled,
+     * matching the model parsers). A payload that only disables or
+     * edits definitions enables nothing and must not clear the
+     * Exit/Stop latches. Routes are read from the raw JSON because
+     * a payload with no routes key parses to the default route set,
+     * which would otherwise always count as enabling something.
+     */
+    internal fun payloadEnablesSomething(incoming: JSONObject): Boolean {
+        if (incoming.optBoolean("enabled", false)) return true
+        if (incoming.optBoolean("fcmEnabled", false)) return true
+        for (key in listOf("schedules", "polls", "routes", "ntfy")) {
+            val entries = incoming.optJSONArray(key) ?: continue
+            for (index in 0 until entries.length()) {
+                val entry = entries.optJSONObject(index) ?: continue
+                if (entry.optBoolean("enabled", true)) return true
+            }
+        }
+        return false
+    }
+
+    /**
+     * Merge definitions, arm every layer, and persist status. The
+     * Exit/Stop latches clear only when the payload enables
+     * something: an explicit create is an explicit enable, but a
+     * disable-only or empty payload arriving after Exit/Stop merges
+     * its definitions without resurrecting the engine.
      * Returns the merged config with next-fire times already stored.
      */
     fun applyAndArm(context: Context, incoming: JSONObject): TriggerConfig {
         val merged = TriggerStore.applyDefinitions(context, incoming)
-        TriggerEngine.clearExited(context)
-        TriggerEngine.clearStopped(context)
+        if (payloadEnablesSomething(incoming)) {
+            TriggerEngine.clearExited(context)
+            TriggerEngine.clearStopped(context)
+        }
         val startedEngine = TriggerEngine.ensureStarted(context, "control")
         if (startedEngine) TriggerService.start(context)
         TriggerWorker.enqueueUnique(context)

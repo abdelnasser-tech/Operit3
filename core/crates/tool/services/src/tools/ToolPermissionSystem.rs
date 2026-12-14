@@ -108,6 +108,7 @@ pub struct ToolPermissionSystem {
     operationDescriptionRegistry: Arc<Mutex<BTreeMap<String, OperationDescriptionGenerator>>>,
     asyncPermissionRequester: Arc<Mutex<Option<AsyncPermissionRequester>>>,
     sessionApprovedTools: Arc<Mutex<BTreeSet<String>>>,
+    overridesMutex: Arc<Mutex<()>>,
 }
 
 impl ToolPermissionSystem {
@@ -127,6 +128,7 @@ impl ToolPermissionSystem {
             operationDescriptionRegistry: Arc::new(Mutex::new(BTreeMap::new())),
             asyncPermissionRequester: Arc::new(Mutex::new(None)),
             sessionApprovedTools: Arc::new(Mutex::new(BTreeSet::new())),
+            overridesMutex: Arc::new(Mutex::new(())),
         };
         systems.push((owner, system.clone()));
         system
@@ -200,6 +202,7 @@ impl ToolPermissionSystem {
                 "tool name must not be blank".to_string(),
             ));
         }
+        let _guard = self.overridesMutex.lock().expect("tool permission overrides mutex poisoned");
         let mut overrides = self.getToolPermissionOverrides()?;
         overrides.insert(toolName, permission);
         self.saveToolPermissionOverrides(overrides)
@@ -214,6 +217,17 @@ impl ToolPermissionSystem {
             .into_iter()
             .filter(|(toolName, _)| !toolName.trim().is_empty())
             .collect();
+        // Setting a tool to Ask revokes any earlier allow-for-session
+        // grant, so Ask actually asks again.
+        {
+            let mut approved = self.sessionApprovedTools.lock()
+                .expect("tool permission session approvals mutex poisoned");
+            for (toolName, permission) in &overrides {
+                if matches!(permission, ToolPermission::Ask) {
+                    approved.remove(toolName);
+                }
+            }
+        }
         let encoded = serde_json::to_value(&overrides)
             .map_err(|error| PreferencesDataStoreError::Message(error.to_string()))?;
         self.dataStore.edit(|preferences| {
@@ -226,6 +240,7 @@ impl ToolPermissionSystem {
         &self,
         toolName: String,
     ) -> Result<(), PreferencesDataStoreError> {
+        let _guard = self.overridesMutex.lock().expect("tool permission overrides mutex poisoned");
         let mut overrides = self.getToolPermissionOverrides()?;
         overrides.remove(&toolName);
         self.saveToolPermissionOverrides(overrides)

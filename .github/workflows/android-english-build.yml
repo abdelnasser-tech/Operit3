@@ -489,6 +489,12 @@ jobs:
             echo "== $p"
             .ci-tools/typescript/node_modules/.bin/tsc -p "plugins/packages/buildin/$p/tsconfig.json"
           done
+          # background_triggers tests run from tests-dist, which only
+          # tsconfig.tests.json builds (tsconfig.json covers src ->
+          # dist). Without this the node test step ran the stale
+          # tracked tests-dist copy instead of the current tests.
+          echo "== background_triggers tests"
+          .ci-tools/typescript/node_modules/.bin/tsc -p "plugins/packages/buildin/background_triggers/tsconfig.tests.json"
       - name: Builtin tool catalog parity tests
         if: matrix.shard == 'node'
         run: node --test tools/tests/builtin_tool_catalog.test.mjs

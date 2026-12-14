@@ -64,13 +64,31 @@ final class WorkNotificationPresenter {
         this.exitLabel = exitLabel;
     }
 
+    /**
+     * PendingIntent that starts the owning service as a foreground
+     * service, like the Exit actions in ScreenCaptureService and
+     * EmbeddedShizukuPairingService. Plain getService can be dropped
+     * by background-start restrictions when the process is dead or
+     * the service was stopped, which made notification actions
+     * (Exit included) silently do nothing. getForegroundService
+     * exists from API 26; minSdk is 24, so older devices keep
+     * getService, which has no such restriction there.
+     */
+    private static PendingIntent foregroundServicePendingIntent(
+            Service service, int requestCode, Intent intent) {
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            return PendingIntent.getForegroundService(service, requestCode, intent, flags);
+        }
+        return PendingIntent.getService(service, requestCode, intent, flags);
+    }
+
     /** Builds the Operit 1 style Exit action, routed to the foreground service that owns the app. */
     static Notification.Action exitAction(Service service, String exitLabel) {
         Log.d(EXIT_LOG_TAG, "event=exit_action_built service=" + service.getClass().getName()
             + " label=" + exitLabel);
         Intent intent = new Intent(service, service.getClass()).setAction(EXIT_ACTION);
-        PendingIntent pendingIntent = PendingIntent.getService(service, EXIT_REQUEST_CODE, intent,
-            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent pendingIntent = foregroundServicePendingIntent(service, EXIT_REQUEST_CODE, intent);
         return new Notification.Action.Builder(
             Icon.createWithResource(service, android.R.drawable.ic_menu_close_clear_cancel),
             exitLabel, pendingIntent).build();
@@ -85,8 +103,7 @@ final class WorkNotificationPresenter {
     /** Builds the Operit 1 Voice floating window action, routed to the foreground service. */
     static Notification.Action voiceFloatingAction(Service service) {
         Intent intent = new Intent(service, service.getClass()).setAction(VOICE_FLOATING_ACTION);
-        PendingIntent pendingIntent = PendingIntent.getService(service, VOICE_FLOATING_REQUEST_CODE, intent,
-            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent pendingIntent = foregroundServicePendingIntent(service, VOICE_FLOATING_REQUEST_CODE, intent);
         return new Notification.Action.Builder(
             Icon.createWithResource(service, android.R.drawable.ic_btn_speak_now),
             service.getString(R.string.service_voice_floating_window), pendingIntent).build();
@@ -95,8 +112,7 @@ final class WorkNotificationPresenter {
     /** Builds the Operit 1 Turn on wake or Turn off wake action for the current state. */
     static Notification.Action toggleWakeAction(Service service) {
         Intent intent = new Intent(service, service.getClass()).setAction(TOGGLE_WAKE_ACTION);
-        PendingIntent pendingIntent = PendingIntent.getService(service, TOGGLE_WAKE_REQUEST_CODE, intent,
-            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent pendingIntent = foregroundServicePendingIntent(service, TOGGLE_WAKE_REQUEST_CODE, intent);
         return new Notification.Action.Builder(
             Icon.createWithResource(service, android.R.drawable.ic_lock_silent_mode_off),
             service.getString(wakeListeningEnabled(service)
@@ -148,7 +164,7 @@ final class WorkNotificationPresenter {
         Intent intent = new Intent(service, service.getClass()).setAction(action)
             .setData(new Uri.Builder().scheme("operit-work").authority(action).appendPath(workId).build())
             .putExtra(WORK_ID, workId);
-        return PendingIntent.getService(service, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        return foregroundServicePendingIntent(service, 0, intent);
     }
 
     /** Opens the application's existing activity and lets the plugin route the work activation. */

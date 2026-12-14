@@ -1430,8 +1430,36 @@ fn healRelocatedMemoryDatabase(
     if registered.is_none() {
         return Ok(());
     }
-    if storage.exists(MEMORY_DATABASE_OLD_PATH)? {
+    if !storage.exists(MEMORY_DATABASE_OLD_PATH)? {
+        // Temporarily missing old file: keep the catalog row (the
+        // completion marker) so healing retries when it reappears.
+        return Ok(());
+    }
+    {
         let original = openSyncedDatabase(host.clone(), MEMORY_DATABASE_OLD_PATH)?;
+        // Compacted operations have no log payload to replay. If the new
+        // database does not already cover the old compacted sequences,
+        // retiring the old row would strand that state: keep the marker.
+        crate::Transaction::compaction::prepare(&original.store)?;
+        let compacted = original.store.queryRows(
+            "SELECT origin,MAX(sequence) FROM _operit_compacted GROUP BY origin",
+            Vec::new(),
+        )?;
+        if !compacted.is_empty() {
+            crate::Transaction::compaction::prepare(&database.store)?;
+            for row in &compacted {
+                let origin: String = row.get(0)?;
+                let sequence: i64 = row.get(1)?;
+                let covered = database.store.queryOne(
+                    "SELECT MAX(sequence) FROM (SELECT sequence FROM _operit_log WHERE origin=?1 UNION ALL SELECT sequence FROM _operit_compacted WHERE origin=?1)",
+                    vec![SqliteValue::Text(origin)],
+                )?;
+                let covered_max: i64 = covered.map(|r| r.get::<_, Option<i64>>(0)).transpose()?.flatten().unwrap_or(0);
+                if covered_max < sequence {
+                    return Ok(());
+                }
+            }
+        }
         let rows = original.store.queryRows(
             "SELECT origin,sequence,created_at,payload FROM _operit_log ORDER BY created_at,origin,sequence",
             Vec::new(),

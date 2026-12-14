@@ -272,8 +272,40 @@ class AndroidHostEventSchedulerTest {
         assertEquals("""{"hook-1":1}""", stored["delivery_failure_counts"])
     }
 
+
+    @Test
+    fun cancelAllAlarmsPreservesPersistedSchedules() {
+        val schedulesJson = """[{"scheduleId":"hook-1","kind":"interval","delayMs":1000,"intervalMs":60000,"nextFireAtMillis":1234},{"scheduleId":"hook-2","kind":"timer","delayMs":2000,"intervalMs":null,"nextFireAtMillis":5678}]"""
+        stored["schedules"] = schedulesJson
+        withAlarms { alarmManager ->
+            assertEquals(2, AndroidHostEventScheduler.cancelAllAlarms(context))
+            Mockito.verify(alarmManager, Mockito.times(2))
+                .cancel(Mockito.any(PendingIntent::class.java))
+        }
+        // Exit cancels alarms only: stored schedules survive for reopen.
+        assertEquals(schedulesJson, stored["schedules"])
+    }
+
+    @Test
+    fun exitedLatchDropsFireWithoutConsumingOrStartingCore() {
+        val schedulesJson = """[{"scheduleId":"hook-1","kind":"interval","delayMs":1000,"intervalMs":60000,"nextFireAtMillis":1234}]"""
+        stored["schedules"] = schedulesJson
+        Mockito.`when`(
+            context.getSharedPreferences("operit_background_triggers", Context.MODE_PRIVATE),
+        ).thenReturn(preferences)
+        Mockito.`when`(preferences.getString("config", null))
+            .thenReturn("""{"exited":true,"globalToken":"test-token"}""")
+        withAlarms {
+            receive("hook-1")
+        }
+        // Not consumed, Core not started: Exit is not resurrected.
+        assertEquals(schedulesJson, stored["schedules"])
+        Mockito.verify(context, Mockito.never()).startService(Mockito.any(Intent::class.java))
+        Mockito.verify(context, Mockito.never()).startForegroundService(Mockito.any(Intent::class.java))
+    }
+
     /** Installs alarm-manager, PendingIntent, Intent, and Uri.Builder test doubles for scheduling code paths. */
-    private fun withAlarms(block: () -> Unit) {
+    private fun withAlarms(block: (AlarmManager) -> Unit) {
         val alarmManager = Mockito.mock(AlarmManager::class.java)
         Mockito.`when`(context.getSystemService(Context.ALARM_SERVICE)).thenReturn(alarmManager)
         Mockito.mockStatic(PendingIntent::class.java).use { pendingIntents ->
@@ -294,7 +326,7 @@ class AndroidHostEventSchedulerTest {
                     Uri.Builder::class.java,
                     Mockito.withSettings().defaultAnswer(Mockito.RETURNS_DEEP_STUBS),
                 ).use {
-                    block()
+                    block(alarmManager)
                 }
             }
         }

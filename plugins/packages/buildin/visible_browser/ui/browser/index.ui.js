@@ -68,7 +68,8 @@ function screen(ctx) {
          * one-time-code values are never included. */
     const SNAPSHOT_SCRIPT = "(function(){"
         + "var store=window.__operitSnapshotRefs||(window.__operitSnapshotRefs={map:new WeakMap(),next:1,byRef:{}});"
-        + "function refFor(el){var r=store.map.get(el);if(!r){r='e'+store.next++;store.map.set(el,r);store.byRef[r]=el;}return r;}"
+        + "for(var k in store.byRef){if(!store.byRef[k].isConnected)delete store.byRef[k];}"
+        + "function refFor(el){var r=store.map.get(el);if(!r){r='e'+store.next++;store.map.set(el,r);}store.byRef[r]=el;return r;}"
         + "var els=document.querySelectorAll('a,button,input,textarea,select,[role=button],[role=textbox],[contenteditable=true],[tabindex]');"
         + "var out=[];var truncated=false;"
         + "for(var i=0;i<els.length;i++){var el=els[i];if(out.length>=120){truncated=true;break;}"
@@ -138,6 +139,7 @@ function screen(ctx) {
                 const ref = String(cmd.ref || "");
                 if (!ref || !/^[A-Za-z0-9_-]+$/.test(ref)) return { ok: false, error: "valid ref required (run snapshot first)" };
                 const script = "(function(){var el=" + RESOLVE_REF(ref) + ";if(!el)return JSON.stringify({error:'stale ref: take a new snapshot'});"
+                    + "if(el.disabled||el.getAttribute('aria-disabled')==='true')return JSON.stringify({error:'element is disabled'});"
                     + "el.scrollIntoView({block:'center'});el.focus();el.click();"
                     + "return JSON.stringify({clicked:true,tag:el.tagName});})()";
                 const r = await safe(() => controller.evaluateJavascript(script));
@@ -153,12 +155,17 @@ function screen(ctx) {
                 if (!ref || !/^[A-Za-z0-9_-]+$/.test(ref)) return { ok: false, error: "valid ref required (run snapshot first)" };
                 const text = cmd.text == null ? "" : String(cmd.text);
                 const script = "(function(){var el=" + RESOLVE_REF(ref) + ";if(!el)return JSON.stringify({error:'stale ref: take a new snapshot'});"
+                    + "if(el.disabled||el.readOnly)return JSON.stringify({error:'element is not editable'});"
                     + "el.scrollIntoView({block:'center'});el.focus();"
-                    + "var proto=el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;"
-                    + "try{var setter=Object.getOwnPropertyDescriptor(proto,'value').set;setter.call(el," + JSON.stringify(text) + ");}"
-                    + "catch(e){el.value=" + JSON.stringify(text) + ";}"
+                    + "var want=" + JSON.stringify(text) + ";var got=null;"
+                    + "if(el.isContentEditable){document.execCommand('selectAll',false,null);document.execCommand('insertText',false,want);got=el.innerText;}"
+                    + "else if(el.tagName==='SELECT'){el.value=want;got=el.value;if(got!==want)return JSON.stringify({error:'no option with value '+want});}"
+                    + "else if(el.tagName==='INPUT'||el.tagName==='TEXTAREA'){var proto=el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;"
+                    + "try{var setter=Object.getOwnPropertyDescriptor(proto,'value').set;setter.call(el,want);}catch(e){el.value=want;}got=el.value;}"
+                    + "else return JSON.stringify({error:'element is not editable: '+el.tagName});"
                     + "el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));"
-                    + "return JSON.stringify({typed:true,len:(" + JSON.stringify(text) + ").length});})()";
+                    + "if(got!==want&&String(got||'').trim()!==want.trim())return JSON.stringify({error:'type did not take effect',got:String(got||'').slice(0,80)});"
+                    + "return JSON.stringify({typed:true,len:want.length});})()";
                 const r = await safe(() => controller.evaluateJavascript(script));
                 if (r && r.__error) return { ok: false, error: r.__error };
                 let parsed = r;
@@ -255,10 +262,14 @@ function screen(ctx) {
     // Register the agent-command handler exactly once per screen instance
     // (Office-plugin pattern: keep the unregister handle). Re-registering
     // on every recomposition stacked handlers and broke command routing.
+    // Always dispatch through the latest render's runCommand so a
+    // renderer-gone remount's new controller receives agent commands,
+    // not the disposed first session.
+    live.current.runCommand = runCommand;
     if (!live.current.handlerRegistered) {
         live.current.handlerRegistered = true;
         try {
-            live.current.unregister = ToolPkg.ipc.on("visible_browser.command", async (cmd) => { return runCommand(cmd || {}); });
+            live.current.unregister = ToolPkg.ipc.on("visible_browser.command", async (cmd) => { return live.current.runCommand(cmd || {}); });
         } catch (e) {}
     }
 

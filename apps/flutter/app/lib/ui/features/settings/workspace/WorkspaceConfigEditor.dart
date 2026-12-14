@@ -531,16 +531,15 @@ class _WorkspaceConfigEditorState extends State<WorkspaceConfigEditor> {
     try {
       var config = _config;
       if (_loadedPath != path) {
-        // Preserve unknown keys even when saving without loading first.
-        try {
-          final existing = await _read(path);
-          if (existing != null) {
-            config = config.withUnknownKeysFrom(
-              WorkspaceConfigData.fromJsonText(existing),
-            );
-          }
-        } catch (_) {
-          // The write below reports the real problem with a fix.
+        // Never overwrite another workspace's config with this screen's
+        // values: an existing config must be loaded first, and a read or
+        // parse failure aborts the save instead of being swallowed.
+        final existing = await _read(path);
+        if (existing != null) {
+          WorkspaceConfigData.fromJsonText(existing);
+          throw StateError(
+            'Load the existing config at $path before saving over it.',
+          );
         }
       }
       final saved = await _write(path, '${config.toJsonText()}\n');

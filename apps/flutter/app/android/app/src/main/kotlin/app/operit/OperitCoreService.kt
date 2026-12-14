@@ -29,6 +29,13 @@ class OperitCoreService : Service() {
         private const val EXIT_TAG = "NotificationExit"
         private const val notificationChannelId = "operit_core_runtime"
         private const val notificationId = 2401
+
+        // Upper bound on waiting for the native Runtime to destroy
+        // itself after Exit. A hung destroy must not leave the app
+        // half-exited with its notification gone but the process (and
+        // its alarms) still alive: after this, finishExit runs anyway
+        // and kills the process.
+        private const val RUNTIME_DESTROY_TIMEOUT_MS = 5_000L
         private const val actionStart = "app.operit.action.START_CORE_RUNTIME"
 
         /** Starts the process-level Core foreground service. */
@@ -54,6 +61,10 @@ class OperitCoreService : Service() {
     private val runtimeStartRequested = AtomicBoolean(false)
     private val destroyed = AtomicBoolean(false)
     private val exiting = AtomicBoolean(false)
+
+    // finishExit runs exactly once, from whichever comes first: the
+    // Runtime destroy thread finishing, or the destroy timeout.
+    private val exitFinished = AtomicBoolean(false)
     private lateinit var runtimeHost: AndroidRuntimeHost
     private var wakeController: WakeListeningController? = null
 
@@ -139,6 +150,17 @@ class OperitCoreService : Service() {
             return
         }
         Log.i(EXIT_TAG, "event=exit_requested source=notification")
+        // Bounded wait: if destroy hangs (a wedged native call), the
+        // timeout forces finishExit instead of leaving Exit undone.
+        mainHandler.postDelayed({
+            if (!exitFinished.get()) {
+                Log.w(
+                    EXIT_TAG,
+                    "event=runtime_destroy_timeout timeoutMs=$RUNTIME_DESTROY_TIMEOUT_MS",
+                )
+            }
+            finishExit()
+        }, RUNTIME_DESTROY_TIMEOUT_MS)
         Thread({
             try {
                 Log.i(EXIT_TAG, "event=runtime_destroy_start")
@@ -153,6 +175,10 @@ class OperitCoreService : Service() {
 
     /** Stops every main-process service and activity, then terminates the process. */
     private fun finishExit() {
+        if (!exitFinished.compareAndSet(false, true)) {
+            Log.w(EXIT_TAG, "event=finish_exit_ignored_already_finished")
+            return
+        }
         Log.i(EXIT_TAG, "event=finish_exit_start")
         try {
             runCatching { ScreenCaptureService.stop(applicationContext) }
@@ -171,6 +197,15 @@ class OperitCoreService : Service() {
                 .onFailure { Log.e(EXIT_TAG, "event=finish_activity_failed", it) }
             runCatching { TriggerEngine.onExit(applicationContext) }
                 .onFailure { Log.e(EXIT_TAG, "event=stop_triggers_failed", it) }
+            // Host-event (ToolPkg timer/interval) alarms are separate
+            // from trigger alarms: without cancelling them here, the
+            // next alarm resurrects the process and the Core service
+            // right after Exit. Persisted schedules are kept, so an
+            // explicit reopen re-arms them from stored state.
+            runCatching {
+                val cancelled = AndroidHostEventScheduler.cancelAllAlarms(applicationContext)
+                Log.i(EXIT_TAG, "event=cancel_host_event_alarms count=$cancelled")
+            }.onFailure { Log.e(EXIT_TAG, "event=cancel_host_event_alarms_failed", it) }
             runCatching { HostEventBridge.clear(applicationContext) }
                 .onFailure { Log.e(EXIT_TAG, "event=clear_host_events_failed", it) }
             runCatching { KeepAliveServiceHost.detach(this) }

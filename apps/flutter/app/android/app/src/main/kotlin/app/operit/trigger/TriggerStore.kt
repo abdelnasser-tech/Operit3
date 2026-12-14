@@ -190,55 +190,68 @@ object TriggerStore {
      * settings, legacy import file) by id, preserving stored secrets.
      * Secret fields in the incoming definitions are ignored, so a caller
      * can never plant or read a token. Returns the merged config.
+     *
+     * The merge runs inside [update], under the store lock, against
+     * the config current at that moment. Merging against a snapshot
+     * loaded beforehand and saving afterwards lost any concurrent
+     * update (a schedule claim, a poll cursor, a latch change) that
+     * landed between the load and the save.
      */
     fun applyDefinitions(context: Context, incomingJson: JSONObject): TriggerConfig {
-            val incoming = TriggerConfig.fromJson(incomingJson)
-            val current = load(context)
-            fun <T> merge(old: List<T>, new: List<T>, id: (T) -> String): List<T> {
-                if (new.isEmpty()) return old
-                val byId = old.associateBy(id).toMutableMap()
-                for (item in new) byId[id(item)] = item
-                return byId.values.toList()
-            }
-            // Preserve stored secrets for routes, polls and ntfy by id.
-            val routes = merge(current.routes, incoming.routes) { it.id }.map { route ->
-                val old = current.routes.firstOrNull { it.id == route.id }
-                if (old == null) route else route.copy(
-                    token = old.token, secret = old.secret,
-                    fetchAuthHeader = old.fetchAuthHeader,
-                )
-            }
-            val polls = merge(current.polls, incoming.polls) { it.id }.map { poll ->
-                val old = current.polls.firstOrNull { it.id == poll.id }
-                if (old == null) poll else poll.copy(
-                    authHeader = old.authHeader, headersJson = old.headersJson,
-                    etag = old.etag, lastModified = old.lastModified,
-                    bodyHash = old.bodyHash, failures = old.failures,
-                    nextPollAtMillis = old.nextPollAtMillis,
-                    rateRemaining = old.rateRemaining,
-                    rateResetEpochSeconds = old.rateResetEpochSeconds,
-                    serverPollIntervalSeconds = old.serverPollIntervalSeconds,
-                )
-            }
-            val ntfy = merge(current.ntfy, incoming.ntfy) { it.id }.map { sub ->
-                val old = current.ntfy.firstOrNull { it.id == sub.id }
-                if (old == null) sub else sub.copy(
-                    token = old.token, lastMessageId = old.lastMessageId,
-                )
-            }
-            val merged = current.copy(
-                enabled = incoming.enabled || current.enabled ||
-                    incoming.schedules.any { it.enabled } ||
-                    incoming.polls.any { it.enabled } ||
-                    incoming.routes.any { it.enabled },
-                routes = routes, polls = polls,
-                schedules = merge(current.schedules, incoming.schedules) { it.id },
-                ntfy = ntfy,
+        val incoming = TriggerConfig.fromJson(incomingJson)
+        val merged = update(context) { current -> mergeDefinitions(current, incoming) }
+        log(context, "-", "import", "definitions", "-", "imported",
+            "routes=${merged.routes.size} polls=${merged.polls.size} " +
+                "schedules=${merged.schedules.size}")
+        return merged
+    }
+
+    /** Pure definition merge: [incoming] by id over [current], stored secrets kept. */
+    internal fun mergeDefinitions(
+        current: TriggerConfig,
+        incoming: TriggerConfig,
+    ): TriggerConfig {
+        fun <T> merge(old: List<T>, new: List<T>, id: (T) -> String): List<T> {
+            if (new.isEmpty()) return old
+            val byId = old.associateBy(id).toMutableMap()
+            for (item in new) byId[id(item)] = item
+            return byId.values.toList()
+        }
+        // Preserve stored secrets for routes, polls and ntfy by id.
+        val routes = merge(current.routes, incoming.routes) { it.id }.map { route ->
+            val old = current.routes.firstOrNull { it.id == route.id }
+            if (old == null) route else route.copy(
+                token = old.token, secret = old.secret,
+                fetchAuthHeader = old.fetchAuthHeader,
             )
-            save(context, merged)
-            log(context, "-", "import", "definitions", "-", "imported",
-                "routes=${routes.size} polls=${polls.size} schedules=${merged.schedules.size}")
-            return merged
+        }
+        val polls = merge(current.polls, incoming.polls) { it.id }.map { poll ->
+            val old = current.polls.firstOrNull { it.id == poll.id }
+            if (old == null) poll else poll.copy(
+                authHeader = old.authHeader, headersJson = old.headersJson,
+                etag = old.etag, lastModified = old.lastModified,
+                bodyHash = old.bodyHash, failures = old.failures,
+                nextPollAtMillis = old.nextPollAtMillis,
+                rateRemaining = old.rateRemaining,
+                rateResetEpochSeconds = old.rateResetEpochSeconds,
+                serverPollIntervalSeconds = old.serverPollIntervalSeconds,
+            )
+        }
+        val ntfy = merge(current.ntfy, incoming.ntfy) { it.id }.map { sub ->
+            val old = current.ntfy.firstOrNull { it.id == sub.id }
+            if (old == null) sub else sub.copy(
+                token = old.token, lastMessageId = old.lastMessageId,
+            )
+        }
+        return current.copy(
+            enabled = incoming.enabled || current.enabled ||
+                incoming.schedules.any { it.enabled } ||
+                incoming.polls.any { it.enabled } ||
+                incoming.routes.any { it.enabled },
+            routes = routes, polls = polls,
+            schedules = merge(current.schedules, incoming.schedules) { it.id },
+            ntfy = ntfy,
+        )
     }
 
     /**

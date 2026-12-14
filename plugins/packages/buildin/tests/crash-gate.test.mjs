@@ -128,3 +128,23 @@ test("launcher icon pure red on pure black, same shape", () => {
   const shortcuts = read("apps/flutter/app/android/app/src/main/res/xml/shortcuts.xml");
   assert.match(shortcuts, /@mipmap\/ic_launcher/);
 });
+
+test("audit fixes: back trap, retained capture, trigger proof, ask revokes session", () => {
+  const main = read("apps/flutter/app/lib/ui/main/screens/OperitMainScreen.dart");
+  assert.match(main, /StaleImeInsetGuard\.clamping\.value/);
+  const svc = read("apps/flutter/app/lib/core/host/ScrollCaptureService.dart");
+  assert.match(svc, /render\.attached/);
+  const tools = read("plugins/packages/buildin/background_triggers/src/packages/background_trigger_tools.ts");
+  assert.match(tools, /did not arm requested/);
+  assert.match(tools, /\/virtual\/android\/sdcard/);
+  const trig = read("plugins/packages/buildin/background_triggers/src/main.ts");
+  assert.match(trig, /handleQueue/);
+  assert.match(trig, /writeIdsAtomic/);
+  const perm = read("core/crates/tool/services/src/tools/ToolPermissionSystem.rs");
+  assert.match(perm, /Ask revokes/);
+  const browser = read("plugins/packages/buildin/visible_browser/ui/browser/index.ui.js");
+  assert.match(browser, /live\.current\.runCommand = runCommand/);
+  assert.match(browser, /element is disabled/);
+  const heal = read("core/crates/persistence/store/src/PluginStorage.rs");
+  assert.match(heal, /Temporarily missing old file/);
+});

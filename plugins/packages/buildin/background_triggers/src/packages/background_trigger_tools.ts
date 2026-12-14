@@ -456,17 +456,22 @@ async function importDefinitions(definitions: Record<string, unknown>): Promise<
   const proof = await controlRequest("POST", "/definitions", definitions);
   const schedules = proof.schedules ?? [];
   const armed = proof.schedulesArmed ?? [];
-  const hasSchedule = Array.isArray((definitions as any).schedules);
-  if (proof.enabled !== true || (hasSchedule && (armed.length === 0 ||
-      armed.some((a: any) => !(a.nextFireAtMillis > 0))))) {
+  const requested: any[] = Array.isArray((definitions as any).schedules)
+    ? (definitions as any).schedules : [];
+  const requestedEnabled = requested.filter((r: any) => r.enabled !== false);
+  // Proof must name the requested schedules, not just any armed schedule.
+  const unarmed = requestedEnabled.filter((r: any) =>
+    !armed.some((a: any) => a.id === r.id && a.nextFireAtMillis > 0));
+  if (requestedEnabled.length > 0 && (proof.enabled !== true || unarmed.length > 0)) {
     throw new Error(
-      "Native control accepted definitions but did not arm: " +
-      JSON.stringify(proof),
+      "Native control accepted definitions but did not arm requested " +
+      unarmed.map((r: any) => r.id).join(",") + ": " + JSON.stringify(proof),
     );
   }
   return JSON.stringify({
-    armed: true,
-    enabled: true,
+    armed: requestedEnabled.length > 0,
+    saved: true,
+    enabled: proof.enabled === true,
     running: proof.running === true,
     watchdogArmed: proof.watchdogArmed === true,
     controlListening: proof.controlListening === true,
@@ -476,6 +481,7 @@ async function importDefinitions(definitions: Record<string, unknown>): Promise<
     schedules: schedules.map((s: any) => ({
       id: s.id, enabled: s.enabled, nextFireAtMillis: s.nextFireAtMillis,
     })),
+    routes: proof.routes ?? [],
   });
 }
 

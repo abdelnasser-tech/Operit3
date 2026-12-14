@@ -28,9 +28,20 @@ export interface TriggerHost {
 }
 
 const MAX_SEEN = 500;
+let handleQueue: Promise<unknown> = Promise.resolve();
 
 /** Handles one delivery. Returns true when the agent turn was submitted. */
-export async function handleTrigger(
+export function handleTrigger(
+  data: TriggerData,
+  host: TriggerHost,
+): Promise<boolean> {
+  // Serialize deliveries: seen/ack are read-modify-write lists.
+  const run = handleQueue.then(() => handleTriggerInner(data, host));
+  handleQueue = run.catch(() => undefined);
+  return run;
+}
+
+async function handleTriggerInner(
   data: TriggerData,
   host: TriggerHost,
 ): Promise<boolean> {
@@ -43,9 +54,16 @@ export async function handleTrigger(
   const chatId = data.chatId && data.chatId.trim() !== ""
     ? data.chatId.trim()
     : await host.createChat();
-  await host.sendToChat(chatId, data.prompt, data.notifyReply !== false);
+  // Record seen before send so a crash after send cannot duplicate the
+  // turn on replay; roll back only on a clean send failure.
   const nextSeen = [...seen, data.deliveryId].slice(-MAX_SEEN);
   await host.rememberSeen(nextSeen);
+  try {
+    await host.sendToChat(chatId, data.prompt, data.notifyReply !== false);
+  } catch (error) {
+    await host.rememberSeen(seen);
+    throw error;
+  }
   await ack(host, data.deliveryId);
   host.log(
     `trigger ${data.kind} route=${data.routeId} event=${data.event} ` +
@@ -119,6 +137,11 @@ function realHost(): TriggerHost {
       return [];
     }
   }
+  async function writeIdsAtomic(path: string, ids: string[]): Promise<void> {
+    const tmp = `${path}.tmp`;
+    await Tools.Files.write(tmp, JSON.stringify(ids));
+    await Tools.Files.move(tmp, path);
+  }
   return {
     async createChat(): Promise<string> {
       const created: any = await Tools.Chat.createNew({ setAsCurrentChat: false });
@@ -138,14 +161,11 @@ function realHost(): TriggerHost {
     },
     readAck: () => readIds(`${dir}/ack.json`),
     async writeAck(ids) {
-      await Tools.Files.write(`${dir}/ack.json`, JSON.stringify(ids));
+      await writeIdsAtomic(`${dir}/ack.json`, ids);
     },
     seenIds: () => readIds(`${configDir}/seen_deliveries.json`),
     async rememberSeen(ids) {
-      await Tools.Files.write(
-        `${configDir}/seen_deliveries.json`,
-        JSON.stringify(ids),
-      );
+      await writeIdsAtomic(`${configDir}/seen_deliveries.json`, ids);
     },
     log(message) {
       console.log(`[background_triggers] ${message}`);

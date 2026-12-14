@@ -3,6 +3,8 @@ package app.operit.trigger
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.ZoneId
@@ -110,5 +112,174 @@ class TriggerTest {
         assertEquals(5000, TriggerControlServer.nextFireAtMillis(config))
         assertEquals(8766, TriggerControlServer.PORT)
         assertEquals(0, TriggerControlServer.nextFireAtMillis(TriggerConfig()))
+    }
+
+    @Test
+    fun cronFallBackFiresFirstOccurrenceOnly() {
+        val zone = ZoneId.of("America/Chicago")
+        // 2026-11-01 fall back: 01:30 happens at UTC-5, then UTC-6.
+        val oct31 = java.time.ZonedDateTime.of(2026, 10, 31, 12, 0, 0, 0, zone)
+        val first = TriggerCron.nextAfter("30 1 * * *", oct31.toInstant().toEpochMilli(), zone)
+        val firstDate = java.time.Instant.ofEpochMilli(first).atZone(zone)
+        assertEquals(1, firstDate.dayOfMonth)
+        assertEquals(1, firstDate.hour)
+        assertEquals(30, firstDate.minute)
+        assertEquals(java.time.ZoneOffset.ofHours(-5), firstDate.offset)
+        assertTrue(TriggerCron.matches("30 1 * * *", first, zone))
+        // The second pass through 01:30 (UTC-6) is not a fire.
+        val second = java.time.ZonedDateTime.ofLocal(
+            java.time.LocalDateTime.of(2026, 11, 1, 1, 30), zone,
+            java.time.ZoneOffset.ofHours(-6),
+        )
+        assertFalse(TriggerCron.matches("30 1 * * *", second.toInstant().toEpochMilli(), zone))
+        val next = TriggerCron.nextAfter("30 1 * * *", first, zone)
+        val nextDate = java.time.Instant.ofEpochMilli(next).atZone(zone)
+        assertEquals(2, nextDate.dayOfMonth)
+        assertEquals(java.time.ZoneOffset.ofHours(-6), nextDate.offset)
+        // Daily time follows the same first-occurrence rule.
+        val daily = TriggerCron.nextDaily("01:30", first, zone)
+        assertEquals(2, java.time.Instant.ofEpochMilli(daily).atZone(zone).dayOfMonth)
+    }
+
+    @Test
+    fun cronRareAndImpossibleDates() {
+        val zone = ZoneId.of("America/Chicago")
+        val mar2027 = java.time.ZonedDateTime.of(2027, 3, 1, 0, 0, 0, 0, zone)
+        val leap = TriggerCron.nextAfter("0 0 29 2 *", mar2027.toInstant().toEpochMilli(), zone)
+        val leapDate = java.time.Instant.ofEpochMilli(leap).atZone(zone)
+        assertEquals(2028, leapDate.year)
+        assertEquals(2, leapDate.monthValue)
+        assertEquals(29, leapDate.dayOfMonth)
+        // February 30 never fires and must terminate, not scan forever.
+        assertThrows(IllegalArgumentException::class.java) {
+            TriggerCron.nextAfter("0 0 30 2 *", mar2027.toInstant().toEpochMilli(), zone)
+        }
+        // Step larger than the field range is valid: minute 0 only.
+        val stepped = TriggerCron.nextAfter(
+            "*/100 * * * *",
+            java.time.ZonedDateTime.of(2026, 12, 13, 10, 30, 0, 0, zone)
+                .toInstant().toEpochMilli(),
+            zone,
+        )
+        assertEquals(0, java.time.Instant.ofEpochMilli(stepped).atZone(zone).minute)
+        assertEquals(11, java.time.Instant.ofEpochMilli(stepped).atZone(zone).hour)
+    }
+
+    @Test
+    fun scheduleClaimIsAtomicAgainstExpectedSlot() {
+        val schedule = ScheduleTarget(
+            "s", intervalSeconds = 60, nextFireAtMillis = 5000, lastFiredAtMillis = 1000,
+        )
+        val config = TriggerConfig(enabled = true, schedules = listOf(schedule))
+        val (claimedConfig, claimed) = TriggerEngine.claimSchedule(
+            config, "s",
+            expectedNextFireAtMillis = 5000, expectedLastFiredAtMillis = 1000,
+            claimAtMillis = 5000,
+        )
+        assertEquals(5000L, claimed?.lastFiredAtMillis)
+        assertEquals(0L, claimed?.nextFireAtMillis)
+        assertEquals(5000, claimedConfig.schedules[0].lastFiredAtMillis)
+        // A second claim against the same snapshot loses.
+        val (_, second) = TriggerEngine.claimSchedule(
+            claimedConfig, "s",
+            expectedNextFireAtMillis = 5000, expectedLastFiredAtMillis = 1000,
+            claimAtMillis = 5001,
+        )
+        assertNull(second)
+        // A stale expected slot against the original config loses too.
+        val (unchanged, stale) = TriggerEngine.claimSchedule(
+            config, "s",
+            expectedNextFireAtMillis = 9999, expectedLastFiredAtMillis = 1000,
+            claimAtMillis = 5000,
+        )
+        assertNull(stale)
+        assertEquals(config, unchanged)
+        // Held off by Exit: no claim.
+        val (_, exited) = TriggerEngine.claimSchedule(
+            config.copy(exited = true), "s",
+            expectedNextFireAtMillis = 5000, expectedLastFiredAtMillis = 1000,
+            claimAtMillis = 5000,
+        )
+        assertNull(exited)
+        // One-shot claim disables the schedule.
+        val oneShot = TriggerConfig(schedules = listOf(
+            ScheduleTarget("once", atMillis = 7000, nextFireAtMillis = 7000),
+        ))
+        val (_, onceClaimed) = TriggerEngine.claimSchedule(
+            oneShot, "once",
+            expectedNextFireAtMillis = 7000, expectedLastFiredAtMillis = 0,
+            claimAtMillis = 7000,
+        )
+        assertEquals(false, onceClaimed?.enabled)
+    }
+
+    @Test
+    fun scheduleDeliveryIdIsDeterministicPerSlot() {
+        assertEquals(
+            "schedule:abc:5000:0",
+            TriggerEngine.scheduleDeliveryId("abc", 5000, 0),
+        )
+        assertEquals(
+            TriggerEngine.scheduleDeliveryId("abc", 5000, 1),
+            TriggerEngine.scheduleDeliveryId("abc", 5000, 1),
+        )
+        assertFalse(
+            TriggerEngine.scheduleDeliveryId("abc", 5000, 0) ==
+                TriggerEngine.scheduleDeliveryId("abc", 6000, 0),
+        )
+    }
+
+    @Test
+    fun onlyOneRetryLoopPerSchedule() {
+        val id = "retry-loop-test-${System.nanoTime()}"
+        assertTrue(TriggerEngine.tryAcquireRetryLoop(id))
+        assertFalse(TriggerEngine.tryAcquireRetryLoop(id))
+        TriggerEngine.releaseRetryLoop(id)
+        assertTrue(TriggerEngine.tryAcquireRetryLoop(id))
+        TriggerEngine.releaseRetryLoop(id)
+    }
+
+    @Test
+    fun controlPayloadEnablesSomethingOnlyWhenItTurnsSomethingOn() {
+        assertFalse(TriggerControlServer.payloadEnablesSomething(JSONObject("{}")))
+        assertFalse(TriggerControlServer.payloadEnablesSomething(
+            JSONObject("""{"schedules":[{"id":"s","enabled":false}]}"""),
+        ))
+        assertFalse(TriggerControlServer.payloadEnablesSomething(
+            JSONObject("""{"enabled":false,"polls":[{"id":"p","enabled":false}]}"""),
+        ))
+        assertTrue(TriggerControlServer.payloadEnablesSomething(
+            JSONObject("""{"enabled":true}"""),
+        ))
+        assertTrue(TriggerControlServer.payloadEnablesSomething(
+            JSONObject("""{"schedules":[{"id":"s"}]}"""),
+        ))
+        assertTrue(TriggerControlServer.payloadEnablesSomething(
+            JSONObject("""{"routes":[{"id":"r","enabled":true}]}"""),
+        ))
+        assertTrue(TriggerControlServer.payloadEnablesSomething(
+            JSONObject("""{"fcmEnabled":true}"""),
+        ))
+    }
+
+    @Test
+    fun mergeDefinitionsPreservesSecretsAndConcurrentState() {
+        val current = TriggerConfig(
+            enabled = true, exited = true,
+            routes = listOf(TriggerRoute("github", RouteKind.GITHUB, secret = "keep-me")),
+            schedules = listOf(ScheduleTarget(
+                "s", intervalSeconds = 60, nextFireAtMillis = 5000,
+            )),
+        )
+        val incoming = TriggerConfig(
+            routes = listOf(TriggerRoute("github", RouteKind.GITHUB, secret = "planted")),
+            schedules = listOf(ScheduleTarget("t", dailyTime = "09:00")),
+        )
+        val merged = TriggerStore.mergeDefinitions(current, incoming)
+        assertEquals("keep-me", merged.routes[0].secret)
+        // Existing schedule and the Exit latch survive the merge.
+        assertEquals(listOf("s", "t"), merged.schedules.map { it.id })
+        assertEquals(5000, merged.schedules[0].nextFireAtMillis)
+        assertTrue(merged.exited)
     }
 }

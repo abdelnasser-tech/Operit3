@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
+import app.operit.trigger.TriggerStore
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -182,6 +183,44 @@ object AndroidHostEventScheduler {
             return restored.size
         }
     }
+
+    /**
+     * Cancels every armed host-event alarm without touching the
+     * persisted schedules. Notification Exit uses this so no timer or
+     * interval alarm resurrects the process after the user exited,
+     * while an explicit reopen can still re-arm the same schedules
+     * from stored state (restoreAll / Core re-registration).
+     * Returns how many alarms were cancelled.
+     */
+    fun cancelAllAlarms(context: Context): Int {
+        val applicationContext = context.applicationContext
+        synchronized(lock) {
+            val schedules = readSchedules(applicationContext)
+            for (schedule in schedules.values) {
+                cancelAlarm(applicationContext, schedule.scheduleId)
+            }
+            Log.i(logTag, "cancelled ${schedules.size} host event alarms, schedules preserved")
+            return schedules.size
+        }
+    }
+
+    /**
+     * True when the notification Exit latch is set. The host-event
+     * receiver checks this before consuming a fire, so an alarm that
+     * was already in flight (or re-armed by a stray restore) cannot
+     * restart the Core service past Exit. Locked boot reads the
+     * device-protected mirror, since credential storage is unavailable
+     * then. Unreadable latch state fails open: a corrupt trigger
+     * config must not silently kill every host schedule.
+     */
+    internal fun isExited(context: Context): Boolean = runCatching {
+        val applicationContext = context.applicationContext
+        if (!TriggerStore.isUserUnlocked(applicationContext)) {
+            TriggerStore.directBootMirror(applicationContext)?.optBoolean("exited") == true
+        } else {
+            TriggerStore.load(applicationContext).exited
+        }
+    }.getOrDefault(false)
 
     /** Consumes one system alarm and persists the next interval occurrence before dispatch. */
     internal fun consumeFire(context: Context, scheduleId: String): AndroidHostEventSchedule? {
@@ -477,6 +516,19 @@ class HostEventScheduleReceiver : BroadcastReceiver() {
             val scheduleId = intent.getStringExtra("scheduleId")
             if (scheduleId.isNullOrBlank()) {
                 Log.w(LOG_TAG, "Host event broadcast without scheduleId; dropping")
+                return
+            }
+            if (AndroidHostEventScheduler.isExited(context)) {
+                // Exit latch: drop without consuming, so the persisted
+                // schedule (and its next fire time) survives for an
+                // explicit reopen, and cancel any other armed alarms
+                // so none of them resurrects the app either.
+                Log.i(
+                    LOG_TAG,
+                    "Host event dropped, exited latch set (scheduleId=$scheduleId)",
+                )
+                runCatching { AndroidHostEventScheduler.cancelAllAlarms(context) }
+                    .onFailure { Log.w(LOG_TAG, "cancel host event alarms after Exit failed", it) }
                 return
             }
             val schedule = try {

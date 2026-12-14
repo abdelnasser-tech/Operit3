@@ -133,6 +133,40 @@ object ScrollCaptureSupport {
         return needed.coerceIn(-boundsHeight * 76 / 100, boundsHeight * 76 / 100)
     }
 
+    /**
+     * One restore drag chunk: at most 76% of the bounds height, the
+     * same per-drag travel neededScroll allows, so restoring a
+     * multi-strip delta takes repeated drags instead of one clamped
+     * drag that leaves the content partway down. Zero when nothing
+     * remains or bounds are unknown. Pure for crash tests.
+     */
+    fun restoreChunk(remaining: Int, boundsHeight: Int): Int {
+        if (remaining == 0 || boundsHeight <= 0) return 0
+        val maxChunk = (boundsHeight * 76 / 100).coerceAtLeast(1)
+        return remaining.coerceIn(-maxChunk, maxChunk)
+    }
+
+    /**
+     * Scroll delta after a Dart scroll completes late, past the
+     * timeout that already started the native-drag fallback. Dart
+     * reports the absolute delta its jump moved to ([dartMoved]);
+     * native drags since the fallback added
+     * `currentDelta - deltaBeforeDart` on top of that jump, so the
+     * reconciled delta is the jump plus those drags. Without this,
+     * the physical scroll (jump plus drags) and the tracked delta
+     * (drags only) diverge and every later strip is misaligned.
+     * Pure for crash tests.
+     */
+    fun reconciledDelta(
+        currentDelta: Int,
+        deltaBeforeDart: Int,
+        dartMoved: Int,
+        maxDelta: Int,
+    ): Int {
+        val cap = maxDelta.coerceAtLeast(0)
+        return (currentDelta + (dartMoved - deltaBeforeDart)).coerceIn(-cap, cap)
+    }
+
     data class DragPlan(val steps: Int, val stepMs: Long, val holdMs: Long, val settleMs: Long) {
         val totalMs: Long get() = steps * stepMs + holdMs + settleMs
     }
@@ -306,6 +340,11 @@ object ScrollCaptureSupport {
         private var lastHashDelta = 0
         private var dartActive = false
 
+        // Bumped at capture start and end. A Dart scroll that
+        // completes after its capture ended (or a new one began)
+        // must not adjust the new capture's delta.
+        private var captureGeneration = 0
+
         /** Dart bounds are Flutter-view physical px; convert to containing. */
         private fun dartBounds(result: Any?): SimpleRect? {
             val map = result as? Map<*, *> ?: return null
@@ -404,6 +443,7 @@ object ScrollCaptureSupport {
             onReady: Runnable,
         ) {
             capturing = true
+            captureGeneration++
             scrollDelta = 0
             lastFrameHash = null
             if (bounds.isEmpty) bounds = computeBounds()
@@ -466,13 +506,17 @@ object ScrollCaptureSupport {
                 scrollToCapture(capture, signal, attempts = 0, then); return
             }
             val done = AtomicBoolean(false)
+            val generationAtStart = captureGeneration
+            val deltaBeforeDart = scrollDelta
+            var timeout: Runnable? = null
             fun fallback() {
                 if (done.compareAndSet(false, true)) {
                     dartActive = false
                     scrollToCapture(capture, signal, attempts = 0, then)
                 }
             }
-            handler.postDelayed({ fallback() }, 600L)
+            timeout = Runnable { fallback() }
+            handler.postDelayed(timeout!!, 600L)
             runCatching {
                 ch.invokeMethod(
                     "scroll", mapOf("top" to capture.top),
@@ -481,6 +525,7 @@ object ScrollCaptureSupport {
                             val moved = (result as? Number)?.toDouble()
                             if (moved == null) { fallback(); return }
                             if (done.compareAndSet(false, true)) {
+                                timeout?.let { handler.removeCallbacks(it) }
                                 scrollDelta = moved.toInt().coerceIn(-bounds.height * 30, bounds.height * 30)
                                 // Sync PixelCopy to the next vsync instead
                                 // of a fixed delay racing the rasterizer.
@@ -497,6 +542,32 @@ object ScrollCaptureSupport {
                                         handler.postDelayed({ renderOnce() }, 16L)
                                     }
                                 }.onFailure { renderOnce() }
+                            } else if (capturing && generationAtStart == captureGeneration) {
+                                // Late completion: the timeout already
+                                // started native drags, but Dart's jump
+                                // also landed, so the content moved by
+                                // jump plus drags while scrollDelta only
+                                // counted the drags. Reconcile the delta
+                                // (best effort) instead of double
+                                // counting or dropping the jump; the
+                                // strip already rendering keeps its
+                                // frame, later strips align to the
+                                // reconciled delta. dartActive stays
+                                // false: the native path owns this
+                                // capture now.
+                                val reconciled = reconciledDelta(
+                                    currentDelta = scrollDelta,
+                                    deltaBeforeDart = deltaBeforeDart,
+                                    dartMoved = moved.toInt(),
+                                    maxDelta = bounds.height * 30,
+                                )
+                                log(
+                                    "dart scroll late completion moved=${moved.toInt()} " +
+                                        "delta $scrollDelta -> $reconciled",
+                                )
+                                scrollDelta = reconciled
+                            } else {
+                                log("dart scroll late completion after capture end, ignored")
                             }
                         }
                         override fun error(code: String, message: String?, details: Any?) = fallback()
@@ -655,6 +726,7 @@ object ScrollCaptureSupport {
             }
             log("end delta=$scrollDelta, restoring dart=$dartActive")
             capturing = false
+            captureGeneration++
             val restore = -scrollDelta
             val wasDart = dartActive
             dartActive = false
@@ -668,13 +740,46 @@ object ScrollCaptureSupport {
             if (restore == 0 || activity.isFinishing) {
                 ready(); return
             }
-            // Restore original position, but never hang the screenshot UI.
-            handler.postDelayed({ ready() }, 1200L)
-            runCatching {
-                drag(restore.coerceIn(-bounds.height.coerceAtLeast(1), bounds.height.coerceAtLeast(1))) { _ ->
+            // Restore the original position with repeated drags: one
+            // drag travels at most 76% of the bounds height, so a
+            // multi-strip capture needs several. Iterations are
+            // capped (delta itself is capped at 30 bounds heights
+            // during capture, about 40 chunks worst case) and the
+            // ready deadline scales with the drags still to do,
+            // bounded so the screenshot UI never hangs.
+            val maxIterations = 48
+            val chunkEstimate = restoreChunk(restore, bounds.height)
+            val estimatedIterations = if (chunkEstimate == 0) {
+                1
+            } else {
+                (abs(restore) + abs(chunkEstimate) - 1) / abs(chunkEstimate)
+            }
+            val deadlineMs = (estimatedIterations * dragPlan(chunkEstimate).totalMs + 300L)
+                .coerceIn(1200L, 10_000L)
+            handler.postDelayed({ ready() }, deadlineMs)
+            fun restoreStep(remaining: Int, iterationsLeft: Int) {
+                val chunk = restoreChunk(remaining, bounds.height)
+                if (chunk == 0 || iterationsLeft <= 0 || activity.isFinishing) {
+                    if (remaining != 0) {
+                        log("restore incomplete remaining=$remaining iterationsLeft=$iterationsLeft")
+                    }
+                    ready(); return
+                }
+                runCatching {
+                    drag(chunk) { actual ->
+                        if (actual == 0) {
+                            log("restore drag made no progress remaining=$remaining")
+                            ready()
+                        } else {
+                            restoreStep(remaining - actual, iterationsLeft - 1)
+                        }
+                    }
+                }.onFailure {
+                    Log.w(TAG, "restore drag failed", it)
                     ready()
                 }
-            }.onFailure { ready() }
+            }
+            restoreStep(restore, maxIterations)
         }
 
         /**

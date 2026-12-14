@@ -21,7 +21,20 @@ function characterCardsSpaceDir(directory: string): string | null {
 
 /** Copies one missing file and verifies the copy landed. Existing targets are never overwritten. */
 async function copyMissingFile(sourcePath: string, targetPath: string, name: string): Promise<boolean> {
-  if ((await Tools.Files.exists(targetPath)).exists) return false;
+  if ((await Tools.Files.exists(targetPath)).exists) {
+    // An empty/default JSON target created by opening Memory before this
+    // migration must not strand the pre-split stores/meta identity.
+    if (!name.endsWith(".json")) return false;
+    try {
+      const read: any = await Tools.Files.read(targetPath);
+      const text = String(read?.content ?? "").trim();
+      if (text !== "" && text !== "{}" && text !== "[]" && text !== "null") return false;
+    } catch { return false; }
+    if (!(await Tools.Files.exists(sourcePath)).exists) return false;
+    const replaced = await Tools.Files.copy(sourcePath, targetPath, true);
+    if (!replaced.successful) throw new Error("Memory migration failed replacing empty " + name + ": " + replaced.details);
+    return true;
+  }
   if (!(await Tools.Files.exists(sourcePath)).exists) return false;
   const result = await Tools.Files.copy(sourcePath, targetPath, false);
   if (!result.successful) throw new Error("Memory migration failed copying " + name + ": " + result.details);
