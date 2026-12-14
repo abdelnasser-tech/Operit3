@@ -149,6 +149,22 @@ object ScrollCaptureSupport {
         return DragPlan(steps = steps, stepMs = 8L, holdMs = 70L, settleMs = 100L)
     }
 
+    /**
+     * Bounds the system actually selected, in its frame of reference.
+     * The callback is registered on both FlutterView and window root;
+     * if Samsung selected the window registration, session bounds are
+     * offset from FlutterView-local bounds. Adopting the session rect
+     * (when sane) keeps PixelCopy source math in window coordinates
+     * correct either way. Pure for crash tests.
+     */
+    fun adoptSessionBounds(reported: SimpleRect, session: SimpleRect): SimpleRect {
+        if (session.isEmpty || session.width < 100 || session.height < 200) return reported
+        if (reported.isEmpty) return session
+        // Same size, different origin: frame shift, adopt session.
+        // Different size: system cropped to its own area, adopt session.
+        return session
+    }
+
     /** Logcat plus Dart ClientLogger, the only log the agent can read. */
     fun log(message: String) {
         Log.i(TAG, message)
@@ -207,9 +223,26 @@ object ScrollCaptureSupport {
         // Always re-register: an identity guard strands a callback bound
         // to a destroyed activity when the FlutterView instance is reused.
         registeredView = target
-        target.scrollCaptureHint = View.SCROLL_CAPTURE_HINT_INCLUDE
-        target.setScrollCaptureCallback(FlutterScrollCaptureCallback(activity, target))
-        log("registered on ${target.javaClass.simpleName} ${target.width}x${target.height}")
+        val callback = FlutterScrollCaptureCallback(activity, target)
+        // Hint INCLUDE on the target and every ancestor: AOSP selection
+        // prefers INCLUDE and EXCLUDE on an ancestor wins over a custom
+        // callback, and Samsung's own search is undocumented, so no
+        // ancestor may silently exclude the Flutter surface.
+        var ancestor: View? = target
+        while (ancestor != null) {
+            runCatching { ancestor.scrollCaptureHint = View.SCROLL_CAPTURE_HINT_INCLUDE }
+            ancestor = ancestor.parent as? View
+        }
+        target.setScrollCaptureCallback(callback)
+        // Same instance on the window too (Android docs: a callback may
+        // be assigned to a View or registered with the window root).
+        // One shared state, so whichever registration Samsung selects,
+        // bounds and delta stay consistent; session.scrollBounds is
+        // adopted as authoritative in onScrollCaptureStart to absorb
+        // the frame-of-reference difference between the two.
+        runCatching { activity.window?.registerScrollCaptureCallback(callback) }
+            .onFailure { Log.w(TAG, "window register failed", it) }
+        log("registered on ${target.javaClass.simpleName} ${target.width}x${target.height} plus window")
     }
 
     private fun findFlutterView(view: View): View? {
@@ -319,6 +352,13 @@ object ScrollCaptureSupport {
             scrollDelta = 0
             lastFrameHash = null
             if (bounds.isEmpty) bounds = computeBounds()
+            bounds = adoptSessionBounds(
+                bounds,
+                SimpleRect(
+                    session.scrollBounds.left, session.scrollBounds.top,
+                    session.scrollBounds.right, session.scrollBounds.bottom,
+                ),
+            )
             log("start bounds=$bounds sessionBounds=${session.scrollBounds} dart=$dartActive")
             if (dartActive) runCatching { channel?.invokeMethod("start", null) }
             runCatching { onReady.run() }
@@ -443,10 +483,11 @@ object ScrollCaptureSupport {
             if (available.isEmpty || signal.isCanceled) {
                 complete(Rect(0, 0, 0, 0)); return
             }
-            val loc = IntArray(2)
-            runCatching { containing.getLocationInWindow(loc) }
-            val srcLeft = loc[0] + bounds.left + available.left
-            val srcTop = loc[1] + bounds.top + (available.top - scrollDelta)
+            // positionInWindow is the scroll bounds origin in window
+            // coordinates, authoritative for either registration frame.
+            val pos = session.positionInWindow
+            val srcLeft = pos.x + available.left
+            val srcTop = pos.y + (available.top - scrollDelta)
             val src = Rect(srcLeft, srcTop, srcLeft + available.width, srcTop + available.height)
             val bitmap = runCatching {
                 Bitmap.createBitmap(available.width, available.height, Bitmap.Config.ARGB_8888)

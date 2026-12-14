@@ -121,4 +121,18 @@ class ScrollCaptureSupportTest {
             ScrollCaptureSupport.SimpleRect(0, 0, 50, 100), 1080, 2400))
         assertEquals(null, ScrollCaptureSupport.clampToContaining(rect, 0, 2400))
     }
+
+    @Test fun adoptSessionBoundsFrameShiftAndGarbage() {
+        val reported = ScrollCaptureSupport.SimpleRect(0, 200, 1080, 2200)
+        // Window registration selected: session origin shifted by chrome.
+        val session = ScrollCaptureSupport.SimpleRect(0, 280, 1080, 2280)
+        assertEquals(session, ScrollCaptureSupport.adoptSessionBounds(reported, session))
+        // Garbage session rects never replace sane reported bounds.
+        assertEquals(reported, ScrollCaptureSupport.adoptSessionBounds(
+            reported, ScrollCaptureSupport.SimpleRect(0, 0, 0, 0)))
+        assertEquals(reported, ScrollCaptureSupport.adoptSessionBounds(
+            reported, ScrollCaptureSupport.SimpleRect(0, 0, 50, 50)))
+        assertEquals(session, ScrollCaptureSupport.adoptSessionBounds(
+            ScrollCaptureSupport.SimpleRect(0, 0, 0, 0), session))
+    }
 }
