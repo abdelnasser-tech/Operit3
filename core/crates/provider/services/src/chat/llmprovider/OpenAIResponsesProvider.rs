@@ -761,7 +761,7 @@ impl OpenAIResponsesPayloadAdapter {
                 if !callId.is_empty() {
                     input.push(json!({
                         "type": "function_call_output",
-                        "call_id": callId,
+                        "call_id": super::StructuredToolCallBridge::wire_tool_call_id(callId),
                         "output": Self::extract_tool_output_content(messageObject.get("content")),
                     }));
                     continue;
@@ -825,7 +825,7 @@ impl OpenAIResponsesPayloadAdapter {
                         );
                         if let Some(callId) = call.get("id").and_then(Value::as_str) {
                             if !callId.is_empty() {
-                                callItem.insert("call_id".to_string(), json!(callId));
+                                callItem.insert("call_id".to_string(), json!(super::StructuredToolCallBridge::wire_tool_call_id(callId)));
                             }
                         }
                         input.push(Value::Object(callItem));

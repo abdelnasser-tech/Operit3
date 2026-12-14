@@ -314,13 +314,13 @@ impl GeminiProvider {
                         MessagePartKind::Thinking if preserve_think_in_history && !part.content.is_empty() => parts.push(json!({"text": part.content, "thought": true})),
                         MessagePartKind::ToolCall if !part.incomplete => {
                             let (name, args) = StructuredToolCallBridge::toolFunction(part);
-                            parts.push(json!({"functionCall": {"id": part.toolCallId, "name": name, "args": args}}));
+                            parts.push(json!({"functionCall": {"id": part.toolCallId.as_deref().map(super::StructuredToolCallBridge::wire_tool_call_id), "name": name, "args": args}}));
                         }
                         MessagePartKind::ToolResult => {
                             let mut media = self.build_parts_array(&part.content);
                             let text: String = media.iter().filter_map(|part| part.get("text").and_then(Value::as_str)).collect();
                             media.retain(|part| part.get("text").is_none());
-                            parts.push(json!({"functionResponse": {"id": part.toolCallId, "name": part.toolName, "response": {"result": text}}}));
+                            parts.push(json!({"functionResponse": {"id": part.toolCallId.as_deref().map(super::StructuredToolCallBridge::wire_tool_call_id), "name": part.toolName, "response": {"result": text}}}));
                             parts.extend(media);
                         }
                         _ => {}

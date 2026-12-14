@@ -1282,7 +1282,8 @@ fn sanitize_tool_call_id(raw: &str) -> String {
     if output.is_empty() {
         "toolu".to_string()
     } else {
-        output
+        // Wire id only, max 64, deterministic; internal id untouched.
+        super::StructuredToolCallBridge::wire_tool_call_id(&output)
     }
 }
 

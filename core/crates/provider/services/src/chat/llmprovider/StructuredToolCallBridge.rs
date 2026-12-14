@@ -5,6 +5,46 @@ use operit_model::MessagePartCodec::MessagePartCodec;
 use operit_model::PromptTurn::{PromptTurn, PromptTurnKind};
 use operit_model::ToolPrompt::ToolPrompt;
 
+/// Provider wire-format tool call id, max 64 chars.
+///
+/// Internal ids stay full-length and untouched (unlimited tools, thinking,
+/// context, parameters). Only the id sent to a provider is normalized:
+/// ids already within 64 chars pass through exactly; longer ids become a
+/// sanitized head plus a deterministic 128-bit hash of the full id, so the
+/// tool call and its tool result always map to the same wire id on every
+/// request and retry. Dec 13, 2026: Meta via OpenRouter rejected
+/// input[3].call_id length > 64 (scoped ids are uuid prefix + provider id).
+pub fn wire_tool_call_id(raw: &str) -> String {
+    // Composite "call_id|item_id" ids: the call_id is the first segment.
+    let raw = raw.split('|').next().unwrap_or_default();
+    let valid = !raw.is_empty()
+        && raw.chars().count() <= 64
+        && raw
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-');
+    if valid {
+        return raw.to_string();
+    }
+    if raw.is_empty() {
+        return "call_empty".to_string();
+    }
+    let head: String = raw
+        .chars()
+        .take(31)
+        .map(|ch| {
+            if (ch.is_ascii_alphanumeric() || ch == '_' || ch == '-') {
+                ch
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(raw.as_bytes());
+    let hash: String = digest.iter().take(16).map(|b| format!("{b:02x}")).collect();
+    format!("{head}_{hash}")
+}
+
 /// Compiles provider-neutral semantic history once and maps fields into vendor requests.
 pub struct StructuredToolCallBridge;
 
@@ -59,7 +99,7 @@ impl StructuredToolCallBridge {
     /// Maps canonical arguments to the provider-visible function schema, including package tools.
     pub fn toolCall(part: &MessagePart) -> Value {
         let (name, arguments) = Self::toolFunction(part);
-        json!({"id": part.toolCallId, "type": "function", "function": {"name": name, "arguments": arguments.to_string()}})
+        json!({"id": wire_tool_call_id(part.toolCallId.as_deref().unwrap_or_default()), "type": "function", "function": {"name": name, "arguments": arguments.to_string()}})
     }
 
     /// Resolves package proxy names while retaining the original argument value types.
@@ -115,7 +155,7 @@ impl StructuredToolCallBridge {
             if turn.kind == PromptTurnKind::TOOL_RESULT {
                 for part in &turn.parts {
                     let id = part.toolCallId.as_deref().expect("tool results require the call identity");
-                    messages.push(json!({"role": "tool", "tool_call_id": id, "content": part.content}));
+                    messages.push(json!({"role": "tool", "tool_call_id": wire_tool_call_id(id), "content": part.content}));
                 }
                 continue;
             }
@@ -218,4 +258,57 @@ impl StructuredToolCallBridge {
         Value::Object(schema)
     }
 
+}
+
+#[cfg(test)]
+mod wire_tool_call_id_tests {
+    use super::wire_tool_call_id;
+
+    #[test]
+    fn short_ids_pass_through_exactly() {
+        assert_eq!(wire_tool_call_id("call_1"), "call_1");
+        let exact = "a".repeat(64);
+        assert_eq!(wire_tool_call_id(&exact), exact);
+    }
+
+    #[test]
+    fn long_ids_normalize_to_64_deterministically() {
+        // Scoped id shape: 32-char uuid prefix + provider id, over 64.
+        let raw = format!("{}_{}", "0123456789abcdef0123456789abcdef", "call_".to_string() + &"x".repeat(60));
+        let wire = wire_tool_call_id(&raw);
+        assert_eq!(wire.chars().count(), 64);
+        assert_eq!(wire, wire_tool_call_id(&raw), "call and result must map identically");
+        assert!(wire.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'));
+    }
+
+    #[test]
+    fn distinct_long_ids_do_not_collide() {
+        let a = wire_tool_call_id(&format!("{}_call_{}", "a".repeat(40), "1".repeat(60)));
+        let b = wire_tool_call_id(&format!("{}_call_{}", "a".repeat(40), "2".repeat(60)));
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn composite_id_uses_first_segment() {
+        assert_eq!(wire_tool_call_id("call_abc|item_xyz"), "call_abc");
+        assert_eq!(
+            wire_tool_call_id("call_abc|item_xyz"),
+            wire_tool_call_id("call_abc"),
+            "call and result forms must map identically"
+        );
+    }
+
+    #[test]
+    fn invalid_chars_sanitize_within_pattern() {
+        let wire = wire_tool_call_id("call.with:bad/chars and spaces");
+        assert!(wire.chars().count() <= 64);
+        assert!(wire.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'));
+    }
+
+    #[test]
+    fn huge_and_unicode_ids_never_panic() {
+        for raw in ["x".repeat(100_000), "工具".repeat(100), String::new()] {
+            assert!(wire_tool_call_id(&raw).chars().count() <= 64);
+        }
+    }
 }
