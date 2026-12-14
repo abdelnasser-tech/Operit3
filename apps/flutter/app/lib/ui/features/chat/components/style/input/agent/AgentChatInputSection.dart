@@ -629,17 +629,22 @@ class _AgentChatInputSectionState extends State<AgentChatInputSection>
     final horizontalPadding = 12.0 + mediaQuery.padding.left;
     final rightPadding = 12.0 + mediaQuery.padding.right;
     final availableWidth = overlaySize.width - horizontalPadding - rightPadding;
-    final width = availableWidth < maxWidth ? availableWidth : maxWidth;
+    final width = (availableWidth < maxWidth ? availableWidth : maxWidth)
+        .clamp(0.0, double.infinity)
+        .toDouble();
     final targetRect = _targetRect(targetKey);
     final targetLeft = targetRect.left;
     final targetRight = targetRect.right;
     final desiredLeft = alignEnd ? targetRight - width : targetLeft;
     final maxLeft = overlaySize.width - rightPadding - width;
-    final left = desiredLeft.clamp(horizontalPadding, maxLeft).toDouble();
+    final left = desiredLeft
+        .clamp(horizontalPadding, maxLeft < horizontalPadding ? horizontalPadding : maxLeft)
+        .toDouble();
     final targetTop = targetRect.top;
     final bottom = overlaySize.height - targetTop + 8;
-    final maxHeight = (targetTop - mediaQuery.padding.top - 20).clamp(
-      96.0,
+    final spaceAbove = targetTop - mediaQuery.padding.top - 20;
+    final maxHeight = spaceAbove.clamp(
+      spaceAbove < 96.0 ? spaceAbove.clamp(0.0, 96.0) : 96.0,
       maxAllowedHeight,
     );
     return _PopupPlacement(

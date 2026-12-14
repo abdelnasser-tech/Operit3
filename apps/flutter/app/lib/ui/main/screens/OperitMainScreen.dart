@@ -887,7 +887,8 @@ class _OperitMainScreenState extends State<OperitMainScreen>
   /// same press continues to the drawer, layout, router, reset-to-chat,
   /// or exit prompt, instead of being swallowed with no visible effect.
   void _handleSystemBack(OperitScreen currentScreen) {
-    final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0 &&
+        !StaleImeInsetGuard.clamping.value;
     final primaryFocus = FocusManager.instance.primaryFocus;
     final hasStaleFocus = primaryFocus != null && primaryFocus.hasFocus;
     if (hasStaleFocus) {
@@ -969,11 +970,12 @@ class _OperitMainScreenState extends State<OperitMainScreen>
             // The minimized browser bar sits above every screen except the
             // browser itself, so a minimized session is one tap away.
             if (currentScreen is! BrowserScreenRoute)
-              const Positioned(
+              Positioned(
                 left: 0,
                 right: 0,
-                bottom: 0,
-                child: BrowserMinimizedBar(),
+                // Above the chat composer, not covering its send row.
+                bottom: currentScreen is AiChatScreenRoute ? 104 : 0,
+                child: const BrowserMinimizedBar(),
               ),
           ],
         );

@@ -96,7 +96,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('settings.appLanguage')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('settings.appLanguage.french')));
+    await tester.tap(find.byKey(const ValueKey('settings.appLanguage.system')));
     await tester.pumpAndSettle();
     expect(UserPreferencesManager.appLanguage.value, AppLanguage.english);
     expect(find.textContaining('Could not save app language:'), findsOneWidget);

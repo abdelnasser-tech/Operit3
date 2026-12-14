@@ -45,19 +45,23 @@ class _AppLanguageControlState extends State<AppLanguageControl> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            for (var i = 0; i < AppLanguage.values.length; i++) ...[
+            // English-only build: French/Russian choices were dead in the
+            // main app (locale forced to English), so they are not offered.
+            for (var i = 0;
+                i < const <AppLanguage>[AppLanguage.system, AppLanguage.english].length;
+                i++) ...[
               if (i > 0) const SizedBox(height: 6),
               _LanguageChoiceTile(
                 tileKey: ValueKey(
-                  'settings.appLanguage.${AppLanguage.values[i].name}',
+                  'settings.appLanguage.${const <AppLanguage>[AppLanguage.system, AppLanguage.english][i].name}',
                 ),
-                language: AppLanguage.values[i],
+                language: const <AppLanguage>[AppLanguage.system, AppLanguage.english][i],
                 label:
-                    AppLanguage.values[i].nativeName ??
+                    const <AppLanguage>[AppLanguage.system, AppLanguage.english][i].nativeName ??
                     l10n.settingsAppLanguageSystem,
-                selected: AppLanguage.values[i] == current,
+                selected: const <AppLanguage>[AppLanguage.system, AppLanguage.english][i] == current,
                 onTap: () =>
-                    Navigator.of(dialogContext).pop(AppLanguage.values[i]),
+                    Navigator.of(dialogContext).pop(const <AppLanguage>[AppLanguage.system, AppLanguage.english][i]),
               ),
             ],
           ],

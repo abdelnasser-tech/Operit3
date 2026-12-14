@@ -64,6 +64,11 @@ const String keyboardGlitchLogTag = 'KeyboardGlitch';
 /// return, so a bottom inset present while armed, before any new tap,
 /// is stale by definition, even if the input is still focused.
 class StaleImeInsetGuard extends StatefulWidget {
+  /// True while the guard clamps a stale IME inset. Back handling above
+  /// the guard reads the raw inset, so without this every back press
+  /// tried to close a keyboard that is not on screen, forever.
+  static final ValueNotifier<bool> clamping = ValueNotifier<bool>(false);
+
   const StaleImeInsetGuard({super.key, required this.child});
 
   final Widget child;
@@ -124,6 +129,7 @@ class _StaleImeInsetGuardState extends State<StaleImeInsetGuard>
       if (_clamping) {
         setState(() {
           _clamping = false;
+        StaleImeInsetGuard.clamping.value = false;
         });
       }
     }
@@ -186,6 +192,7 @@ class _StaleImeInsetGuardState extends State<StaleImeInsetGuard>
     if (!_clamping) {
       setState(() {
         _clamping = true;
+        StaleImeInsetGuard.clamping.value = true;
       });
     }
   }
@@ -249,6 +256,7 @@ class _StaleImeInsetGuardState extends State<StaleImeInsetGuard>
             );
             setState(() {
               _clamping = false;
+        StaleImeInsetGuard.clamping.value = false;
               _resumeWatch = false;
             });
           }

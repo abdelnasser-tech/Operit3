@@ -24,7 +24,7 @@ final Uri _wikiUri = Uri.parse('https://luojiaping.github.io/Operit2-wiki/');
 final Uri _projectUri = Uri.parse('https://github.com/AAswordman/Operit2');
 const String _contactEmail = 'aaswordsman@operit.app';
 final Uri _qqChannelUri = Uri.parse('https://pd.qq.com/g/OperitAI2025/');
-const String _qqChannelId = '#腾讯频道：OperitAI2025';
+const String _qqChannelId = 'Tencent Channel: OperitAI2025';
 
 /// Maintainer and contributor roster sourced from AAswordman/Operit2 GitHub
 /// contributors and repository commit history (avatars cached under assets).

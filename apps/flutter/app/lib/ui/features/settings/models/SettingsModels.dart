@@ -32,7 +32,6 @@ const Map<SettingsCategory, List<String>> settingsControlIndex =
       SettingsCategory.model: <String>[
         'Function model assignment',
         'Follow chat',
-        'Speech and recognition',
         'TTS providers',
         'STT providers',
       ],
@@ -466,7 +465,6 @@ const Map<SettingsCategory, List<String>> settingsControlIndex =
       ],
       SettingsCategory.about: <String>[
         'Long screenshot',
-        'Screenshot',
         'Updates',
         'Check for updates',
         'Project',

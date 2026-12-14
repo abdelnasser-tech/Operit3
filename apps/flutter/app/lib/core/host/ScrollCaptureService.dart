@@ -153,7 +153,10 @@ class ScrollCaptureService {
                 ? position.maxScrollExtent > position.minScrollExtent
                 : position.maxScrollExtent >= position.minScrollExtent) &&
             render is RenderBox &&
-            render.hasSize) {
+            render.hasSize &&
+            // Retained inactive pages park their render subtree detached;
+            // without this, capture targets the invisible Settings list.
+            render.attached) {
           final rect = render.localToGlobal(Offset.zero) & render.size;
           final visible = rect.intersect(screen);
           final area = visible.width * visible.height;

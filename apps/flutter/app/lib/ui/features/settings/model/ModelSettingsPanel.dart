@@ -219,7 +219,17 @@ class ModelSettingsPanelState extends State<ModelSettingsPanel>
       future: _future,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
-          Error.throwWithStackTrace(snapshot.error!, snapshot.stackTrace!);
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+            children: <Widget>[
+              CommonNetworkErrorView(errorText: '${snapshot.error}'),
+              const SizedBox(height: 12),
+              FilledButton(
+                onPressed: _reload,
+                child: const Text('Retry'),
+              ),
+            ],
+          );
         }
         final data = snapshot.data;
         if (data == null) {

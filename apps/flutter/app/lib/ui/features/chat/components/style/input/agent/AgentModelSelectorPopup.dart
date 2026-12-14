@@ -125,9 +125,19 @@ class _AgentModelSelectorPopupState extends State<AgentModelSelectorPopup> {
       );
       return;
     }
-    final selection = await ToolPkgChatUiCatalog(
-      clients: viewModel.clients,
-    ).loadModelSelection(chatId: chatId);
+    final ChatModelSelection selection;
+    try {
+      selection = await ToolPkgChatUiCatalog(
+        clients: viewModel.clients,
+      ).loadModelSelection(chatId: chatId);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not select model: $error')),
+        );
+      }
+      return;
+    }
     if (!mounted ||
         widget.currentChatId != chatId ||
         widget.viewModel != viewModel) {
@@ -139,7 +149,16 @@ class _AgentModelSelectorPopupState extends State<AgentModelSelectorPopup> {
       });
       return;
     }
-    await _setChatModel(viewModel, chatId, provider, model);
+    try {
+      await _setChatModel(viewModel, chatId, provider, model);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not select model: $error')),
+        );
+      }
+      return;
+    }
     prewarmAgentModelSelectorData(
       viewModel.clients,
       chatId,
@@ -405,9 +424,19 @@ class _AgentModelMenuSectionState extends State<AgentModelMenuSection> {
       );
       return;
     }
-    final selection = await ToolPkgChatUiCatalog(
-      clients: viewModel.clients,
-    ).loadModelSelection(chatId: chatId);
+    final ChatModelSelection selection;
+    try {
+      selection = await ToolPkgChatUiCatalog(
+        clients: viewModel.clients,
+      ).loadModelSelection(chatId: chatId);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not select model: $error')),
+        );
+      }
+      return;
+    }
     if (!mounted ||
         widget.currentChatId != chatId ||
         widget.viewModel != viewModel) {
@@ -419,7 +448,16 @@ class _AgentModelMenuSectionState extends State<AgentModelMenuSection> {
       });
       return;
     }
-    await _setChatModel(viewModel, chatId, provider, model);
+    try {
+      await _setChatModel(viewModel, chatId, provider, model);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not select model: $error')),
+        );
+      }
+      return;
+    }
     prewarmAgentModelSelectorData(
       viewModel.clients,
       chatId,
@@ -1286,8 +1324,13 @@ class AgentThinkingLevelRow extends StatelessWidget {
       (option) => option.level == settings.current,
     );
     if (index < 0) {
-      throw StateError(
-        'The thinking level in use is absent from the offered levels',
+      // Inconsistent data degrades to the first offered level, never a
+      // build-time crash that takes the whole picker down.
+      return AgentThinkingSliderRow(
+        stops: <String>[for (final option in levels) _levelStopLabel(option)],
+        stop: 0,
+        offStop: levels.first.level == core_proxy.ThinkingLevel.off,
+        onChanged: (stop) => onChanged(levels[stop].level),
       );
     }
     return AgentThinkingSliderRow(
@@ -3048,6 +3091,7 @@ class _AgentModelSelectorCache {
       <String?, _AgentModelSelectorData>{};
   final Map<String?, Future<_AgentModelSelectorData>> inFlight =
       <String?, Future<_AgentModelSelectorData>>{};
+  final Map<String?, int> generations = <String?, int>{};
 }
 
 final Expando<_AgentModelSelectorCache> _modelSelectorCacheByBridge =
@@ -3108,6 +3152,8 @@ Future<_AgentModelSelectorData> _fetchAndCacheAgentModelSelectorData(
       return existing;
     }
   }
+  final generation = (cache.generations[chatId] ?? 0) + 1;
+  cache.generations[chatId] = generation;
   late final Future<_AgentModelSelectorData> future;
   // A failed load falls back to the last cached list instead of a
   // spinner, and a cold failure surfaces as error with Retry, logged.
@@ -3115,7 +3161,10 @@ Future<_AgentModelSelectorData> _fetchAndCacheAgentModelSelectorData(
   // (timersPending, pumpAndSettle) when the mock load never completed.
   future = _loadAgentModelSelectorData(clients, chatId)
       .then((data) {
-        cache.entries[chatId] = data;
+        // A slower older refresh must not overwrite a newer result.
+        if (cache.generations[chatId] == generation) {
+          cache.entries[chatId] = data;
+        }
         return data;
       })
       .catchError((Object error) {
