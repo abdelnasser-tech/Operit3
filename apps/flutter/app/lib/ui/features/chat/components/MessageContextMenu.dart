@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:operit2/l10n/AppLocalization.dart';
 import 'style/MessageHeaderMetadata.dart';
 
+import '../../../../core/host/ScrollCaptureService.dart';
 import '../../../../core/logging/ClientLogger.dart';
 import '../../../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
@@ -352,6 +353,14 @@ class _MessageContextMenuState extends State<MessageContextMenu> {
         icon: Icons.check_circle,
         label: l10n.chatMultiSelect,
       ),
+      // In-app fallback for system scroll capture, which Samsung One UI
+      // reports as unsupported for this app. English-only build, so the
+      // label is a literal like the menu language pin above.
+      _menuItem(
+        value: _MessageMenuAction.longScreenshot,
+        icon: Icons.screenshot_monitor,
+        label: 'Long screenshot',
+      ),
     ]);
     if (!isHidden && toolPkgItems.isNotEmpty) {
       items.add(const PopupMenuDivider());
@@ -533,6 +542,22 @@ class _MessageContextMenuState extends State<MessageContextMenu> {
         break;
       case _MessageMenuAction.multiSelect:
         widget.onToggleMultiSelectMode?.call(widget.message.timestamp);
+        break;
+      case _MessageMenuAction.longScreenshot:
+        final box = context.findRenderObject() as RenderBox?;
+        final origin = box != null && box.hasSize
+            ? box.localToGlobal(Offset.zero) & box.size
+            : Rect.fromCenter(
+                center: Offset(
+                  MediaQuery.sizeOf(context).width / 2,
+                  MediaQuery.sizeOf(context).height / 2,
+                ),
+                width: 1,
+                height: 1,
+              );
+        await ScrollCaptureService.captureLongScreenshot(
+          sharePositionOrigin: origin,
+        );
         break;
     }
   }
@@ -760,6 +785,7 @@ enum _MessageMenuAction {
   createBranch,
   info,
   multiSelect,
+  longScreenshot,
 }
 
 /// Identifies one built-in or ToolPkg message context-menu selection.

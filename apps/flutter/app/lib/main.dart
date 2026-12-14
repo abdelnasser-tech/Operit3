@@ -239,9 +239,14 @@ void _runMainWindow() {
     verboseLevel: VerboseLevel.level1,
   );
   runApp(
-    FloatingWindowsHost(
-      windowBuilder: (launch) => FloatingWindowApp(launch: launch),
-      child: const OperitDesignCaptureScope(child: OperitApp()),
+    // Root boundary for the in-app long screenshot fallback; the key
+    // and all capture state live in ScrollCaptureService.
+    RepaintBoundary(
+      key: ScrollCaptureService.boundaryKey,
+      child: FloatingWindowsHost(
+        windowBuilder: (launch) => FloatingWindowApp(launch: launch),
+        child: const OperitDesignCaptureScope(child: OperitApp()),
+      ),
     ),
   );
 }
