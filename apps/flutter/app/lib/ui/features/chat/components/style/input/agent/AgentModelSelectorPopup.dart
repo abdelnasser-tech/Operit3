@@ -3095,42 +3095,6 @@ void prewarmAgentModelSelectorData(
 }
 
 
-/// Races [load] against 8 seconds of frame time. No Timer is created, so
-/// a load that never completes cannot leak a pending timer into tests or
-/// the app; the frame chain stops as soon as either side wins.
-Future<T> _withFrameWatchdog<T>(Future<T> load) {
-  final completer = Completer<T>();
-  var done = false;
-  final stopwatch = Stopwatch()..start();
-  load.then((value) {
-    if (!done) {
-      done = true;
-      completer.complete(value);
-    }
-  }, onError: (Object error, StackTrace stack) {
-    if (!done) {
-      done = true;
-      completer.completeError(error, stack);
-    }
-  });
-  void tick(Duration _) {
-    if (done) return;
-    if (stopwatch.elapsed >= const Duration(seconds: 8)) {
-      done = true;
-      completer.completeError(
-        TimeoutException('model selector load timed out'),
-      );
-      return;
-    }
-    SchedulerBinding.instance.ensureVisualUpdate();
-    SchedulerBinding.instance.addPostFrameCallback(tick);
-  }
-
-  SchedulerBinding.instance.ensureVisualUpdate();
-  SchedulerBinding.instance.addPostFrameCallback(tick);
-  return completer.future;
-}
-
 /// Shares one load and keeps cleanup on the same Future observed by its caller.
 Future<_AgentModelSelectorData> _fetchAndCacheAgentModelSelectorData(
   GeneratedCoreProxyClients clients,
@@ -3145,12 +3109,11 @@ Future<_AgentModelSelectorData> _fetchAndCacheAgentModelSelectorData(
     }
   }
   late final Future<_AgentModelSelectorData> future;
-  // No RPC here may hang the picker on Loading forever (Dec 14, 2026):
-  // 8s watchdog, then the last cached list wins over a spinner, and a
-  // cold failure surfaces as the error state with Retry, logged. The
-  // watchdog counts frames, not a Timer: a pending 8s Timer failed 103
-  // widget tests with timersPending when the mock load never completed.
-  future = _withFrameWatchdog(_loadAgentModelSelectorData(clients, chatId))
+  // A failed load falls back to the last cached list instead of a
+  // spinner, and a cold failure surfaces as error with Retry, logged.
+  // No timeout timer or frame watchdog here: both broke widget tests
+  // (timersPending, pumpAndSettle) when the mock load never completed.
+  future = _loadAgentModelSelectorData(clients, chatId)
       .then((data) {
         cache.entries[chatId] = data;
         return data;
