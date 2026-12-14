@@ -4,8 +4,8 @@
         "Operit 3"
     ],
     "description": {
-        "default": "GitHub API tools: search, issues, pull requests, file commits, branches, workflow runs.",
-        "en": "Operit 1 GitHub toolkit on the Operit 2 host, built on the GitHub REST API with no MCP dependency: repository and code search, issues, pull requests, file contents and commits, branches, patch-block file updates, local apply, terminal, and a connectivity self-test, plus commits, releases, and workflow runs for checking builds. Token optional for public reads, required for writes, set in settings or via GITHUB_TOKEN. Every option has a stored default in the GitHub settings screen, none is hidden."
+        "default": "GitHub API tools: search, issues, pull requests, file commits, branches, workflow dispatch and runs.",
+        "en": "Operit 1 GitHub toolkit on the Operit 2 host, built on the GitHub REST API with no MCP dependency: repository and code search, issues, pull requests, file contents and commits, branches, patch-block file updates, local apply, terminal, and a connectivity self-test, plus commits, releases, and workflow dispatch and runs for starting and checking builds. Token optional for public reads, required for writes, set in settings or via GITHUB_TOKEN. Every option has a stored default in the GitHub settings screen, none is hidden."
     },
     "display_name": {
         "default": "GitHub",
@@ -17,7 +17,7 @@
     "subpackages": [
         {
             "description": {
-                "en": "search_repositories, search_code, get_repository, issues, pull requests, file contents, branches, commits, releases, workflow runs, local apply, terminal_exec, main self-test, plus settings tools."
+                "en": "search_repositories, search_code, get_repository, issues, pull requests, file contents, branches, commits, releases, workflow dispatch and runs, local apply, terminal_exec, main self-test, plus settings tools."
             },
             "display_name": {
                 "en": "GitHub Tools"
@@ -28,5 +28,5 @@
         }
     ],
     "toolpkg_id": "com.operit.github",
-    "version": "0.1.0"
+    "version": "0.1.1"
 }

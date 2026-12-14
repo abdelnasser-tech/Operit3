@@ -41,6 +41,7 @@ exports.listBranches = listBranches;
 exports.listCommits = listCommits;
 exports.listReleases = listReleases;
 exports.listWorkflowRuns = listWorkflowRuns;
+exports.dispatchWorkflow = dispatchWorkflow;
 exports.parsePatchBlocks = parsePatchBlocks;
 exports.applyPatchBlocks = applyPatchBlocks;
 exports.patchFileInRepo = patchFileInRepo;
@@ -552,6 +553,49 @@ async function listWorkflowRuns(deps, params) {
             ...pageParams(deps, params),
         },
     });
+}
+async function dispatchWorkflow(deps, params) {
+    requireToken(deps, "dispatch_workflow");
+    const workflowId = requireText(params.workflow_id, "workflow_id").trim();
+    const ref = requireText(params.ref, "ref").trim();
+    let inputs;
+    if (params.inputs_json !== undefined && params.inputs_json !== "") {
+        if (typeof params.inputs_json !== "string")
+            throw new Error("inputs_json must be a JSON object string");
+        let parsed;
+        try {
+            parsed = JSON.parse(params.inputs_json);
+        }
+        catch {
+            throw new Error("inputs_json must be valid JSON");
+        }
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+            throw new Error("inputs_json must be a flat JSON object");
+        }
+        inputs = {};
+        for (const [key, value] of Object.entries(parsed)) {
+            if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") {
+                throw new Error(`inputs_json.${key} must be a string, number, or boolean`);
+            }
+            inputs[key] = value;
+        }
+    }
+    const path = repoPath(deps, params);
+    const owner = typeof params.owner === "string" && params.owner.trim() ? params.owner.trim() : deps.config.defaultOwner;
+    const repo = typeof params.repo === "string" && params.repo.trim() ? params.repo.trim() : deps.config.defaultRepo;
+    await requestJson(deps, {
+        method: "POST",
+        pathname: `${path}/actions/workflows/${encodeURIComponent(workflowId)}/dispatches`,
+        body: inputs === undefined ? { ref } : { ref, inputs },
+    });
+    return {
+        dispatched: true,
+        workflow_id: workflowId,
+        ref,
+        owner,
+        repo,
+        note: "GitHub returns no run id for dispatch. Poll list_workflow_runs with event=workflow_dispatch and branch=ref. Do not dispatch again while a run is in progress if the workflow cancels superseded runs.",
+    };
 }
 function parsePatchBlocks(patch) {
     const src = patch.replace(/\r\n/g, "\n");

@@ -60,7 +60,7 @@ void main() {
             scheme.secondary,
             custom ? const Color(0xFF15985D) : expected.secondary,
           );
-          _expectLogoAndProgress(tester, scheme.primary);
+          _expectLogoAndProgress(tester, const Color(0xFFFF0000));
         },
       );
     }
@@ -87,7 +87,7 @@ void main() {
         scheme,
         ThemeVisualSpecV1.colorSchemeFromPalette(palette, brightness),
       );
-      _expectLogoAndProgress(tester, scheme.primary);
+      _expectLogoAndProgress(tester, const Color(0xFFFF0000));
     });
   }
 
@@ -103,7 +103,7 @@ void main() {
       tester.element(find.byType(RuntimeBootstrapScreen)),
     ).colorScheme;
     expect(scheme.brightness, Brightness.dark);
-    _expectLogoAndProgress(tester, scheme.primary);
+    _expectLogoAndProgress(tester, const Color(0xFFFF0000));
   });
 
   testWidgets('startup does not require pending custom font assets', (
@@ -141,7 +141,7 @@ Future<void> _pumpStartup(
   expect(tester.takeException(), isNull);
 }
 
-/// Checks visible brand elements against the active application primary color.
+/// Checks visible brand elements are pure red, never theme blue.
 void _expectLogoAndProgress(WidgetTester tester, Color primary) {
   expect(
     tester.widget<OperitLogoMark>(find.byType(OperitLogoMark)).color,

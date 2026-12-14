@@ -94,6 +94,24 @@ const Map<SettingsCategory, List<String>> settingsControlIndex =
         'Widget subtitle',
         'Widget button mode',
       ],
+      SettingsCategory.backgroundTriggers: <String>[
+        'Background Triggers',
+        'Webhook server',
+        'Webhook routes',
+        'Exact alarms',
+        'Battery optimization',
+        'Foreground service',
+        'Expedited work',
+        'Acknowledgements',
+        'Pending deliveries',
+        'Delivery log',
+        'Next fire',
+        'Schedules armed',
+        'Polling fallback',
+        'ntfy push',
+        'UnifiedPush',
+        'FCM wake',
+      ],
       SettingsCategory.scheduler: <String>[
         'Tasker',
         'Trigger Tasker task',
@@ -511,6 +529,7 @@ List<(String, List<SettingsCategory>)> settingsListGroups(
         SettingsCategory.workspace,
         SettingsCategory.browser,
         SettingsCategory.scheduler,
+        SettingsCategory.backgroundTriggers,
       ],
     ),
     (
@@ -600,6 +619,7 @@ enum SettingsCategory {
   accessibility,
   floating,
   scheduler,
+  backgroundTriggers,
   device,
   prompt,
   chatHistory,
@@ -750,6 +770,14 @@ class SettingsCategorySpec {
         description:
             'Scheduled automations and reminders: once, daily, hourly, and manual schedules with pause, resume, and cancel, and no double-send for a slot.',
         icon: Icons.schedule_outlined,
+      ),
+      SettingsCategory.backgroundTriggers => SettingsCategorySpec(
+        title: 'Background Triggers',
+        subtitle:
+            'Webhook, schedules, exact alarms, battery, pending deliveries',
+        description:
+            'Background Triggers: webhook server and routes, schedules armed and next fire, exact alarms, battery optimization, foreground service, expedited work, acknowledgements, pending deliveries, delivery log, polling fallback, ntfy, UnifiedPush, and FCM wake.',
+        icon: Icons.bolt_outlined,
       ),
       SettingsCategory.device => SettingsCategorySpec(
         title: 'Device',

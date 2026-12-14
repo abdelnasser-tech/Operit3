@@ -39,6 +39,26 @@ void main() {
     expect(selected, SettingsCategory.usage);
   });
 
+  testWidgets('typing Background Triggers finds its own settings', (
+    tester,
+  ) async {
+    SettingsCategory? selected;
+    await _pumpList(
+      tester,
+      onCategorySelected: (category) => selected = category,
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('settings-search-field')),
+      'Background Triggers',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Background Triggers'), findsOneWidget);
+    expect(find.text('No matching settings'), findsNothing);
+    await tester.tap(find.text('Background Triggers'));
+    expect(selected, SettingsCategory.backgroundTriggers);
+  });
+
   testWidgets('typing theme finds Appearance and Interaction', (tester) async {
     await _pumpList(tester);
     await tester.pumpAndSettle();

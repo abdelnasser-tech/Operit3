@@ -1169,6 +1169,19 @@
             ]
         },
         {
+            "name": "dispatch_workflow",
+            "description": {
+                "en": "Dispatch a GitHub Actions workflow_dispatch build. Requires a token with Actions write access. Check list_workflow_runs first and do not dispatch again while a run is in progress if the workflow cancels superseded runs. Returns dispatched proof; poll list_workflow_runs for the run."
+            },
+            "parameters": [
+                {"name": "owner", "description": {"en": "Repository owner. Default is the configured default owner."}, "type": "string", "required": false},
+                {"name": "repo", "description": {"en": "Repository name. Default is the configured default repo."}, "type": "string", "required": false},
+                {"name": "workflow_id", "description": {"en": "Workflow file name such as android-english-build.yml, or numeric workflow id as text."}, "type": "string", "required": true},
+                {"name": "ref", "description": {"en": "Branch or tag ref to run."}, "type": "string", "required": true},
+                {"name": "inputs_json", "description": {"en": "Optional flat JSON object string of workflow inputs."}, "type": "string", "required": false}
+            ]
+        },
+        {
             "name": "list_workflow_runs",
             "description": {
                 "en": "List GitHub Actions workflow runs, for checking build status."
@@ -1762,6 +1775,7 @@ exports.list_branches = tool(gh.listBranches);
 exports.list_commits = tool(gh.listCommits);
 exports.list_releases = tool(gh.listReleases);
 exports.list_workflow_runs = tool(gh.listWorkflowRuns);
+exports.dispatch_workflow = tool(gh.dispatchWorkflow);
 exports.apply_local_replace = tool(gh.applyLocalReplace);
 exports.apply_local_delete = tool(gh.applyLocalDelete);
 exports.overwrite_local_file = tool(gh.overwriteLocalFile);

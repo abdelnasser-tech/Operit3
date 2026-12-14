@@ -283,3 +283,23 @@ function fakeDeps(handler, configOverrides = {}, env = {}) {
     strict_1.default.equal(results.create_issue.skipped, true);
     strict_1.default.equal(results.get_repository.ok, true);
 });
+(0, node_test_1.test)("dispatch_workflow posts dispatch and returns proof, rejects bad inputs", async () => {
+    const { deps, calls } = fakeDeps(() => ({ status: 204, statusMessage: "No Content", body: "" }), { token: "t", defaultOwner: "abdelnasser-tech", defaultRepo: "Operit3" });
+    const result = await gh.dispatchWorkflow(deps, {
+        workflow_id: "android-english-build.yml",
+        ref: "english-only-preview52-operit3",
+        inputs_json: "{\"channel\":\"stable\"}",
+    });
+    strict_1.default.equal(result.dispatched, true);
+    strict_1.default.equal(calls[0].request.method, "POST");
+    strict_1.default.ok(calls[0].request.url.endsWith("/repos/abdelnasser-tech/Operit3/actions/workflows/android-english-build.yml/dispatches"));
+    strict_1.default.deepEqual(JSON.parse(calls[0].request.body ?? "{}"), {
+        ref: "english-only-preview52-operit3",
+        inputs: { channel: "stable" },
+    });
+    await strict_1.default.rejects(gh.dispatchWorkflow(deps, { workflow_id: "x.yml", ref: "main", inputs_json: "[]" }), /flat JSON object/);
+    await strict_1.default.rejects(gh.dispatchWorkflow(deps, { workflow_id: "x.yml", ref: "main", inputs_json: "{\"a\":{}}" }), /must be a string, number, or boolean/);
+    const bare = fakeDeps(() => ({ json: {} }));
+    await strict_1.default.rejects(gh.dispatchWorkflow(bare.deps, { workflow_id: "x.yml", ref: "main" }), /token is required for dispatch_workflow/);
+    strict_1.default.equal(bare.calls.length, 0);
+});

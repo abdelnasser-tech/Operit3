@@ -52,10 +52,9 @@ class _RuntimeBootstrapScreenState extends State<RuntimeBootstrapScreen>
   /// Builds the shared runtime bootstrap visual.
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     return Material(
-      color: colorScheme.surface,
+      color: Colors.black,
       child: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
@@ -77,7 +76,7 @@ class _RuntimeBootstrapScreenState extends State<RuntimeBootstrapScreen>
                       opacity: entrance,
                       child: OperitLogoMark(
                         size: 96,
-                        color: colorScheme.primary,
+                        color: const Color(0xFFFF0000),
                       ),
                     ),
                   ),
@@ -90,8 +89,8 @@ class _RuntimeBootstrapScreenState extends State<RuntimeBootstrapScreen>
                   if (widget.errorText == null) ...<Widget>[
                     const SizedBox(height: 28),
                     RuntimeBootstrapLiquidProgress(
-                      color: colorScheme.primary,
-                      trackColor: colorScheme.surfaceContainerHighest,
+                      color: const Color(0xFFFF0000),
+                      trackColor: const Color(0xFF330000),
                       progress: _progressController.value,
                     ),
                     const SizedBox(height: 12),
@@ -99,7 +98,7 @@ class _RuntimeBootstrapScreenState extends State<RuntimeBootstrapScreen>
                       widget.message,
                       textAlign: TextAlign.center,
                       style: textTheme.labelMedium?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
+                        color: Colors.white,
                         fontWeight: OperitFontWeight.bold,
                         letterSpacing: 0,
                       ),
@@ -112,7 +111,7 @@ class _RuntimeBootstrapScreenState extends State<RuntimeBootstrapScreen>
                         widget.errorText!,
                         textAlign: TextAlign.center,
                         style: textTheme.bodySmall?.copyWith(
-                          color: colorScheme.error,
+                          color: const Color(0xFFFF0000),
                           height: 1.4,
                         ),
                       ),
@@ -241,7 +240,6 @@ class RuntimeBootstrapBrandText extends StatelessWidget {
   /// Builds the shared Operit bootstrap brand text.
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final textOpacity = opacity.clamp(0.0, 1.0).toDouble();
     final textStyle = (textTheme.headlineMedium ?? const TextStyle()).copyWith(
@@ -252,7 +250,7 @@ class RuntimeBootstrapBrandText extends StatelessWidget {
       letterSpacing: 0,
       shadows: <Shadow>[
         Shadow(
-          color: colorScheme.primary.withValues(alpha: 0.18 * textOpacity),
+          color: const Color(0xFFFF0000).withValues(alpha: 0.18 * textOpacity),
           blurRadius: 18,
           offset: const Offset(0, 8),
         ),
@@ -266,14 +264,14 @@ class RuntimeBootstrapBrandText extends StatelessWidget {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: <Color>[
-            Color.lerp(colorScheme.primary, colorScheme.onSurface, 0.22)!,
-            colorScheme.onSurface,
-            Color.lerp(colorScheme.tertiary, colorScheme.primary, 0.32)!,
+            const Color(0xFFFF0000),
+            Colors.white,
+            const Color(0xFFFF0000),
           ],
           stops: const <double>[0, 0.56, 1],
         ).createShader(bounds);
       },
-      child: Text('Operit', textAlign: TextAlign.center, style: textStyle),
+      child: Text('Operit 3', textAlign: TextAlign.center, style: textStyle),
     );
   }
 }

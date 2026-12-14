@@ -19,6 +19,7 @@ import '../profile/UserProfileSettingsPanel.dart';
 import '../tools/ToolPermissionSettingsPanel.dart';
 import '../tools/ToolSettingsPanel.dart';
 import '../workspace/WorkspaceSettingsPanel.dart';
+import '../system/BackgroundTriggersSettingsPanel.dart';
 import '../system/ChatHistorySettingsPanel.dart';
 import '../system/SystemSettingsPanels.dart';
 
@@ -64,6 +65,8 @@ class SettingsDetailView extends StatelessWidget {
         SettingsCategory.accessibility => const AccessibilitySettingsPanel(),
         SettingsCategory.floating => const FloatingSettingsPanel(),
         SettingsCategory.scheduler => const SchedulerSettingsPanel(),
+        SettingsCategory.backgroundTriggers =>
+          const BackgroundTriggersSettingsPanel(),
         SettingsCategory.device => const DeviceSettingsPanel(),
         SettingsCategory.prompt => const PromptSettingsPanel(),
         SettingsCategory.chatHistory => const ChatHistorySettingsPanel(),
