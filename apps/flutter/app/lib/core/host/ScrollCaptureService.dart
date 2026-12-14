@@ -171,11 +171,17 @@ class ScrollCaptureService {
       position.maxScrollExtent,
     );
     position.jumpTo(wanted);
-    // One rendered frame at the new position before PixelCopy.
-    await SchedulerBinding.instance.endOfFrame.timeout(
-      const Duration(milliseconds: 300),
-      onTimeout: () {},
-    );
+    // Rendered frame at the new position before PixelCopy. jumpTo only
+    // marks dirty; ensureVisualUpdate schedules the frame and endOfFrame
+    // completes after it. Two rounds: the first may complete a frame
+    // that was already in progress before the jump.
+    for (var round = 0; round < 2; round++) {
+      SchedulerBinding.instance.ensureVisualUpdate();
+      await SchedulerBinding.instance.endOfFrame.timeout(
+        const Duration(milliseconds: 300),
+        onTimeout: () {},
+      );
+    }
     final moved = up
         ? _startPixels - position.pixels
         : position.pixels - _startPixels;

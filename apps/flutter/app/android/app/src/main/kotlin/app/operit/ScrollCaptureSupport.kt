@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.PixelCopy
 import android.view.ScrollCaptureCallback
@@ -386,8 +387,21 @@ object ScrollCaptureSupport {
                             if (moved == null) { fallback(); return }
                             if (done.compareAndSet(false, true)) {
                                 scrollDelta = moved.toInt().coerceIn(-bounds.height * 30, bounds.height * 30)
-                                // One frame at the new position, then copy.
-                                handler.postDelayed({ runCatching { then() } }, 48L)
+                                // Sync PixelCopy to the next vsync instead
+                                // of a fixed delay racing the rasterizer.
+                                // Timeout fallback so capture never hangs.
+                                val rendered = AtomicBoolean(false)
+                                fun renderOnce() {
+                                    if (rendered.compareAndSet(false, true)) {
+                                        handler.post { runCatching { then() } }
+                                    }
+                                }
+                                handler.postDelayed({ renderOnce() }, 120L)
+                                runCatching {
+                                    Choreographer.getInstance().postFrameCallback {
+                                        handler.postDelayed({ renderOnce() }, 16L)
+                                    }
+                                }.onFailure { renderOnce() }
                             }
                         }
                         override fun error(code: String, message: String?, details: Any?) = fallback()
