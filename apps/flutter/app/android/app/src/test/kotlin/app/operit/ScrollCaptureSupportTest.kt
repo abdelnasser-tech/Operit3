@@ -58,8 +58,8 @@ class ScrollCaptureSupportTest {
 
     @Test fun boundsInsetPastFixedChrome() {
         val b = ScrollCaptureSupport.scrollBoundsFor(1080, 2400, statusTop = 80, navBottom = 60)
-        assertEquals(192, b.top) // 8% app bar inset wins over status bar
-        assertEquals(2400 - 336, b.bottom) // 14% input bar inset
+        assertEquals(144, b.top) // 6% app bar inset wins over status bar
+        assertEquals(2400 - 240, b.bottom) // 10% input bar inset, larger strip
         assertTrue(b.height > 2400 * 40 / 100)
     }
 
@@ -90,6 +90,17 @@ class ScrollCaptureSupportTest {
             ScrollCaptureSupport.SimpleRect(0, 0, 1080, 1472),
             ScrollCaptureSupport.availablePortion(capture, 0, 1080, 1872),
         )
+    }
+
+    @Test fun dragPlanFastForLargeStrip() {
+        // Dec 13, 2026 user report: works but slow, scrolls too little.
+        // Old plan exceeded 1s per strip; new plan stays under 300ms.
+        for (d in listOf(0, 100, 936, 1872, 2600, Int.MAX_VALUE)) {
+            val plan = ScrollCaptureSupport.dragPlan(d)
+            assertTrue(plan.steps in 4..14)
+            assertTrue(plan.totalMs < 300)
+        }
+        assertTrue(ScrollCaptureSupport.dragPlan(1872).steps > ScrollCaptureSupport.dragPlan(100).steps)
     }
 
     @Test fun neededScrollAlignsAndClamps() {

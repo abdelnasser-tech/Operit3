@@ -82,6 +82,7 @@ class MainActivity : FlutterActivity() {
             })
         }
 
+        ScrollCaptureSupport.configureChannel(flutterEngine.dartExecutor.binaryMessenger)
         runtimeRouter = RuntimeMethodChannelRouter(this, runtimeHost, ownerSystem)
         runtimeRouter.configure(flutterEngine.dartExecutor.binaryMessenger)
         WakeWordChannel(applicationContext, this)

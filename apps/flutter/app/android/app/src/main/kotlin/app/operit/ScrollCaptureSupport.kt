@@ -18,6 +18,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import androidx.annotation.RequiresApi
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.function.Consumer
 import kotlin.math.abs
@@ -89,8 +91,8 @@ object ScrollCaptureSupport {
      */
     fun scrollBoundsFor(width: Int, height: Int, statusTop: Int, navBottom: Int): SimpleRect {
         if (width <= 0 || height <= 0) return SimpleRect(0, 0, 0, 0)
-        var top = maxOf(statusTop.coerceAtLeast(0), height * 8 / 100)
-        var bottomInset = maxOf(navBottom.coerceAtLeast(0), height * 14 / 100)
+        var top = maxOf(statusTop.coerceAtLeast(0), height * 6 / 100)
+        var bottomInset = maxOf(navBottom.coerceAtLeast(0), height * 10 / 100)
         // Never inset away the screen: keep at least 40% of the height.
         val maxInset = height * 60 / 100
         if (top + bottomInset > maxInset) {
@@ -127,6 +129,31 @@ object ScrollCaptureSupport {
         val needed = captureTop - scrollDelta
         if (abs(needed) < 8) return 0
         return needed.coerceIn(-boundsHeight, boundsHeight)
+    }
+
+    data class DragPlan(val steps: Int, val stepMs: Long, val holdMs: Long, val settleMs: Long) {
+        val totalMs: Long get() = steps * stepMs + holdMs + settleMs
+    }
+
+    /**
+     * Fast precise drag plan. The Dec 13, 2026 build used up to 40 moves
+     * at 16ms plus 140ms hold plus 280ms settle, over a second per strip,
+     * which the user reported as slow with insufficient scroll. Fewer,
+     * larger moves at 8ms with a short stationary hold (kills fling via
+     * the velocity tracker) and one-frame settle: under 300ms per strip.
+     * Pure for crash tests.
+     */
+    fun dragPlan(distance: Int): DragPlan {
+        val steps = (abs(distance) / 140).coerceIn(4, 14)
+        return DragPlan(steps = steps, stepMs = 8L, holdMs = 70L, settleMs = 100L)
+    }
+
+    @Volatile private var channel: MethodChannel? = null
+
+    /** Dart ScrollCaptureService channel, set from MainActivity. */
+    fun configureChannel(messenger: BinaryMessenger) {
+        runCatching { channel = MethodChannel(messenger, "app.operit3/scroll_capture") }
+            .onFailure { Log.w(TAG, "channel configure failed", it) }
     }
 
     fun register(activity: Activity) {
@@ -178,6 +205,29 @@ object ScrollCaptureSupport {
         private var scrollDelta = 0
         private var lastFrameHash: Int? = null
         private var lastHashDelta = 0
+        private var dartActive = false
+
+        /** Dart bounds are Flutter-view physical px; convert to containing. */
+        private fun dartBounds(result: Any?): SimpleRect? {
+            val map = result as? Map<*, *> ?: return null
+            fun num(key: String): Int? = (map[key] as? Number)?.toInt()
+            val left = num("left") ?: return null
+            val top = num("top") ?: return null
+            val right = num("right") ?: return null
+            val bottom = num("bottom") ?: return null
+            val decor = activity.window?.decorView ?: return null
+            val flutter = findFlutterView(decor) ?: return null
+            val fLoc = IntArray(2); val cLoc = IntArray(2)
+            runCatching { flutter.getLocationInWindow(fLoc); containing.getLocationInWindow(cLoc) }
+            val rect = SimpleRect(
+                left + fLoc[0] - cLoc[0], top + fLoc[1] - cLoc[1],
+                right + fLoc[0] - cLoc[0], bottom + fLoc[1] - cLoc[1],
+            )
+            if (rect.isEmpty || rect.height < 200 || rect.width < 100) return null
+            if (rect.left < 0 || rect.top < 0 ||
+                rect.right > containing.width || rect.bottom > containing.height) return null
+            return rect
+        }
 
         private fun computeBounds(): SimpleRect {
             val insets = runCatching {
@@ -195,14 +245,43 @@ object ScrollCaptureSupport {
             cancellationSignal: CancellationSignal,
             onReady: Consumer<Rect>,
         ) {
+            val answered = AtomicBoolean(false)
+            fun answer(rect: SimpleRect, dart: Boolean) {
+                if (answered.compareAndSet(false, true)) {
+                    bounds = rect
+                    dartActive = dart
+                    Log.i(TAG, "search view=${containing.javaClass.simpleName} " +
+                        "${containing.width}x${containing.height} bounds=$bounds dart=$dart")
+                    runCatching {
+                        onReady.accept(Rect(rect.left, rect.top, rect.right, rect.bottom))
+                    }
+                }
+            }
+            // Dart reports the main scrollable's real bounds; jumpTo strips
+            // are instant and exact. Any failure falls back to inset bounds
+            // plus native drag, the path that already worked on device.
+            val ch = channel
+            if (ch == null) {
+                answer(computeBounds(), dart = false); return
+            }
+            handler.postDelayed({ answer(computeBounds(), dart = false) }, 450L)
             runCatching {
-                bounds = computeBounds()
-                Log.i(TAG, "search view=${containing.javaClass.simpleName} " +
-                    "${containing.width}x${containing.height} bounds=$bounds")
-                onReady.accept(Rect(bounds.left, bounds.top, bounds.right, bounds.bottom))
+                ch.invokeMethod("search", null, object : MethodChannel.Result {
+                    override fun success(result: Any?) {
+                        val rect = dartBounds(result)
+                        if (rect != null) answer(rect, dart = true)
+                        else answer(computeBounds(), dart = false)
+                    }
+                    override fun error(code: String, message: String?, details: Any?) {
+                        answer(computeBounds(), dart = false)
+                    }
+                    override fun notImplemented() {
+                        answer(computeBounds(), dart = false)
+                    }
+                })
             }.onFailure {
-                Log.w(TAG, "search failed", it)
-                runCatching { onReady.accept(Rect(0, 0, 0, 0)) }
+                Log.w(TAG, "dart search failed", it)
+                answer(computeBounds(), dart = false)
             }
         }
 
@@ -215,7 +294,8 @@ object ScrollCaptureSupport {
             scrollDelta = 0
             lastFrameHash = null
             if (bounds.isEmpty) bounds = computeBounds()
-            Log.i(TAG, "start bounds=$bounds sessionBounds=${session.scrollBounds}")
+            Log.i(TAG, "start bounds=$bounds sessionBounds=${session.scrollBounds} dart=$dartActive")
+            if (dartActive) runCatching { channel?.invokeMethod("start", null) }
             runCatching { onReady.run() }
         }
 
@@ -240,12 +320,59 @@ object ScrollCaptureSupport {
                 if (bounds.isEmpty || capture.isEmpty || cancellationSignal.isCanceled) {
                     complete(Rect(0, 0, 0, 0)); return
                 }
-                scrollToCapture(capture, cancellationSignal, attempts = 0) {
-                    renderStrip(session, capture, cancellationSignal, ::complete)
+                if (dartActive) {
+                    dartScroll(capture, cancellationSignal) {
+                        renderStrip(session, capture, cancellationSignal, ::complete)
+                    }
+                } else {
+                    scrollToCapture(capture, cancellationSignal, attempts = 0) {
+                        renderStrip(session, capture, cancellationSignal, ::complete)
+                    }
                 }
             }.onFailure {
                 Log.w(TAG, "image request failed", it)
                 complete(Rect(0, 0, 0, 0))
+            }
+        }
+
+        /**
+         * Instant Dart jumpTo for this strip; scrollDelta becomes the
+         * actual moved distance Dart reports, so overlap is precise and
+         * end-of-content is exact. Failure falls back to native drag.
+         */
+        private fun dartScroll(capture: SimpleRect, signal: CancellationSignal, then: () -> Unit) {
+            val ch = channel
+            if (ch == null || signal.isCanceled || !capturing) {
+                scrollToCapture(capture, signal, attempts = 0, then); return
+            }
+            val done = AtomicBoolean(false)
+            fun fallback() {
+                if (done.compareAndSet(false, true)) {
+                    dartActive = false
+                    scrollToCapture(capture, signal, attempts = 0, then)
+                }
+            }
+            handler.postDelayed({ fallback() }, 600L)
+            runCatching {
+                ch.invokeMethod(
+                    "scroll", mapOf("top" to capture.top),
+                    object : MethodChannel.Result {
+                        override fun success(result: Any?) {
+                            val moved = (result as? Number)?.toDouble()
+                            if (moved == null) { fallback(); return }
+                            if (done.compareAndSet(false, true)) {
+                                scrollDelta = moved.toInt().coerceIn(-bounds.height * 30, bounds.height * 30)
+                                // One frame at the new position, then copy.
+                                handler.postDelayed({ runCatching { then() } }, 48L)
+                            }
+                        }
+                        override fun error(code: String, message: String?, details: Any?) = fallback()
+                        override fun notImplemented() = fallback()
+                    },
+                )
+            }.onFailure {
+                Log.w(TAG, "dart scroll failed", it)
+                fallback()
             }
         }
 
@@ -385,11 +512,18 @@ object ScrollCaptureSupport {
             fun ready() {
                 if (done.compareAndSet(false, true)) runCatching { onReady.run() }
             }
-            Log.i(TAG, "end delta=$scrollDelta, restoring")
+            Log.i(TAG, "end delta=$scrollDelta, restoring dart=$dartActive")
             capturing = false
             val restore = -scrollDelta
+            val wasDart = dartActive
+            dartActive = false
             scrollDelta = 0
             lastFrameHash = null
+            if (wasDart) {
+                runCatching { channel?.invokeMethod("end", null) }
+                handler.postDelayed({ ready() }, 120L)
+                return
+            }
             if (restore == 0 || activity.isFinishing) {
                 ready(); return
             }
@@ -419,7 +553,8 @@ object ScrollCaptureSupport {
             val startY = if (distance > 0) bottomY else topY
             val endY = (startY - distance).coerceIn(1f, height - 1f)
             val downTime = SystemClock.uptimeMillis()
-            val steps = (abs(distance) / 40).coerceIn(8, 40)
+            val plan = dragPlan(distance)
+            val steps = plan.steps
             fun dispatch(action: Int, y: Float) {
                 val event = MotionEvent.obtain(
                     downTime, SystemClock.uptimeMillis(), action, x, y, 0,
@@ -434,12 +569,14 @@ object ScrollCaptureSupport {
                 dispatch(MotionEvent.ACTION_DOWN, startY)
                 for (i in 1..steps) {
                     val y = startY + (endY - startY) * i / steps
-                    handler.postDelayed({ dispatch(MotionEvent.ACTION_MOVE, y) }, i * 16L)
+                    handler.postDelayed({ dispatch(MotionEvent.ACTION_MOVE, y) }, i * plan.stepMs)
                 }
-                val holdAt = steps * 16L + 140L
-                handler.postDelayed({ dispatch(MotionEvent.ACTION_UP, endY) }, holdAt)
+                val holdAt = steps * plan.stepMs + plan.holdMs
+                // Stationary move before release kills fling velocity.
+                handler.postDelayed({ dispatch(MotionEvent.ACTION_MOVE, endY) }, holdAt)
+                handler.postDelayed({ dispatch(MotionEvent.ACTION_UP, endY) }, holdAt + 16L)
                 // Let Flutter render the settled frame before PixelCopy.
-                handler.postDelayed({ runCatching { then() } }, holdAt + 280L)
+                handler.postDelayed({ runCatching { then() } }, holdAt + 16L + plan.settleMs)
             }.onFailure {
                 Log.w(TAG, "drag failed", it)
                 then()

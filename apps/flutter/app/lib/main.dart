@@ -18,6 +18,7 @@ import 'core/errors/UnhandledErrorReporter.dart';
 import 'core/logging/ClientLogger.dart';
 import 'core/notifications/NotificationActivationService.dart';
 import 'core/host/IncomingAttachmentService.dart';
+import 'core/host/ScrollCaptureService.dart';
 import 'core/host/TaskerService.dart';
 import 'core/runtime/RuntimeBootstrapManager.dart';
 import 'ui/features/packages/screens/GitHubOAuthLoginCallback.dart';
@@ -40,6 +41,7 @@ void main(List<String> arguments) async {
       final startupStopwatch = Stopwatch()..start();
       final bindingStopwatch = Stopwatch()..start();
       WidgetsFlutterBinding.ensureInitialized();
+      ScrollCaptureService.initialize();
       final launch =
           await platformCoreProxy.dataRescue({'operation': 'launchMode'})
               as Map;
