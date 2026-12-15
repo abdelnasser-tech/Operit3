@@ -53,9 +53,9 @@ void main() {
       'Background Triggers',
     );
     await tester.pumpAndSettle();
-    expect(find.text('Background Triggers'), findsOneWidget);
+    expect(find.text('Background Triggers'), findsNWidgets(2));
     expect(find.text('No matching settings'), findsNothing);
-    await tester.tap(find.text('Background Triggers'));
+    await tester.tap(find.text('Background Triggers').last);
     expect(selected, SettingsCategory.backgroundTriggers);
   });
 
