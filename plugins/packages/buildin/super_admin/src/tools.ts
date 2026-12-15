@@ -1,6 +1,8 @@
 import { manageSessions } from "./sessions";
 import { TerminalProgress } from "./progress";
 
+type SuperAdminParams = Record<string, unknown>;
+
 type TerminalParams = {
     command?: string;
     profileId?: string;

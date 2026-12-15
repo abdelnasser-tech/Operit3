@@ -1,3 +1,5 @@
+import type { TerminalProfileInfoData } from "../../../../types/v200/results";
+
 /** Describes the default shell and the common directory argument once per chat request. */
 export async function onEnvironmentPrompt(event: ToolPkg.SystemPromptComposeHookEvent): Promise<ToolPkg.PromptHookObjectResult | null> {
     const payload = event.eventPayload;
