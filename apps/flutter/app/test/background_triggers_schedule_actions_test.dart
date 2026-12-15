@@ -83,6 +83,10 @@ void main() {
       ),
     );
 
+    // Tall surface so the lazy ListView builds the schedule rows.
+    tester.view.physicalSize = const Size(1080, 4000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(
       const MaterialApp(
         home: Scaffold(body: BackgroundTriggersSettingsPanel()),
