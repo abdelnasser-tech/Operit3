@@ -499,6 +499,7 @@ class _ToolPermissionData {
 
 String _modeLabel(core_proxy.AiPermissionMode mode) {
   return switch (mode) {
+    core_proxy.AiPermissionMode.disabled => 'Disabled',
     core_proxy.AiPermissionMode.readOnly => 'Read only',
     core_proxy.AiPermissionMode.workspaceWrite => 'Workspace write',
     core_proxy.AiPermissionMode.full => 'Full access',
