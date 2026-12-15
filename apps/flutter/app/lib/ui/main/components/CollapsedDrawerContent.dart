@@ -122,7 +122,7 @@ class CollapsedDrawerContent extends StatelessWidget {
                       showIndicator: false,
                       child: OperitLogoMark(
                         size: 34,
-                        color: appearance.statusAvailableColor,
+                        color: const Color(0xFFFF0000),
                       ),
                     ),
                   ),

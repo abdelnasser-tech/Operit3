@@ -1603,7 +1603,7 @@ class _AiSetupSharedChrome extends StatelessWidget {
               child: IgnorePointer(
                 child: OperitLogoMark(
                   size: logoSize,
-                  color: colorScheme.primary.withValues(
+                  color: const Color(0xFFFF0000).withValues(
                     alpha: logoTextOpacity.clamp(0.0, 1.0).toDouble(),
                   ),
                 ),
@@ -1643,8 +1643,8 @@ class _AiSetupSharedChrome extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: <Widget>[
                         RuntimeBootstrapLiquidProgress(
-                          color: colorScheme.primary,
-                          trackColor: colorScheme.surfaceContainerHighest,
+                          color: const Color(0xFFFF0000),
+                          trackColor: const Color(0xFF000000),
                           progress: introAnimation.value,
                         ),
                         const SizedBox(height: 10),
@@ -2859,7 +2859,8 @@ class _PermissionTile extends StatelessWidget {
           : colorScheme.surfaceContainerHighest,
       margin: const EdgeInsets.only(bottom: 10),
       child: ListTile(
-        onTap: requesting ||
+        onTap:
+            requesting ||
                 !canRequest ||
                 (granted && requirement.action != 'OpenSystemSettings')
             ? null

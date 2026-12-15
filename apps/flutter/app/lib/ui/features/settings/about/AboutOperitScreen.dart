@@ -329,7 +329,7 @@ class _AboutHeroContributionStageState
                                 ryInner: ryInner,
                                 rxOuter: rxOuter,
                                 ryOuter: ryOuter,
-                                primaryColor: scheme.primary,
+                                primaryColor: const Color(0xFFFF0000),
                                 outlineColor: scheme.outlineVariant,
                                 isDark: isDark,
                                 activePoint: activeOffset,
@@ -542,7 +542,6 @@ class _CenterLogoMedallion extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
     final logoSize = diameter * 0.64;
 
@@ -555,20 +554,19 @@ class _CenterLogoMedallion extends StatelessWidget {
         shape: BoxShape.circle,
         gradient: RadialGradient(
           colors: <Color>[
-            scheme.primaryContainer.withValues(alpha: isDark ? 0.86 : 0.96),
-            Color.alphaBlend(
-              scheme.primary.withValues(alpha: isDark ? 0.24 : 0.14),
-              isDark ? scheme.surfaceContainerHigh : scheme.surface,
-            ),
+            isDark ? const Color(0xFF000000) : const Color(0xFFFFFFFF),
+            isDark ? const Color(0xFF000000) : const Color(0xFFFFFFFF),
           ],
         ),
         border: Border.all(
-          color: scheme.primary.withValues(alpha: highlighted ? 0.62 : 0.34),
+          color: const Color(
+            0xFFFF0000,
+          ).withValues(alpha: highlighted ? 0.62 : 0.34),
           width: highlighted ? 1.5 : 1.0,
         ),
         boxShadow: <BoxShadow>[
           BoxShadow(
-            color: scheme.primary.withValues(
+            color: const Color(0xFFFF0000).withValues(
               alpha: highlighted
                   ? (isDark ? 0.26 : 0.18)
                   : (isDark ? 0.14 : 0.08),

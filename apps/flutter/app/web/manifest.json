@@ -1,11 +1,11 @@
 {
-    "name": "Operit2",
-    "short_name": "Operit2",
+    "name": "Operit 3",
+    "short_name": "Operit 3",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "Operit2",
+    "background_color": "#000000",
+    "theme_color": "#000000",
+    "description": "Operit 3",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
