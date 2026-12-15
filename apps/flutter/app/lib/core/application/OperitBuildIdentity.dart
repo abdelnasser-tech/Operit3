@@ -11,7 +11,7 @@ const operitAppDisplayName = operitDebugVariant ? 'Operit 3 Debug' : 'Operit 3';
 /// Upstream Operit 2 preview this Operit 3 build is based on. Update
 /// this in the same commit that merges a new upstream preview, so the
 /// About screen never claims a stale base.
-const operitUpstreamPreview = 'preview.52';
+const operitUpstreamPreview = 'preview.53';
 
 /// Git head baked in at build time via --dart-define by
 /// tools/build_scripts/build_flutter_android.py. Empty when not baked.
@@ -27,7 +27,7 @@ String get operitBuildHeadShort {
 }
 
 /// One-line build identity for About/diagnostics, for example:
-/// preview.52 · 2026-12-14 · abc123456
+/// preview.53 · 2026-12-15 · abc123456
 String get operitBuildIdentityLabel {
   final parts = <String>[operitUpstreamPreview];
   if (operitBuildDate.trim().isNotEmpty) parts.add(operitBuildDate.trim());

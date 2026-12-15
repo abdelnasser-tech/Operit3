@@ -22,6 +22,87 @@ import 'package:operit2/ui/features/chat/components/part/ToolDisplayComponents.d
 
 /// Verifies semantic message parts keep the established XML render behavior.
 void main() {
+  testWidgets('keeps streamed paragraphs in arrival order across tool rounds', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 10000);
+    addTearDown(tester.view.resetPhysicalSize);
+    final source = StreamController<MarkdownStreamEvent>();
+    addTearDown(source.close);
+    await tester.pumpWidget(
+      _messagePartApp(
+        const [],
+        contentStream: source.stream,
+        nodeGrouper: const NoopMarkdownNodeGrouper(),
+      ),
+    );
+    source.add(
+      _semanticEvent(
+        'part',
+        const MessagePart(
+          partId: 'part-0',
+          sequence: 0,
+          kind: MessagePartKind.markdown,
+          content: '',
+          toolCallId: null,
+          toolName: null,
+          attributes: {},
+        ).toJson(),
+      ),
+    );
+    final expected = <String>[];
+    for (var round = 0; round < 32; round++) {
+      final id = 'round-$round';
+      final text = 'Paragraph $round';
+      expected.add(text);
+      if (round > 0) {
+        // Provider metadata starts empty; later text can continue that part.
+        source.add(
+          _semanticEvent(
+            'part',
+            MessagePart(
+              partId: id,
+              sequence: 0,
+              kind: MessagePartKind.markdown,
+              content: '',
+              toolCallId: null,
+              toolName: null,
+              attributes: const {},
+            ).toJson(),
+          ),
+        );
+      }
+      source.add(
+        _semanticEvent('text_delta', {
+          'partId': id,
+          'kind': 'markdown',
+          'text': text,
+        }),
+      );
+      source.add(
+        _semanticEvent('part', {
+          ..._activityPart(MessagePartKind.toolCall).toJson(),
+          'partId': 'call-$round',
+          'toolCallId': 'call-$round',
+        }),
+      );
+      source.add(_semanticEvent('round_committed', const {}));
+      await tester.pump();
+      await tester.pump(markdownStreamRenderInterval);
+      expect(
+        tester
+            .widgetList<StreamMarkdownRenderer>(
+              find.byType(StreamMarkdownRenderer),
+            )
+            .map((renderer) => renderer.content),
+        expected,
+        reason: 'New tool activity must not move earlier paragraphs',
+      );
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('replays producer timing after execution ends offscreen', (
     tester,
   ) async {
@@ -486,6 +567,49 @@ void main() {
     });
   }
 
+  testWidgets('late earlier activity keeps the live group in sequence order', (
+    tester,
+  ) async {
+    final source = StreamController<MarkdownStreamEvent>();
+    addTearDown(source.close);
+    await tester.pumpWidget(
+      _messagePartApp(
+        const [],
+        contentStream: source.stream,
+        nodeGrouper: const ThinkToolsXmlNodeGrouper(showThinkingProcess: true),
+      ),
+    );
+
+    // Some producers announce the tool before flushing the preceding think
+    // part. Arrival order must not make the active group appear completed.
+    source.add(
+      _semanticEvent('part', {
+        ..._activityPart(MessagePartKind.toolCall).toJson(),
+        'partId': 'tool',
+        'sequence': 1,
+      }),
+    );
+    await tester.pump();
+    await tester.pump(markdownStreamRenderInterval);
+    expect(find.textContaining('Executing'), findsOneWidget);
+
+    source.add(
+      _semanticEvent('part', {
+        ..._activityPart(MessagePartKind.thinking).toJson(),
+        'partId': 'thinking',
+        'sequence': 0,
+      }),
+    );
+    await tester.pump();
+    await tester.pump(markdownStreamRenderInterval);
+
+    expect(find.textContaining('Executing'), findsOneWidget);
+    expect(find.textContaining('1 thinking · 1 call'), findsOneWidget);
+    expect(find.textContaining('Completed'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'thinking stops its live animation when the answer starts or fails',
     (tester) async {
@@ -534,6 +658,76 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  for (final showThinking in [true, false]) {
+    testWidgets(
+      'closing embedded thinking keeps the answer streaming (show=$showThinking)',
+      (tester) async {
+        final source = StreamController<MarkdownStreamEvent>();
+        addTearDown(source.close);
+        const part = MessagePart(
+          partId: 'answer',
+          sequence: 0,
+          kind: MessagePartKind.markdown,
+          content: '<think>plan</think>\n\nVisible answer',
+          toolCallId: null,
+          toolName: null,
+          attributes: {},
+        );
+        final grouper = ThinkToolsXmlNodeGrouper(
+          showThinkingProcess: showThinking,
+        );
+        await tester.pumpWidget(
+          _messagePartApp(
+            const [],
+            contentStream: source.stream,
+            showThinkingProcess: showThinking,
+            nodeGrouper: grouper,
+          ),
+        );
+        source.add(_semanticEvent('part', part.toJson()));
+        for (final event in await splitMarkdownEventFixture(part.content)) {
+          source.add(
+            MarkdownStreamEvent.fromJson({
+              ...event.toJson(),
+              'chatId': part.partId,
+            }),
+          );
+          if (event.eventType == 'markdownBlockEnd' &&
+              event.xml?.tagName == 'think') {
+            source.add(
+              MarkdownStreamEvent.fromJson({
+                'chatId': part.partId,
+                'type': 'completed',
+                'parentBlockId': event.blockId,
+              }),
+            );
+          }
+        }
+        await tester.pump();
+        await tester.pump(markdownStreamRenderInterval);
+        await tester.pumpAndSettle();
+        final answer = find.textContaining(
+          'Visible answer',
+          findRichText: true,
+        );
+        expect(answer, findsOneWidget);
+        expect(
+          find.byIcon(Icons.psychology_outlined),
+          showThinking ? findsOneWidget : findsNothing,
+        );
+        await tester.pumpWidget(
+          _messagePartApp(
+            const [part],
+            showThinkingProcess: showThinking,
+            nodeGrouper: grouper,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(answer, findsOneWidget);
+      },
+    );
+  }
 
   testWidgets(
     'embedded XML still obeys hidden-thinking and expansion preferences',

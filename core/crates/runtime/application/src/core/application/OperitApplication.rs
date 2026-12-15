@@ -3,6 +3,7 @@ use crate::core::application::ApplicationUpdate::{
     ApplicationUpdateNetwork,
 };
 use crate::core::chat::AIMessageManager::AIMessageManager;
+use crate::core::chat::ChatMessageSync::ChatMessageSync;
 use crate::core::chat::ChatRuntimeHolder::ChatRuntimeHolder;
 use crate::core::events::RuntimeEvent::RuntimeEvent;
 use crate::data::preferences::ApiPreferences::ApiPreferences;
@@ -108,6 +109,7 @@ pub struct OperitApplication {
     pub appStartupTimeMs: i64,
     pub hostManager: HostManager,
     pub chatRuntimeHolder: Arc<AsyncMutex<ChatRuntimeHolder>>,
+    chatMessageSync: Arc<ChatMessageSync>,
     pub toolRuntimeDependencies: ToolRuntimeDependencies,
     pub toolHandler: AIToolHandler,
     pub toolPkgBridgeRuntime: ToolPkgBridgeRuntime,
@@ -254,6 +256,7 @@ impl OperitApplication {
             appStartupTimeMs: 0,
             hostManager,
             chatRuntimeHolder,
+            chatMessageSync: Arc::default(),
             toolRuntimeDependencies,
             toolHandler,
             toolPkgBridgeRuntime,
@@ -276,6 +279,7 @@ impl OperitApplication {
             appStartupTimeMs: self.appStartupTimeMs,
             hostManager: self.hostManager.clone(),
             chatRuntimeHolder: self.chatRuntimeHolder.clone(),
+            chatMessageSync: self.chatMessageSync.clone(),
             toolRuntimeDependencies: self.toolRuntimeDependencies.clone(),
             toolHandler: self.toolHandler.clone(),
             toolPkgBridgeRuntime: self.toolPkgBridgeRuntime.clone(),
@@ -1252,7 +1256,8 @@ impl OperitApplication {
                 Err(error) => errors.push(format!("pending blob op={}: {error}", operation.opId)),
             }
         }
-        let mut result = serde_json::to_value(receipt).map_err(|error| error.to_string())?;
+        let mut result = serde_json::to_value(&receipt).map_err(|error| error.to_string())?;
+        self.chatMessageSync.advertise(&receipt, &mut result);
         result["stateSummary"] = serde_json::json!(format!("digest:{summary}"));
         result["pending"] = serde_json::json!(pending.len());
         result["pendingOperationIds"] = serde_json::json!(pending.into_iter().map(|op|op.opId).collect::<Vec<_>>());
@@ -1319,6 +1324,7 @@ impl OperitApplication {
         &self, clock: serde_json::Value, domains: Vec<String>, limit: usize,
     ) -> Result<serde_json::Value,String> {
         let include_progress = clock.get("includeProgress").and_then(serde_json::Value::as_bool) == Some(true);
+        let chatBases = self.chatMessageSync.peerBases(&clock);
         let receipt: SyncReceipt = serde_json::from_value(clock).map_err(|e|e.to_string())?;
         receipt.validate()?;
         let registry = self.transactionSourceRegistry()?;
@@ -1327,6 +1333,10 @@ impl OperitApplication {
         let mut owners = BTreeMap::new();
         let (operations,failures) = registry.export(&receipt,&domains,limit,inventory.as_mut(), |operation| {
             owners.insert(operation.opId.clone(), registry.target(&operation)?);
+            let operation = match operation.domain.as_str() {
+                CHAT_SYNC_DOMAIN => self.chatMessageSync.export(operation, &receipt, &chatBases)?,
+                _ => operation,
+            };
             files.prepareTransactionForTransport(operation)
         })?;
         let errors = failures;
@@ -1346,11 +1356,14 @@ impl OperitApplication {
         let operations: Vec<SyncOperation> = serde_json::from_value(operations).map_err(|e|e.to_string())?;
         let received = operations.len();
         let files = self.runtimeFileSyncStore()?;
-        let mut errors = Vec::new();
-        let mut failedOperationIds = Vec::new();
+        let (mut errors, mut failedOperationIds) = (Vec::new(), Vec::new());
         let operations = operations.into_iter().filter_map(|op| {
             let id = op.opId.clone();
-            match files.hydrateTransaction(op) {
+            let restored = match op.domain.as_str() {
+                CHAT_SYNC_DOMAIN => SqlChatSyncStore::hydrateTransaction(&files, op).and_then(|op| self.chatMessageSync.restore(op)),
+                _ => files.hydrateTransaction(op),
+            };
+            match restored {
                 Ok(op) => Some(op),
                 Err(error) => { failedOperationIds.push(id); errors.push(error); None },
             }
@@ -1364,8 +1377,7 @@ impl OperitApplication {
         }
         journal.observeOperations(pending.iter().filter(|op| op.domain == "preferences")).map_err(|e|e.to_string())?;
         files.prepareSyncedOperations(&pending)?;
-        // Observe Binding clocks once per received/retry batch. Application and pending
-        // completion remain per owner; a received original is not an applied record.
+        // Observe once per batch before individual owners confirm application.
         if pending.iter().any(|operation| operation.domain == BINDING_SYNC_DOMAIN) {
             self.runtimeBindingStore()?.prepareSyncedOperations(&pending)?;
         }
@@ -1380,6 +1392,7 @@ impl OperitApplication {
         let pending_owners = report.pending.iter().filter_map(|id|pending_owners.get(id).cloned())
             .collect::<Result<std::collections::BTreeSet<_>, _>>()?;
         drop(application);
+        self.chatMessageSync.committed(report.applied.iter().filter(|op| op.domain == CHAT_SYNC_DOMAIN));
         operit_store::SyncAppliedChanges::publish(&storage,&report.applied);
         let chats = report.applied.iter().filter_map(synchronizedChatId).collect();
         if let Err(error) = self.dispatchSynchronizedChatChanges(chats) {

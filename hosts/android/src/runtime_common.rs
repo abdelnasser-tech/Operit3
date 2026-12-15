@@ -81,7 +81,8 @@ pub(crate) fn buildAndroidProotCommandWithRootfs(executable: &str, cwd: Option<&
     ensureRootfsAbsolutePath(&rootfsDir, &runtimeRoot)?;
     ensureRootfsAbsolutePath(&rootfsDir, &workspaceRoot)?;
     ensureRootfsAbsolutePath(&rootfsDir, Path::new("/data/local/tmp"))?;
-    ensureRootfsAbsolutePath(&rootfsDir, &workingDir)?;
+    let endpoint = documentEndpoint(cwd)?;
+    if endpoint.is_none() { ensureRootfsAbsolutePath(rootfsDir, &workingDir)?; }
     for mount in mounts {
         ensureRootfsAbsolutePath(rootfsDir, Path::new(&mount.target))?;
     }
@@ -101,7 +102,7 @@ pub(crate) fn buildAndroidProotCommandWithRootfs(executable: &str, cwd: Option<&
         "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
     );
     command.arg("-0");
-    if let Some(endpoint) = crate::document_filesystem::terminalBridgeEndpoint()? {
+    if let Some(endpoint) = endpoint {
         command.arg(format!("--operit-document-fs={endpoint}"));
     }
     // Emulate hard links for package databases on Android filesystems restricted by SELinux.
@@ -123,6 +124,49 @@ pub(crate) fn buildAndroidProotCommandWithRootfs(executable: &str, cwd: Option<&
     command.arg("-w").arg(&workingDir);
     command.arg(executable);
     Ok(command)
+}
+
+/// Selects only the endpoint belonging to this process's directory.
+pub(crate) fn documentEndpoint(cwd: Option<&str>) -> HostResult<Option<String>> {
+    if let Some(root) = cwd.filter(|path| path.starts_with("/mnt/operit/")) {
+        operit_host_native_common::TerminalDirectory::directory(root)?;
+        return Ok(Some(format!("operit-peer-{}", root.rsplit('/').next().unwrap())));
+    }
+    if !requiresAndroidDocumentBridge(cwd) { return Ok(None); }
+    crate::document_filesystem::terminalBridgeEndpoint()?.map(Some)
+        .ok_or_else(|| HostError::new("Android document terminal bridge is not active"))
+}
+
+/// Enables the document extension only when the selected working directory uses that VFS backend.
+pub(crate) fn requiresAndroidDocumentBridge(path: Option<&str>) -> bool {
+    path.is_some_and(|path| {
+        let path = Path::new(path);
+        path.starts_with("/virtual/android/documents") || path.starts_with("/mnt/android/documents")
+    })
+}
+
+#[cfg(test)]
+mod document_bridge_tests {
+    use super::*;
+
+    /// Enables the bridge for exact document namespace paths, not neighboring VFS roots.
+    #[test]
+    fn document_bridge_follows_selected_directory() {
+        for path in [
+            "/virtual/android/documents/tree/project",
+            "/mnt/android/documents/tree/project",
+        ] {
+            assert!(requiresAndroidDocumentBridge(Some(path)));
+        }
+        for path in [
+            None,
+            Some("/operitapp/workspaces/project"),
+            Some("/virtual/android/documents-old/project"),
+            Some("/virtual/linux/home/project"),
+        ] {
+            assert!(!requiresAndroidDocumentBridge(path));
+        }
+    }
 }
 
 #[allow(non_snake_case)]

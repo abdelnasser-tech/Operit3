@@ -1,14 +1,13 @@
 import { manageSessions } from "./sessions";
 import { TerminalProgress } from "./progress";
 
-type SuperAdminParams = Record<string, unknown>;
-
-type TerminalParams = SuperAdminParams & {
+type TerminalParams = {
     command?: string;
     profileId?: string;
+    cwd?: string;
 };
 
-type TerminalSessionParams = SuperAdminParams & {
+type TerminalSessionParams = {
     sessionId: string;
 };
 
@@ -24,7 +23,7 @@ type PersistedTerminalOutput = {
 
 /* METADATA
 {
-    "api_version": "2.0.0",
+    "api_version": "2.0.1",
     "name": "super_admin",
     "display_name": {
         "zh": "Super Admin",
@@ -112,8 +111,8 @@ type PersistedTerminalOutput = {
         {
             "name": "usage_advice", "advice": true, "parameters": [],
             "description": {
-                "zh": "Paths: file tools use VFS addresses. /operitapp/workspaces/<id>/ holds app-managed projects; /operitapp/outputs/<id>/ is this conversation family's persistent output directory. Bound projects may also reside under /virtual/.... At terminal startup the Host maps the current file directory into the selected profile: `.` is the bound primary workspace, or the persistent output directory when unbound. A failed directory change stops execution. Use supplied relative paths for project files, attachments and outputs without scanning root or home. /operitapp and /virtual are application file addresses, not same-named shell mounts. Cross-mount paths require Host resolution; do not place VFS absolute paths directly into terminal commands.",
-                "en": "Paths: file tools use VFS addresses. /operitapp/workspaces/<id>/ holds app-managed projects; /operitapp/outputs/<id>/ is this conversation family's persistent output directory. Bound projects may also reside under /virtual/.... At terminal startup the Host maps the current file directory into the selected profile: `.` is the bound primary workspace, or the persistent output directory when unbound. A failed directory change stops execution. Use supplied relative paths for project files, attachments and outputs without scanning root or home. /operitapp and /virtual are application file addresses, not same-named shell mounts. Cross-mount paths require Host resolution; do not place VFS absolute paths directly into terminal commands."
+                "zh": "Paths: file tools use VFS addresses. /operitapp/workspaces/<id>/ holds app-managed projects; /operitapp/outputs/<id>/ is this conversation family's persistent output directory. Bound projects may also reside under /virtual/.... At terminal startup the Host maps the current file directory into the selected profile: `.` is the bound primary workspace, or the persistent output directory when unbound. A failed directory change stops execution. Use supplied relative paths for project files, attachments and outputs without scanning root or home. /operitapp and /virtual are application file addresses, not same-named shell mounts. Cross-mount paths require Host resolution; do not place VFS absolute paths directly into terminal commands. Select a terminal with profileId. cwd selects the initial directory. Commands and scripts resolve paths from the process's current directory.",
+                "en": "Paths: file tools use VFS addresses. /operitapp/workspaces/<id>/ holds app-managed projects; /operitapp/outputs/<id>/ is this conversation family's persistent output directory. Bound projects may also reside under /virtual/.... At terminal startup the Host maps the current file directory into the selected profile: `.` is the bound primary workspace, or the persistent output directory when unbound. A failed directory change stops execution. Use supplied relative paths for project files, attachments and outputs without scanning root or home. /operitapp and /virtual are application file addresses, not same-named shell mounts. Cross-mount paths require Host resolution; do not place VFS absolute paths directly into terminal commands. Select a terminal with profileId. cwd selects the initial directory. Commands and scripts resolve paths from the process's current directory."
             }
         },
         {
@@ -149,12 +148,13 @@ type PersistedTerminalOutput = {
                 {
                     "name": "command",
                     "description": {
-                        "zh": "Command matching the selected terminal syntax.",
-                        "en": "Command matching the selected terminal syntax."
+                        "zh": "Use the selected shell syntax. Use ./filename in scripts, never prepend the cwd argument.",
+                        "en": "Use the selected shell syntax. Use ./filename in scripts, never prepend the cwd argument."
                     },
                     "type": "string",
                     "required": true
                 },
+                { "name": "cwd", "type": "string", "required": false, "description": { "zh": "Workspace-relative path or node://folder (default .). The process starts there as .", "en": "Workspace-relative path or node://folder (default .). The process starts there as ." } },
                 {
                     "name": "profileId",
                     "description": {
@@ -205,6 +205,7 @@ type PersistedTerminalOutput = {
                 "en": "Open a persistent interactive shell in the current file directory. Use input for literal text, Enter or Ctrl+C and get_screen for the screen. Variables, directory changes and foreground programs persist. Typed commands have no managed exit receipt. Live interactive sessions require explicit close."
             },
             "parameters": [
+                { "name": "cwd", "type": "string", "required": false, "description": { "zh": "Workspace-relative path or node://folder (default .). In this shell, . follows cd.", "en": "Workspace-relative path or node://folder (default .). In this shell, . follows cd." } },
                 {
                     "name": "profileId",
                     "description": {
@@ -468,6 +469,49 @@ const superAdmin = (function () {
         };
     }
 
+    /**
+     * Resolves the same advertised profile for commands and interactive
+     * sessions. A one-shot Android host command with no explicit profileId
+     * routes to the Android system shell; explicit profileId always wins
+     * and interactive sessions (no command) never route.
+     */
+    async function selectProfile(requested?: string, command?: string) {
+        const info = await Tools.System.terminal.info();
+        let profileId = requested ?? info.defaultProfileId;
+        let route: AndroidRoute | undefined;
+        if (requested === undefined && command !== undefined &&
+            info.platform === "android" && isAndroidHostCommand(command)) {
+            const hostProfile = info.profiles.find(entry =>
+                entry.terminal === "android-system" && entry.available);
+            const defaultProfile = info.profiles.find(entry => entry.id === profileId);
+            if (hostProfile && defaultProfile?.terminal !== "android-system") {
+                route = {
+                    androidHostRouted: true,
+                    routeProfileId: hostProfile.id,
+                    routeReason: "Android host command routed from the " +
+                        "default Linux profile to the Android system " +
+                        "shell identity (root, Shizuku shell, or app). " +
+                        "No manual profile switch needed.",
+                    defaultProfileId: info.defaultProfileId,
+                };
+                profileId = hostProfile.id;
+            } else if (hostProfile) {
+                route = {
+                    androidHostRouted: true,
+                    routeProfileId: hostProfile.id,
+                    routeReason: "Default profile is already the " +
+                        "Android system shell.",
+                    defaultProfileId: info.defaultProfileId,
+                };
+            }
+        }
+        const profile = info.profiles.find(entry => entry.id === profileId);
+        if (!profile) throw new Error(`Terminal profile is not registered: ${profileId}`);
+        if (!profile.available) throw new Error(`Terminal profile is unavailable: ${profileId}`);
+        const sessionName = getDefaultTerminalSessionName(profileId);
+        return { profileId, sessionName, sessionFamily: `${sessionName}_profile_${profileId}`, route };
+    }
+
     /** Streams one command through completion while the package runtime owns foreground waiting. */
     async function terminal(params: TerminalParams) {
         let acquiredFamily: string | undefined;
@@ -482,48 +526,14 @@ const superAdmin = (function () {
                 throw new Error("The command must not be empty");
             }
             const command = params.command;
-            const terminalInfo = await Tools.System.terminal.info();
-            let profileId = params.profileId ?? terminalInfo.defaultProfileId;
-            let route: AndroidRoute | undefined;
-            if (params.profileId === undefined &&
-                terminalInfo.platform === "android" &&
-                isAndroidHostCommand(command)) {
-                const hostProfile = terminalInfo.profiles.find(entry =>
-                    entry.terminal === "android-system" && entry.available);
-                const defaultProfile = terminalInfo.profiles.find(
-                    entry => entry.id === profileId);
-                if (hostProfile && defaultProfile?.terminal !== "android-system") {
-                    route = {
-                        androidHostRouted: true,
-                        routeProfileId: hostProfile.id,
-                        routeReason: "Android host command routed from the " +
-                            "default Linux profile to the Android system " +
-                            "shell identity (root, Shizuku shell, or app). " +
-                            "No manual profile switch needed.",
-                        defaultProfileId: terminalInfo.defaultProfileId,
-                    };
-                    profileId = hostProfile.id;
-                } else if (hostProfile) {
-                    route = {
-                        androidHostRouted: true,
-                        routeProfileId: hostProfile.id,
-                        routeReason: "Default profile is already the " +
-                            "Android system shell.",
-                        defaultProfileId: terminalInfo.defaultProfileId,
-                    };
-                }
-            }
-            const profile = terminalInfo.profiles.find(entry => entry.id === profileId);
-            if (!profile) throw new Error(`Terminal profile is not registered: ${profileId}`);
-            if (!profile.available) throw new Error(`Terminal profile is unavailable: ${profileId}`);
-            const sessionName = getDefaultTerminalSessionName(profileId);
-            const sessionFamily = `${sessionName}_profile_${profileId}`;
+            const { profileId, sessionName, sessionFamily, route } = await selectProfile(params.profileId, command);
             await manageSessions({ action: "acquire_family", sessionName: sessionFamily });
             acquiredFamily = sessionFamily;
             console.log(`Running terminal command: ${command}`);
             for await (const event of Tools.System.terminal.runStream({
                 sessionName,
                 profileId,
+                cwd: params.cwd,
                 command,
             })) {
                 if (event.type === "completed") {
@@ -722,14 +732,10 @@ const superAdmin = (function () {
         }
     }
     /** Opens a persistent interactive shell; its process remains available until explicit close. */
-    async function terminal_open(params: SuperAdminParams & { profileId?: string }) {
-        const info = await Tools.System.terminal.info();
-        const profileId = params.profileId ?? info.defaultProfileId;
-        const profile = info.profiles.find(entry => entry.id === profileId);
-        if (!profile?.available) throw new Error(`Terminal profile is unavailable: ${profileId}`);
-        const sessionName = getDefaultTerminalSessionName(profileId);
-        const session = await Tools.System.terminal.open({ sessionName, profileId });
-        await manageSessions({ action: "track", sessionId: session.sessionId, sessionName: `${sessionName}_profile_${profileId}` });
+    async function terminal_open(params: Pick<TerminalParams, "profileId" | "cwd">) {
+        const { profileId, sessionName, sessionFamily } = await selectProfile(params.profileId);
+        const session = await Tools.System.terminal.open({ sessionName, profileId, cwd: params.cwd });
+        await manageSessions({ action: "track", sessionId: session.sessionId, sessionName: sessionFamily });
         await manageSessions({ action: "release_session", sessionId: session.sessionId });
         return { ...session, context_preserved: true, mode: "interactive",
             message: "Interactive terminal opened. Use input to send text or keys and get_screen to read the screen; close it explicitly with close. Interactive input does not report a per-command exit code." };

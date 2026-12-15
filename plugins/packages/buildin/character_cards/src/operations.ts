@@ -617,6 +617,8 @@ const handlers: DomainHandlers = {
   snapshot: async (_input, host) => ({ memoryOwnerKeys: [GLOBAL_MEMORY_OWNER_KEY], ...(await snapshot(host)) }),
   /** Reads complete canonical character cards. */
   "character.list": (_input, host) => host.listCharacters(),
+  /** Persists the exact manual display order supplied by the caller. */
+  "character.reorder": (input, host) => host.reorderCharacters(input.ids),
   /** Requires the selected canonical character. */
   "character.get": (input, host) => host.getCharacter(input.id),
   /** Initializes an explicit new form and persists all provided character fields. */

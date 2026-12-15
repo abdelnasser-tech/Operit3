@@ -86,6 +86,10 @@ function parseGoalReviewResult(text: string): GoalReviewResult {
 
 /** Completes the goal or sends a follow-up with the automatic-trigger placeholder without blocking the persisted-message hook. */
 async function applyGoalReviewDecision(chatId: string, review: GoalReviewResult): Promise<void> {
+  const goal = await GoalService.read(chatId);
+  if (!goal || goal.status !== "active") {
+    return;
+  }
   if (review.decision === "completed") {
     // GoalService.status re-arms only when the user has not manually
     // turned goal mode off, so a manual off wins even over a review

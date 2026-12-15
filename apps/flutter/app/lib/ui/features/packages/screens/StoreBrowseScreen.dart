@@ -134,8 +134,6 @@ class _StoreMarketListingState extends State<StoreMarketListing> {
   void initState() {
     super.initState();
     _installState = MarketInstallStateStore.of(widget.clients);
-    _installState.addListener(_onInstallStateChanged);
-    unawaited(_installState.refresh());
     unawaited(_reload());
   }
 
@@ -153,14 +151,7 @@ class _StoreMarketListingState extends State<StoreMarketListing> {
   @override
   void dispose() {
     _scrollController.dispose();
-    _installState.removeListener(_onInstallStateChanged);
     super.dispose();
-  }
-
-  void _onInstallStateChanged() {
-    if (mounted) {
-      setState(() {});
-    }
   }
 
   Future<core_proxy.MarketListPage> _loadPage(int page) => loadMarketPage(

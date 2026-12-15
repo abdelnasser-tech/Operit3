@@ -123,6 +123,8 @@ class _AppearanceThemeEditorState extends State<_AppearanceThemeEditor>
   Brightness? _brightnessOverride;
   bool? _mobilePreviewExpanded;
   bool _mobileSidebarOverlay = false;
+  bool _editingThemeColors = false;
+  bool _editingMessageColors = false;
   bool _surfaceMatrixExpanded = false;
   _InspectTarget? _focusedTarget;
   Timer? _focusTimer;
@@ -263,6 +265,12 @@ class _AppearanceThemeEditorState extends State<_AppearanceThemeEditor>
     );
     if (confirmed == true) {
       await themeController.resetThemeSettings();
+      if (!mounted) return;
+      setState(() {
+        _editingThemeColors = false;
+        _editingMessageColors = false;
+        _surfaceMatrixExpanded = false;
+      });
     }
   }
 
@@ -438,7 +446,7 @@ class _AppearanceThemeEditorState extends State<_AppearanceThemeEditor>
         _mobilePreviewExpanded ?? (constraints.maxHeight >= 440);
     final Widget pinnedPreviewArea;
     if (previewExpanded) {
-      final previewHeight = (constraints.maxHeight * 0.42).clamp(0.0, 360.0);
+      final previewHeight = (constraints.maxHeight * 0.52).clamp(0.0, 460.0);
       pinnedPreviewArea = ConstrainedBox(
         constraints: BoxConstraints(maxHeight: previewHeight),
         child: _MobileLivePreviewPanel(
@@ -533,8 +541,12 @@ class _AppearanceThemeEditorState extends State<_AppearanceThemeEditor>
     OperitThemeController themeController,
     ThemePreferenceSnapshot snapshot,
   ) {
-    final selectedColorId = _selectedColorPresetId(snapshot);
+    final selectedColorId =
+        _editingThemeColors || snapshot.themePaletteJson != null
+        ? 'custom'
+        : _selectedColorPresetId(snapshot);
     final surfacePreset = _surfacePresetFromSnapshot(snapshot);
+    final customColors = _editableThemeColors(context, snapshot);
     return <Widget>[
       SatinSectionCard(
         cardKey: _targetKeys[_InspectTarget.mode],
@@ -558,23 +570,12 @@ class _AppearanceThemeEditorState extends State<_AppearanceThemeEditor>
         children: <Widget>[
           _ThemeColorPresetSelector(
             selectedId: selectedColorId,
-            snapshot: snapshot,
+            customColors: customColors,
             onChanged: (preset) {
+              setState(() => _editingThemeColors = false);
               unawaited(_applyThemeColorPreset(themeController, preset));
             },
-            onCustomTap: () {
-              final scheme = Theme.of(context).colorScheme;
-              unawaited(
-                themeController.saveThemeSettings(
-                  useCustomColors: true,
-                  customPrimaryColor:
-                      snapshot.customPrimaryColor ?? scheme.primary.toARGB32(),
-                  customSecondaryColor:
-                      snapshot.customSecondaryColor ??
-                      scheme.secondary.toARGB32(),
-                ),
-              );
-            },
+            onCustomTap: () => setState(() => _editingThemeColors = true),
           ),
           AnimatedSize(
             duration: const Duration(milliseconds: 220),
@@ -584,7 +585,7 @@ class _AppearanceThemeEditorState extends State<_AppearanceThemeEditor>
                 ? Padding(
                     padding: const EdgeInsets.only(top: 10),
                     child: _InlineThemeColorDrawer(
-                      snapshot: snapshot,
+                      colors: customColors,
                       themeController: themeController,
                     ),
                   )
@@ -915,7 +916,9 @@ class _AppearanceThemeEditorState extends State<_AppearanceThemeEditor>
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final satin = ThemeSatinPalette.of(theme);
-    final msgColorPreset = _messageColorPresetFromSnapshot(snapshot);
+    final msgColorPreset = _editingMessageColors
+        ? _MessageColorPreset.custom
+        : _messageColorPresetFromSnapshot(snapshot);
     final chatPadding = snapshot.chatContentHorizontalPadding.clamp(0.0, 32.0);
     final chatPaddingText = chatPadding <= 0
         ? l10n.settingsAppearanceChatHorizontalPaddingEdge
@@ -1196,28 +1199,10 @@ class _AppearanceThemeEditorState extends State<_AppearanceThemeEditor>
                 ? Color(snapshot.bubbleAiBubbleColor!)
                 : null,
             onChanged: (value) {
+              setState(() => _editingMessageColors = false);
               unawaited(_applyMessageColorPreset(themeController, value));
             },
-            onCustomTap: () {
-              unawaited(
-                themeController.saveThemeSettings(
-                  cursorUserBubbleColor:
-                      snapshot.cursorUserBubbleColor ??
-                      scheme.primaryContainer.toARGB32(),
-                  bubbleUserBubbleColor:
-                      snapshot.bubbleUserBubbleColor ??
-                      scheme.primaryContainer.toARGB32(),
-                  bubbleAiBubbleColor:
-                      snapshot.bubbleAiBubbleColor ??
-                      scheme.surfaceContainerHighest.toARGB32(),
-                  bubbleUserTextColor:
-                      snapshot.bubbleUserTextColor ??
-                      scheme.onPrimaryContainer.toARGB32(),
-                  bubbleAiTextColor:
-                      snapshot.bubbleAiTextColor ?? scheme.onSurface.toARGB32(),
-                ),
-              );
-            },
+            onCustomTap: () => setState(() => _editingMessageColors = true),
           ),
           AnimatedSize(
             duration: const Duration(milliseconds: 220),
@@ -2121,8 +2106,6 @@ class _ChatAppearanceLivePreviewStage extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-
     return LayoutBuilder(
       builder: (context, constraints) {
         final showHint = constraints.maxWidth >= 660;
@@ -2654,6 +2637,7 @@ Future<void> _pickBackgroundImage(
       backgroundMediaType: UserPreferencesManager.MEDIA_TYPE_IMAGE,
     );
   } catch (error, stackTrace) {
+    if (!context.mounted) return;
     _reportBackgroundImportFailure(
       context,
       ThemeAssetFailure.capture(
@@ -2691,6 +2675,7 @@ Future<void> _recropBackgroundImage(
       backgroundMediaType: UserPreferencesManager.MEDIA_TYPE_IMAGE,
     );
   } catch (error, stackTrace) {
+    if (!context.mounted) return;
     _reportBackgroundImportFailure(
       context,
       ThemeAssetFailure.capture(
@@ -2801,6 +2786,7 @@ Future<void> _pickBackgroundVideo(
     // A replaced or cancelled request is not evidence of a broken video.
     return;
   } catch (error, stackTrace) {
+    if (!context.mounted) return;
     _reportBackgroundImportFailure(
       context,
       ThemeAssetFailure.capture(
@@ -3437,6 +3423,7 @@ Future<void> _pickDeviceFont(
       bytes: selected.bytes,
       fileName: 'device-font.ttf',
     );
+    if (!context.mounted) return;
     await themeController.saveThemeSettings(
       useCustomFont: true,
       fontType: UserPreferencesManager.FONT_TYPE_DEVICE,
@@ -3462,7 +3449,7 @@ Future<void> _pickCustomFont(
       customFontPath: imported.storagePath,
     );
   } catch (error) {
-    _showFontImportError(context, error);
+    if (context.mounted) _showFontImportError(context, error);
   }
 }
 
@@ -3477,7 +3464,6 @@ Future<ThemeAssetImport?> _selectThemeFont() async {
 }
 
 void _showFontImportError(BuildContext context, Object error) {
-  if (!context.mounted) return;
   final l10n = context.l10n;
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(content: Text(l10n.settingsAppearanceThemeConfigFailed('$error'))),
@@ -3490,19 +3476,23 @@ Future<void> _pickCodeDeviceFont(
   OperitThemeController themeController,
 ) async {
   try {
-    final selected = await showDeviceFontPicker(context, selectedName: null);
-    if (selected == null) return;
+    final selected = await showDeviceFontPicker(
+      context,
+      selectedName: themeController.themePreferenceSnapshot.codeFontSystemName,
+    );
+    if (selected == null || !context.mounted) return;
     final imported = await ThemeAssetStore().importFontBytes(
       bytes: selected.bytes,
       fileName: 'device-font.ttf',
     );
+    if (!context.mounted) return;
     await themeController.saveThemeSettings(
       codeFontType: UserPreferencesManager.FONT_TYPE_DEVICE,
       codeFontSystemName: selected.name,
       codeFontPath: imported.storagePath,
     );
   } catch (error) {
-    _showFontImportError(context, error);
+    if (context.mounted) _showFontImportError(context, error);
   }
 }
 
@@ -3513,13 +3503,13 @@ Future<void> _pickCodeCustomFont(
 ) async {
   try {
     final imported = await _selectThemeFont();
-    if (imported == null) return;
+    if (imported == null || !context.mounted) return;
     await themeController.saveThemeSettings(
       codeFontType: UserPreferencesManager.FONT_TYPE_FILE,
       codeFontPath: imported.storagePath,
     );
   } catch (error) {
-    _showFontImportError(context, error);
+    if (context.mounted) _showFontImportError(context, error);
   }
 }
 
@@ -3874,6 +3864,16 @@ Future<void> _showBubbleImageAdjustDialog(
 }) async {
   final l10n = context.l10n;
   final colorScheme = Theme.of(context).colorScheme;
+  var contentPadding = EdgeInsets.fromLTRB(
+    isUser
+        ? snapshot.bubbleUserContentPaddingLeft
+        : snapshot.bubbleAiContentPaddingLeft,
+    12,
+    isUser
+        ? snapshot.bubbleUserContentPaddingRight
+        : snapshot.bubbleAiContentPaddingRight,
+    12,
+  );
   var draft = BubbleImageStyle(
     imagePath: (isUser
         ? snapshot.bubbleUserImageUri
@@ -3955,7 +3955,9 @@ Future<void> _showBubbleImageAdjustDialog(
           child: BubbleImageAdjustEditor(
             initialStyle: draft,
             onChanged: (value) => draft = value,
-            previewBuilder: (context, style) => BubbleSurface(
+            initialContentPadding: contentPadding,
+            onContentPaddingChanged: (value) => contentPadding = value,
+            previewBuilder: (context, style, padding) => BubbleSurface(
               color: previewColor,
               borderRadius: BorderRadius.circular(
                 (isUser
@@ -3966,16 +3968,7 @@ Future<void> _showBubbleImageAdjustDialog(
               ),
               imageStyle: style,
               child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  isUser
-                      ? snapshot.bubbleUserContentPaddingLeft
-                      : snapshot.bubbleAiContentPaddingLeft,
-                  12,
-                  isUser
-                      ? snapshot.bubbleUserContentPaddingRight
-                      : snapshot.bubbleAiContentPaddingRight,
-                  12,
-                ),
+                padding: padding,
                 child: Text(
                   l10n.settingsAppearanceBubbleImagePreviewText,
                   style: Theme.of(
@@ -4010,6 +4003,8 @@ Future<void> _showBubbleImageAdjustDialog(
       bubbleUserImageRepeatYStart: result.repeatYStartRatio,
       bubbleUserImageRepeatYEnd: result.repeatYEndRatio,
       bubbleUserImageScale: result.imageScale,
+      bubbleUserContentPaddingLeft: contentPadding.left,
+      bubbleUserContentPaddingRight: contentPadding.right,
     );
   } else {
     await themeController.saveThemeSettings(
@@ -4022,6 +4017,8 @@ Future<void> _showBubbleImageAdjustDialog(
       bubbleAiImageRepeatYStart: result.repeatYStartRatio,
       bubbleAiImageRepeatYEnd: result.repeatYEndRatio,
       bubbleAiImageScale: result.imageScale,
+      bubbleAiContentPaddingLeft: contentPadding.left,
+      bubbleAiContentPaddingRight: contentPadding.right,
     );
   }
 }
@@ -4057,24 +4054,10 @@ class _FontSlotSection extends StatefulWidget {
 
 class _FontSlotSectionState extends State<_FontSlotSection> {
   _FontSection _section = _FontSection.normal;
+  bool _editingSeparateFonts = false;
 
-  _FontSourceKind _normalSource(ThemePreferenceSnapshot snapshot) {
-    return switch (snapshot.fontType) {
-      UserPreferencesManager.FONT_TYPE_DEVICE => _FontSourceKind.device,
-      UserPreferencesManager.FONT_TYPE_FILE => _FontSourceKind.file,
-      _ => _FontSourceKind.system,
-    };
-  }
-
-  _FontSourceKind _codeSource(ThemePreferenceSnapshot snapshot) {
-    return switch (snapshot.codeFontType) {
-      UserPreferencesManager.FONT_TYPE_DEVICE => _FontSourceKind.device,
-      UserPreferencesManager.FONT_TYPE_FILE => _FontSourceKind.file,
-      _ => _FontSourceKind.system,
-    };
-  }
-
-  _FontSourceKind _sideSource(String fontType) {
+  /// Resolves the same source options for all font slots.
+  _FontSourceKind _fontSource(String fontType) {
     return switch (fontType) {
       UserPreferencesManager.FONT_TYPE_DEVICE => _FontSourceKind.device,
       UserPreferencesManager.FONT_TYPE_FILE => _FontSourceKind.file,
@@ -4117,6 +4100,7 @@ class _FontSlotSectionState extends State<_FontSlotSection> {
         bytes: selected.bytes,
         fileName: 'device-font.ttf',
       );
+      if (!mounted) return;
       await _saveSideFont(
         saveUser: saveUser,
         saveAi: saveAi,
@@ -4159,7 +4143,7 @@ class _FontSlotSectionState extends State<_FontSlotSection> {
     required String? systemFontName,
     required String? customFontPath,
   }) {
-    final source = _sideSource(fontType);
+    final source = _fontSource(fontType);
     final hasFile =
         fontType == UserPreferencesManager.FONT_TYPE_FILE &&
         customFontPath != null &&
@@ -4316,8 +4300,8 @@ class _FontSlotSectionState extends State<_FontSlotSection> {
 
     final snapshot = widget.snapshot;
     final themeController = widget.controller;
-    final normalSource = _normalSource(snapshot);
-    final codeSource = _codeSource(snapshot);
+    final normalSource = _fontSource(snapshot.fontType);
+    final codeSource = _fontSource(snapshot.codeFontType);
     final hasCustomFont =
         snapshot.fontType == UserPreferencesManager.FONT_TYPE_FILE &&
         snapshot.customFontPath != null &&
@@ -4338,15 +4322,12 @@ class _FontSlotSectionState extends State<_FontSlotSection> {
     final userActive = snapshot.bubbleUserUseCustomFont;
     final aiActive = snapshot.bubbleAiUseCustomFont;
     final bubbleEnabled = userActive || aiActive;
-    final bubbleSplit = !userActive == !aiActive
-        ? userActive &&
-              aiActive &&
-              (snapshot.bubbleUserFontType != snapshot.bubbleAiFontType ||
-                  snapshot.bubbleUserSystemFontName !=
-                      snapshot.bubbleAiSystemFontName ||
-                  snapshot.bubbleUserCustomFontPath !=
-                      snapshot.bubbleAiCustomFontPath)
-        : true;
+    final bubbleSplit =
+        _editingSeparateFonts ||
+        userActive != aiActive ||
+        snapshot.bubbleUserFontType != snapshot.bubbleAiFontType ||
+        snapshot.bubbleUserSystemFontName != snapshot.bubbleAiSystemFontName ||
+        snapshot.bubbleUserCustomFontPath != snapshot.bubbleAiCustomFontPath;
 
     final normalFace = _specimenFontFamily(
       snapshot.fontType,
@@ -4584,25 +4565,10 @@ class _FontSlotSectionState extends State<_FontSlotSection> {
               title: l10n.settingsAppearanceEnableBubbleFont,
               value: bubbleEnabled,
               onChanged: (enable) {
-                if (!enable) {
-                  unawaited(
-                    themeController.saveThemeSettings(
-                      bubbleUserUseCustomFont: false,
-                      bubbleAiUseCustomFont: false,
-                    ),
-                  );
-                  return;
-                }
                 unawaited(
                   themeController.saveThemeSettings(
-                    bubbleUserUseCustomFont: true,
-                    bubbleAiUseCustomFont: true,
-                    bubbleUserFontType: snapshot.bubbleUserFontType,
-                    bubbleUserSystemFontName: snapshot.bubbleUserSystemFontName,
-                    bubbleUserCustomFontPath: snapshot.bubbleUserCustomFontPath,
-                    bubbleAiFontType: snapshot.bubbleUserFontType,
-                    bubbleAiSystemFontName: snapshot.bubbleUserSystemFontName,
-                    bubbleAiCustomFontPath: snapshot.bubbleUserCustomFontPath,
+                    bubbleUserUseCustomFont: enable,
+                    bubbleAiUseCustomFont: enable,
                   ),
                 );
               },
@@ -4614,14 +4580,22 @@ class _FontSlotSectionState extends State<_FontSlotSection> {
                 title: l10n.settingsAppearanceChatBodySplitSides,
                 value: bubbleSplit,
                 onChanged: (split) {
+                  setState(() => _editingSeparateFonts = split);
+                  if (split) return;
                   unawaited(
-                    themeController.saveThemeSettings(
-                      bubbleUserUseCustomFont: true,
-                      bubbleAiUseCustomFont: true,
-                      bubbleAiFontType: snapshot.bubbleUserFontType,
-                      bubbleAiSystemFontName: snapshot.bubbleUserSystemFontName,
-                      bubbleAiCustomFontPath: snapshot.bubbleUserCustomFontPath,
-                    ),
+                    themeController.saveAppearanceFields(<String, Object?>{
+                      'bubbleUserUseCustomFont': true,
+                      'bubbleAiUseCustomFont': true,
+                      if (userActive) ...{
+                        'bubbleAiFontType': snapshot.bubbleUserFontType,
+                        'bubbleAiSystemFontName': snapshot.bubbleUserSystemFontName,
+                        'bubbleAiCustomFontPath': snapshot.bubbleUserCustomFontPath,
+                      } else ...{
+                        'bubbleUserFontType': snapshot.bubbleAiFontType,
+                        'bubbleUserSystemFontName': snapshot.bubbleAiSystemFontName,
+                        'bubbleUserCustomFontPath': snapshot.bubbleAiCustomFontPath,
+                      },
+                    }),
                   );
                 },
               ),
@@ -5061,71 +5035,59 @@ String _fileNameOrNoneLabel(
   return normalized.substring(normalized.lastIndexOf('/') + 1);
 }
 
+/// Uses the active scheme when saved seeds belong to a disabled palette.
+({Color primary, Color secondary}) _editableThemeColors(
+  BuildContext context,
+  ThemePreferenceSnapshot snapshot,
+) {
+  final scheme = Theme.of(context).colorScheme;
+  final useSeeds = snapshot.useCustomColors && snapshot.themePaletteJson == null;
+  return (
+    primary: useSeeds && snapshot.customPrimaryColor != null
+        ? Color(snapshot.customPrimaryColor!)
+        : scheme.primary,
+    secondary: useSeeds && snapshot.customSecondaryColor != null
+        ? Color(snapshot.customSecondaryColor!)
+        : scheme.secondary,
+  );
+}
+
 class _ThemeColorPresetSelector extends StatelessWidget {
   const _ThemeColorPresetSelector({
     required this.selectedId,
-    required this.snapshot,
+    required this.customColors,
     required this.onChanged,
     required this.onCustomTap,
   });
 
   final String selectedId;
-  final ThemePreferenceSnapshot snapshot;
+  final ({Color primary, Color secondary}) customColors;
   final ValueChanged<ThemeColorPreset> onChanged;
   final VoidCallback onCustomTap;
 
   /// Shows coordinated M3 preset pairs in a tidy 3-column grid.
   @override
   Widget build(BuildContext context) {
-    final presets = <ThemeColorPreset>[
-      ...themeColorPresets,
-      ThemeColorPreset(
-        id: 'custom',
-        primaryColor: snapshot.customPrimaryColor,
-        secondaryColor: snapshot.customSecondaryColor,
-        useCustomColors: true,
-      ),
-    ];
     return _SwatchGrid(
       children: <Widget>[
-        for (final preset in presets)
+        for (final preset in themeColorPresets)
           _ColorPresetTile(
             selected: selectedId == preset.id,
             label: Text(_themeColorPresetLabel(context, preset.id)),
-            primaryColor: _themePresetPrimaryColor(context, preset),
-            secondaryColor: _themePresetSecondaryColor(context, preset),
-            onTap: preset.id == 'custom'
-                ? onCustomTap
-                : () => onChanged(preset),
+            primaryColor: _themePresetScheme(context, preset).primary,
+            secondaryColor: _themePresetScheme(context, preset).secondary,
+            onTap: () => onChanged(preset),
           ),
+        _ColorPresetTile(
+          selected: selectedId == 'custom',
+          label: Text(context.l10n.settingsAppearanceColorCustom),
+          primaryColor: customColors.primary,
+          secondaryColor: customColors.secondary,
+          onTap: onCustomTap,
+        ),
       ],
     );
   }
-}
-
-/// Previews the generated primary role instead of the preset's raw seed.
-Color _themePresetPrimaryColor(BuildContext context, ThemeColorPreset preset) {
-  if (preset.id != 'custom') {
-    return _themePresetScheme(context, preset).primary;
-  }
-  final colorScheme = Theme.of(context).colorScheme;
-  return preset.primaryColor == null
-      ? colorScheme.primary
-      : Color(preset.primaryColor!);
-}
-
-/// Previews the coordinated secondary role rather than the legacy accent value.
-Color _themePresetSecondaryColor(
-  BuildContext context,
-  ThemeColorPreset preset,
-) {
-  if (preset.id != 'custom') {
-    return _themePresetScheme(context, preset).secondary;
-  }
-  final colorScheme = Theme.of(context).colorScheme;
-  return preset.secondaryColor == null
-      ? colorScheme.secondary
-      : Color(preset.secondaryColor!);
 }
 
 /// Resolves swatches through the same palette path as the application.
@@ -5465,13 +5427,6 @@ String _avatarShapeValue(_AvatarShapePreset value) {
   };
 }
 
-String _avatarShapeLabel(AppLocalizations l10n, String avatarShape) {
-  return switch (_avatarShapeFromSnapshot(avatarShape)) {
-    _AvatarShapePreset.circle => l10n.settingsAppearanceAvatarShapeCircle,
-    _AvatarShapePreset.square => l10n.settingsAppearanceAvatarShapeSquare,
-  };
-}
-
 class _MessageStyleSelector extends StatelessWidget {
   const _MessageStyleSelector({
     required this.value,
@@ -5588,19 +5543,15 @@ class _InputStyleSelector extends StatelessWidget {
   const _InputStyleSelector({
     required this.value,
     required this.onChanged,
-    this.compact = false,
   });
 
   final String value;
   final ValueChanged<String> onChanged;
-  final bool compact;
-
   /// Builds the segmented control for input style choices.
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     return SatinSegmentedControl<String>(
-      compact: compact,
       value: value,
       onChanged: onChanged,
       items: <({String value, IconData? icon, String label})>[
@@ -5950,11 +5901,11 @@ Future<void> _applyMessageColorPreset(
 
 class _InlineThemeColorDrawer extends StatelessWidget {
   const _InlineThemeColorDrawer({
-    required this.snapshot,
+    required this.colors,
     required this.themeController,
   });
 
-  final ThemePreferenceSnapshot snapshot;
+  final ({Color primary, Color secondary}) colors;
   final OperitThemeController themeController;
 
   Future<void> _pickPrimary(
@@ -5968,7 +5919,7 @@ class _InlineThemeColorDrawer extends StatelessWidget {
       title: l10n.settingsAppearancePrimaryColor,
       initialColor: primaryColor,
     );
-    if (picked == null) return;
+    if (picked == null || picked.toARGB32() == primaryColor.toARGB32()) return;
     await themeController.saveThemeSettings(
       useCustomColors: true,
       customPrimaryColor: picked.toARGB32(),
@@ -5987,7 +5938,7 @@ class _InlineThemeColorDrawer extends StatelessWidget {
       title: l10n.settingsAppearanceSecondaryColor,
       initialColor: secondaryColor,
     );
-    if (picked == null) return;
+    if (picked == null || picked.toARGB32() == secondaryColor.toARGB32()) return;
     await themeController.saveThemeSettings(
       useCustomColors: true,
       customPrimaryColor: primaryColor.toARGB32(),
@@ -5998,13 +5949,8 @@ class _InlineThemeColorDrawer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final scheme = Theme.of(context).colorScheme;
-    final primaryColor = Color(
-      snapshot.customPrimaryColor ?? scheme.primary.toARGB32(),
-    );
-    final secondaryColor = Color(
-      snapshot.customSecondaryColor ?? scheme.secondary.toARGB32(),
-    );
+    final primaryColor = colors.primary;
+    final secondaryColor = colors.secondary;
     final primaryTile = _CompactColorChipCard(
       label: l10n.settingsAppearancePrimaryColor,
       color: primaryColor,
@@ -7683,13 +7629,6 @@ String _bubbleImageRenderModeValue(String value) {
       : UserPreferencesManager.BUBBLE_IMAGE_RENDER_MODE_TILED_NINE_SLICE;
 }
 
-String _bubbleImageRenderModeLabel(AppLocalizations l10n, String value) {
-  return _bubbleImageRenderModeValue(value) ==
-          UserPreferencesManager.BUBBLE_IMAGE_RENDER_MODE_NINE_PATCH
-      ? l10n.settingsAppearanceBubbleImageNinePatch
-      : l10n.settingsAppearanceBubbleImageTiledNineSlice;
-}
-
 enum _FontFamilyPreset { defaultFont, serif, monospace }
 
 class _FontFamilySelector extends StatelessWidget {
@@ -8280,14 +8219,6 @@ _MessageDensity _densityFromSnapshot(ThemePreferenceSnapshot snapshot) {
   return average <= 10 ? _MessageDensity.compact : _MessageDensity.comfortable;
 }
 
-String _messageStyleLabel(AppLocalizations l10n, String value) {
-  return switch (value) {
-    UserPreferencesManager.CHAT_STYLE_BUBBLE =>
-      l10n.settingsAppearanceMessageStyleCard,
-    _ => l10n.settingsAppearanceMessageStyleClean,
-  };
-}
-
 class _ThemeModeSelector extends StatelessWidget {
   const _ThemeModeSelector({required this.value, required this.onChanged});
 
@@ -8352,14 +8283,9 @@ class _InlineInspectorDrawer extends StatelessWidget {
 }
 
 class _AppearanceFieldBlock extends StatelessWidget {
-  const _AppearanceFieldBlock({
-    required this.label,
-    this.badge,
-    required this.child,
-  });
+  const _AppearanceFieldBlock({required this.label, required this.child});
 
   final String label;
-  final String? badge;
   final Widget child;
 
   @override
@@ -8370,20 +8296,12 @@ class _AppearanceFieldBlock extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        Row(
-          children: <Widget>[
-            Expanded(
-              child: Text(
-                label,
-                style: textTheme.bodyMedium?.copyWith(
-                  fontWeight: OperitFontWeight.medium,
-                  color: colorScheme.onSurface,
-                ),
-              ),
-            ),
-            if (badge != null && badge!.isNotEmpty)
-              SettingsInfoBadge(label: badge!),
-          ],
+        Text(
+          label,
+          style: textTheme.bodyMedium?.copyWith(
+            fontWeight: OperitFontWeight.medium,
+            color: colorScheme.onSurface,
+          ),
         ),
         const SizedBox(height: 6),
         child,

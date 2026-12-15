@@ -218,6 +218,7 @@ class ToolPresentation {
     this.display,
     this.resultData,
     this.parameters,
+    this.detailsStatus,
   }) : _parameterSummary = parameterSummary;
 
   factory ToolPresentation.fromCall(
@@ -244,27 +245,30 @@ class ToolPresentation {
   }
 
   /// Builds a tool row from canonical arguments without interpreting text as XML.
-  factory ToolPresentation.fromStructuredCall(
+  static ToolPresentation fromStructuredCall(
     String toolName,
     core_proxy.ToolCallArguments arguments, {
     required String callId,
+    required String detailsUnavailableStatus,
     String result = '',
     bool? isSuccess,
     ToolDisplayDeclaration? display,
     Map<String, dynamic>? resultData,
   }) {
     var name = toolName;
-    var parameters = arguments;
+    core_proxy.ToolCallArguments? parameters = arguments;
+    var detailsUnavailable = false;
     if (toolName == 'package_proxy') {
       final target = arguments.values['tool_name'];
       final payload = arguments.values['params'];
-      if (target?.tag != 'string' || payload?.tag != 'object') {
-        throw const FormatException(
-          'Package calls require a tool name and parameter object',
-        );
+      final targetName = target?.tag == 'string' ? target!.text.trim() : '';
+      name = targetName.isEmpty ? toolName : target!.text;
+      if (targetName.isEmpty || payload?.tag != 'object') {
+        parameters = null;
+        detailsUnavailable = true;
+      } else {
+        parameters = payload!.fields;
       }
-      name = target!.text;
-      parameters = payload!.fields!;
     }
     return ToolPresentation(
       toolName: name,
@@ -275,6 +279,7 @@ class ToolPresentation {
       isSuccess: isSuccess,
       display: display,
       resultData: resultData,
+      detailsStatus: detailsUnavailable ? detailsUnavailableStatus : null,
       fileDiffs: fileDiffsForResult(result, resultData, display: display),
     );
   }
@@ -305,6 +310,7 @@ class ToolPresentation {
   final ToolDisplayDeclaration? display;
   final Map<String, dynamic>? resultData;
   final List<FileDiff> fileDiffs;
+  final String? detailsStatus;
 
   /// Formats the full parameter payload only when its details are requested.
   String get parameterSummary => parameters != null
@@ -483,67 +489,86 @@ class _ToolCallRowState extends State<ToolCallRow> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InkWell(
-          onTap: presentation.hasDetails
-              ? () => setState(() {
-                  _expanded = !_expanded;
-                  _userToggled = true;
-                })
-              : null,
-          child: Padding(
-            padding: ChatActivityRowStyle.headerPadding,
-            child: Row(
-              children: [
-                Icon(
-                  presentation.icon,
-                  size: ChatActivityRowStyle.iconSize,
-                  color: color,
-                ),
-                const SizedBox(width: ChatActivityRowStyle.iconGap),
-                if (presentation.target.isNotEmpty) ...[
-                  Text(title, style: ChatActivityRowStyle.textStyle(context)),
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      presentation.target,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: ChatActivityRowStyle.textStyle(context),
+        Semantics(
+          container: true,
+          button: presentation.hasDetails,
+          expanded: presentation.hasDetails ? _expanded : null,
+          value: status,
+          child: InkWell(
+            onTap: presentation.hasDetails
+                ? () => setState(() {
+                    _expanded = !_expanded;
+                    _userToggled = true;
+                  })
+                : null,
+            child: Padding(
+              padding: ChatActivityRowStyle.headerPadding,
+              child: Row(
+                children: [
+                  Icon(
+                    presentation.icon,
+                    size: ChatActivityRowStyle.iconSize,
+                    color: color,
+                  ),
+                  const SizedBox(width: ChatActivityRowStyle.iconGap),
+                  if (presentation.target.isNotEmpty) ...[
+                    Text(title, style: ChatActivityRowStyle.textStyle(context)),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        presentation.target,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: ChatActivityRowStyle.textStyle(context),
+                      ),
                     ),
-                  ),
-                ] else
-                  Flexible(
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: ChatActivityRowStyle.textStyle(context),
+                  ] else
+                    Flexible(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: ChatActivityRowStyle.textStyle(context),
+                      ),
                     ),
-                  ),
-                const SizedBox(width: 6),
-                if (widget.isStreaming)
-                  const StreamingCursor()
-                else
-                  Tooltip(
-                    message: status,
-                    child: Icon(
-                      presentation.isSuccess == false
-                          ? Icons.error_outline
-                          : Icons.check,
-                      size: 14,
-                      color: color,
+                  if (presentation.detailsStatus != null) ...[
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        presentation.detailsStatus!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: ChatActivityRowStyle.textStyle(context),
+                      ),
                     ),
-                  ),
-                if (presentation.hasDetails) ...[
-                  const SizedBox(width: 2),
-                  AnimatedRotation(
-                    turns: _expanded ? 0.25 : 0,
-                    duration: ChatActivityDisclosure.duration,
-                    curve: ChatActivityDisclosure.curve,
-                    child: const Icon(Icons.chevron_right, size: 16),
-                  ),
+                  ],
+                  const SizedBox(width: 6),
+                  if (widget.isStreaming)
+                    const ExcludeSemantics(child: StreamingCursor())
+                  else
+                    ExcludeSemantics(
+                      child: Tooltip(
+                        message: status,
+                        child: Icon(
+                          presentation.isSuccess == false
+                              ? Icons.error_outline
+                              : Icons.check,
+                          size: 14,
+                          color: color,
+                        ),
+                      ),
+                    ),
+                  if (presentation.hasDetails) ...[
+                    const SizedBox(width: 2),
+                    AnimatedRotation(
+                      turns: _expanded ? 0.25 : 0,
+                      duration: ChatActivityDisclosure.duration,
+                      curve: ChatActivityDisclosure.curve,
+                      child: const Icon(Icons.chevron_right, size: 16),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),

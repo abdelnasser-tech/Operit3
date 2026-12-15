@@ -1,23 +1,25 @@
-import type { TerminalProfileInfoData } from "../../../../types/v200/results";
-
-/** Adds accurate execution-device and shell semantics to each actual chat request. */
+/** Describes the default shell and the common directory argument once per chat request. */
 export async function onEnvironmentPrompt(event: ToolPkg.SystemPromptComposeHookEvent): Promise<ToolPkg.PromptHookObjectResult | null> {
     const payload = event.eventPayload;
     if (payload.stage !== "after_compose_system_prompt" || payload.promptFunctionType !== "CHAT") return null;
-    if (typeof payload.systemPrompt !== "string") throw new Error("Terminal environment requires the composed system prompt");
     const terminal = await Tools.System.terminal.info();
     const defaultProfile = terminal.profiles.find(profile => profile.id === terminal.defaultProfileId);
     if (!defaultProfile) throw new Error("Default terminal profile is missing from the Host catalog");
-    const english = payload.useEnglish === true;
     const lines = [
-        (english ? "Terminal environment (Core): " : "Terminal environment (Core): ") + terminal.platform,
-        (english ? "Default: " : "Default: ") + describeProfile(defaultProfile),
+        "Terminal environment (Core): " + terminal.platform,
+        "Default: " + describeProfile(defaultProfile),
     ];
     for (const profile of terminal.profiles) {
         if (profile.id !== terminal.defaultProfileId) {
-            lines.push((english ? "Other: " : "Other: ") + describeProfile(profile));
+            lines.push("Other: " + describeProfile(profile));
         }
     }
+    lines.push(
+        "Operit resolves `cwd` from the workspace list (default `.`, keep any node prefix) " +
+        "before launch. Never copy VFS paths into commands or scripts. Use `./file.txt`, or " +
+        "get an absolute path with `pwd` or `pathlib.Path.cwd()`. Remote mounts are read-only. " +
+        "Use file tools for writes or unsupported mounts.",
+    );
     if (terminal.platform === "android") {
         lines.push(
             "Android host commands settings, dumpsys, getevent, pm, am, cmd, input, service and logcat " +
@@ -34,9 +36,9 @@ export async function onEnvironmentPrompt(event: ToolPkg.SystemPromptComposeHook
     const workspace = payload.metadata?.workspacePath;
     const output = payload.metadata?.outputPath;
     if (typeof workspace === "string" && workspace !== "") {
-        lines.push((english ? "Directory (VFS): " : "Directory (VFS): ") + workspace);
+        lines.push("Directory (VFS): " + workspace);
     } else if (typeof output === "string" && output !== "") {
-        lines.push((english ? "Directory (VFS): " : "Directory (VFS): ") + output);
+        lines.push("Directory (VFS): " + output);
     }
     return { systemPrompt: payload.systemPrompt + "\n\n" + lines.join("\n") };
 }

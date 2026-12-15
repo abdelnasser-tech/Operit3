@@ -2634,6 +2634,7 @@ dependencies = [
  "operit-host-native-scheduler",
  "operit-host-native-storage",
  "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -3084,7 +3085,7 @@ dependencies = [
 
 [[package]]
 name = "operit-relay"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "operit-relay-protocol",
@@ -3137,7 +3138,7 @@ dependencies = [
 
 [[package]]
 name = "operit-runtime"
-version = "2.0.0-preview.52"
+version = "2.0.0-preview.53"
 dependencies = [
  "aes",
  "arc-swap",

@@ -701,14 +701,15 @@ impl ChatHistoryManager {
         Ok(())
     }
 
-    /// Saves chat metadata and records a chat snapshot for sync.
+    /// Draft creation and individual edits already journal their own message bodies.
     pub fn saveChatHistory(&self, history: ChatHistory) -> ChatHistoryManagerResult<()> {
         let chatId = history.id.clone();
         let isNewChat = self.chatDao.getChatById(&chatId)?.is_none();
         self.saveChatHistoryInternal(history)?;
-        self.recordChatSnapshot(&chatId)?;
         if isNewChat {
             self.createBinding(&chatId)?;
+        } else {
+            self.recordChatMetadata(&chatId)?;
         }
         Ok(())
     }
@@ -1489,15 +1490,19 @@ impl ChatHistoryManager {
         Ok(true)
     }
 
-    /// Reuses message-free drafts with blank or default titles in the requested workspace.
-    pub fn reuseEmptyChat(&self, currentChatId: Option<&str>, workspaceId: Option<&str>) -> ChatHistoryManagerResult<Option<String>> {
+    /// Lists disposable message-free drafts in one workspace without changing their identities or order.
+    pub fn emptyChatDraftIds(&self, workspaceId: Option<&str>) -> ChatHistoryManagerResult<Vec<String>> {
         let messageCounts = self.chatDao.getMessageCountsByChatIdDirectly()?;
-        let candidate = self.chatDao.getAllChatsDirectly()?.into_iter()
-            .filter(|chat| matches!(chat.title.trim(), "" | "New Chat") && !messageCounts.contains_key(&chat.id) && chat.workspaceId.as_deref() == workspaceId)
-            .max_by_key(|chat| (Some(chat.id.as_str()) == currentChatId, chat.updatedAt));
-        let Some(chat) = candidate else { return Ok(None); };
-        self.moveChatToFront(&chat.id)?;
-        Ok(Some(chat.id))
+        let chats = self.chatDao.getAllChatsDirectly()?;
+        let parents: HashSet<&str> = chats.iter().filter_map(|chat| chat.parentChatId.as_deref()).collect();
+        Ok(chats.iter()
+            .filter(|chat| matches!(chat.title.trim(), "" | "New Chat")
+                && !messageCounts.contains_key(&chat.id)
+                && chat.workspaceId.as_deref() == workspaceId
+                && !chat.locked && !chat.pinned
+                && !parents.contains(chat.id.as_str()))
+            .map(|chat| chat.id.clone())
+            .collect())
     }
 
     /// Publishes a single chat's new activity and sidebar position without rewriting its contents.
@@ -2022,11 +2027,6 @@ impl ChatHistoryManager {
 
     fn recordChatMetadata(&self, chatId: &str) -> ChatHistoryManagerResult<()> {
         self.syncStore.recordChatMetadata(chatId)?;
-        Ok(())
-    }
-
-    fn recordChatSnapshot(&self, chatId: &str) -> ChatHistoryManagerResult<()> {
-        self.syncStore.recordChatSnapshot(chatId)?;
         Ok(())
     }
 

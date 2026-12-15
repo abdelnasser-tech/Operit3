@@ -79,6 +79,7 @@ class StoreOfficialExtensionRow extends StatelessWidget {
         busy: controller.isBusy(
           ExtensionCatalogController.candidateKey(candidate),
         ),
+        compact: true,
         done: installed,
         onPressed: installed ? open : () => _install(context),
       ),

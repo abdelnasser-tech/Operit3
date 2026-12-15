@@ -49,6 +49,8 @@ use operit_util::RuntimeStorageLayout::RUNTIME_ROOT_PATH_PREFIX;
 
 use super::StandardWebVisitTool::StandardWebVisitTool;
 
+const IMAGE_RECOGNITION_SYSTEM_PROMPT: &str = "You are an image reader providing observations for the main assistant. Use the user context to focus on relevant visible content, text, and spatial relationships. Return a concise, factual description in the user's language, preserve transcribed text in its original language, and mark unclear details.";
+
 /// Every file operation enters the same preparation and remote dispatch chain.
 macro_rules! route_file {
     ($service:expr, $tool:expr, $prepared:expr) => {
@@ -149,7 +151,12 @@ impl StandardFileSystemTools {
 
     /// Clones the runtime-owned filesystem without rebuilding backend mappings in tools.
     fn vfs(&self) -> VisualFileSystem {
-        self.filesystem.clone()
+        let files = self.filesystem.clone();
+        if ToolExecutionManager::currentToolInvocationContext().is_some_and(|context| context.isAiCall()) {
+            files.forAiTools()
+        } else {
+            files
+        }
     }
 
     /// File tools honor registered storage ownership; no extension-specific synchronization.
@@ -611,7 +618,7 @@ impl StandardFileSystemTools {
     }
 
     #[allow(non_snake_case)]
-    /// Sends an image plus the caller's intent to the configured image-recognition model.
+    /// Extracts visual evidence under a system role, using caller intent only as observation context.
     /// Returns the model result when image registration and recognition succeed.
     async fn recognizeImageWithIntent(
         &self,
@@ -628,10 +635,17 @@ impl StandardFileSystemTools {
             return None;
         }
 
-        let prompt = format!("{}\n{}", MediaLinkBuilder::image(&imageId), intent);
+        let prompt = format!(
+            "{}\n\nUser context:\n{}",
+            MediaLinkBuilder::image(&imageId),
+            intent,
+        );
         let request = RuntimeChatCallRequest {
             functionType: FunctionType::IMAGE_RECOGNITION,
-            turns: vec![PromptTurn::new(PromptTurnKind::USER, prompt)],
+            turns: vec![
+                PromptTurn::new(PromptTurnKind::SYSTEM, IMAGE_RECOGNITION_SYSTEM_PROMPT),
+                PromptTurn::new(PromptTurnKind::USER, prompt),
+            ],
             recordTokenUsage: false,
             enableThinking: false,
         };
@@ -1678,8 +1692,14 @@ impl AsyncToolExecutor for FileSystemToolExecutor {
                     effect: ToolEffect::READ,
                 },
             },
-            FileSystemToolOperation::MoveFile
-            | FileSystemToolOperation::CopyFile
+            FileSystemToolOperation::MoveFile => ToolAccessSpec {
+                effect: ToolEffect::WRITE,
+                boundary: ToolBoundary::FilePair {
+                    source: ToolEffect::WRITE,
+                    destination: ToolEffect::WRITE,
+                },
+            },
+            FileSystemToolOperation::CopyFile
             | FileSystemToolOperation::ZipFiles
             | FileSystemToolOperation::UnzipFiles => ToolAccessSpec {
                 effect: ToolEffect::WRITE,
@@ -1727,12 +1747,12 @@ impl AsyncToolExecutor for FileSystemToolExecutor {
     fn invokeAndStreamAsync<'a>(
         &'a self,
         tool: &'a AITool,
-        _context: &'a ToolInvocationContext,
+        context: &'a ToolInvocationContext,
     ) -> ToolInvocationFuture<'a> {
         let tools = self.tools.clone();
         let operation = self.operation.clone();
         let request = tool.clone();
-        let runtimeContext = ToolExecutionManager::currentToolRuntimeContext();
+        let context = context.clone();
         let (sender, receiver) = tokio::sync::oneshot::channel();
         let scheduled = operit_host_api::HostManager::defaultHostRuntimeTaskSchedulerHost()
             .scheduleHostRuntimeBlockingAsyncTask(
@@ -1777,13 +1797,7 @@ impl AsyncToolExecutor for FileSystemToolExecutor {
                             };
                             vec![result]
                         };
-                        let results = match runtimeContext {
-                            Some(context) => {
-                                ToolExecutionManager::scopeToolRuntimeContext(context, invocation)
-                                    .await
-                            }
-                            None => invocation.await,
-                        };
+                        let results = context.scope(invocation).await;
                         let _ = sender.send(results);
                     })
                 }),

@@ -6,6 +6,8 @@ import 'package:operit2/l10n/AppLocalization.dart';
 import '../../chat/components/style/bubble/BubbleSurface.dart';
 import '../components/SettingsControlStyles.dart';
 
+const _minimumSliceGap = 0.0001;
+
 /// Shows the zoomable original and live bubble preview while editing.
 class BubbleImageAdjustEditor extends StatefulWidget {
   /// Creates an editor with a pinned side-by-side comparison.
@@ -14,11 +16,16 @@ class BubbleImageAdjustEditor extends StatefulWidget {
     required this.initialStyle,
     required this.onChanged,
     required this.previewBuilder,
+    required this.initialContentPadding,
+    required this.onContentPaddingChanged,
   });
 
   final BubbleImageStyle initialStyle;
   final ValueChanged<BubbleImageStyle> onChanged;
-  final Widget Function(BuildContext, BubbleImageStyle) previewBuilder;
+  final Widget Function(BuildContext, BubbleImageStyle, EdgeInsets)
+  previewBuilder;
+  final EdgeInsets initialContentPadding;
+  final ValueChanged<EdgeInsets> onContentPaddingChanged;
 
   /// Creates the editor's draft and image zoom state.
   @override
@@ -28,6 +35,7 @@ class BubbleImageAdjustEditor extends StatefulWidget {
 
 class _BubbleImageAdjustEditorState extends State<BubbleImageAdjustEditor> {
   late BubbleImageStyle _style;
+  late EdgeInsets _contentPadding;
   final _transform = TransformationController();
 
   /// Starts from the stored image slicing parameters.
@@ -35,6 +43,15 @@ class _BubbleImageAdjustEditorState extends State<BubbleImageAdjustEditor> {
   void initState() {
     super.initState();
     _style = widget.initialStyle;
+    _contentPadding = widget.initialContentPadding;
+  }
+
+  /// Updates each text inset independently from the image slicing parameters.
+  void _changeContentPadding({double? left, double? right}) {
+    setState(() {
+      _contentPadding = _contentPadding.copyWith(left: left, right: right);
+    });
+    widget.onContentPaddingChanged(_contentPadding);
   }
 
   /// Releases the original-image viewport controller.
@@ -174,7 +191,11 @@ class _BubbleImageAdjustEditorState extends State<BubbleImageAdjustEditor> {
                 child: Center(
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.all(12),
-                    child: widget.previewBuilder(context, _style),
+                    child: widget.previewBuilder(
+                      context,
+                      _style,
+                      _contentPadding,
+                    ),
                   ),
                 ),
               ),
@@ -230,17 +251,20 @@ class _BubbleImageAdjustEditorState extends State<BubbleImageAdjustEditor> {
                   _style.repeatXStartRatio,
                   (value) => _change(
                     repeatStart: value,
-                    repeatEnd: _style.repeatXEndRatio.clamp(value + 0.01, 0.95),
+                    repeatEnd: _style.repeatXEndRatio.clamp(
+                      value + _minimumSliceGap,
+                      1.0,
+                    ),
                   ),
-                  min: 0.05,
-                  max: 0.9,
+                  min: 0,
+                  max: 1 - _minimumSliceGap,
                 ),
                 _slider(
                   l10n.settingsAppearanceBubbleImageRepeatEnd,
                   _style.repeatXEndRatio,
                   (value) => _change(repeatEnd: value),
-                  min: _style.repeatXStartRatio + 0.01,
-                  max: 0.95,
+                  min: _style.repeatXStartRatio + _minimumSliceGap,
+                  max: 1,
                 ),
                 _slider(
                   l10n.settingsAppearanceBubbleImageRepeatYStart,
@@ -248,19 +272,19 @@ class _BubbleImageAdjustEditorState extends State<BubbleImageAdjustEditor> {
                   (value) => _change(
                     repeatYStart: value,
                     repeatYEnd: _style.repeatYEndRatio.clamp(
-                      value + 0.01,
-                      0.95,
+                      value + _minimumSliceGap,
+                      1.0,
                     ),
                   ),
-                  min: 0.05,
-                  max: 0.9,
+                  min: 0,
+                  max: 1 - _minimumSliceGap,
                 ),
                 _slider(
                   l10n.settingsAppearanceBubbleImageRepeatYEnd,
                   _style.repeatYEndRatio,
                   (value) => _change(repeatYEnd: value),
-                  min: _style.repeatYStartRatio + 0.01,
-                  max: 0.95,
+                  min: _style.repeatYStartRatio + _minimumSliceGap,
+                  max: 1,
                 ),
               ], hint: l10n.settingsAppearanceBubbleImageGridHint),
               ListView(
@@ -275,6 +299,26 @@ class _BubbleImageAdjustEditorState extends State<BubbleImageAdjustEditor> {
                     divisions: 28,
                     valueText: '${_style.imageScale.toStringAsFixed(1)}x',
                     onChanged: (value) => _change(scale: value),
+                  ),
+                  SettingsSliderRow(
+                    compact: true,
+                    label: l10n.settingsAppearanceBubbleContentPaddingLeft,
+                    value: _contentPadding.left,
+                    min: 0,
+                    max: 128,
+                    divisions: 128,
+                    valueText: '${_contentPadding.left.round()} dp',
+                    onChanged: (value) => _changeContentPadding(left: value),
+                  ),
+                  SettingsSliderRow(
+                    compact: true,
+                    label: l10n.settingsAppearanceBubbleContentPaddingRight,
+                    value: _contentPadding.right,
+                    min: 0,
+                    max: 128,
+                    divisions: 128,
+                    valueText: '${_contentPadding.right.round()} dp',
+                    onChanged: (value) => _changeContentPadding(right: value),
                   ),
                 ],
               ),
