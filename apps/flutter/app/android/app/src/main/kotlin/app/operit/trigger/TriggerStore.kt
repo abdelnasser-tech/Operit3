@@ -32,11 +32,30 @@ object TriggerStore {
         val config = if (raw.isNullOrBlank()) TriggerConfig()
         else runCatching { TriggerConfig.fromJson(JSONObject(raw)) }
             .getOrElse { Log.e(TAG, "trigger config unreadable, using defaults", it); TriggerConfig() }
-        if (config.globalToken.isEmpty()) {
-            val withToken = config.copy(globalToken = TriggerCrypto.newToken())
-            saveLocked(context, withToken)
-            withToken
+        val secured = secureDefaults(config)
+        if (secured != config) {
+            saveLocked(context, secured)
+            secured
         } else config
+    }
+
+    /**
+     * One-time secure-default migration for configs created before it:
+     * loopback bind, a generated token, and every route off until the
+     * user explicitly enables it. Later user choices are preserved.
+     */
+    internal fun secureDefaults(config: TriggerConfig): TriggerConfig {
+        val token = config.globalToken.ifEmpty { TriggerCrypto.newToken() }
+        if (config.secureDefaultsVersion >= 1) {
+            return if (token == config.globalToken) config
+            else config.copy(globalToken = token)
+        }
+        return config.copy(
+            bindMode = BindMode.LOOPBACK,
+            globalToken = token,
+            routes = config.routes.map { it.copy(enabled = false) },
+            secureDefaultsVersion = 1,
+        )
     }
 
     fun save(context: Context, config: TriggerConfig) = synchronized(lock) {
@@ -159,7 +178,18 @@ object TriggerStore {
             .put("deliveryId", deliveryId).put("status", status)
             .put("detail", detail.take(300))
         val array = readArray(context, KEY_LOG)
-        array.put(entry)
+        val last = if (array.length() > 0) array.optJSONObject(array.length() - 1) else null
+        val duplicateWorker = kind == "worker" && event == "run" && status == "ok" &&
+            last != null && last.optString("kind") == "worker" &&
+            last.optString("event") == "run" && last.optString("status") == "ok"
+        if (duplicateWorker && last != null) {
+            val count = Regex("count=(\\d+)").find(last.optString("detail"))
+                ?.groupValues?.get(1)?.toIntOrNull() ?: 1
+            last.put("atMillis", System.currentTimeMillis())
+            last.put("detail", "count=${count + 1}")
+        } else {
+            array.put(entry)
+        }
         while (array.length() > MAX_LOG) array.remove(0)
         prefs(context).edit().putString(KEY_LOG, array.toString()).apply()
         Log.i(TAG, "route=$routeId kind=$kind event=$event delivery=$deliveryId status=$status $detail")
@@ -168,6 +198,11 @@ object TriggerStore {
 
     fun deliveryLog(context: Context): JSONArray = synchronized(lock) {
         readArray(context, KEY_LOG)
+    }
+
+    fun clearDeliveryLog(context: Context) = synchronized(lock) {
+        prefs(context).edit().putString(KEY_LOG, "[]").commit()
+        writeStatusLocked(context, load(context))
     }
 
     /**

@@ -283,3 +283,34 @@ class TriggerTest {
         assertTrue(merged.exited)
     }
 }
+
+class TriggerSecureDefaultsTest {
+    @Test
+    fun defaultsAreLoopbackTokenAndRoutesOff() {
+        val config = TriggerConfig()
+        assertEquals(BindMode.LOOPBACK, config.bindMode)
+        assertTrue(config.routes.isNotEmpty())
+        assertTrue(config.routes.none { it.enabled })
+        val secured = TriggerStore.secureDefaults(config)
+        assertTrue(secured.globalToken.length >= 16)
+        assertEquals(1, secured.secureDefaultsVersion)
+    }
+
+    @Test
+    fun legacyExposedConfigMigratesOnceAndPreservesLaterChoices() {
+        val legacy = TriggerConfig(
+            enabled = true, bindMode = BindMode.ALL, globalToken = "",
+            routes = listOf(TriggerRoute("generic", enabled = true)),
+            secureDefaultsVersion = 0,
+        )
+        val migrated = TriggerStore.secureDefaults(legacy)
+        assertEquals(BindMode.LOOPBACK, migrated.bindMode)
+        assertTrue(migrated.globalToken.length >= 16)
+        assertTrue(migrated.routes.none { it.enabled })
+        val chosen = migrated.copy(
+            bindMode = BindMode.TAILSCALE,
+            routes = migrated.routes.map { it.copy(enabled = true) },
+        )
+        assertEquals(chosen, TriggerStore.secureDefaults(chosen))
+    }
+}

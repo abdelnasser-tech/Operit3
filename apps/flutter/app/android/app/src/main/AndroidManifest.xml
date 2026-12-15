@@ -219,7 +219,8 @@
             android:name=".trigger.TriggerSettingsActivity"
             android:exported="true"
             android:label="Background triggers"
-            android:theme="@style/AppTheme" />
+            android:theme="@style/AppTheme"
+            android:windowSoftInputMode="adjustResize" />
         <!-- Direct Boot aware so locked boot can re-arm alarms from the
              device-protected mirror before first unlock. QUICKBOOT is
              the HTC and OEM quick boot broadcast. -->

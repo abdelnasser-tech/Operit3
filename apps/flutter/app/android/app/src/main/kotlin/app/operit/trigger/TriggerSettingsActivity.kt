@@ -6,8 +6,13 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.view.WindowInsets
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.Button
@@ -20,6 +25,9 @@ import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONObject
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 /**
  * Native settings for background triggers. Independent of the Flutter
@@ -42,15 +50,88 @@ class TriggerSettingsActivity : Activity() {
             TriggerStore.writeStatus(this)
         }
         config = TriggerStore.load(this)
-        val scroll = ScrollView(this).apply { setBackgroundColor(Color.BLACK) }
+        window.statusBarColor = Color.BLACK
+        window.navigationBarColor = Color.BLACK
+        val outer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.BLACK)
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(24, 12, 24, 12)
+            setBackgroundColor(Color.BLACK)
+        }
+        header.addView(Button(this).apply {
+            text = "Back"
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.rgb(40, 0, 0))
+            setOnClickListener { finish() }
+        })
+        header.addView(TextView(this).apply {
+            text = "Configure Background Triggers"
+            textSize = 20f
+            setTextColor(Color.WHITE)
+            setPadding(24, 12, 12, 12)
+        })
+        outer.addView(header)
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(Color.BLACK)
+            isFillViewport = true
+            clipToPadding = false
+        }
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(48, 48, 48, 48)
+            setPadding(48, 24, 48, 48)
             setBackgroundColor(Color.BLACK)
         }
         scroll.addView(root)
-        setContentView(scroll)
+        outer.addView(scroll, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f,
+        ))
+        setContentView(outer)
+        applySystemInsets(outer)
         render()
+    }
+
+    /**
+     * Keeps the header below the status bar and cutout, and the last
+     * control above the gesture or three-button navigation bar and the
+     * keyboard. Android 15 edge-to-edge otherwise crops both ends.
+     */
+    private fun applySystemInsets(outer: View) {
+        outer.setOnApplyWindowInsetsListener { view, insets ->
+            val padding = insetsPadding(insets)
+            view.setPadding(padding[0], padding[1], padding[2], padding[3])
+            insets
+        }
+        outer.requestApplyInsets()
+    }
+
+    private fun insetsPadding(insets: WindowInsets): IntArray {
+        var left = insets.systemWindowInsetLeft
+        var top = insets.systemWindowInsetTop
+        var right = insets.systemWindowInsetRight
+        var bottom = insets.systemWindowInsetBottom
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            insets.displayCutout?.let { cutout ->
+                left = maxOf(left, cutout.safeInsetLeft)
+                top = maxOf(top, cutout.safeInsetTop)
+                right = maxOf(right, cutout.safeInsetRight)
+                bottom = maxOf(bottom, cutout.safeInsetBottom)
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bars = insets.getInsets(
+                WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout(),
+            )
+            val ime = insets.getInsets(WindowInsets.Type.ime())
+            left = maxOf(left, bars.left)
+            top = maxOf(top, bars.top)
+            right = maxOf(right, bars.right)
+            bottom = maxOf(bottom, bars.bottom, ime.bottom)
+        }
+        return intArrayOf(left, top, right, bottom)
     }
 
     override fun onResume() {
@@ -70,13 +151,19 @@ class TriggerSettingsActivity : Activity() {
 
     private fun heading(value: String): TextView = text(value, 20f, Color.RED)
 
-    private fun field(label: String, value: String, hint: String = ""): EditText {
+    private fun field(
+        label: String, value: String, hint: String = "", secret: Boolean = false,
+    ): EditText {
         root.addView(text(label, 14f, Color.LTGRAY))
         val edit = EditText(this).apply {
             setText(value)
             this.hint = hint
             setTextColor(Color.WHITE)
             setHintTextColor(Color.GRAY)
+            if (secret) {
+                inputType = InputType.TYPE_CLASS_TEXT or
+                    InputType.TYPE_TEXT_VARIATION_PASSWORD
+            }
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             )
@@ -104,6 +191,30 @@ class TriggerSettingsActivity : Activity() {
         }
         root.addView(box)
         return box
+    }
+
+    private fun wakeChecks(wake: WakeOptions): List<CheckBox> = listOf(
+        check("Notify", wake.notify),
+        check("Open app", wake.openApp),
+        check("Floating window", wake.floating),
+        check("Notify reply", wake.notifyReply),
+    )
+
+    private fun wakeFrom(boxes: List<CheckBox>): WakeOptions = WakeOptions(
+        boxes[0].isChecked, boxes[1].isChecked, boxes[2].isChecked, boxes[3].isChecked,
+    )
+
+    private fun bindLabel(mode: BindMode): String = when (mode) {
+        BindMode.LOOPBACK -> "LOOPBACK (this phone only, secure default)"
+        BindMode.LAN -> "LAN (local network)"
+        BindMode.TAILSCALE -> "TAILSCALE (tailnet only)"
+        BindMode.ALL -> "ALL (every interface, warning)"
+    }
+
+    private fun localTime(millis: Long): String {
+        if (millis <= 0) return "not set"
+        return DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss z")
+            .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(millis))
     }
 
     private fun toast(message: String) =
@@ -142,6 +253,18 @@ class TriggerSettingsActivity : Activity() {
                 if (config.stoppedByUser) ". Turned OFF by you." else ".",
             14f, Color.LTGRAY,
         ))
+        root.addView(text(
+            "Security: bind ${config.bindMode}, token " +
+                (if (config.globalToken.length >= 16) "set" else "missing or short") +
+                ", routes enabled ${config.routes.count { it.enabled }}/${config.routes.size}. " +
+                if (config.bindMode == BindMode.LOOPBACK) {
+                    "Loopback only is the secure default."
+                } else {
+                    "Warning: non-loopback bind exposes the webhook beyond this phone. " +
+                        "Keep the token set and disable routes you do not use."
+                },
+            14f, if (config.bindMode == BindMode.LOOPBACK) Color.LTGRAY else Color.RED,
+        ))
         if (config.stoppedByUser) {
             button("Turn background triggers back on") {
                 TriggerEngine.clearStopped(this)
@@ -168,7 +291,7 @@ class TriggerSettingsActivity : Activity() {
         val bindSpinner = Spinner(this)
         bindSpinner.adapter = ArrayAdapter(
             this, android.R.layout.simple_spinner_dropdown_item,
-            BindMode.values().map { it.name },
+            BindMode.values().map { bindLabel(it) },
         )
         bindSpinner.setSelection(BindMode.values().indexOf(config.bindMode))
         root.addView(bindSpinner)
@@ -177,14 +300,22 @@ class TriggerSettingsActivity : Activity() {
             config.maxBodyBytes.toString(),
         )
         button("Save server settings") {
-            save(config.copy(
-                enabled = enabled.isChecked,
-                port = port.text.toString().toIntOrNull()?.coerceIn(1, 65535) ?: config.port,
-                bindMode = BindMode.values()[bindSpinner.selectedItemPosition],
-                maxBodyBytes = maxBody.text.toString().toLongOrNull() ?: config.maxBodyBytes,
-                exited = false,
-            ))
-            toast("Saved. Webhook ${if (enabled.isChecked) "listening" else "off"} on port ${config.port}.")
+            val nextPort = port.text.toString().toIntOrNull()
+            val nextMaxBody = maxBody.text.toString().toLongOrNull()
+            if (nextPort == null || nextPort !in 1..65535) {
+                toast("Port must be from 1 to 65535.")
+            } else if (nextMaxBody == null || nextMaxBody < 0) {
+                toast("Max body bytes must be 0 or more. 0 means no configured cap.")
+            } else {
+                save(config.copy(
+                    enabled = enabled.isChecked,
+                    port = nextPort,
+                    bindMode = BindMode.values()[bindSpinner.selectedItemPosition],
+                    maxBodyBytes = nextMaxBody,
+                    exited = false,
+                ))
+                toast("Saved. Webhook ${if (enabled.isChecked) "listening" else "off"} on port $nextPort.")
+            }
         }
 
         root.addView(heading("Addresses"))
@@ -192,9 +323,19 @@ class TriggerSettingsActivity : Activity() {
         if (addresses.isEmpty()) root.addView(text("No LAN or Tailscale address found."))
         for ((iface, address) in addresses) {
             val kind = if (TriggerNetwork.isTailscale(address)) "Tailscale" else "LAN"
-            root.addView(text("$kind $iface http://$address:${config.port}/hook/generic"))
+            val reachable = when (config.bindMode) {
+                BindMode.LOOPBACK -> false
+                BindMode.LAN -> kind == "LAN"
+                BindMode.TAILSCALE -> kind == "Tailscale"
+                BindMode.ALL -> true
+            }
+            root.addView(text(
+                "$kind $iface http://$address:${config.port}/hook/generic" +
+                    if (reachable) "" else " (not reachable with ${config.bindMode} bind)",
+                14f, if (reachable) Color.WHITE else Color.GRAY,
+            ).apply { setTextIsSelectable(true) })
         }
-        root.addView(text("Loopback http://127.0.0.1:${config.port}/hook/generic"))
+        root.addView(text("Loopback http://127.0.0.1:${config.port}/hook/generic").apply { setTextIsSelectable(true) })
         root.addView(text(
             "A public sender needs Tailscale Funnel, a tunnel, ntfy or " +
                 "UnifiedPush. A phone behind carrier NAT has no public inbound address.",
@@ -203,7 +344,7 @@ class TriggerSettingsActivity : Activity() {
 
         root.addView(heading("Global token"))
         root.addView(text("Send as Authorization: Bearer token, X-Operit-Token, or Basic password."))
-        val tokenField = field("Token", config.globalToken)
+        val tokenField = field("Token", config.globalToken, secret = true)
         button("Copy token") {
             val clipboard = getSystemService(ClipboardManager::class.java)
             clipboard.setPrimaryClip(ClipData.newPlainText("Operit trigger token", config.globalToken))
@@ -279,22 +420,38 @@ class TriggerSettingsActivity : Activity() {
             }
             val chat = field("Chat id for ${route.id}, empty means new chat", route.chatId)
             val prompt = field("Prompt template for ${route.id}", route.promptTemplate)
+            val routeToken = field(
+                "Route token for ${route.id}, blank uses global token",
+                route.token, secret = true,
+            )
+            val routeSecret = field(
+                "GitHub secret for ${route.id}, blank uses route or global token",
+                route.secret, secret = true,
+            )
+            val eventFilter = field(
+                "GitHub event filter for ${route.id}, comma separated, blank means all",
+                route.eventFilter, "push,pull_request",
+            )
             val fetchUrl = field(
                 "Opaque wake fetch URL for ${route.id}, blank means direct payload",
                 route.fetchUrl, "https://example.com/wake-payload",
             )
-            val notify = check("Notify on ${route.id}", route.wake.notify)
-            val openApp = check("Open app on ${route.id}", route.wake.openApp)
-            val floating = check("Floating window on ${route.id}", route.wake.floating)
-            val notifyReply = check("Notify reply on ${route.id}", route.wake.notifyReply)
+            val fetchAuth = field(
+                "Fetch Authorization header for ${route.id}, optional",
+                route.fetchAuthHeader, secret = true,
+            )
+            val wakeBoxes = wakeChecks(route.wake)
             button("Save ${route.id}") {
                 save(config.copy(routes = config.routes.map {
                     if (it.id != route.id) it else it.copy(
                         chatId = chat.text.toString().trim(),
                         promptTemplate = prompt.text.toString(),
+                        token = routeToken.text.toString().trim(),
+                        secret = routeSecret.text.toString().trim(),
+                        eventFilter = eventFilter.text.toString().trim(),
                         fetchUrl = fetchUrl.text.toString().trim(),
-                        wake = WakeOptions(notify.isChecked, openApp.isChecked,
-                            floating.isChecked, notifyReply.isChecked),
+                        fetchAuthHeader = fetchAuth.text.toString().trim(),
+                        wake = wakeFrom(wakeBoxes),
                     )
                 }))
             }
@@ -305,7 +462,7 @@ class TriggerSettingsActivity : Activity() {
             if (id.isBlank() || config.routes.any { it.id == id }) {
                 toast("Route id must be new and non-empty.")
             } else {
-                save(config.copy(routes = config.routes + TriggerRoute(id)))
+                save(config.copy(routes = config.routes + TriggerRoute(id, enabled = false)))
             }
         }
 
@@ -330,11 +487,42 @@ class TriggerSettingsActivity : Activity() {
                 TriggerEngine.cancelPollAlarm(this, poll.id)
                 save(config.copy(polls = config.polls.filter { it.id != poll.id }))
             }
+            val pollEnabled = check("Poll ${poll.id} enabled", poll.enabled)
+            val editPollUrl = field("URL for ${poll.id}", poll.url)
+            val editPollInterval = field("Interval seconds for ${poll.id}", poll.intervalSeconds.toString())
+            val editPollChat = field("Chat id for ${poll.id}, empty means new chat", poll.chatId)
+            val editPollPrompt = field("Prompt template for ${poll.id}", poll.promptTemplate)
+            val editPollAuth = field("Authorization header for ${poll.id}", poll.authHeader, secret = true)
+            val editPollHeaders = field("Extra headers JSON for ${poll.id}", poll.headersJson, secret = true)
+            val editPollBackoffBase = field("Backoff base seconds for ${poll.id}", poll.backoffBaseSeconds.toString())
+            val editPollBackoffMax = field("Backoff max seconds for ${poll.id}", poll.backoffMaxSeconds.toString())
+            val editPollJsonPath = field("JSON path for ${poll.id}", poll.jsonPath)
+            val pollWake = wakeChecks(poll.wake)
+            button("Save poll ${poll.id}") {
+                val interval = editPollInterval.text.toString().toLongOrNull()
+                if (editPollUrl.text.isBlank() || interval == null || interval < 5) {
+                    toast("Poll URL is required and interval must be at least 5 seconds.")
+                } else save(config.copy(polls = config.polls.map {
+                    if (it.id != poll.id) it else it.copy(
+                        enabled = pollEnabled.isChecked,
+                        url = editPollUrl.text.toString().trim(),
+                        intervalSeconds = interval,
+                        chatId = editPollChat.text.toString().trim(),
+                        promptTemplate = editPollPrompt.text.toString(),
+                        authHeader = editPollAuth.text.toString().trim(),
+                        headersJson = editPollHeaders.text.toString().trim().ifBlank { "{}" },
+                        backoffBaseSeconds = editPollBackoffBase.text.toString().toLongOrNull()?.coerceAtLeast(1) ?: it.backoffBaseSeconds,
+                        backoffMaxSeconds = editPollBackoffMax.text.toString().toLongOrNull()?.coerceAtLeast(1) ?: it.backoffMaxSeconds,
+                        jsonPath = editPollJsonPath.text.toString().trim(),
+                        wake = wakeFrom(pollWake),
+                    )
+                }))
+            }
         }
         val pollId = field("Poll id", "", "github-main")
         val pollUrl = field("Poll URL", "", "https://api.github.com/repos/owner/repo/commits/main")
         val pollInterval = field("Interval seconds", "120")
-        val pollAuth = field("Authorization header value, optional", "", "Bearer token")
+        val pollAuth = field("Authorization header value, optional", "", "Bearer token", secret = true)
         val pollJsonPath = field("JSON path to watch, optional", "", "sha")
         button("Add poll") {
             val id = pollId.text.toString().trim()
@@ -361,7 +549,7 @@ class TriggerSettingsActivity : Activity() {
         for (schedule in config.schedules) {
             root.addView(text(
                 "${schedule.id} ${if (schedule.enabled) "on" else "off"} " +
-                    "next ${schedule.nextFireAtMillis}\n${schedule.promptTemplate.take(160)}",
+                    "next ${localTime(schedule.nextFireAtMillis)}\n${schedule.promptTemplate.take(160)}",
             ))
             button("Run ${schedule.id} now") {
                 Thread { TriggerEngine.fireSchedule(this, schedule.id, force = true) }.start()
@@ -370,6 +558,39 @@ class TriggerSettingsActivity : Activity() {
             button("Delete schedule ${schedule.id}") {
                 TriggerEngine.cancelScheduleAlarm(this, schedule.id)
                 save(config.copy(schedules = config.schedules.filter { it.id != schedule.id }))
+            }
+            val scheduleEnabled = check("Schedule ${schedule.id} enabled", schedule.enabled)
+            val scheduleExact = check("Exact alarm for ${schedule.id}", schedule.exact)
+            val editSchedulePrompt = field("Prompt for ${schedule.id}", schedule.promptTemplate)
+            val editScheduleChat = field("Chat id for ${schedule.id}, empty means new chat", schedule.chatId)
+            val editScheduleDaily = field("Daily time HH:mm for ${schedule.id}", schedule.dailyTime)
+            val editScheduleInterval = field("Interval seconds for ${schedule.id}", schedule.intervalSeconds.toString())
+            val editScheduleCron = field("Cron for ${schedule.id}", schedule.cron)
+            val editScheduleAt = field("One-shot epoch millis for ${schedule.id}, 0 means unused", schedule.atMillis.toString())
+            val editScheduleMissed = field("Missed policy for ${schedule.id}", schedule.missedPolicy)
+            val editScheduleMaxCatchUp = field("Max catch-up for ${schedule.id}", schedule.maxCatchUp.toString())
+            val editScheduleRetryCount = field("Retry count for ${schedule.id}, 0 means no cap", schedule.retryCount.toString())
+            val editScheduleRetryDelay = field("Retry delay seconds for ${schedule.id}", schedule.retryDelaySeconds.toString())
+            val scheduleWake = wakeChecks(schedule.wake)
+            button("Save schedule ${schedule.id}") {
+                save(config.copy(schedules = config.schedules.map {
+                    if (it.id != schedule.id) it else it.copy(
+                        enabled = scheduleEnabled.isChecked,
+                        exact = scheduleExact.isChecked,
+                        promptTemplate = editSchedulePrompt.text.toString(),
+                        chatId = editScheduleChat.text.toString().trim(),
+                        dailyTime = editScheduleDaily.text.toString().trim(),
+                        intervalSeconds = editScheduleInterval.text.toString().toLongOrNull()?.coerceAtLeast(0) ?: it.intervalSeconds,
+                        cron = editScheduleCron.text.toString().trim(),
+                        atMillis = editScheduleAt.text.toString().toLongOrNull()?.coerceAtLeast(0) ?: it.atMillis,
+                        missedPolicy = editScheduleMissed.text.toString().trim().ifBlank { "catch_up_once" },
+                        maxCatchUp = editScheduleMaxCatchUp.text.toString().toIntOrNull()?.coerceAtLeast(0) ?: it.maxCatchUp,
+                        retryCount = editScheduleRetryCount.text.toString().toIntOrNull()?.coerceAtLeast(0) ?: it.retryCount,
+                        retryDelaySeconds = editScheduleRetryDelay.text.toString().toLongOrNull()?.coerceAtLeast(1) ?: it.retryDelaySeconds,
+                        nextFireAtMillis = 0,
+                        wake = wakeFrom(scheduleWake),
+                    )
+                }))
             }
         }
         val scheduleId = field("Schedule id", "", "morning")
@@ -402,11 +623,33 @@ class TriggerSettingsActivity : Activity() {
             button("Delete ntfy ${sub.id}") {
                 save(config.copy(ntfy = config.ntfy.filter { it.id != sub.id }))
             }
+            val ntfyEnabled = check("ntfy ${sub.id} enabled", sub.enabled)
+            val editNtfyServer = field("Server for ${sub.id}", sub.server)
+            val editNtfyTopic = field("Topic for ${sub.id}", sub.topic)
+            val editNtfyChat = field("Chat id for ${sub.id}, empty means new chat", sub.chatId)
+            val editNtfyPrompt = field("Prompt template for ${sub.id}", sub.promptTemplate)
+            val editNtfyToken = field("Token for ${sub.id}", sub.token, secret = true)
+            val ntfyWake = wakeChecks(sub.wake)
+            button("Save ntfy ${sub.id}") {
+                if (editNtfyServer.text.isBlank() || editNtfyTopic.text.isBlank()) {
+                    toast("ntfy server and topic are required.")
+                } else save(config.copy(ntfy = config.ntfy.map {
+                    if (it.id != sub.id) it else it.copy(
+                        enabled = ntfyEnabled.isChecked,
+                        server = editNtfyServer.text.toString().trim(),
+                        topic = editNtfyTopic.text.toString().trim(),
+                        chatId = editNtfyChat.text.toString().trim(),
+                        promptTemplate = editNtfyPrompt.text.toString(),
+                        token = editNtfyToken.text.toString().trim(),
+                        wake = wakeFrom(ntfyWake),
+                    )
+                }))
+            }
         }
         val ntfyId = field("ntfy id", "", "alerts")
         val ntfyServer = field("ntfy server", "https://ntfy.sh")
         val ntfyTopic = field("ntfy topic", "", "operit-alerts")
-        val ntfyToken = field("ntfy token, optional", "")
+        val ntfyToken = field("ntfy token, optional", "", secret = true)
         button("Add ntfy subscription") {
             val id = ntfyId.text.toString().trim()
             val topic = ntfyTopic.text.toString().trim()
@@ -513,22 +756,54 @@ class TriggerSettingsActivity : Activity() {
         }
 
         root.addView(heading("Delivery log"))
-        button("Refresh") { render() }
-        val log = TriggerStore.deliveryLog(this)
-        if (log.length() == 0) root.addView(text("No deliveries yet."))
-        for (index in log.length() - 1 downTo maxOf(0, log.length() - 50)) {
-            val entry: JSONObject = log.optJSONObject(index) ?: continue
-            root.addView(text(
-                "${java.time.Instant.ofEpochMilli(entry.optLong("atMillis"))} " +
-                    "${entry.optString("kind")} ${entry.optString("routeId")} " +
-                    "${entry.optString("event")} ${entry.optString("status")} " +
-                    entry.optString("detail"),
-                13f, Color.LTGRAY,
-            ))
-        }
         root.addView(text(
             "Pending unacknowledged deliveries: ${TriggerStore.pending(this).size}. " +
-                "They replay until the agent acknowledges them.",
+                "They replay until the agent acknowledges them. Times are local.",
         ))
+        button("Refresh") { render() }
+        button("Clear delivery log") {
+            TriggerStore.clearDeliveryLog(this)
+            render()
+        }
+        val log = TriggerStore.deliveryLog(this)
+        if (log.length() == 0) root.addView(text("No deliveries yet."))
+        var shown = 0
+        var index = log.length() - 1
+        while (index >= 0 && shown < 50) {
+            val entry: JSONObject = log.optJSONObject(index) ?: run { index--; continue }
+            var count = Regex("count=(\\d+)").find(entry.optString("detail"))
+                ?.groupValues?.get(1)?.toIntOrNull() ?: 1
+            var oldest = entry.optLong("atMillis")
+            if (entry.optString("kind") == "worker" &&
+                entry.optString("event") == "run" &&
+                entry.optString("status") == "ok"
+            ) {
+                var previous = index - 1
+                while (previous >= 0) {
+                    val older = log.optJSONObject(previous) ?: break
+                    if (older.optString("kind") != "worker" ||
+                        older.optString("event") != "run" ||
+                        older.optString("status") != "ok"
+                    ) break
+                    count += Regex("count=(\\d+)").find(older.optString("detail"))
+                        ?.groupValues?.get(1)?.toIntOrNull() ?: 1
+                    oldest = older.optLong("atMillis")
+                    previous--
+                }
+                index = previous + 1
+            }
+            val detail = entry.optString("detail")
+                .replace(Regex("count=\\d+"), "").trim()
+            root.addView(text(
+                "${localTime(entry.optLong("atMillis"))} " +
+                    "${entry.optString("kind")} ${entry.optString("routeId")} " +
+                    "${entry.optString("event")} ${entry.optString("status")}" +
+                    (if (count > 1) " x$count since ${localTime(oldest)}" else "") +
+                    (if (detail.isBlank()) "" else " $detail"),
+                13f, Color.LTGRAY,
+            ))
+            shown++
+            index--
+        }
     }
 }

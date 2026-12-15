@@ -38,7 +38,7 @@ data class WakeOptions(
 data class TriggerRoute(
     val id: String,
     val kind: RouteKind = RouteKind.GENERIC,
-    val enabled: Boolean = true,
+    val enabled: Boolean = false,
     /** Empty chatId creates a fresh background chat per delivery. */
     val chatId: String = "",
     val promptTemplate: String = DEFAULT_PROMPT,
@@ -78,7 +78,7 @@ data class TriggerRoute(
             id = o.getString("id"),
             kind = runCatching { RouteKind.valueOf(o.optString("kind", "GENERIC")) }
                 .getOrDefault(RouteKind.GENERIC),
-            enabled = o.optBoolean("enabled", true),
+            enabled = o.optBoolean("enabled", false),
             chatId = o.optString("chatId", ""),
             promptTemplate = o.optString("promptTemplate", DEFAULT_PROMPT),
             token = o.optString("token", ""),
@@ -257,16 +257,16 @@ data class NtfySubscription(
 data class TriggerConfig(
     val enabled: Boolean = false,
     val port: Int = 8765,
-    val bindMode: BindMode = BindMode.ALL,
+    val bindMode: BindMode = BindMode.LOOPBACK,
     val globalToken: String = "",
     /** 0 means no configured cap. Payload text kept for the agent is capped separately. */
     val maxBodyBytes: Long = 1024 * 1024,
     val routes: List<TriggerRoute> = listOf(
-        TriggerRoute("generic", RouteKind.GENERIC),
-        TriggerRoute("github", RouteKind.GITHUB),
-        TriggerRoute("ntfy", RouteKind.NTFY),
-        TriggerRoute("unifiedpush", RouteKind.UNIFIED_PUSH),
-        TriggerRoute("fcm", RouteKind.FCM),
+        TriggerRoute("generic", RouteKind.GENERIC, enabled = false),
+        TriggerRoute("github", RouteKind.GITHUB, enabled = false),
+        TriggerRoute("ntfy", RouteKind.NTFY, enabled = false),
+        TriggerRoute("unifiedpush", RouteKind.UNIFIED_PUSH, enabled = false),
+        TriggerRoute("fcm", RouteKind.FCM, enabled = false),
     ),
     val polls: List<PollTarget> = emptyList(),
     val schedules: List<ScheduleTarget> = emptyList(),
@@ -298,6 +298,8 @@ data class TriggerConfig(
     val fcmSenderId: String = "",
     /** Registration token for the sender server. A capability, redacted in status. */
     val fcmToken: String = "",
+    /** 1 marks the loopback, token, routes-off secure-default migration. */
+    val secureDefaultsVersion: Int = 1,
 ) {
     fun route(id: String): TriggerRoute? = routes.firstOrNull { it.id == id && it.enabled }
 
@@ -332,6 +334,7 @@ data class TriggerConfig(
         .put("fcmSenderId", fcmSenderId)
         .put("fcmToken", if (includeSecrets) fcmToken else "")
         .put("fcmTokenPresent", fcmToken.isNotBlank())
+        .put("secureDefaultsVersion", secureDefaultsVersion)
 
     companion object {
         fun fromJson(o: JSONObject): TriggerConfig {
@@ -343,8 +346,8 @@ data class TriggerConfig(
             return TriggerConfig(
                 enabled = o.optBoolean("enabled", false),
                 port = o.optInt("port", 8765).coerceIn(1, 65535),
-                bindMode = runCatching { BindMode.valueOf(o.optString("bindMode", "ALL")) }
-                    .getOrDefault(BindMode.ALL),
+                bindMode = runCatching { BindMode.valueOf(o.optString("bindMode", "LOOPBACK")) }
+                    .getOrDefault(BindMode.LOOPBACK),
                 globalToken = o.optString("globalToken", ""),
                 maxBodyBytes = o.optLong("maxBodyBytes", 1024 * 1024),
                 routes = routes.ifEmpty { TriggerConfig().routes },
@@ -362,6 +365,7 @@ data class TriggerConfig(
                 fcmProjectId = o.optString("fcmProjectId", ""),
                 fcmSenderId = o.optString("fcmSenderId", ""),
                 fcmToken = o.optString("fcmToken", ""),
+                secureDefaultsVersion = o.optInt("secureDefaultsVersion", 0),
             )
         }
     }
