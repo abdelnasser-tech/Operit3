@@ -48,6 +48,16 @@ class TriggerChannel(
                         TriggerService.start(context)
                         result.success(started)
                     }
+                    "disableSchedule", "enableSchedule", "deleteSchedule" -> {
+                        val scheduleId = call.argument<String>("id")?.trim().orEmpty()
+                        if (scheduleId.isEmpty()) {
+                            result.error("TRIGGER_ERROR", "schedule id is required", null)
+                        } else {
+                            result.success(
+                                scheduleAction(context, call.method, scheduleId),
+                            )
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             } catch (error: Exception) {
@@ -112,6 +122,38 @@ class TriggerChannel(
                     JSONArray(UnifiedPushReceiver.installedDistributors(context)))
                 .toString()
         }
+
+        /**
+         * True disable, enable and delete for one schedule from the
+         * Flutter Background Triggers panel. Same engine operations
+         * as the control server, so alarm, pending and latch
+         * semantics match everywhere. Returns a JSON proof string.
+         */
+        fun scheduleAction(context: Context, action: String, scheduleId: String): String =
+            when (action) {
+                "disableSchedule" -> {
+                    val schedule = TriggerEngine.setScheduleEnabled(
+                        context, scheduleId, enabled = false,
+                    ) ?: throw IllegalArgumentException("schedule not found: $scheduleId")
+                    JSONObject().put("ok", true).put("disabled", true)
+                        .put("schedule", schedule.toJson()).toString()
+                }
+                "enableSchedule" -> {
+                    val schedule = TriggerEngine.setScheduleEnabled(
+                        context, scheduleId, enabled = true,
+                    ) ?: throw IllegalArgumentException("schedule not found: $scheduleId")
+                    JSONObject().put("ok", true).put("enabledSchedule", true)
+                        .put("schedule", schedule.toJson()).toString()
+                }
+                "deleteSchedule" -> {
+                    val (existed, pendingRemoved) =
+                        TriggerEngine.deleteSchedule(context, scheduleId)
+                    JSONObject().put("ok", true).put("deleted", existed)
+                        .put("existed", existed).put("scheduleId", scheduleId)
+                        .put("pendingRemoved", pendingRemoved).toString()
+                }
+                else -> throw IllegalArgumentException("unknown schedule action: $action")
+            }
 
         fun testDelivery(context: Context, routeId: String): Boolean {
             val config = TriggerStore.load(context)
@@ -205,13 +247,18 @@ class TriggerChannel(
             val removed = config.schedules
                 .filter { it.id.startsWith(SCHEDULER_PREFIX) }
                 .map { it.id }.toSet() - converted.map { it.id }.toSet()
-            for (id in removed) TriggerEngine.cancelScheduleAlarm(context, id)
+            for (id in removed) {
+                TriggerEngine.cancelScheduleAlarm(context, id)
+                TriggerStore.removePendingForSchedule(context, id)
+            }
             // Preserve next fire and last fired for unchanged definitions so a
             // sync on every app open never pushes a slot out or refires it.
             val merged = converted.map { target ->
                 val old = config.schedules.firstOrNull { it.id == target.id }
                 if (old == null) target else target.copy(
-                    nextFireAtMillis = old.nextFireAtMillis,
+                    // A disabled Scheduler entry shows next-fire none,
+                    // never the stale slot from before it was turned off.
+                    nextFireAtMillis = if (target.enabled) old.nextFireAtMillis else 0,
                     lastFiredAtMillis = old.lastFiredAtMillis,
                 )
             }

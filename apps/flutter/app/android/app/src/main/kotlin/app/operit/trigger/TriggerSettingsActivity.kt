@@ -547,18 +547,72 @@ class TriggerSettingsActivity : Activity() {
                 "policy: catch_up_once, catch_up_all or skip.",
         ))
         for (schedule in config.schedules) {
+            // Scheduler panel entries re-sync every minute, so acting
+            // on one here would silently resurrect. Label the owner
+            // and offer no disable, delete or run action for it.
+            val managedInScheduler =
+                schedule.id.startsWith(TriggerChannel.SCHEDULER_PREFIX)
             root.addView(text(
-                "${schedule.id} ${if (schedule.enabled) "on" else "off"} " +
-                    "next ${localTime(schedule.nextFireAtMillis)}\n${schedule.promptTemplate.take(160)}",
+                "${schedule.id} " +
+                    when {
+                        managedInScheduler -> "managed in Scheduler"
+                        schedule.enabled -> "enabled"
+                        else -> "disabled"
+                    } +
+                    ", next fire " +
+                    if (!schedule.enabled || schedule.nextFireAtMillis <= 0) {
+                        "none"
+                    } else {
+                        localTime(schedule.nextFireAtMillis)
+                    } +
+                    "\n${schedule.promptTemplate.take(160)}",
             ))
-            button("Run ${schedule.id} now") {
-                Thread { TriggerEngine.fireSchedule(this, schedule.id, force = true) }.start()
-                toast("Running ${schedule.id}.")
+            if (!managedInScheduler) {
+                if (schedule.enabled) {
+                    button("Run ${schedule.id} now") {
+                        Thread {
+                            TriggerEngine.fireSchedule(this, schedule.id, force = true)
+                        }.start()
+                        toast("Running ${schedule.id}.")
+                    }
+                    button("Disable schedule ${schedule.id}") {
+                        TriggerEngine.setScheduleEnabled(
+                            this, schedule.id, enabled = false,
+                        )
+                        toast("Schedule ${schedule.id} disabled. Alarm cancelled, " +
+                            "next fire none.")
+                        render()
+                    }
+                } else {
+                    button("Enable schedule ${schedule.id}") {
+                        val enabled = TriggerEngine.setScheduleEnabled(
+                            this, schedule.id, enabled = true,
+                        )
+                        toast("Schedule ${schedule.id} enabled. Next fire " +
+                            localTime(enabled?.nextFireAtMillis ?: 0) + ".")
+                        render()
+                    }
+                }
+                button("Delete schedule ${schedule.id}") {
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle("Delete schedule")
+                        .setMessage(
+                            "Delete schedule ${schedule.id}? Its alarm is " +
+                                "cancelled and its pending deliveries are " +
+                                "removed. Other triggers keep running.",
+                        )
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Delete schedule") { _, _ ->
+                            val (_, pendingRemoved) =
+                                TriggerEngine.deleteSchedule(this, schedule.id)
+                            toast("Schedule ${schedule.id} deleted. " +
+                                "$pendingRemoved pending deliveries removed.")
+                            render()
+                        }
+                        .show()
+                }
             }
-            button("Delete schedule ${schedule.id}") {
-                TriggerEngine.cancelScheduleAlarm(this, schedule.id)
-                save(config.copy(schedules = config.schedules.filter { it.id != schedule.id }))
-            }
+            if (!managedInScheduler) {
             val scheduleEnabled = check("Schedule ${schedule.id} enabled", schedule.enabled)
             val scheduleExact = check("Exact alarm for ${schedule.id}", schedule.exact)
             val editSchedulePrompt = field("Prompt for ${schedule.id}", schedule.promptTemplate)
@@ -573,24 +627,54 @@ class TriggerSettingsActivity : Activity() {
             val editScheduleRetryDelay = field("Retry delay seconds for ${schedule.id}", schedule.retryDelaySeconds.toString())
             val scheduleWake = wakeChecks(schedule.wake)
             button("Save schedule ${schedule.id}") {
-                save(config.copy(schedules = config.schedules.map {
-                    if (it.id != schedule.id) it else it.copy(
-                        enabled = scheduleEnabled.isChecked,
-                        exact = scheduleExact.isChecked,
-                        promptTemplate = editSchedulePrompt.text.toString(),
-                        chatId = editScheduleChat.text.toString().trim(),
-                        dailyTime = editScheduleDaily.text.toString().trim(),
-                        intervalSeconds = editScheduleInterval.text.toString().toLongOrNull()?.coerceAtLeast(0) ?: it.intervalSeconds,
-                        cron = editScheduleCron.text.toString().trim(),
-                        atMillis = editScheduleAt.text.toString().toLongOrNull()?.coerceAtLeast(0) ?: it.atMillis,
-                        missedPolicy = editScheduleMissed.text.toString().trim().ifBlank { "catch_up_once" },
-                        maxCatchUp = editScheduleMaxCatchUp.text.toString().toIntOrNull()?.coerceAtLeast(0) ?: it.maxCatchUp,
-                        retryCount = editScheduleRetryCount.text.toString().toIntOrNull()?.coerceAtLeast(0) ?: it.retryCount,
-                        retryDelaySeconds = editScheduleRetryDelay.text.toString().toLongOrNull()?.coerceAtLeast(1) ?: it.retryDelaySeconds,
-                        nextFireAtMillis = 0,
-                        wake = wakeFrom(scheduleWake),
-                    )
-                }))
+                // Same partial-update operation as the tools and the
+                // Flutter panel: disabling here cancels the alarm and
+                // clears next-fire without clearing Exit/Stop latches
+                // or restarting unrelated triggers.
+                val wake = wakeFrom(scheduleWake)
+                val fields = JSONObject()
+                    .put("enabled", scheduleEnabled.isChecked)
+                    .put("exact", scheduleExact.isChecked)
+                    .put("promptTemplate", editSchedulePrompt.text.toString())
+                    .put("chatId", editScheduleChat.text.toString().trim())
+                    .put("dailyTime", editScheduleDaily.text.toString().trim())
+                    .put("intervalSeconds",
+                        editScheduleInterval.text.toString().toLongOrNull()
+                            ?.coerceAtLeast(0) ?: schedule.intervalSeconds)
+                    .put("cron", editScheduleCron.text.toString().trim())
+                    .put("atMillis",
+                        editScheduleAt.text.toString().toLongOrNull()
+                            ?.coerceAtLeast(0) ?: schedule.atMillis)
+                    .put("missedPolicy",
+                        editScheduleMissed.text.toString().trim()
+                            .ifBlank { "catch_up_once" })
+                    .put("maxCatchUp",
+                        editScheduleMaxCatchUp.text.toString().toIntOrNull()
+                            ?.coerceAtLeast(0) ?: schedule.maxCatchUp)
+                    .put("retryCount",
+                        editScheduleRetryCount.text.toString().toIntOrNull()
+                            ?.coerceAtLeast(0) ?: schedule.retryCount)
+                    .put("retryDelaySeconds",
+                        editScheduleRetryDelay.text.toString().toLongOrNull()
+                            ?.coerceAtLeast(1) ?: schedule.retryDelaySeconds)
+                    .put("notify", wake.notify)
+                    .put("openApp", wake.openApp)
+                    .put("floating", wake.floating)
+                    .put("notifyReply", wake.notifyReply)
+                runCatching {
+                    TriggerEngine.updateSchedule(this, schedule.id, fields)
+                }.onSuccess { updated ->
+                    toast("Schedule ${schedule.id} saved. " +
+                        if (updated?.enabled == true) {
+                            "Next fire " + localTime(updated.nextFireAtMillis) + "."
+                        } else {
+                            "Disabled, next fire none."
+                        })
+                    render()
+                }.onFailure { error ->
+                    toast("Schedule not saved: ${error.message}")
+                }
+            }
             }
         }
         val scheduleId = field("Schedule id", "", "morning")

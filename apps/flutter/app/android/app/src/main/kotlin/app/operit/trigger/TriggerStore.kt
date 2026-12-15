@@ -167,6 +167,163 @@ object TriggerStore {
         prefs(context).edit().putString(KEY_PENDING, kept.toString()).commit()
     }
 
+    /** Pending events that survive deleting [scheduleId]: every other trigger. */
+    internal fun pendingWithoutSchedule(
+        events: List<TriggerEvent>,
+        scheduleId: String,
+    ): List<TriggerEvent> = events.filterNot {
+        it.kind == "schedule" && it.routeId == scheduleId
+    }
+
+    /**
+     * Seen delivery ids that survive deleting [scheduleId]. Schedule
+     * delivery ids are deterministic per slot, so keeping them would
+     * dedup-block a recreated schedule with the same id at the same
+     * slot. Only that schedule's ids are purged.
+     */
+    internal fun seenWithoutSchedule(ids: List<String>, scheduleId: String): List<String> =
+        ids.filterNot { it.startsWith("schedule:$scheduleId:") }
+
+    /**
+     * Removes pending deliveries (and their seen ids) for one deleted
+     * schedule only. Routes, polls, ntfy and other schedules keep
+     * their pending deliveries. Returns how many were removed.
+     */
+    fun removePendingForSchedule(context: Context, scheduleId: String): Int =
+        synchronized(lock) {
+            val current = pending(context)
+            val kept = pendingWithoutSchedule(current, scheduleId)
+            val seen = readArray(context, KEY_SEEN)
+            val seenIds = (0 until seen.length()).map { seen.optString(it) }
+            val keptSeen = seenWithoutSchedule(seenIds, scheduleId)
+            val committed = prefs(context).edit()
+                .putString(KEY_PENDING, JSONArray(kept.map { it.toJson() }).toString())
+                .putString(KEY_SEEN, JSONArray(keptSeen).toString())
+                .commit()
+            check(committed) { "failed to purge pending deliveries for $scheduleId" }
+            current.size - kept.size
+        }
+
+    /**
+     * Pure enable/disable: the schedule keeps every option, disabled
+     * clears the stored next-fire so status, settings and the direct
+     * boot mirror all show next-fire none, and enabled state persists
+     * in config across restart. Null schedule when the id is unknown.
+     */
+    internal fun withScheduleEnabled(
+        config: TriggerConfig,
+        scheduleId: String,
+        enabled: Boolean,
+    ): Pair<TriggerConfig, ScheduleTarget?> {
+        val current = config.schedules.firstOrNull { it.id == scheduleId }
+            ?: return config to null
+        val next = current.copy(
+            enabled = enabled,
+            nextFireAtMillis = if (enabled) current.nextFireAtMillis else 0,
+        )
+        return config.copy(
+            schedules = config.schedules.map { if (it.id == scheduleId) next else it },
+        ) to next
+    }
+
+    /**
+     * Pure partial update: only fields present in [fields] change,
+     * every other option is preserved, so update never needs the
+     * prompt repeated the way create-or-replace did. Next-fire is
+     * cleared for re-arm, and a disabled result carries none.
+     * Throws IllegalArgumentException on an invalid field value.
+     * Null schedule when the id is unknown.
+     */
+    internal fun withScheduleUpdated(
+        config: TriggerConfig,
+        scheduleId: String,
+        fields: JSONObject,
+    ): Pair<TriggerConfig, ScheduleTarget?> {
+        val current = config.schedules.firstOrNull { it.id == scheduleId }
+            ?: return config to null
+        fun nonNegativeLong(key: String, fallback: Long): Long {
+            if (!fields.has(key)) return fallback
+            val value = fields.optLong(key, -1)
+            require(value >= 0) { "$key must be 0 or more" }
+            return value
+        }
+        fun nonNegativeInt(key: String, fallback: Int): Int {
+            if (!fields.has(key)) return fallback
+            val value = fields.optInt(key, -1)
+            require(value >= 0) { "$key must be 0 or more" }
+            return value
+        }
+        val missedPolicy = if (fields.has("missedPolicy")) {
+            fields.optString("missedPolicy").also {
+                require(it in setOf("catch_up_once", "catch_up_all", "skip")) {
+                    "missedPolicy must be catch_up_once, catch_up_all or skip"
+                }
+            }
+        } else current.missedPolicy
+        val dailyTime = if (fields.has("dailyTime")) {
+            fields.optString("dailyTime").trim().also {
+                require(it.isEmpty() || Regex("""\d{1,2}:\d{2}""").matches(it)) {
+                    "dailyTime must be HH:mm or empty"
+                }
+            }
+        } else current.dailyTime
+        val cron = if (fields.has("cron")) fields.optString("cron").trim()
+            else current.cron
+        if (cron.isNotBlank()) {
+            require(runCatching {
+                TriggerCron.nextAfter(cron, System.currentTimeMillis())
+            }.isSuccess) { "cron is not a valid five field expression" }
+        }
+        val prompt = when {
+            fields.has("promptTemplate") -> fields.optString("promptTemplate")
+            fields.has("prompt") -> fields.optString("prompt")
+            else -> current.promptTemplate
+        }
+        require(prompt.isNotBlank()) { "prompt must not be blank" }
+        val wake = current.wake.copy(
+            notify = if (fields.has("notify")) fields.optBoolean("notify")
+                else current.wake.notify,
+            openApp = if (fields.has("openApp")) fields.optBoolean("openApp")
+                else current.wake.openApp,
+            floating = if (fields.has("floating")) fields.optBoolean("floating")
+                else current.wake.floating,
+            notifyReply = if (fields.has("notifyReply")) fields.optBoolean("notifyReply")
+                else current.wake.notifyReply,
+        )
+        val next = current.copy(
+            enabled = if (fields.has("enabled")) fields.optBoolean("enabled")
+                else current.enabled,
+            atMillis = nonNegativeLong("atMillis", current.atMillis),
+            intervalSeconds = nonNegativeLong("intervalSeconds", current.intervalSeconds),
+            dailyTime = dailyTime,
+            exact = if (fields.has("exact")) fields.optBoolean("exact") else current.exact,
+            chatId = if (fields.has("chatId")) fields.optString("chatId") else current.chatId,
+            promptTemplate = prompt,
+            wake = wake,
+            nextFireAtMillis = 0,
+            missedPolicy = missedPolicy,
+            maxCatchUp = nonNegativeInt("maxCatchUp", current.maxCatchUp),
+            retryCount = nonNegativeInt("retryCount", current.retryCount),
+            retryDelaySeconds = nonNegativeLong("retryDelaySeconds", current.retryDelaySeconds)
+                .coerceAtLeast(1),
+            cron = cron,
+        )
+        return config.copy(
+            schedules = config.schedules.map { if (it.id == scheduleId) next else it },
+        ) to next
+    }
+
+    /** Pure delete: removes only [scheduleId]. False when it was absent. */
+    internal fun withoutSchedule(
+        config: TriggerConfig,
+        scheduleId: String,
+    ): Pair<TriggerConfig, Boolean> {
+        if (config.schedules.none { it.id == scheduleId }) return config to false
+        return config.copy(
+            schedules = config.schedules.filter { it.id != scheduleId },
+        ) to true
+    }
+
     /** Delivery log entries carry route, kind, event and status only. No payload, no secrets. */
     fun log(
         context: Context, routeId: String, kind: String, event: String,
@@ -284,7 +441,10 @@ object TriggerStore {
                 incoming.polls.any { it.enabled } ||
                 incoming.routes.any { it.enabled },
             routes = routes, polls = polls,
-            schedules = merge(current.schedules, incoming.schedules) { it.id },
+            // A disabled schedule never carries a next-fire, however it
+            // was written, so no surface can show it as armed.
+            schedules = merge(current.schedules, incoming.schedules) { it.id }
+                .map { if (it.enabled) it else it.copy(nextFireAtMillis = 0) },
             ntfy = ntfy,
         )
     }
@@ -360,7 +520,8 @@ object TriggerStore {
                 .put("nextFireAtMillis", config.schedules
                     .filter { it.enabled && it.nextFireAtMillis > 0 }
                     .minOfOrNull { it.nextFireAtMillis } ?: 0)
-                .put("schedulesArmed", JSONArray(config.schedules.filter { it.enabled }.map {
+                .put("schedulesArmed", JSONArray(config.schedules
+                    .filter { it.enabled && it.nextFireAtMillis > 0 }.map {
                     JSONObject().put("id", it.id)
                         .put("nextFireAtMillis", it.nextFireAtMillis)
                         .put("exact", it.exact)

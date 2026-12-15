@@ -53,6 +53,15 @@
                     "required": true
                 },
                 {
+                    "name": "enabled",
+                    "description": {
+                        "en": "enabled, false creates it disabled with no alarm and next-fire none",
+                        "zh": "enabled, false creates it disabled with no alarm and next-fire none"
+                    },
+                    "type": "boolean",
+                    "required": false
+                },
+                {
                     "name": "kind",
                     "description": {
                         "en": "kind",
@@ -143,6 +152,15 @@
                     "required": true
                 },
                 {
+                    "name": "enabled",
+                    "description": {
+                        "en": "enabled, false creates it disabled with no alarm and next-fire none",
+                        "zh": "enabled, false creates it disabled with no alarm and next-fire none"
+                    },
+                    "type": "boolean",
+                    "required": false
+                },
+                {
                     "name": "url",
                     "description": {
                         "en": "url",
@@ -213,6 +231,15 @@
                     },
                     "type": "boolean",
                     "required": false
+                },
+                {
+                    "name": "notifyReply",
+                    "description": {
+                        "en": "notifyReply",
+                        "zh": "notifyReply"
+                    },
+                    "type": "boolean",
+                    "required": false
                 }
             ]
         },
@@ -231,6 +258,15 @@
                     },
                     "type": "string",
                     "required": true
+                },
+                {
+                    "name": "enabled",
+                    "description": {
+                        "en": "enabled, false creates it disabled with no alarm and next-fire none",
+                        "zh": "enabled, false creates it disabled with no alarm and next-fire none"
+                    },
+                    "type": "boolean",
+                    "required": false
                 },
                 {
                     "name": "prompt",
@@ -357,6 +393,257 @@
                     },
                     "type": "boolean",
                     "required": false
+                },
+                {
+                    "name": "notifyReply",
+                    "description": {
+                        "en": "notifyReply",
+                        "zh": "notifyReply"
+                    },
+                    "type": "boolean",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "background_trigger_list_schedules",
+            "description": {
+                "en": "List every schedule with enabled state and next-fire time. Disabled schedules show enabled false and nextFireAtMillis 0.",
+                "zh": "List every schedule with enabled state and next-fire time. Disabled schedules show enabled false and nextFireAtMillis 0."
+            },
+            "parameters": []
+        },
+        {
+            "name": "background_trigger_get_schedule",
+            "description": {
+                "en": "Get one schedule by id with every option, enabled state and next-fire time. Fails when the id does not exist.",
+                "zh": "Get one schedule by id with every option, enabled state and next-fire time. Fails when the id does not exist."
+            },
+            "parameters": [
+                {
+                    "name": "id",
+                    "description": {
+                        "en": "id",
+                        "zh": "id"
+                    },
+                    "type": "string",
+                    "required": true
+                }
+            ]
+        },
+        {
+            "name": "background_trigger_update_schedule",
+            "description": {
+                "en": "Partially update one schedule by id. Only provided fields change, every other option is preserved. Re-arms when enabled, cancels the alarm and clears next-fire when disabled.",
+                "zh": "Partially update one schedule by id. Only provided fields change, every other option is preserved. Re-arms when enabled, cancels the alarm and clears next-fire when disabled."
+            },
+            "parameters": [
+                {
+                    "name": "id",
+                    "description": {
+                        "en": "id",
+                        "zh": "id"
+                    },
+                    "type": "string",
+                    "required": true
+                },
+                {
+                    "name": "prompt",
+                    "description": {
+                        "en": "prompt, only changed when provided",
+                        "zh": "prompt, only changed when provided"
+                    },
+                    "type": "string",
+                    "required": false
+                },
+                {
+                    "name": "dailyTime",
+                    "description": {
+                        "en": "dailyTime",
+                        "zh": "dailyTime"
+                    },
+                    "type": "string",
+                    "required": false
+                },
+                {
+                    "name": "intervalSeconds",
+                    "description": {
+                        "en": "intervalSeconds",
+                        "zh": "intervalSeconds"
+                    },
+                    "type": "number",
+                    "required": false
+                },
+                {
+                    "name": "cron",
+                    "description": {
+                        "en": "cron",
+                        "zh": "cron"
+                    },
+                    "type": "string",
+                    "required": false
+                },
+                {
+                    "name": "atMillis",
+                    "description": {
+                        "en": "atMillis",
+                        "zh": "atMillis"
+                    },
+                    "type": "number",
+                    "required": false
+                },
+                {
+                    "name": "exact",
+                    "description": {
+                        "en": "exact",
+                        "zh": "exact"
+                    },
+                    "type": "boolean",
+                    "required": false
+                },
+                {
+                    "name": "chatId",
+                    "description": {
+                        "en": "chatId",
+                        "zh": "chatId"
+                    },
+                    "type": "string",
+                    "required": false
+                },
+                {
+                    "name": "missedPolicy",
+                    "description": {
+                        "en": "missedPolicy",
+                        "zh": "missedPolicy"
+                    },
+                    "type": "string",
+                    "required": false
+                },
+                {
+                    "name": "maxCatchUp",
+                    "description": {
+                        "en": "maxCatchUp",
+                        "zh": "maxCatchUp"
+                    },
+                    "type": "number",
+                    "required": false
+                },
+                {
+                    "name": "retryCount",
+                    "description": {
+                        "en": "retryCount",
+                        "zh": "retryCount"
+                    },
+                    "type": "number",
+                    "required": false
+                },
+                {
+                    "name": "retryDelaySeconds",
+                    "description": {
+                        "en": "retryDelaySeconds",
+                        "zh": "retryDelaySeconds"
+                    },
+                    "type": "number",
+                    "required": false
+                },
+                {
+                    "name": "enabled",
+                    "description": {
+                        "en": "enabled",
+                        "zh": "enabled"
+                    },
+                    "type": "boolean",
+                    "required": false
+                },
+                {
+                    "name": "notify",
+                    "description": {
+                        "en": "notify",
+                        "zh": "notify"
+                    },
+                    "type": "boolean",
+                    "required": false
+                },
+                {
+                    "name": "openApp",
+                    "description": {
+                        "en": "openApp",
+                        "zh": "openApp"
+                    },
+                    "type": "boolean",
+                    "required": false
+                },
+                {
+                    "name": "floating",
+                    "description": {
+                        "en": "floating",
+                        "zh": "floating"
+                    },
+                    "type": "boolean",
+                    "required": false
+                },
+                {
+                    "name": "notifyReply",
+                    "description": {
+                        "en": "notifyReply",
+                        "zh": "notifyReply"
+                    },
+                    "type": "boolean",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "background_trigger_enable_schedule",
+            "description": {
+                "en": "Enable one schedule by id and arm its next alarm. Returns proof with the next-fire time.",
+                "zh": "Enable one schedule by id and arm its next alarm. Returns proof with the next-fire time."
+            },
+            "parameters": [
+                {
+                    "name": "id",
+                    "description": {
+                        "en": "id",
+                        "zh": "id"
+                    },
+                    "type": "string",
+                    "required": true
+                }
+            ]
+        },
+        {
+            "name": "background_trigger_disable_schedule",
+            "description": {
+                "en": "Disable one schedule by id for real: enabled false, alarm cancelled, next-fire none, definition and options kept, survives restart. No stub prompt needed. Other triggers are untouched.",
+                "zh": "Disable one schedule by id for real: enabled false, alarm cancelled, next-fire none, definition and options kept, survives restart. No stub prompt needed. Other triggers are untouched."
+            },
+            "parameters": [
+                {
+                    "name": "id",
+                    "description": {
+                        "en": "id",
+                        "zh": "id"
+                    },
+                    "type": "string",
+                    "required": true
+                }
+            ]
+        },
+        {
+            "name": "background_trigger_delete_schedule",
+            "description": {
+                "en": "Delete one schedule by id for real: config removed, alarm cancelled, its pending deliveries purged, other triggers untouched. Returns existed and pendingRemoved.",
+                "zh": "Delete one schedule by id for real: config removed, alarm cancelled, its pending deliveries purged, other triggers untouched. Returns existed and pendingRemoved."
+            },
+            "parameters": [
+                {
+                    "name": "id",
+                    "description": {
+                        "en": "id",
+                        "zh": "id"
+                    },
+                    "type": "string",
+                    "required": true
                 }
             ]
         },
@@ -535,7 +822,7 @@ export async function background_trigger_create_route(
   const id = String(params.id ?? "").trim();
   if (!id) throw new Error("id is required");
   return importDefinitions({
-    enabled: true,
+    enabled: params.enabled !== false,
     routes: [{
       id,
       kind: String(params.kind ?? "GENERIC").toUpperCase(),
@@ -555,7 +842,7 @@ export async function background_trigger_create_poll(
   const url = String(params.url ?? "").trim();
   if (!id || !url) throw new Error("id and url are required");
   return importDefinitions({
-    enabled: true,
+    enabled: params.enabled !== false,
     polls: [{
       id,
       url,
@@ -578,7 +865,7 @@ export async function background_trigger_create_schedule(
   const prompt = String(params.promptTemplate ?? params.prompt ?? "").trim();
   if (!id || !prompt) throw new Error("id and prompt are required");
   return importDefinitions({
-    enabled: true,
+    enabled: params.enabled !== false,
     schedules: [{
       id,
       enabled: params.enabled !== false,
@@ -595,6 +882,124 @@ export async function background_trigger_create_schedule(
       retryDelaySeconds: Number(params.retryDelaySeconds ?? 60),
       wake: wakeOptions(params),
     }],
+  });
+}
+
+function scheduleIdParam(params: Record<string, unknown>): string {
+  const id = String(params.id ?? "").trim();
+  if (!id) throw new Error("id is required");
+  return id;
+}
+
+function scheduleProofResult(proof: any, extra: Record<string, unknown>): string {
+  const schedule = proof.schedule ?? {};
+  return JSON.stringify({
+    ok: proof.ok === true,
+    ...extra,
+    schedule,
+    scheduleEnabled: schedule.enabled === true,
+    nextFireAtMillis: schedule.nextFireAtMillis ?? 0,
+    schedulesArmed: proof.schedulesArmed ?? [],
+    pendingCount: proof.pendingCount ?? 0,
+  });
+}
+
+export async function background_trigger_list_schedules(): Promise<string> {
+  const proof = await controlRequest("GET", "/schedules");
+  return JSON.stringify({
+    ok: proof.ok === true,
+    schedules: proof.schedules ?? [],
+    schedulesArmed: proof.schedulesArmed ?? [],
+    nextFireAtMillis: proof.nextFireAtMillis ?? 0,
+  });
+}
+
+export async function background_trigger_get_schedule(
+  params: Record<string, unknown>,
+): Promise<string> {
+  const id = scheduleIdParam(params);
+  const proof = await controlRequest(
+    "GET", `/schedules/${encodeURIComponent(id)}`,
+  );
+  return scheduleProofResult(proof, {});
+}
+
+export async function background_trigger_update_schedule(
+  params: Record<string, unknown>,
+): Promise<string> {
+  const id = scheduleIdParam(params);
+  const fields: Record<string, unknown> = {};
+  for (const key of [
+    "prompt", "promptTemplate", "dailyTime", "intervalSeconds", "cron",
+    "atMillis", "exact", "chatId", "missedPolicy", "maxCatchUp",
+    "retryCount", "retryDelaySeconds", "enabled", "notify", "openApp",
+    "floating", "notifyReply",
+  ]) {
+    if (params[key] !== undefined) fields[key] = params[key];
+  }
+  const proof = await controlRequest(
+    "POST", `/schedules/${encodeURIComponent(id)}/update`, fields,
+  );
+  return scheduleProofResult(proof, { updated: proof.updated === true });
+}
+
+export async function background_trigger_enable_schedule(
+  params: Record<string, unknown>,
+): Promise<string> {
+  const id = scheduleIdParam(params);
+  const proof = await controlRequest(
+    "POST", `/schedules/${encodeURIComponent(id)}/enable`, {},
+  );
+  if (proof.schedule?.enabled !== true) {
+    throw new Error(`Native control did not enable ${id}: ${JSON.stringify(proof)}`);
+  }
+  return scheduleProofResult(proof, { enabledSchedule: true });
+}
+
+/**
+ * True disable, Dec 15, 2026: before this, create_schedule was
+ * create-or-replace only and a schedule could only be neutered with
+ * a DISABLED prompt stub that could still fire. Native proof must
+ * show enabled false and next-fire none, or this throws.
+ */
+export async function background_trigger_disable_schedule(
+  params: Record<string, unknown>,
+): Promise<string> {
+  const id = scheduleIdParam(params);
+  const proof = await controlRequest(
+    "POST", `/schedules/${encodeURIComponent(id)}/disable`, {},
+  );
+  if (proof.schedule?.enabled !== false || (proof.schedule?.nextFireAtMillis ?? 0) !== 0) {
+    throw new Error(`Native control did not disable ${id}: ${JSON.stringify(proof)}`);
+  }
+  const armed = (proof.schedulesArmed ?? []).some((a: any) => a.id === id);
+  if (armed) {
+    throw new Error(`Schedule ${id} still armed after disable: ${JSON.stringify(proof)}`);
+  }
+  return scheduleProofResult(proof, { disabled: true });
+}
+
+export async function background_trigger_delete_schedule(
+  params: Record<string, unknown>,
+): Promise<string> {
+  const id = scheduleIdParam(params);
+  const proof = await controlRequest(
+    "POST", `/schedules/${encodeURIComponent(id)}/delete`, {},
+  );
+  const stillThere = (proof.schedules ?? []).some((s: any) => s.id === id);
+  if (stillThere) {
+    throw new Error(`Schedule ${id} still present after delete: ${JSON.stringify(proof)}`);
+  }
+  return JSON.stringify({
+    ok: proof.ok === true,
+    deleted: proof.deleted === true,
+    existed: proof.existed === true,
+    scheduleId: id,
+    pendingRemoved: proof.pendingRemoved ?? 0,
+    pendingCount: proof.pendingCount ?? 0,
+    schedules: proof.schedules ?? [],
+    schedulesArmed: proof.schedulesArmed ?? [],
+    nextFireAtMillis: proof.nextFireAtMillis ?? 0,
   });
 }
 
@@ -620,4 +1025,10 @@ exports.background_trigger_open_settings = () => wrap(background_trigger_open_se
 exports.background_trigger_create_route = (params: Record<string, unknown>) => wrap(background_trigger_create_route, params);
 exports.background_trigger_create_poll = (params: Record<string, unknown>) => wrap(background_trigger_create_poll, params);
 exports.background_trigger_create_schedule = (params: Record<string, unknown>) => wrap(background_trigger_create_schedule, params);
+exports.background_trigger_list_schedules = () => wrap(background_trigger_list_schedules, {});
+exports.background_trigger_get_schedule = (params: Record<string, unknown>) => wrap(background_trigger_get_schedule, params);
+exports.background_trigger_update_schedule = (params: Record<string, unknown>) => wrap(background_trigger_update_schedule, params);
+exports.background_trigger_enable_schedule = (params: Record<string, unknown>) => wrap(background_trigger_enable_schedule, params);
+exports.background_trigger_disable_schedule = (params: Record<string, unknown>) => wrap(background_trigger_disable_schedule, params);
+exports.background_trigger_delete_schedule = (params: Record<string, unknown>) => wrap(background_trigger_delete_schedule, params);
 exports.background_trigger_test = (params: Record<string, unknown>) => wrap(background_trigger_test, params);

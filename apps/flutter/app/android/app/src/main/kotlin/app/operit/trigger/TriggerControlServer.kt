@@ -37,6 +37,17 @@ import java.util.concurrent.atomic.AtomicBoolean
  *   GET  /control/status       auth, full redacted status with proof fields
  *   POST /control/definitions  auth, merge routes/polls/schedules, arm, proof
  *   POST /control/test/{id}    auth, test delivery for a route
+ *   GET  /control/schedules    auth, list schedules with enabled/next-fire
+ *   GET  /control/schedules/{id}            auth, one schedule or 404
+ *   POST /control/schedules/{id}/enable     auth, arm one schedule
+ *   POST /control/schedules/{id}/disable    auth, cancel alarm, next-fire none
+ *   POST /control/schedules/{id}/delete     auth, remove config/alarm/pending
+ *   DELETE /control/schedules/{id}          auth, same as delete above
+ *   POST /control/schedules/{id}/update     auth, partial field update
+ *
+ * Dec 15, 2026: create_schedule was create-or-replace only, so a
+ * schedule could only be neutered with a DISABLED prompt stub that
+ * could still fire. Disable and delete are now true operations.
  */
 object TriggerControlServer {
     private const val TAG = "TriggerControl"
@@ -178,8 +189,92 @@ object TriggerControlServer {
                         respond(output, if (ok) 200 else 404,
                             JSONObject().put("ok", ok).put("routeId", routeId).toString())
                     }
+                    method == "GET" && path == "/control/schedules" -> {
+                        val current = TriggerStore.load(context)
+                        respond(output, 200, proofJson(context, current)
+                            .put("schedules", JSONArray(current.schedules.map { it.toJson() }))
+                            .toString())
+                    }
+                    path.startsWith("/control/schedules/") -> {
+                        val rest = path.removePrefix("/control/schedules/")
+                        val slash = rest.indexOf('/')
+                        val scheduleId = percentDecode(
+                            if (slash < 0) rest else rest.substring(0, slash),
+                        )
+                        val action = if (slash < 0) "" else rest.substring(slash + 1)
+                        if (scheduleId.isBlank()) {
+                            respond(output, 400, errorJson("schedule id is required"))
+                        } else when {
+                            method == "GET" && action.isEmpty() -> {
+                                val schedule = TriggerStore.load(context).schedules
+                                    .firstOrNull { it.id == scheduleId }
+                                if (schedule == null) {
+                                    respond(output, 404,
+                                        errorJson("schedule not found: $scheduleId"))
+                                } else {
+                                    respond(output, 200, scheduleProof(context, schedule)
+                                        .toString())
+                                }
+                            }
+                            method == "POST" && action == "disable" -> {
+                                val schedule = TriggerEngine.setScheduleEnabled(
+                                    context, scheduleId, enabled = false,
+                                )
+                                if (schedule == null) {
+                                    respond(output, 404,
+                                        errorJson("schedule not found: $scheduleId"))
+                                } else {
+                                    respond(output, 200, scheduleProof(context, schedule)
+                                        .put("disabled", true).toString())
+                                }
+                            }
+                            method == "POST" && action == "enable" -> {
+                                val schedule = TriggerEngine.setScheduleEnabled(
+                                    context, scheduleId, enabled = true,
+                                )
+                                if (schedule == null) {
+                                    respond(output, 404,
+                                        errorJson("schedule not found: $scheduleId"))
+                                } else {
+                                    respond(output, 200, scheduleProof(context, schedule)
+                                        .put("enabledSchedule", true).toString())
+                                }
+                            }
+                            method == "POST" && action == "update" -> {
+                                val fields = if (body.isEmpty()) JSONObject()
+                                    else JSONObject(body.toString(Charsets.UTF_8))
+                                val schedule = TriggerEngine.updateSchedule(
+                                    context, scheduleId, fields,
+                                )
+                                if (schedule == null) {
+                                    respond(output, 404,
+                                        errorJson("schedule not found: $scheduleId"))
+                                } else {
+                                    respond(output, 200, scheduleProof(context, schedule)
+                                        .put("updated", true).toString())
+                                }
+                            }
+                            (method == "POST" && action == "delete") ||
+                                (method == "DELETE" && action.isEmpty()) -> {
+                                val (existed, pendingRemoved) =
+                                    TriggerEngine.deleteSchedule(context, scheduleId)
+                                val current = TriggerStore.load(context)
+                                respond(output, 200, proofJson(context, current)
+                                    .put("deleted", existed)
+                                    .put("existed", existed)
+                                    .put("scheduleId", scheduleId)
+                                    .put("pendingRemoved", pendingRemoved)
+                                    .put("pendingCount",
+                                        TriggerStore.pending(context).size)
+                                    .toString())
+                            }
+                            else -> respond(output, 404, errorJson("not found"))
+                        }
+                    }
                     else -> respond(output, 404, errorJson("not found"))
                 }
+            } catch (error: IllegalArgumentException) {
+                respond(output, 400, errorJson(error.message ?: "bad request"))
             } catch (error: Exception) {
                 Log.e(TAG, "control $method $path failed", error)
                 TriggerStore.log(context, "-", "control", path, "-", "failed",
@@ -265,6 +360,39 @@ object TriggerControlServer {
                 JSONObject().put("id", it.id).put("enabled", it.enabled)
                     .put("nextFireAtMillis", it.nextFireAtMillis)
             }))
+    }
+
+    /** Proof for one schedule: full definition plus armed state. */
+    fun scheduleProof(context: Context, schedule: ScheduleTarget): JSONObject {
+        val config = TriggerStore.load(context)
+        return proofJson(context, config)
+            .put("schedule", schedule.toJson())
+            .put("scheduleId", schedule.id)
+            .put("scheduleEnabled", schedule.enabled)
+            .put("scheduleNextFireAtMillis", schedule.nextFireAtMillis)
+            .put("pendingCount", TriggerStore.pending(context).size)
+    }
+
+    /** Percent-decodes one path segment. Plus stays plus, ids may hold it. */
+    internal fun percentDecode(segment: String): String {
+        if (!segment.contains('%')) return segment
+        val bytes = mutableListOf<Byte>()
+        var index = 0
+        while (index < segment.length) {
+            val char = segment[index]
+            if (char == '%' && index + 2 < segment.length) {
+                val hex = segment.substring(index + 1, index + 3)
+                val value = hex.toIntOrNull(16)
+                if (value != null) {
+                    bytes.add(value.toByte())
+                    index += 3
+                    continue
+                }
+            }
+            bytes.addAll(char.toString().toByteArray(Charsets.UTF_8).toList())
+            index++
+        }
+        return bytes.toByteArray().toString(Charsets.UTF_8)
     }
 
     fun statusJson(context: Context): JSONObject {

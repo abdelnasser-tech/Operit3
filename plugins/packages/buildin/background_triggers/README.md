@@ -84,5 +84,13 @@ fetch URLs, polls with rate state, schedules, ntfy, UnifiedPush
 endpoint, FCM values and token, test delivery, delivery log. Agent tools: `background_trigger_status`,
 `background_trigger_log`, `background_trigger_open_settings`,
 `background_trigger_create_route`, `background_trigger_create_poll`,
-`background_trigger_create_schedule`, `background_trigger_test`.
+`background_trigger_create_schedule`, `background_trigger_list_schedules`,
+`background_trigger_get_schedule`, `background_trigger_update_schedule`,
+`background_trigger_enable_schedule`, `background_trigger_disable_schedule`,
+`background_trigger_delete_schedule`, `background_trigger_test`.
+Disable is true disable: alarm cancelled, next-fire none, definition
+kept, survives restart. Delete removes the config, its alarm and its
+pending deliveries only. Update is partial, untouched options are
+preserved. Schedules with the `scheduler:` prefix belong to the
+Scheduler panel and are refused here so they cannot resurrect.
 Status and log are redacted. Secrets stay in private preferences.

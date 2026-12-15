@@ -17,7 +17,7 @@
   "subpackages": [
     {
       "description": {
-        "en": "background_trigger_status, log, open_settings, create_route, create_poll, create_schedule, test.",
+        "en": "background_trigger_status, log, open_settings, create_route, create_poll, create_schedule, list_schedules, get_schedule, update_schedule, enable_schedule, disable_schedule, delete_schedule, test.",
         "zh": "Background trigger tools."
       },
       "display_name": {

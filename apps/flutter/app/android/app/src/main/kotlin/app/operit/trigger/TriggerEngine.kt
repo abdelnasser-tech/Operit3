@@ -535,7 +535,23 @@ object TriggerEngine {
 
     fun replayPending(context: Context) {
         TriggerStore.importAcks(context)
-        for (event in TriggerStore.pending(context)) deliver(context, event)
+        val config = TriggerStore.load(context)
+        for (event in TriggerStore.pending(context)) {
+            if (event.kind == "schedule") {
+                val schedule = config.schedules.firstOrNull { it.id == event.routeId }
+                when {
+                    // Deleted after enqueue: drop it, never deliver.
+                    schedule == null -> {
+                        TriggerStore.ack(context, listOf(event.deliveryId))
+                        continue
+                    }
+                    // Disabled: keep the delivery for re-enable, do not
+                    // wake the agent while the schedule is off.
+                    !schedule.enabled -> continue
+                }
+            }
+            deliver(context, event)
+        }
     }
 
     private fun replayLoop(context: Context, gen: Long) {
@@ -585,11 +601,27 @@ object TriggerEngine {
     fun armSchedule(context: Context, schedule: ScheduleTarget) {
         if (!schedule.enabled) {
             cancelScheduleAlarm(context, schedule.id)
+            if (schedule.nextFireAtMillis != 0L) {
+                TriggerStore.update(context) { config ->
+                    config.copy(schedules = config.schedules.map {
+                        if (it.id == schedule.id && !it.enabled) {
+                            it.copy(nextFireAtMillis = 0)
+                        } else it
+                    })
+                }
+            }
             return
         }
         val now = System.currentTimeMillis()
         val next = nextFire(schedule, now) ?: run {
             cancelScheduleAlarm(context, schedule.id)
+            if (schedule.nextFireAtMillis != 0L) {
+                TriggerStore.update(context) { config ->
+                    config.copy(schedules = config.schedules.map {
+                        if (it.id == schedule.id) it.copy(nextFireAtMillis = 0) else it
+                    })
+                }
+            }
             return
         }
         if (next != schedule.nextFireAtMillis) {
@@ -602,6 +634,158 @@ object TriggerEngine {
         setAlarm(context, next, schedule.exact, schedulePendingIntent(context, schedule.id))
         Log.i(TAG, "schedule armed id=${schedule.id} next=$next exact=${schedule.exact} " +
             "exactAllowed=${canExact(context)}")
+    }
+
+    /**
+     * Schedules with the scheduler: prefix are owned by the Flutter
+     * Scheduler panel, which re-syncs its definitions every minute.
+     * Disabling, deleting or updating one here would silently
+     * resurrect within a minute, so refuse loudly and point at the
+     * owning surface instead.
+     */
+    internal fun requireBackgroundTriggerSchedule(scheduleId: String) {
+        require(!scheduleId.startsWith(TriggerChannel.SCHEDULER_PREFIX)) {
+            "schedule $scheduleId is managed in the Scheduler panel, " +
+                "disable or delete it there"
+        }
+    }
+
+    /**
+     * After a disable or delete leaves no layer with work, stop the
+     * engine, watchdog, worker and foreground service instead of
+     * idling armed. Latches are untouched: this is convergence, not
+     * Exit or Off, and any later explicit enable restarts everything.
+     */
+    private fun convergeAfterRemoval(context: Context) {
+        val config = TriggerStore.load(context)
+        if (config.hasWork() || config.isHeldOff()) return
+        cancelWatchdog(context)
+        TriggerWorker.cancel(context)
+        stop(context, "no_work_left")
+        runCatching {
+            context.applicationContext.stopService(
+                Intent(context.applicationContext, TriggerService::class.java),
+            )
+        }
+    }
+
+    /**
+     * True disable/enable for one schedule. Disable persists
+     * enabled=false with next-fire cleared and cancels its alarm, so
+     * it cannot fire after restart, reboot or watchdog re-arm, and
+     * every surface shows disabled with next-fire none. Other
+     * triggers are untouched and the Exit/Stop latches stay as they
+     * are. Enable is an explicit enable: it clears the latches,
+     * starts the engine and arms the next slot. Returns the stored
+     * schedule, or null when the id is unknown.
+     */
+    fun setScheduleEnabled(
+        context: Context,
+        scheduleId: String,
+        enabled: Boolean,
+    ): ScheduleTarget? {
+        requireBackgroundTriggerSchedule(scheduleId)
+        val appContext = context.applicationContext
+        var updated: ScheduleTarget? = null
+        TriggerStore.update(appContext) { config ->
+            val (next, schedule) =
+                TriggerStore.withScheduleEnabled(config, scheduleId, enabled)
+            updated = schedule
+            next
+        }
+        val schedule = updated ?: return null
+        if (!enabled) {
+            cancelScheduleAlarm(appContext, scheduleId)
+            TriggerStore.log(appContext, scheduleId, "schedule", "disable", "-",
+                "disabled", "nextFire=none")
+            convergeAfterRemoval(appContext)
+            TriggerStore.writeStatus(appContext)
+            return schedule
+        }
+        clearExited(appContext)
+        clearStopped(appContext)
+        if (ensureStarted(appContext, "schedule_enable")) {
+            TriggerService.start(appContext)
+        }
+        TriggerWorker.enqueueUnique(appContext)
+        armSchedule(appContext, schedule)
+        val stored = TriggerStore.load(appContext).schedules
+            .firstOrNull { it.id == scheduleId } ?: schedule
+        TriggerStore.log(appContext, scheduleId, "schedule", "enable", "-",
+            "enabled", "nextFire=${stored.nextFireAtMillis}")
+        TriggerStore.writeStatus(appContext)
+        return stored
+    }
+
+    /**
+     * True delete for one schedule: cancels its alarm, removes its
+     * config and purges its pending deliveries, nothing else. The
+     * engine, watchdog, routes, polls and other schedules keep
+     * running, and the Exit/Stop latches are not cleared, so deleting
+     * after Exit cannot resurrect anything. Returns whether the
+     * schedule existed and how many pending deliveries were removed.
+     */
+    fun deleteSchedule(context: Context, scheduleId: String): Pair<Boolean, Int> {
+        requireBackgroundTriggerSchedule(scheduleId)
+        val appContext = context.applicationContext
+        cancelScheduleAlarm(appContext, scheduleId)
+        var existed = false
+        TriggerStore.update(appContext) { config ->
+            val (next, removed) = TriggerStore.withoutSchedule(config, scheduleId)
+            existed = removed
+            next
+        }
+        val pendingRemoved = TriggerStore.removePendingForSchedule(appContext, scheduleId)
+        TriggerStore.log(appContext, scheduleId, "schedule", "delete", "-",
+            if (existed) "deleted" else "absent",
+            "pendingRemoved=$pendingRemoved")
+        convergeAfterRemoval(appContext)
+        TriggerStore.writeStatus(appContext)
+        return existed to pendingRemoved
+    }
+
+    /**
+     * Partial update for one schedule: present fields change, the
+     * rest are preserved, the old alarm is cancelled and the new
+     * definition re-armed when enabled. Enabling through update is
+     * an explicit enable and clears the latches; disabling through
+     * update cancels the alarm and leaves next-fire none. Returns
+     * the stored schedule, or null when the id is unknown.
+     */
+    fun updateSchedule(
+        context: Context,
+        scheduleId: String,
+        fields: JSONObject,
+    ): ScheduleTarget? {
+        requireBackgroundTriggerSchedule(scheduleId)
+        val appContext = context.applicationContext
+        var updated: ScheduleTarget? = null
+        TriggerStore.update(appContext) { config ->
+            val (next, schedule) =
+                TriggerStore.withScheduleUpdated(config, scheduleId, fields)
+            updated = schedule
+            next
+        }
+        val schedule = updated ?: return null
+        cancelScheduleAlarm(appContext, scheduleId)
+        if (schedule.enabled) {
+            clearExited(appContext)
+            clearStopped(appContext)
+            if (ensureStarted(appContext, "schedule_update")) {
+                TriggerService.start(appContext)
+            }
+            TriggerWorker.enqueueUnique(appContext)
+            armSchedule(appContext, schedule)
+        } else {
+            convergeAfterRemoval(appContext)
+        }
+        val stored = TriggerStore.load(appContext).schedules
+            .firstOrNull { it.id == scheduleId } ?: schedule
+        TriggerStore.log(appContext, scheduleId, "schedule", "update", "-",
+            if (stored.enabled) "enabled" else "disabled",
+            "nextFire=${stored.nextFireAtMillis}")
+        TriggerStore.writeStatus(appContext)
+        return stored
     }
 
     /**
@@ -763,6 +947,12 @@ object TriggerEngine {
                     var attempt = 0
                     while (running.get()) {
                         Thread.sleep(delayMs)
+                        // A schedule disabled or deleted mid-retry stops
+                        // redelivering. Pending stays for re-enable;
+                        // delete already purged it.
+                        val current = TriggerStore.load(context).schedules
+                            .firstOrNull { it.id == schedule.id }
+                        if (current == null || !current.enabled) return@execute
                         TriggerStore.importAcks(context)
                         val pending = TriggerStore.pending(context)
                             .filter { it.routeId == schedule.id && it.kind == "schedule" }

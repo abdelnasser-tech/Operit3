@@ -282,6 +282,161 @@ class TriggerTest {
         assertEquals(5000, merged.schedules[0].nextFireAtMillis)
         assertTrue(merged.exited)
     }
+
+    @Test
+    fun disableScheduleClearsNextFireAndKeepsEveryOption() {
+        val config = TriggerConfig(
+            enabled = true,
+            schedules = listOf(
+                ScheduleTarget(
+                    "muse_dialogue_check", enabled = true, intervalSeconds = 300,
+                    promptTemplate = "check", nextFireAtMillis = 9000,
+                    missedPolicy = "skip", retryCount = 3,
+                ),
+                ScheduleTarget("other", enabled = true, dailyTime = "09:00",
+                    nextFireAtMillis = 7000),
+            ),
+        )
+        val (disabled, schedule) = TriggerStore.withScheduleEnabled(
+            config, "muse_dialogue_check", enabled = false,
+        )
+        assertEquals(false, schedule?.enabled)
+        assertEquals(0, schedule?.nextFireAtMillis)
+        assertEquals(300, schedule?.intervalSeconds)
+        assertEquals("check", schedule?.promptTemplate)
+        assertEquals("skip", schedule?.missedPolicy)
+        assertEquals(3, schedule?.retryCount)
+        // The other schedule is untouched and still armed.
+        assertEquals(true, disabled.schedules[1].enabled)
+        assertEquals(7000, disabled.schedules[1].nextFireAtMillis)
+        assertEquals(7000, TriggerControlServer.nextFireAtMillis(disabled))
+        // Disabled state survives a config round trip (restart).
+        val restored = TriggerConfig.fromJson(disabled.toJson())
+        assertEquals(false, restored.schedules[0].enabled)
+        assertEquals(0, restored.schedules[0].nextFireAtMillis)
+        // Re-enable keeps options, next-fire re-arms from the engine.
+        val (enabled, back) = TriggerStore.withScheduleEnabled(
+            disabled, "muse_dialogue_check", enabled = true,
+        )
+        assertEquals(true, back?.enabled)
+        assertEquals(300, enabled.schedules[0].intervalSeconds)
+        // Unknown id changes nothing.
+        val (same, missing) = TriggerStore.withScheduleEnabled(
+            config, "nope", enabled = false,
+        )
+        assertEquals(config, same)
+        assertEquals(null, missing)
+    }
+
+    @Test
+    fun deleteScheduleRemovesOnlyThatScheduleAndItsPending() {
+        val config = TriggerConfig(
+            enabled = true, exited = true,
+            schedules = listOf(
+                ScheduleTarget("gone", intervalSeconds = 60, nextFireAtMillis = 5000),
+                ScheduleTarget("kept", dailyTime = "09:00", nextFireAtMillis = 7000),
+            ),
+            polls = listOf(PollTarget("p", "https://example.com")),
+        )
+        val (next, removed) = TriggerStore.withoutSchedule(config, "gone")
+        assertTrue(removed)
+        assertEquals(listOf("kept"), next.schedules.map { it.id })
+        assertEquals(1, next.polls.size)
+        assertTrue(next.exited)
+        val (same, absent) = TriggerStore.withoutSchedule(next, "gone")
+        assertEquals(false, absent)
+        assertEquals(next, same)
+
+        fun event(id: String, route: String, kind: String) = TriggerEvent(
+            deliveryId = id, routeId = route, kind = kind, event = "fired",
+            chatId = "", prompt = "p", payload = "{}", wake = WakeOptions(),
+            occurredAtMillis = 1,
+        )
+        val pending = listOf(
+            event("schedule:gone:100:0", "gone", "schedule"),
+            event("schedule:kept:100:0", "kept", "schedule"),
+            event("route-1", "gone", "github"),
+        )
+        assertEquals(
+            listOf("schedule:kept:100:0", "route-1"),
+            TriggerStore.pendingWithoutSchedule(pending, "gone").map { it.deliveryId },
+        )
+        assertEquals(
+            listOf("schedule:kept:100:0", "route-1"),
+            TriggerStore.seenWithoutSchedule(
+                listOf("schedule:gone:100:0", "schedule:kept:100:0", "route-1"), "gone",
+            ),
+        )
+    }
+
+    @Test
+    fun partialScheduleUpdatePreservesUntouchedFields() {
+        val config = TriggerConfig(schedules = listOf(ScheduleTarget(
+            "s", enabled = true, intervalSeconds = 300, promptTemplate = "keep me",
+            chatId = "chat-1", nextFireAtMillis = 9000, missedPolicy = "skip",
+            retryCount = 2,
+        )))
+        val (next, updated) = TriggerStore.withScheduleUpdated(
+            config, "s", JSONObject("""{"intervalSeconds":600}"""),
+        )
+        assertEquals(600, updated?.intervalSeconds)
+        assertEquals("keep me", updated?.promptTemplate)
+        assertEquals("chat-1", updated?.chatId)
+        assertEquals("skip", updated?.missedPolicy)
+        assertEquals(2, updated?.retryCount)
+        assertEquals(0, updated?.nextFireAtMillis)
+        assertEquals(true, next.schedules[0].enabled)
+        // Disable through update clears next-fire too.
+        val (_, off) = TriggerStore.withScheduleUpdated(
+            config, "s", JSONObject("""{"enabled":false}"""),
+        )
+        assertEquals(false, off?.enabled)
+        assertEquals(0, off?.nextFireAtMillis)
+        // Invalid values are rejected, unknown id is null.
+        assertEquals(null, TriggerStore.withScheduleUpdated(
+            config, "nope", JSONObject("{}"),
+        ).second)
+        for (bad in listOf(
+            """{"missedPolicy":"whenever"}""",
+            """{"intervalSeconds":-5}""",
+            """{"dailyTime":"9pm"}""",
+            """{"cron":"not a cron"}""",
+            """{"prompt":""}""",
+        )) {
+            var threw = false
+            try {
+                TriggerStore.withScheduleUpdated(config, "s", JSONObject(bad))
+            } catch (error: IllegalArgumentException) {
+                threw = true
+            }
+            assertTrue("expected rejection for $bad", threw)
+        }
+    }
+
+    @Test
+    fun mergedDisabledScheduleNeverCarriesNextFire() {
+        val current = TriggerConfig(schedules = listOf(
+            ScheduleTarget("s", intervalSeconds = 60, nextFireAtMillis = 5000),
+        ))
+        val incoming = TriggerConfig(schedules = listOf(
+            ScheduleTarget("s", enabled = false, intervalSeconds = 60,
+                nextFireAtMillis = 9000),
+        ))
+        val merged = TriggerStore.mergeDefinitions(current, incoming)
+        assertEquals(false, merged.schedules[0].enabled)
+        assertEquals(0, merged.schedules[0].nextFireAtMillis)
+        assertEquals(0, TriggerControlServer.nextFireAtMillis(merged))
+    }
+
+    @Test
+    fun scheduleIdPercentDecodingKeepsPlus() {
+        assertEquals("muse_dialogue_check",
+            TriggerControlServer.percentDecode("muse_dialogue_check"))
+        assertEquals("scheduler:abc", TriggerControlServer.percentDecode("scheduler%3Aabc"))
+        assertEquals("a+b", TriggerControlServer.percentDecode("a+b"))
+        assertEquals("a b", TriggerControlServer.percentDecode("a%20b"))
+        assertEquals("100%", TriggerControlServer.percentDecode("100%"))
+    }
 }
 
 class TriggerSecureDefaultsTest {

@@ -83,6 +83,77 @@ class _BackgroundTriggersSettingsPanelState
     return DateTime.fromMillisecondsSinceEpoch(millis).toLocal().toString();
   }
 
+  Future<void> _confirmDeleteSchedule(String id) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete schedule'),
+        content: Text(
+          'Delete schedule $id? Its alarm is cancelled and its '
+          'pending deliveries are removed. Other triggers keep running.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Delete schedule'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await _call('deleteSchedule', <String, Object?>{'id': id});
+    }
+  }
+
+  Widget _scheduleTile(Map schedule) {
+    final id = '${schedule['id']}';
+    final enabled = schedule['enabled'] == true;
+    final exact = schedule['exact'] == true;
+    final nextMillis = (schedule['nextFireAtMillis'] as num?)?.toInt() ?? 0;
+    // Scheduler panel entries re-sync every minute, so disabling or
+    // deleting one here would silently resurrect. Label the owner.
+    final managedInScheduler = id.startsWith('scheduler:');
+    final state = managedInScheduler
+        ? 'managed in Scheduler'
+        : enabled
+        ? 'enabled'
+        : 'disabled';
+    final next = !enabled || nextMillis <= 0
+        ? 'next fire none'
+        : 'next fire ${DateTime.fromMillisecondsSinceEpoch(nextMillis).toLocal()}';
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      dense: true,
+      title: Text(id),
+      subtitle: Text('$state, exact $exact, $next'),
+      trailing: managedInScheduler
+          ? null
+          : Wrap(
+              spacing: 4,
+              children: <Widget>[
+                OutlinedButton(
+                  onPressed: () => unawaited(
+                    _call(
+                      enabled ? 'disableSchedule' : 'enableSchedule',
+                      <String, Object?>{'id': id},
+                    ),
+                  ),
+                  child: Text(enabled ? 'Disable schedule' : 'Enable schedule'),
+                ),
+                IconButton(
+                  tooltip: 'Delete schedule',
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () => unawaited(_confirmDeleteSchedule(id)),
+                ),
+              ],
+            ),
+    );
+  }
+
   Widget _row(String title, String value) {
     return ListTile(
       contentPadding: EdgeInsets.zero,
@@ -176,12 +247,7 @@ class _BackgroundTriggersSettingsPanelState
           const SizedBox(height: 16),
           Text('Schedules', style: Theme.of(context).textTheme.titleMedium),
           if (schedules is List && schedules.isNotEmpty)
-            for (final schedule in schedules)
-              _row(
-                '${(schedule as Map)['id']}',
-                'enabled ${(schedule)['enabled']}, exact ${(schedule)['exact']}, '
-                    'nextFireAtMillis ${(schedule)['nextFireAtMillis']}',
-              )
+            for (final schedule in schedules) _scheduleTile(schedule as Map)
           else
             const Text(
               'No schedules. Add one in Configure Background Triggers.',

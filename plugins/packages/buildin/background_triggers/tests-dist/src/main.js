@@ -10,10 +10,18 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.handleTrigger = handleTrigger;
 exports.extractTrigger = extractTrigger;
 exports.onExternalTrigger = onExternalTrigger;
+exports.onBackgroundTriggersStart = onBackgroundTriggersStart;
 exports.registerToolPkg = registerToolPkg;
 const MAX_SEEN = 500;
+let handleQueue = Promise.resolve();
 /** Handles one delivery. Returns true when the agent turn was submitted. */
-async function handleTrigger(data, host) {
+function handleTrigger(data, host) {
+    // Serialize deliveries: seen/ack are read-modify-write lists.
+    const run = handleQueue.then(() => handleTriggerInner(data, host));
+    handleQueue = run.catch(() => undefined);
+    return run;
+}
+async function handleTriggerInner(data, host) {
     const seen = await host.seenIds();
     if (seen.includes(data.deliveryId)) {
         host.log(`duplicate delivery ${data.deliveryId} ignored`);
@@ -23,9 +31,17 @@ async function handleTrigger(data, host) {
     const chatId = data.chatId && data.chatId.trim() !== ""
         ? data.chatId.trim()
         : await host.createChat();
-    await host.sendToChat(chatId, data.prompt, data.notifyReply !== false);
+    // Record seen before send so a crash after send cannot duplicate the
+    // turn on replay; roll back only on a clean send failure.
     const nextSeen = [...seen, data.deliveryId].slice(-MAX_SEEN);
     await host.rememberSeen(nextSeen);
+    try {
+        await host.sendToChat(chatId, data.prompt, data.notifyReply !== false);
+    }
+    catch (error) {
+        await host.rememberSeen(seen);
+        throw error;
+    }
     await ack(host, data.deliveryId);
     host.log(`trigger ${data.kind} route=${data.routeId} event=${data.event} ` +
         `delivery=${data.deliveryId} chat=${chatId} submitted`);
@@ -71,8 +87,11 @@ function extractTrigger(event) {
 }
 function externalDir() {
     // App-specific external storage, where native code writes status.json
-    // and reads ack.json and import.json.
-    return "/sdcard/Android/data/app.operit3/files/background_triggers";
+    // and reads ack.json. Tools.Files paths are virtual: a bare /sdcard
+    // path lands in the plugin identity data dir (reply 23: import.json
+    // there, status.json unreadable), /virtual/android/sdcard is the real
+    // Android storage native code uses.
+    return "/virtual/android/sdcard/Android/data/app.operit3/files/background_triggers";
 }
 function realHost() {
     const dir = externalDir();
@@ -95,6 +114,11 @@ function realHost() {
             return [];
         }
     }
+    async function writeIdsAtomic(path, ids) {
+        const tmp = `${path}.tmp`;
+        await Tools.Files.write(tmp, JSON.stringify(ids));
+        await Tools.Files.move(tmp, path);
+    }
     return {
         async createChat() {
             const created = await Tools.Chat.createNew({ setAsCurrentChat: false });
@@ -115,11 +139,11 @@ function realHost() {
         },
         readAck: () => readIds(`${dir}/ack.json`),
         async writeAck(ids) {
-            await Tools.Files.write(`${dir}/ack.json`, JSON.stringify(ids));
+            await writeIdsAtomic(`${dir}/ack.json`, ids);
         },
         seenIds: () => readIds(`${configDir}/seen_deliveries.json`),
         async rememberSeen(ids) {
-            await Tools.Files.write(`${configDir}/seen_deliveries.json`, JSON.stringify(ids));
+            await writeIdsAtomic(`${configDir}/seen_deliveries.json`, ids);
         },
         log(message) {
             console.log(`[background_triggers] ${message}`);
@@ -144,7 +168,6 @@ async function onExternalTrigger(event) {
 async function onBackgroundTriggersStart() {
     console.log("[background_triggers] ready, native triggers replay pending deliveries");
 }
-exports.onBackgroundTriggersStart = onBackgroundTriggersStart;
 function registerToolPkg() {
     ToolPkg.registerHostEventHook({
         id: "background_triggers_external",
