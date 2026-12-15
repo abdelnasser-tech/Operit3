@@ -820,3 +820,83 @@ test('the ToolPkg manifest owns the existing super_admin tool namespace', () => 
   assert.deepEqual(manifest.subpackages, [{id:'super_admin',entry:'dist/tools.js'}]);
   assert.equal(manifest.enabled_by_default, true);
 });
+
+/** Android host diagnostics route transparently from the default Linux profile. */
+test('android host commands route to system shell without profile switching', async () => {
+  const f = managedFixture();
+  for (const command of [
+    'settings get global device_name',
+    'dumpsys input | head -n 20',
+    'dumpsys accessibility',
+    'dumpsys window windows | grep -i focus',
+    'getevent -lp',
+    'pm path android',
+    'cmd package list packages -3 | head',
+    'input help',
+    'service list | head',
+    'am help',
+    'logcat -d -t 5',
+    'cd /sdcard && settings get secure android_id',
+    '/system/bin/settings get global adb_enabled',
+  ]) {
+    const result = await f.tools.terminal({command});
+    assert.equal(result.androidHostRouted, true, command);
+    assert.equal(result.routeProfileId, 'system', command);
+    assert.equal(result.defaultProfileId, 'ubuntu_a', command);
+    assert.match(result.routeReason, /No manual profile switch/, command);
+  }
+  const selected = f.calls.filter(call => call.operation === 'selectedProfile')
+    .map(call => call.profileId);
+  assert.ok(selected.every(id => id === 'system'), selected.join(','));
+});
+
+/** Linux work, explicit profiles and Ubuntu service stay where they belong. */
+test('linux commands and explicit profiles are not rerouted', async () => {
+  const f = managedFixture();
+  for (const [command, profileId] of [
+    ['python3 -c "print(1)"', undefined],
+    ['git status', undefined],
+    ['service ssh status', undefined],
+    ['grep settings notes.txt', undefined],
+    ['settings get global device_name', 'ubuntu_b'],
+    ['dumpsys input | python3 parse.py', undefined],
+  ]) {
+    const result = await f.tools.terminal({command, profileId});
+    assert.equal(result.androidHostRouted, undefined, command);
+  }
+  const selected = f.calls.filter(call => call.operation === 'selectedProfile')
+    .map(call => call.profileId);
+  assert.deepEqual(selected,
+    ['ubuntu_a', 'ubuntu_a', 'ubuntu_a', 'ubuntu_a', 'ubuntu_b', 'ubuntu_a']);
+});
+
+/** Diagnostics report route, availability probes and path mapping. */
+test('android host diagnostics runs bounded probes on the host route', async () => {
+  const f = managedFixture();
+  const result = await f.tools.android_host_diagnostics({full: true});
+  assert.equal(result.androidHostRouted, true);
+  assert.equal(result.routeProfileId, 'system');
+  assert.equal(result.androidHostCommands.join(','),
+    'settings,dumpsys,getevent,pm,am,cmd,input,service,logcat');
+  const observed = f.calls.filter(call => call.operation === 'observe')
+    .map(call => call.observation.command).join('\n');
+  for (const probe of [
+    'settings get global device_name', 'dumpsys input', 'dumpsys accessibility',
+    'dumpsys window windows', 'getevent -lp', 'pm path android',
+    'cmd package help', 'input help', 'service list', 'am help',
+    'logcat -d -t 5', 'command -v', '/sdcard', '/data/local/tmp',
+    'Never stage credentials',
+  ]) {
+    assert.ok(observed.includes(probe), probe);
+  }
+  const discovered = await f.tools.list_terminals();
+  assert.equal(discovered.androidHostRoute.profileId, 'system');
+  assert.equal(discovered.androidHostCommands.join(','), result.androidHostCommands.join(','));
+  const metadata = JSON.parse(source('plugins/packages/buildin/super_admin/src/tools.ts')
+    .match(/\/\* METADATA\s*([\s\S]*?)\*\//)[1]);
+  assert.ok(metadata.tools.some(tool => tool.name === 'android_host_diagnostics'));
+  const androidAdvice = metadata.states.find(state => state.id === 'android')
+    .tools[0].description.en;
+  assert.match(androidAdvice, /route transparently|run transparently/);
+  assert.match(androidAdvice, /Never stage credentials/);
+});

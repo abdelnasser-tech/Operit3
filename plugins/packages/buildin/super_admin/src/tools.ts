@@ -72,8 +72,8 @@ type PersistedTerminalOutput = {
             "tools": [{
                 "name": "platform_paths", "advice": true, "parameters": [],
                 "description": {
-                    "zh": "Current platform: Android. File-tool /virtual/android/root/... maps to system /...; /virtual/android/sdcard/... maps to shared storage /sdcard/.... /virtual/android/documents/<id>/... is an authorized SAF document tree for file tools, not a physical terminal path. System shell, PRoot/chroot distributions and Termux have distinct roots and permissions. Environment context identifies the selected profile; the Host maps its working directory. Do not mix their /root, /home or /data paths.",
-                    "en": "Current platform: Android. File-tool /virtual/android/root/... maps to system /...; /virtual/android/sdcard/... maps to shared storage /sdcard/.... /virtual/android/documents/<id>/... is an authorized SAF document tree for file tools, not a physical terminal path. System shell, PRoot/chroot distributions and Termux have distinct roots and permissions. Environment context identifies the selected profile; the Host maps its working directory. Do not mix their /root, /home or /data paths."
+                    "zh": "Current platform: Android. File-tool /virtual/android/root/... maps to system /...; /virtual/android/sdcard/... maps to shared storage /sdcard/.... /virtual/android/documents/<id>/... is an authorized SAF document tree for file tools, not a physical terminal path. Android host commands settings, dumpsys, getevent, pm, am, cmd, input, service and logcat run transparently in the Android system shell (root, Shizuku shell, or app identity) even when the default profile is a Linux distribution; do not switch profiles for them and do not claim the default shell cannot read Android settings. Linux tools keep running in the selected distribution. Explicit profileId always wins. Shared paths are the same string on both sides: /sdcard, /storage and /data/local/tmp. Workspace and runtime roots are bound same-path into Linux guests; under the Shizuku shell identity an app-private workspace cwd falls back to /sdcard, so use /sdcard paths for files Android commands must read or write. Guest-only /root, /home, /usr, /etc and guest /tmp do not exist on the Android host. Never stage credentials in /data/local/tmp or other shared tmp. Use android_host_diagnostics for the selected route, identity, command availability and path mapping.",
+                    "en": "Current platform: Android. File-tool /virtual/android/root/... maps to system /...; /virtual/android/sdcard/... maps to shared storage /sdcard/.... /virtual/android/documents/<id>/... is an authorized SAF document tree for file tools, not a physical terminal path. Android host commands settings, dumpsys, getevent, pm, am, cmd, input, service and logcat run transparently in the Android system shell (root, Shizuku shell, or app identity) even when the default profile is a Linux distribution; do not switch profiles for them and do not claim the default shell cannot read Android settings. Linux tools keep running in the selected distribution. Explicit profileId always wins. Shared paths are the same string on both sides: /sdcard, /storage and /data/local/tmp. Workspace and runtime roots are bound same-path into Linux guests; under the Shizuku shell identity an app-private workspace cwd falls back to /sdcard, so use /sdcard paths for files Android commands must read or write. Guest-only /root, /home, /usr, /etc and guest /tmp do not exist on the Android host. Never stage credentials in /data/local/tmp or other shared tmp. Use android_host_diagnostics for the selected route, identity, command availability and path mapping."
                 }
             }]
         },
@@ -142,8 +142,8 @@ type PersistedTerminalOutput = {
                 "targetParameter": "command"
             },
             "description": {
-                "zh": "Run the full script as a one-shot command in the current file directory. When the package call returns running, use its execution_id with package_wait to collect later output and the final result. The tool closes its session automatically after the command exits and output is collected. Output and the final result remain readable. While the command is running, its start-event sessionId supports screen reads, input and early termination. Use terminal_open to preserve shell state across commands.",
-                "en": "Run the full script as a one-shot command in the current file directory. When the package call returns running, use its execution_id with package_wait to collect later output and the final result. The tool closes its session automatically after the command exits and output is collected. Output and the final result remain readable. While the command is running, its start-event sessionId supports screen reads, input and early termination. Use terminal_open to preserve shell state across commands."
+                "zh": "Run the full script as a one-shot command in the current file directory. When the package call returns running, use its execution_id with package_wait to collect later output and the final result. The tool closes its session automatically after the command exits and output is collected. Output and the final result remain readable. While the command is running, its start-event sessionId supports screen reads, input and early termination. Use terminal_open to preserve shell state across commands. On Android, host commands (settings, dumpsys, getevent, pm, am, cmd, input, service, logcat) are routed transparently to the Android system shell when no profileId is given, even if the default profile is a Linux distribution; the result reports the route. Explicit profileId is always respected.",
+                "en": "Run the full script as a one-shot command in the current file directory. When the package call returns running, use its execution_id with package_wait to collect later output and the final result. The tool closes its session automatically after the command exits and output is collected. Output and the final result remain readable. While the command is running, its start-event sessionId supports screen reads, input and early termination. Use terminal_open to preserve shell state across commands. On Android, host commands (settings, dumpsys, getevent, pm, am, cmd, input, service, logcat) are routed transparently to the Android system shell when no profileId is given, even if the default profile is a Linux distribution; the result reports the route. Explicit profileId is always respected."
             },
             "parameters": [
                 {
@@ -162,6 +162,31 @@ type PersistedTerminalOutput = {
                         "en": "Profile ID from list_terminals; omission uses the default."
                     },
                     "type": "string",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "android_host_diagnostics",
+            "display": {
+                "label": {
+                    "zh": "Android host diagnostics",
+                    "en": "Android host diagnostics"
+                },
+                "icon": "terminal"
+            },
+            "description": {
+                "zh": "Show the Android host route (root, Shizuku shell, or app identity), why it was selected, identity, availability of settings, dumpsys, getevent, pm, am, cmd, input, service and logcat, and the shared path mapping. full=true also runs bounded probes: settings get, dumpsys input/accessibility/window, getevent listing, pm path, cmd package, input help, service list, am help and bounded logcat.",
+                "en": "Show the Android host route (root, Shizuku shell, or app identity), why it was selected, identity, availability of settings, dumpsys, getevent, pm, am, cmd, input, service and logcat, and the shared path mapping. full=true also runs bounded probes: settings get, dumpsys input/accessibility/window, getevent listing, pm path, cmd package, input help, service list, am help and bounded logcat."
+            },
+            "parameters": [
+                {
+                    "name": "full",
+                    "description": {
+                        "zh": "Run bounded host command probes as well as route and availability checks.",
+                        "en": "Run bounded host command probes as well as route and availability checks."
+                    },
+                    "type": "boolean",
                     "required": false
                 }
             ]
@@ -305,6 +330,113 @@ const superAdmin = (function () {
         return `${DEFAULT_TERMINAL_SESSION_PREFIX}_${profileId}_${getChatId()}`;
     }
 
+
+    /**
+     * Android host commands that must run in the Android system shell
+     * identity (root, Shizuku shell UID 2000, or app), never in the
+     * PRoot/chroot Linux guest. Dec 15, 2026: the agent hit "default
+     * shell cannot read Android settings" and had to switch profiles
+     * by hand for settings/dumpsys/getevent. That friction is killed
+     * here: with no explicit profileId, a command made of Android
+     * host commands (plus Android-shell-safe utilities) routes
+     * transparently to the android-system profile, while Linux
+     * commands keep the selected distribution and an explicit
+     * profileId always wins.
+     */
+    const ANDROID_HOST_COMMANDS = [
+        "settings", "dumpsys", "getevent", "pm", "am", "cmd", "input",
+        "service", "logcat",
+    ];
+    const ANDROID_SHELL_SAFE = new Set([
+        "cd", "echo", "printf", "head", "tail", "grep", "cat", "ls", "id",
+        "pwd", "test", "[", "true", "false", "sleep", "wc", "sort", "uniq",
+        "cut", "tr", "sed", "awk", "date", "whoami", "hostname", "uname",
+        "env", "export", "set", "umask", "basename", "dirname", "realpath",
+        "readlink", "stat", "find", "xargs", "tee", "mkdir", "rm", "cp",
+        "mv", "touch", "chmod", "kill", "ps", "top", "df", "du", "free",
+        "getprop", "setprop", "screencap", "screenrecord", "monkey",
+        "uiautomator", "appops", "dumpsys", "settings",
+    ]);
+
+    /** Splits a script into top-level segments on ;, newline, &&, || and |. */
+    function commandSegments(command: string): string[] {
+        const segments: string[] = [];
+        let current = "";
+        let quote: string | null = null;
+        for (let i = 0; i < command.length; i++) {
+            const ch = command[i];
+            if (quote) {
+                current += ch;
+                if (ch === quote && command[i - 1] !== "\\") quote = null;
+                continue;
+            }
+            if (ch === "'" || ch === '"') { quote = ch; current += ch; continue; }
+            if (ch === ";" || ch === "\n" || ch === "|") {
+                if (command[i + 1] === "|") i++;
+                segments.push(current); current = ""; continue;
+            }
+            if (ch === "&" && command[i + 1] === "&") {
+                i++; segments.push(current); current = ""; continue;
+            }
+            current += ch;
+        }
+        segments.push(current);
+        return segments.map(part => part.trim()).filter(part => part.length > 0);
+    }
+
+    /** Leading command name of one segment, env assignments stripped. */
+    function leadingCommand(segment: string): string {
+        let rest = segment.trim();
+        for (;;) {
+            const env = rest.match(/^[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S+)\s+/);
+            if (!env) break;
+            rest = rest.slice(env[0].length).trim();
+        }
+        const match = rest.match(/^(?:\/system\/bin\/)?([A-Za-z0-9_.-]+)/);
+        return match ? match[1] : "";
+    }
+
+    function isAndroidHostSegment(segment: string): boolean {
+        const name = leadingCommand(segment);
+        if (!ANDROID_HOST_COMMANDS.includes(name)) return false;
+        if (name === "service") {
+            // Ubuntu service manages init scripts; only the Android
+            // service manager subcommands route to the host.
+            const sub = segment.trim().replace(/^(?:\/system\/bin\/)?service\s*/, "")
+                .split(/\s+/)[0] ?? "";
+            return ["list", "check", "call", "help", ""].includes(sub);
+        }
+        return true;
+    }
+
+    /**
+     * True when the whole script is Android host diagnostics: at
+     * least one host command and every segment is a host command or
+     * an Android-shell-safe utility. Mixed Linux work (python3, git,
+     * apt) stays in the selected distribution untouched.
+     */
+    function isAndroidHostCommand(command: string): boolean {
+        const segments = commandSegments(command);
+        if (segments.length === 0) return false;
+        let sawHost = segments.some(isAndroidHostSegment);
+        if (!sawHost) {
+            sawHost = /\$\(\s*(?:\/system\/bin\/)?(?:settings|dumpsys|getevent|pm|am|cmd|input|logcat)\b/
+                .test(command);
+            if (!sawHost) return false;
+        }
+        return segments.every(segment => {
+            const name = leadingCommand(segment);
+            return isAndroidHostSegment(segment) || ANDROID_SHELL_SAFE.has(name);
+        });
+    }
+
+    type AndroidRoute = {
+        androidHostRouted: boolean;
+        routeProfileId?: string;
+        routeReason?: string;
+        defaultProfileId?: string;
+    };
+
     /**
      * Saves oversized terminal output to a temporary file and returns its summary.
      */
@@ -323,12 +455,16 @@ const superAdmin = (function () {
         };
     }
     /** Returns completion metadata without repeating output already published as stream events. */
-    async function commandResult(result: Awaited<ReturnType<typeof Tools.System.terminal.run>>) {
+    async function commandResult(
+        result: Awaited<ReturnType<typeof Tools.System.terminal.run>>,
+        route?: AndroidRoute,
+    ) {
         const persisted = await persistTerminalOutputIfTooLong(result.output);
         return {
             sessionId: result.sessionId,
             ...persisted,
             exitCode: result.exitCode,
+            ...(route && route.androidHostRouted ? route : {}),
         };
     }
 
@@ -347,7 +483,36 @@ const superAdmin = (function () {
             }
             const command = params.command;
             const terminalInfo = await Tools.System.terminal.info();
-            const profileId = params.profileId ?? terminalInfo.defaultProfileId;
+            let profileId = params.profileId ?? terminalInfo.defaultProfileId;
+            let route: AndroidRoute | undefined;
+            if (params.profileId === undefined &&
+                terminalInfo.platform === "android" &&
+                isAndroidHostCommand(command)) {
+                const hostProfile = terminalInfo.profiles.find(entry =>
+                    entry.terminal === "android-system" && entry.available);
+                const defaultProfile = terminalInfo.profiles.find(
+                    entry => entry.id === profileId);
+                if (hostProfile && defaultProfile?.terminal !== "android-system") {
+                    route = {
+                        androidHostRouted: true,
+                        routeProfileId: hostProfile.id,
+                        routeReason: "Android host command routed from the " +
+                            "default Linux profile to the Android system " +
+                            "shell identity (root, Shizuku shell, or app). " +
+                            "No manual profile switch needed.",
+                        defaultProfileId: terminalInfo.defaultProfileId,
+                    };
+                    profileId = hostProfile.id;
+                } else if (hostProfile) {
+                    route = {
+                        androidHostRouted: true,
+                        routeProfileId: hostProfile.id,
+                        routeReason: "Default profile is already the " +
+                            "Android system shell.",
+                        defaultProfileId: terminalInfo.defaultProfileId,
+                    };
+                }
+            }
             const profile = terminalInfo.profiles.find(entry => entry.id === profileId);
             if (!profile) throw new Error(`Terminal profile is not registered: ${profileId}`);
             if (!profile.available) throw new Error(`Terminal profile is unavailable: ${profileId}`);
@@ -363,7 +528,7 @@ const superAdmin = (function () {
             })) {
                 if (event.type === "completed") {
                     emitChunk(progress.finish());
-                    return await commandResult(event.result);
+                    return await commandResult(event.result, route);
                 }
                 if (event.type === "chunk") {
                     emitChunk(progress.write(event.chunk, Date.now()));
@@ -398,9 +563,91 @@ const superAdmin = (function () {
         }
     }
 
-    /** Lists user-managed profiles and their default without platform assumptions. */
+    /** Lists user-managed profiles, their default, and Android host routing. */
     async function list_terminals() {
-        return Tools.System.terminal.info();
+        const info = await Tools.System.terminal.info();
+        if (info.platform !== "android") return info;
+        const hostProfile = info.profiles.find(entry =>
+            entry.terminal === "android-system" && entry.available);
+        return {
+            ...info,
+            androidHostCommands: ANDROID_HOST_COMMANDS,
+            androidHostRoute: hostProfile ? {
+                profileId: hostProfile.id,
+                reason: "Android host commands route here transparently " +
+                    "when no profileId is given, whatever the default " +
+                    "Linux profile is. Identity is root, Shizuku shell, " +
+                    "or app, selected by the host from consent and " +
+                    "authorization. Explicit profileId always wins.",
+                sharedPaths: ["/sdcard", "/storage", "/data/local/tmp"],
+                guestOnlyPaths: ["/root", "/home", "/usr", "/etc", "guest /tmp"],
+                note: "Under the Shizuku shell identity an app-private " +
+                    "workspace cwd falls back to /sdcard. Never stage " +
+                    "credentials in /data/local/tmp.",
+            } : null,
+        };
+    }
+
+    /**
+     * Android host diagnostics: selected route and why, identity,
+     * command availability, shared path mapping, and with full=true
+     * bounded probes of every host command. Output streams like a
+     * terminal command; the result carries the route proof.
+     */
+    async function android_host_diagnostics(params: SuperAdminParams) {
+        const info = await Tools.System.terminal.info();
+        if (info.platform !== "android") {
+            throw new Error("Android host diagnostics need an Android host");
+        }
+        const hostProfile = info.profiles.find(entry =>
+            entry.terminal === "android-system" && entry.available);
+        if (!hostProfile) {
+            throw new Error("No available android-system terminal profile");
+        }
+        const lines = [
+            "echo 'Android host route profile: " + hostProfile.id +
+                " (" + hostProfile.name + ")'",
+            "echo 'Default profile: " + info.defaultProfileId + "'",
+            "echo 'Identity (root uid 0, Shizuku shell uid 2000, or app uid):'",
+            "id",
+            "echo PATH=$PATH",
+            "echo 'Command availability:'",
+            "for c in " + ANDROID_HOST_COMMANDS.join(" ") +
+                "; do printf '%s ' \"$c\"; command -v \"$c\" || echo missing; done",
+            "echo 'Shared paths, same string in Linux guest and Android host: /sdcard /storage /data/local/tmp'",
+            "echo 'Workspace and runtime roots are bound same-path into Linux guests; Shizuku shell cannot traverse app-private workspace, cwd falls back to /sdcard.'",
+            "echo 'Guest-only paths do not exist on the host: /root /home /usr /etc guest /tmp'",
+            "echo 'Never stage credentials in /data/local/tmp or other shared tmp.'",
+        ];
+        if (params.full === true) {
+            lines.push(
+                "echo '== settings get global device_name'; settings get global device_name",
+                "echo '== dumpsys input (bounded)'; dumpsys input 2>&1 | head -n 20",
+                "echo '== dumpsys accessibility (bounded)'; dumpsys accessibility 2>&1 | head -n 20",
+                "echo '== dumpsys window windows (bounded)'; dumpsys window windows 2>&1 | head -n 20",
+                "echo '== getevent -lp (listing, bounded)'; getevent -lp 2>&1 | head -n 40",
+                "echo '== pm path android'; pm path android",
+                "echo '== cmd package help (bounded)'; cmd package help 2>&1 | head -n 20",
+                "echo '== input help (bounded)'; input help 2>&1 | head -n 20",
+                "echo '== service list (bounded)'; service list 2>&1 | head -n 20",
+                "echo '== am help (bounded)'; am help 2>&1 | head -n 20",
+                "echo '== logcat -d -t 5 (bounded)'; logcat -d -t 5 2>&1 | head -n 20",
+            );
+        }
+        const result = await terminal({
+            command: lines.join("; "),
+            profileId: hostProfile.id,
+        });
+        return {
+            ...result,
+            androidHostRouted: true,
+            routeProfileId: hostProfile.id,
+            routeReason: "Diagnostics run in the Android system shell " +
+                "identity selected by the host: root when consented, " +
+                "else Shizuku shell when authorized, else app.",
+            defaultProfileId: info.defaultProfileId,
+            androidHostCommands: ANDROID_HOST_COMMANDS,
+        };
     }
 
     /** Closes the specified terminal session through the host terminal API. */
@@ -492,6 +739,7 @@ const superAdmin = (function () {
         terminal_open,
         terminal,
         list_terminals,
+        android_host_diagnostics,
         close,
         get_screen,
         input
@@ -501,6 +749,7 @@ const superAdmin = (function () {
 exports.terminal_open = superAdmin.terminal_open;
 exports.terminal = superAdmin.terminal;
 exports.list_terminals = superAdmin.list_terminals;
+exports.android_host_diagnostics = superAdmin.android_host_diagnostics;
 exports.close = superAdmin.close;
 exports.get_screen = superAdmin.get_screen;
 exports.input = superAdmin.input;

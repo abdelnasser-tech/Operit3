@@ -526,6 +526,9 @@ jobs:
         if: matrix.shard == 'node'
         working-directory: plugins/packages/buildin/background_triggers
         run: node --test tests-dist/tests/background_triggers.test.js
+      - name: Android host routing node tests
+        if: matrix.shard == 'node'
+        run: node --test --test-name-pattern "android host|linux commands and explicit" tools/tests/super_admin_terminal_routing.test.mjs
       - name: Document Translate node tests
         if: matrix.shard == 'node'
         working-directory: plugins/packages/buildin/document_translate

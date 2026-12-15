@@ -18,6 +18,19 @@ export async function onEnvironmentPrompt(event: ToolPkg.SystemPromptComposeHook
             lines.push((english ? "Other: " : "Other: ") + describeProfile(profile));
         }
     }
+    if (terminal.platform === "android") {
+        lines.push(
+            "Android host commands settings, dumpsys, getevent, pm, am, cmd, input, service and logcat " +
+            "route transparently to the Android system shell (root, Shizuku shell, or app identity) " +
+            "from the one-shot terminal tool with no profileId, even when the default profile is a Linux " +
+            "distribution. Do not switch profiles for them and never claim the default shell cannot read " +
+            "Android settings. Linux tools stay in the selected distribution; explicit profileId always wins. " +
+            "Shared paths /sdcard, /storage and /data/local/tmp are the same string on both sides; guest-only " +
+            "/root, /home, /usr, /etc and guest /tmp do not exist on the host. Under Shizuku shell identity an " +
+            "app-private workspace cwd falls back to /sdcard. Never stage credentials in shared tmp. " +
+            "android_host_diagnostics shows the selected route, identity, availability and path mapping.",
+        );
+    }
     const workspace = payload.metadata?.workspacePath;
     const output = payload.metadata?.outputPath;
     if (typeof workspace === "string" && workspace !== "") {
