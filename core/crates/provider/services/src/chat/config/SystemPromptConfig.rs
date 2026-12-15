@@ -642,7 +642,6 @@ fn collapse_blank_lines(input: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{apply_template_sections, PackageInfo, SystemPromptConfig, SystemPromptOptions};
-    use super::{PackageInfo, SystemPromptConfig, SystemPromptOptions};
     use operit_tools::tools::ToolPermissionSystem::AiPermissionMode;
 
     /// Fresh empty registry per call: these tests assert built-in composition, not hook interplay.
