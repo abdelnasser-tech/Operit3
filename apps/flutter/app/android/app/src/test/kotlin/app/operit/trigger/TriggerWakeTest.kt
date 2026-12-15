@@ -201,7 +201,7 @@ class TriggerWakeTest {
         ).hasWork())
         assertTrue(TriggerConfig(
             unifiedPushEndpoint = "https://ntfy.sh/up123",
-            routes = listOf(TriggerRoute("unifiedpush", RouteKind.UNIFIED_PUSH)),
+            routes = listOf(TriggerRoute("unifiedpush", RouteKind.UNIFIED_PUSH, enabled = true)),
         ).hasWork())
     }
 }
