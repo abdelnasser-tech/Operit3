@@ -301,25 +301,25 @@ class TriggerTest {
             config, "muse_dialogue_check", enabled = false,
         )
         assertEquals(false, schedule?.enabled)
-        assertEquals(0, schedule?.nextFireAtMillis)
-        assertEquals(300, schedule?.intervalSeconds)
+        assertEquals(0L, schedule?.nextFireAtMillis)
+        assertEquals(300L, schedule?.intervalSeconds)
         assertEquals("check", schedule?.promptTemplate)
         assertEquals("skip", schedule?.missedPolicy)
         assertEquals(3, schedule?.retryCount)
         // The other schedule is untouched and still armed.
         assertEquals(true, disabled.schedules[1].enabled)
-        assertEquals(7000, disabled.schedules[1].nextFireAtMillis)
-        assertEquals(7000, TriggerControlServer.nextFireAtMillis(disabled))
+        assertEquals(7000L, disabled.schedules[1].nextFireAtMillis)
+        assertEquals(7000L, TriggerControlServer.nextFireAtMillis(disabled))
         // Disabled state survives a config round trip (restart).
         val restored = TriggerConfig.fromJson(disabled.toJson())
         assertEquals(false, restored.schedules[0].enabled)
-        assertEquals(0, restored.schedules[0].nextFireAtMillis)
+        assertEquals(0L, restored.schedules[0].nextFireAtMillis)
         // Re-enable keeps options, next-fire re-arms from the engine.
         val (enabled, back) = TriggerStore.withScheduleEnabled(
             disabled, "muse_dialogue_check", enabled = true,
         )
         assertEquals(true, back?.enabled)
-        assertEquals(300, enabled.schedules[0].intervalSeconds)
+        assertEquals(300L, enabled.schedules[0].intervalSeconds)
         // Unknown id changes nothing.
         val (same, missing) = TriggerStore.withScheduleEnabled(
             config, "nope", enabled = false,
@@ -379,19 +379,19 @@ class TriggerTest {
         val (next, updated) = TriggerStore.withScheduleUpdated(
             config, "s", JSONObject("""{"intervalSeconds":600}"""),
         )
-        assertEquals(600, updated?.intervalSeconds)
+        assertEquals(600L, updated?.intervalSeconds)
         assertEquals("keep me", updated?.promptTemplate)
         assertEquals("chat-1", updated?.chatId)
         assertEquals("skip", updated?.missedPolicy)
         assertEquals(2, updated?.retryCount)
-        assertEquals(0, updated?.nextFireAtMillis)
+        assertEquals(0L, updated?.nextFireAtMillis)
         assertEquals(true, next.schedules[0].enabled)
         // Disable through update clears next-fire too.
         val (_, off) = TriggerStore.withScheduleUpdated(
             config, "s", JSONObject("""{"enabled":false}"""),
         )
         assertEquals(false, off?.enabled)
-        assertEquals(0, off?.nextFireAtMillis)
+        assertEquals(0L, off?.nextFireAtMillis)
         // Invalid values are rejected, unknown id is null.
         assertEquals(null, TriggerStore.withScheduleUpdated(
             config, "nope", JSONObject("{}"),
@@ -424,8 +424,8 @@ class TriggerTest {
         ))
         val merged = TriggerStore.mergeDefinitions(current, incoming)
         assertEquals(false, merged.schedules[0].enabled)
-        assertEquals(0, merged.schedules[0].nextFireAtMillis)
-        assertEquals(0, TriggerControlServer.nextFireAtMillis(merged))
+        assertEquals(0L, merged.schedules[0].nextFireAtMillis)
+        assertEquals(0L, TriggerControlServer.nextFireAtMillis(merged))
     }
 
     @Test
