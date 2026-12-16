@@ -576,27 +576,44 @@ function parseKeylessHtml(engine: string, html: string): WebSearchResult[] {
   }
 }
 
-const VISIT_ENGINE_URLS: Record<string, (query: string) => string> = {
+const VISIT_ENGINE_URLS: Record<string, (query: string, config: WebSearchConfig, freshness?: Freshness) => string> = {
   baidu: (q) => `https://www.baidu.com/s?wd=${encodeURIComponent(q)}`,
   sogou: (q) => `https://www.sogou.com/web?query=${encodeURIComponent(q)}`,
   quark: (q) => `https://quark.sm.cn/s?q=${encodeURIComponent(q)}`,
+  duckduckgo: (q, c, f) => keylessSearchUrl("duckduckgo", q, c, f),
+  bing: (q, c, f) => keylessSearchUrl("bing", q, c, f),
+  brave: (q, c, f) => keylessSearchUrl("brave", q, c, f),
+};
+
+/** SERP navigation/support hosts that must never crowd out organic results. */
+const VISIT_SKIP_HOSTS: Record<string, string[]> = {
+  duckduckgo: ["duckduckgo.com"],
+  bing: ["microsoft.com", "msn.com", "bing.com"],
+  brave: ["brave.com"],
+  google: ["google.com", "gstatic.com", "googleusercontent.com", "youtube.com"],
 };
 
 /** Operit 1 various_search fetched Baidu/Sogou/Quark with Tools.Net.visit and read its extracted links. */
 async function fetchVisitEngine(ctx: SearchContext, engine: string, options: SearchOptions): Promise<WebSearchResult[]> {
   const buildUrl = VISIT_ENGINE_URLS[engine];
   if (!buildUrl) return [];
-  const url = buildUrl(options.query);
+  const url = buildUrl(options.query, ctx.config, options.freshness);
   const result = await withTimeout(ctx.runtime.visit(url), ctx.config.timeoutMs, providerInfo(engine)?.label ?? engine);
   const host = hostOf(url);
+  const skipHosts = VISIT_SKIP_HOSTS[engine] ?? [];
   const out: WebSearchResult[] = [];
   const seen = new Set<string>();
   for (const link of result.links ?? []) {
-    const href = (link.url ?? "").trim();
+    let href = (link.url ?? "").trim();
+    if (!href.startsWith("http")) continue;
+    // DuckDuckGo visit links arrive as /l/?uddg=<encoded> redirects; decode before host filtering.
+    const uddg = /[?&]uddg=([^&]+)/.exec(href)?.[1];
+    if (uddg) { try { href = decodeURIComponent(uddg); } catch (_e) { /* keep href */ } }
     if (!href.startsWith("http")) continue;
     const linkHost = hostOf(href);
     if (!linkHost) continue;
     if (linkHost === host || linkHost.endsWith(`.${host}`)) continue;
+    if (skipHosts.some((s) => linkHost === s || linkHost.endsWith(`.${s}`))) continue;
     const key = canonicalResultUrl(href);
     if (seen.has(key)) continue;
     seen.add(key);
@@ -615,8 +632,92 @@ function snippetNearTitle(content: string, title: string): string {
   return shortSnippet(flat.slice(Math.max(0, idx + title.length), idx + title.length + 300));
 }
 
+/* Google via the WebView visit path (Operit 1 google_search_fixed port).
+   Plain HTTP to google.com/search answers with a 429 challenge page. A rendered
+   visit with udm=14 (web-only), filter=0 and host rotation returns real results. */
+const GOOGLE_VISIT_HOSTS = ["www.google.ca", "www.google.com.au", "www.google.co.uk", "www.google.co.nz", "www.google.ie", "www.google.com"];
+const GOOGLE_VISIT_BLOCK_RE = /unusual traffic|verifying your request|recaptcha|before you continue|i'm not a robot|sorry\/index/i;
+
+function googleVisitUrl(host: string, query: string, config: WebSearchConfig, freshness?: Freshness): string {
+  const encoded = encodeURIComponent(query);
+  const lang = config.language || "en";
+  const country = config.region || "us";
+  let url = `https://${host}/search?q=${encoded}&num=${Math.min(Math.max(config.maxResults || 10, 1), 20)}&hl=${lang}&gl=${country}&udm=14&filter=0&pws=0`;
+  const range = googleRange(freshness ?? config.freshness);
+  if (range) url += `&tbs=${range}`;
+  if (config.safeSearch === "off") url += "&safe=off";
+  if (config.safeSearch === "strict") url += "&safe=active";
+  return url;
+}
+
+function unwrapGoogleRedirect(href: string): string {
+  try {
+    const u = new URL(href);
+    if (/(^|\.)google\.[a-z.]+$/.test(u.hostname) && u.pathname === "/url") {
+      const q = u.searchParams.get("q") || u.searchParams.get("url");
+      if (q && /^https?:\/\//.test(q)) return q;
+    }
+  } catch (_error) { /* keep */ }
+  return href;
+}
+
+function resultsFromGoogleVisit(result: any, maxResults: number): WebSearchResult[] {
+  const out: WebSearchResult[] = [];
+  const seen = new Set<string>();
+  for (const link of (result && result.links) || []) {
+    const href = unwrapGoogleRedirect((link.url || "").trim());
+    if (!href.startsWith("http")) continue;
+    const linkHost = hostOf(href);
+    if (!linkHost) continue;
+    if (/(^|\.)google\.[a-z.]+$/.test(linkHost)) continue;
+    const key = canonicalResultUrl(href);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const title = cleanHtml(link.text);
+    if (!title) continue;
+    out.push({ title, url: href, snippet: snippetNearTitle((result && result.content) || "", title) });
+    if (out.length >= maxResults) break;
+  }
+  return out;
+}
+
+async function fetchGoogleViaVisit(ctx: SearchContext, options: SearchOptions): Promise<WebSearchResult[]> {
+  let lastError: Error | null = null;
+  const maxResults = options.maxResults ?? ctx.config.maxResults;
+  for (const host of GOOGLE_VISIT_HOSTS) {
+    const url = googleVisitUrl(host, options.query, ctx.config, options.freshness);
+    try {
+      const result: any = await withTimeout(ctx.runtime.visit(url), Math.max(ctx.config.timeoutMs || 10000, 20000), "Google");
+      const content = String((result && result.content) || "");
+      if (GOOGLE_VISIT_BLOCK_RE.test(content)) { lastError = new Error(`Google showed a block page on ${host}`); continue; }
+      const results = resultsFromGoogleVisit(result, maxResults);
+      if (results.length > 0) return results;
+      lastError = new Error(`Google returned no parseable results on ${host} (links=${((result && result.links) || []).length}, text=${content.length})`);
+    } catch (error) {
+      lastError = error instanceof Error ? error : new Error(String(error));
+    }
+  }
+  if (lastError) throw new Error(`Google via visit failed on every host: ${lastError.message}`);
+  return [];
+}
+
 async function fetchKeylessEngine(ctx: SearchContext, engine: string, options: SearchOptions): Promise<WebSearchResult[]> {
-  if (VISIT_ENGINE_URLS[engine]) return fetchVisitEngine(ctx, engine, options);
+  if (engine === "google") {
+    try {
+      const googleViaVisit = await fetchGoogleViaVisit(ctx, options);
+      if (googleViaVisit.length > 0) return googleViaVisit;
+    } catch (error) {
+      /* Google visit failed; fall through to the plain HTTP path. */
+    }
+  }
+  // Engines whose raw-GET HTML is bot-walled (DuckDuckGo anomaly/202, Brave 429
+  // captcha) go through the visit path; raw HTTP stays as the fallback.
+  if (VISIT_ENGINE_URLS[engine]) {
+    try {
+      const viaVisit = await fetchVisitEngine(ctx, engine, options);
+      if (viaVisit.length > 0) return viaVisit;
+    } catch (_e) { /* fall through to raw HTTP */ }
+  }
   const url = keylessSearchUrl(engine, options.query, ctx.config, options.freshness);
   const response = await withTimeout(ctx.runtime.http({
     url, method: "GET",
@@ -839,7 +940,9 @@ export async function renderWebSearch(options: SearchOptions, ctx: SearchContext
     const details = Object.entries(outcome.errors).map(([engine, message]) => `${engine}: ${message}`).join("; ");
     return `Web search found no results for "${query}". Tried: ${tried}. ${details ? `Details: ${details}. ` : ""}If every engine failed, check the connection, or add a search API key in Web Search settings (Tavily, Brave, Serper) and try again.`;
   }
-  return renderSearchResults(query, outcome.results, outcome.via, outcome.answer);
+  const rendered = renderSearchResults(query, outcome.results, outcome.via, outcome.answer);
+  const failed = Object.entries(outcome.errors || {}).map(([engine, message]) => `${engine}: ${message}`);
+  return failed.length ? `${rendered}\n[fallback: ${failed.join("; ")}]` : rendered;
 }
 
 /**
