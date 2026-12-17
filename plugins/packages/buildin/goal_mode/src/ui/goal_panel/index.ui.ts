@@ -3,6 +3,10 @@ import {
   GoalService,
 } from "../../shared/goal_mode_ipc.js";
 import type { GoalRecord } from "../../shared/goal_mode_state.js";
+import {
+  estimateGoalCostUsd,
+  type GoalJudgeSettings,
+} from "../../shared/goal_mode_judge.js";
 import { text } from "../../lang.js";
 
 /** Calculates active goal time from its persisted timing checkpoints. */
@@ -25,6 +29,7 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
   const [chatId] = ctx.useState<string>("chatId", "");
   const [expanded, setExpanded] = ctx.useState("goal.expanded", false);
   const [goal, setGoal] = ctx.useState<GoalRecord | null>("goal", null);
+  const [settings, setSettings] = ctx.useState<GoalJudgeSettings | null>("goal.settings", null);
   const goalRef = ctx.useRef<GoalRecord | null>("currentGoal", goal);
   goalRef.current = goal;
   /** Owns the subscription and elapsed-time refresh for this exact chat context. */
@@ -40,6 +45,9 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
       }
     };
     void observe().catch((error) => { if (active) ctx.reportError(error); });
+    void GoalService.settings()
+      .then((next) => { if (active) setSettings(next); })
+      .catch(() => {});
     /** Releases the chat subscription and timer together. */
     return () => {
       active = false;
@@ -97,6 +105,50 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
         ...(expanded ? [ctx.UI.Column({ key: "goal.details", fillMaxWidth: true, paddingHorizontal: 12, paddingBottom: 8, spacing: 4 }, [
           ctx.UI.Text({ text: title + " · " + elapsed, style: "labelSmall", color: "onSurfaceVariant" }),
           ctx.UI.Text({ text: goal.objective, style: "bodySmall", maxLines: 4, overflow: "ellipsis" }),
+          ...(goal.criteria.trim() !== "" ? [
+            ctx.UI.Text({ text: "Completion criteria:\n" + goal.criteria.trim(), style: "bodySmall", color: "onSurfaceVariant" }),
+          ] : []),
+          ctx.UI.Text({
+            text: `Rounds: ${goal.rounds}`
+              + (settings !== null && settings.maxRounds > 0 ? ` of ${settings.maxRounds}` : "")
+              + ` · Tokens: ${goal.inputTokens} input, ${goal.outputTokens} output`
+              + (settings !== null && settings.tokenBudget > 0 ? ` of ${settings.tokenBudget}` : ""),
+            style: "labelSmall",
+            color: "onSurfaceVariant",
+          }),
+          ctx.UI.Text({
+            text: settings === null
+              ? "Cost: unknown"
+              : (() => {
+                  const cost = estimateGoalCostUsd(
+                    { rounds: goal.rounds, inputTokens: goal.inputTokens, outputTokens: goal.outputTokens, activeMs: 0 },
+                    settings,
+                  );
+                  return cost === null
+                    ? "Cost: unknown (set token prices in Goal Mode settings)"
+                    : `Estimated cost: $${cost.toFixed(4)}`
+                      + (settings.costBudgetUsd > 0 ? ` of $${settings.costBudgetUsd.toFixed(4)}` : "");
+                })(),
+            style: "labelSmall",
+            color: "onSurfaceVariant",
+          }),
+          ...(goal.budgetPauseReason ? [
+            ctx.UI.Text({ text: goal.budgetPauseReason, style: "bodySmall", color: "error" }),
+          ] : []),
+          ...goal.verdicts.slice(-3).reverse().map((verdict) =>
+            ctx.UI.Text({
+              text: `Judge round ${verdict.round}: ${verdict.decision} (${verdict.judgeFunctionType}) - ${verdict.reason}`
+                + (verdict.missing ? ` Missing: ${verdict.missing}` : "")
+                + (verdict.downgradedFromCompleted ? ` ${verdict.downgradedFromCompleted}` : ""),
+              style: "bodySmall",
+              color: "onSurfaceVariant",
+            }),
+          ),
+          ctx.UI.Text({
+            text: "Completion requires evidence from tool results or files, not a model assertion.",
+            style: "labelSmall",
+            color: "onSurfaceVariant",
+          }),
         ])] : []),
       ]),
     )],

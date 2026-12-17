@@ -19,6 +19,9 @@ const chat: ChatPort = {
     if (result.sessionId !== sessionId || result.success !== true) throw new Error("Terminal close was not confirmed");
   },
   /** Reads the structured processing flag without using the visible chat selection. */
+  async notifyParent(parentChatId, text) {
+    await Tools.Chat.deliverPrepared({ chatId: parentChatId, text, timestamp: Date.now(), notify: true });
+  },
   async isProcessing(chatId) {
     const result = await Tools.Chat.agentStatus(chatId);
     if (result.chatId !== chatId || typeof result.isProcessing !== "boolean") throw new Error("Invalid native chat processing result");
@@ -53,7 +56,13 @@ export function decodeRequest(value: unknown): Request {
     case "list": return { action: "list", parentChatId };
     case "spawn": {
       const participantId = input.participantId === null ? null : requireText(input.participantId, "participantId");
-      return { action: "spawn", parentChatId, task: requireText(input.task, "task"), name: requireText(input.name, "name"), participantId };
+      const strings = (v: unknown, label: string) => v === undefined || v === null ? (v === null ? null : undefined)
+        : Array.isArray(v) && v.every(x => typeof x === "string") ? v as string[] : (() => { throw new Error(label + " must be a string array"); })();
+      return { action: "spawn", parentChatId, task: requireText(input.task, "task"), name: requireText(input.name, "name"), participantId,
+        model: input.model === undefined || input.model === null ? null : requireText(input.model, "model"),
+        allowedTools: strings(input.allowedTools, "allowedTools") ?? null,
+        deniedTools: strings(input.deniedTools, "deniedTools") ?? [],
+        permissionMode: input.permissionMode === "read_only" ? "read_only" : "inherit" };
     }
     case "wait": {
       if (!Array.isArray(input.agentIds) || !input.agentIds.every(id => typeof id === "string")) throw new Error("agentIds must be a string array");
@@ -62,7 +71,7 @@ export function decodeRequest(value: unknown): Request {
     }
     case "send": {
       if (typeof input.interrupt !== "boolean") throw new Error("interrupt must be boolean");
-      return { action: "send", parentChatId, agentId: requireText(input.agentId, "agentId"), message: requireText(input.message, "message"), interrupt: input.interrupt };
+      return { action: "send", parentChatId, agentId: requireText(input.agentId, "agentId"), message: requireText(input.message, "message"), interrupt: input.interrupt, steer: input.steer === true };
     }
     case "close":
     case "close_if_completed":
@@ -91,4 +100,9 @@ export async function capacityRequest(value: unknown) {
 export function registerService(): void {
   ToolPkg.ipc.on<unknown, Response>(CHANNEL, receive);
   ToolPkg.ipc.on("subagents.capacity", capacityRequest);
+}
+
+/** Intercept-hook scope check, exported for main registration. */
+export function toolScopeCheck(chatId: string, toolName: string): { allowed: boolean; reason: string } {
+  return owner().toolAllowed(chatId, toolName);
 }

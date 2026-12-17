@@ -5,20 +5,27 @@ export const PACKAGE_ID = "com.operit.subagents";
 export const CHANNEL = "subagents.control";
 export const SCHEMA_VERSION = 1;
 export const DEFAULT_WAIT_MS = 30_000;
-export const MAX_ACTIVE_AGENTS = 8;
+export const MAX_ACTIVE_AGENTS = 32;
+export const DEFAULT_CONCURRENCY = 4;
 
 /** Describes the shared admission limit and the currently reserved execution slots. */
 export interface Capacity { limit: number; active: number; available: number }
 
-export interface AgentSettings { defaultWaitMs: number; allowNested: boolean; expandPanel: boolean }
-export const DEFAULT_SETTINGS: AgentSettings = { defaultWaitMs: DEFAULT_WAIT_MS, allowNested: true, expandPanel: false };
+export interface AgentSettings { defaultWaitMs: number; allowNested: boolean; expandPanel: boolean; maxDepth: number; timeoutSeconds: number; notifyParent: boolean }
+export const DEFAULT_SETTINGS: AgentSettings = { defaultWaitMs: DEFAULT_WAIT_MS, allowNested: true, expandPanel: false, maxDepth: 3, timeoutSeconds: 1800, notifyParent: true };
 
 /** Validates all user-configurable execution and display preferences. */
 export function parseSettings(value: unknown): AgentSettings {
   if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid subagent settings");
   const input = value as Record<string, unknown>;
   if (!Number.isSafeInteger(input.defaultWaitMs) || (input.defaultWaitMs as number) < 1000 || (input.defaultWaitMs as number) > 30000 || typeof input.allowNested !== "boolean" || typeof input.expandPanel !== "boolean") throw new Error("Invalid subagent settings");
-  return { defaultWaitMs: input.defaultWaitMs as number, allowNested: input.allowNested, expandPanel: input.expandPanel };
+  const maxDepth = input.maxDepth === undefined ? DEFAULT_SETTINGS.maxDepth : input.maxDepth;
+  const timeoutSeconds = input.timeoutSeconds === undefined ? DEFAULT_SETTINGS.timeoutSeconds : input.timeoutSeconds;
+  const notifyParent = input.notifyParent === undefined ? DEFAULT_SETTINGS.notifyParent : input.notifyParent;
+  if (!Number.isSafeInteger(maxDepth) || (maxDepth as number) < 1 || (maxDepth as number) > 32) throw new Error("maxDepth must be an integer from 1 to 32");
+  if (!Number.isSafeInteger(timeoutSeconds) || ((timeoutSeconds as number) !== 0 && ((timeoutSeconds as number) < 10 || (timeoutSeconds as number) > 86400))) throw new Error("timeoutSeconds must be 0 (off) or 10 to 86400");
+  if (typeof notifyParent !== "boolean") throw new Error("notifyParent must be boolean");
+  return { defaultWaitMs: input.defaultWaitMs as number, allowNested: input.allowNested, expandPanel: input.expandPanel, maxDepth: maxDepth as number, timeoutSeconds: timeoutSeconds as number, notifyParent };
 }
 
 /** Rejects invalid concurrency settings before they reach storage or admission. */
@@ -27,7 +34,7 @@ export function concurrencyLimit(value: unknown): number {
   return value as number;
 }
 
-export type AgentStatus = "starting" | "running" | "completed" | "cancelled" | "failed" | "closing" | "closed" | "interrupted";
+export type AgentStatus = "starting" | "running" | "completed" | "cancelled" | "failed" | "closing" | "closed" | "interrupted" | "timed_out";
 
 /** Keeps the exact native outcome while excluding host result methods from durable records. */
 export interface Receipt {
@@ -60,6 +67,15 @@ export interface AgentSummary {
   updatedAt: number;
   error: string | null;
   result: Receipt | null;
+  depth?: number;
+  model?: string | null;
+  allowedTools?: string[] | null;
+  deniedTools?: string[];
+  permissionMode?: "inherit" | "read_only";
+  startedAt?: number;
+  finishedAt?: number | null;
+  toolCount?: number;
+  queuedSteering?: string[];
 }
 
 /** Persists current execution details independently of the parent composer's small status record. */
@@ -82,10 +98,10 @@ export interface WaitResult {
 export interface TerminalCleanupResult { closed: string[]; retained: string[] }
 
 export type Request =
-  | { action: "spawn"; parentChatId: string; task: string; name: string; participantId: string | null }
+  | { action: "spawn"; parentChatId: string; task: string; name: string; participantId: string | null; model?: string | null; allowedTools?: string[] | null; deniedTools?: string[]; permissionMode?: "inherit" | "read_only" }
   | { action: "list"; parentChatId: string }
   | { action: "wait"; parentChatId: string; agentIds: string[]; timeoutMs: number }
-  | { action: "send"; parentChatId: string; agentId: string; message: string; interrupt: boolean }
+  | { action: "send"; parentChatId: string; agentId: string; message: string; interrupt: boolean; steer?: boolean }
   | { action: "close" | "close_if_completed" | "release_idle_terminals"; parentChatId: string; agentId: string };
 
 export type Response = AgentSummary | ParentSnapshot | WaitResult | TerminalCleanupResult;
@@ -113,7 +129,9 @@ export function summary(agent: Agent): AgentSummary {
       part.toolName === "create_terminal_session") &&
     /^<error>Host service capacity exhausted: [^<]+<\/error>$/.test(part.content.trim())
   ));
-  return exhausted ? { ...value, diagnostics: ["terminal_capacity_exhausted"] } : value;
+  const toolCount = messages.reduce((n, m) => n + m.parts.filter(part => part.kind === "tool_call").length, 0);
+  const base = { ...value, toolCount };
+  return exhausted ? { ...base, diagnostics: ["terminal_capacity_exhausted" as const] } : base;
 }
 
 /** Separates terminal task states from execution and cancellation still in progress. */
@@ -128,7 +146,7 @@ export function parseAgent(value: unknown): Agent {
   if (agent.schemaVersion !== SCHEMA_VERSION) throw new Error("Unsupported subagent schema version");
   if (agent.recoveryFence !== undefined && typeof agent.recoveryFence !== "boolean") throw new Error("Invalid recovery fence");
   for (const field of ["id", "parentChatId", "chatId", "name", "task", "lastInput"] as const) requireText(agent[field], field);
-  const statuses: AgentStatus[] = ["starting", "running", "completed", "cancelled", "failed", "closing", "closed", "interrupted"];
+  const statuses: AgentStatus[] = ["starting", "running", "completed", "cancelled", "failed", "closing", "closed", "interrupted", "timed_out"];
   if (statuses.indexOf(agent.status) === -1) throw new Error("Invalid subagent status");
   if (!Number.isSafeInteger(agent.runNumber) || agent.runNumber < 1) throw new Error("Invalid subagent turn number");
   if (!Number.isFinite(agent.createdAt) || !Number.isFinite(agent.updatedAt)) throw new Error("Invalid subagent timestamps");

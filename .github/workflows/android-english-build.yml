@@ -676,7 +676,7 @@ jobs:
         working-directory: plugins/packages/buildin/goal_mode
         run: |
           "$GITHUB_WORKSPACE/.ci-tools/typescript/node_modules/.bin/tsc" -p tsconfig.json
-          node --test tests/goal_rearm.test.mjs
+          node --test tests/goal_rearm.test.mjs tests/goal_judge.test.mjs
       - name: Music Studio theme node tests
         if: matrix.shard == 'node'
         working-directory: plugins/packages/external/music_studio

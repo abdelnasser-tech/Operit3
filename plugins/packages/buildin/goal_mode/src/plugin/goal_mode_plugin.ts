@@ -1,4 +1,5 @@
 import GoalPanelScreen from "../ui/goal_panel/index.ui.js";
+import GoalSettingsScreen from "../ui/goal_settings/index.ui.js";
 import {
   GoalService,
   readSingleActiveChatViewAsync,
@@ -6,7 +7,21 @@ import {
   removeTrackedChatViewAsync,
   upsertTrackedChatViewAsync,
 } from "../shared/goal_mode_ipc.js";
-import { isGoalRuntime, type GoalTrackedChatView } from "../shared/goal_mode_state.js";
+import { isGoalRuntime, type GoalRecord, type GoalTrackedChatView } from "../shared/goal_mode_state.js";
+import {
+  applyEvidenceGate,
+  buildJudgePrompt,
+  extractToolEvidence,
+  goalBudgetPause,
+  heartbeatDue,
+  parseCriteria,
+  parseGoalFile,
+  parseJudgeVerdict,
+  renderGoalFile,
+  stripToolMarkup,
+  type GoalJudgeSettings,
+  type GoalJudgeVerdict,
+} from "../shared/goal_mode_judge.js";
 
 const GOAL_COMMAND_ID = "goal_mode_command";
 const GOAL_COMMAND_NAME = "goal";
@@ -17,14 +32,6 @@ const GOAL_CHAT_INPUT_HOOK_ID = "goal_mode_chat_input";
 const MAX_GOAL_OBJECTIVE_LENGTH = Number.MAX_SAFE_INTEGER;
 const reviewedMessageTimestamps = new Set<string>();
 
-type GoalReviewDecision = "completed" | "incomplete" | "insufficient";
-
-type GoalReviewResult = {
-  decision: GoalReviewDecision;
-  reason: string;
-  missing: string;
-};
-
 /** Adds a non-empty supervision instruction to a composed prompt. */
 function appendPrompt(base: string, extra: string): string {
   const normalizedBase = base.trim();
@@ -32,80 +39,148 @@ function appendPrompt(base: string, extra: string): string {
   return normalizedBase ? `${normalizedBase}\n\n${normalizedExtra}` : normalizedExtra;
 }
 
-/**
- * Resolves the prompt language for a hook payload. An explicit flag wins;
- * when the host omits it, fall back to the host locale instead of
- * defaulting to Chinese, so an English user never gets a Chinese goal
- * prompt from a missing flag.
- */
+/** English-only build: never select a Chinese goal prompt. */
 function resolveUseEnglish(_useEnglish: ToolPkg.JsonValue | undefined): boolean {
-  // English-only build: never select the Chinese goal prompt.
   return true;
 }
 
 /** Builds the model-visible supervision instruction for an active task goal. */
-function buildGoalPrompt(objective: string, _useEnglish: boolean): string {
+function buildGoalPrompt(goal: GoalRecord): string {
+  const criteria = parseCriteria(goal.criteria);
   return [
     "An active task goal is attached to this chat.",
-    `Goal: ${objective}`,
+    `Goal: ${goal.objective}`,
+    ...(criteria.length > 0
+      ? [`Completion criteria:\n${criteria.map((item) => `- ${item}`).join("\n")}`]
+      : []),
     "Keep working toward this goal across turns. Verify the requested result before declaring it complete.",
-    "Return the actual work result in your response. Goal completion is checked separately after your response is persisted.",
+    "A separate judge model checks completion after your response. It requires evidence from tool results or files, not your assertion, so run checks and read results back with tools.",
+    "Return the actual work result in your response.",
   ].join("\n");
 }
 
-/** Builds the strict JSON request used to review one persisted assistant response. */
-function buildGoalReviewPrompt(objective: string, response: string): string {
-  return [
-    "Review whether the assistant response completed the task goal.",
-    "Return only one JSON object, with exactly these fields:",
-    '{"decision":"completed|incomplete|insufficient","reason":"...","missing":"..."}',
-    "Use completed only when the goal is actually fulfilled.",
-    "Use incomplete when the response is understandable but still misses required work; explain the gap in reason and missing.",
-    "Use insufficient when the response is too vague or incomplete to determine whether the goal is fulfilled.",
-    `Goal: ${objective}`,
-    `Assistant response: ${response}`,
-  ].join("\n");
+/** Active goal time, excluding paused spans, for time budgets. */
+function goalActiveMs(goal: GoalRecord, now: number): number {
+  const end = goal.pausedAt ?? goal.completedAt ?? now;
+  return Math.max(0, end - goal.startedAt - goal.pausedDurationMs);
 }
 
-/** Parses and validates the three-state goal review response. */
-function parseGoalReviewResult(text: string): GoalReviewResult {
-  const parsed: unknown = JSON.parse(text.trim());
-  if (typeof parsed !== "object" || parsed === null) {
-    throw new Error("Goal review response must be a JSON object.");
-  }
-  const value = parsed as Record<string, unknown>;
-  const decision = value.decision;
-  if (decision !== "completed" && decision !== "incomplete" && decision !== "insufficient") {
-    throw new Error("Goal review response has an invalid decision.");
-  }
-  if (typeof value.reason !== "string" || typeof value.missing !== "string") {
-    throw new Error("Goal review response must include reason and missing strings.");
-  }
-  return { decision, reason: value.reason, missing: value.missing };
+/** Persistent goal file path for one chat. */
+function goalFilePath(chatId: string, settings: GoalJudgeSettings): string {
+  const directory = settings.goalFileDirectory !== ""
+    ? settings.goalFileDirectory.replace(/\/+$/, "")
+    : `${ToolPkg.getSpaceDataDir()}/goals`;
+  return `${directory}/${chatId.replace(/[^A-Za-z0-9._-]/g, "_")}.md`;
 }
 
-/** Completes the goal or sends a follow-up with the automatic-trigger placeholder without blocking the persisted-message hook. */
-async function applyGoalReviewDecision(chatId: string, review: GoalReviewResult): Promise<void> {
+/**
+ * Re-reads the persistent goal file. Edits to Objective or Completion
+ * criteria in the file win over the stored record, so a multi-day goal
+ * can be steered by editing one file. A missing or unparsable file
+ * leaves the stored goal untouched.
+ */
+async function syncGoalFromFile(chatId: string, settings: GoalJudgeSettings): Promise<GoalRecord | null> {
   const goal = await GoalService.read(chatId);
-  if (!goal || goal.status !== "active") {
-    return;
+  if (!goal || !settings.goalFileEnabled) return goal;
+  try {
+    const path = goalFilePath(chatId, settings);
+    if (!(await Tools.Files.exists(path)).exists) return goal;
+    const parsed = parseGoalFile((await Tools.Files.read(path)).content);
+    if (!parsed) return goal;
+    if (parsed.objective === goal.objective && parsed.criteria === goal.criteria) return goal;
+    return (await GoalService.updateText(chatId, parsed)) ?? goal;
+  } catch {
+    return goal;
   }
-  if (review.decision === "completed") {
-    // GoalService.status re-arms only when the user has not manually
-    // turned goal mode off, so a manual off wins even over a review
-    // that was already in flight when the user turned it off.
-    await GoalService.status(chatId, "completed");
-    return;
+}
+
+/** Writes the persistent goal file with current status and last verdict. */
+async function writeGoalFile(chatId: string, settings: GoalJudgeSettings): Promise<void> {
+  if (!settings.goalFileEnabled) return;
+  const goal = await GoalService.read(chatId);
+  if (!goal) return;
+  try {
+    const path = goalFilePath(chatId, settings);
+    const directory = path.slice(0, path.lastIndexOf("/"));
+    await Tools.Files.mkdir(directory, true);
+    const content = renderGoalFile(
+      goal,
+      {
+        rounds: goal.rounds,
+        inputTokens: goal.inputTokens,
+        outputTokens: goal.outputTokens,
+        activeMs: goalActiveMs(goal, Date.now()),
+      },
+      goal.verdicts.length > 0 ? goal.verdicts[goal.verdicts.length - 1] : null,
+    );
+    await Tools.Files.write(path, content, false);
+  } catch {
+    // The stored record stays authoritative when the file cannot be written.
   }
-  const message = review.decision === "incomplete"
-    ? `Please continue completing the current goal. Review result: ${review.reason}\nStill missing: ${review.missing}`
-    : "Please re-check your last result against the current goal, item by item, to see whether it truly completes the goal. Only add the actually missing work, and at the end clearly state what is still incomplete.";
-  void Tools.Chat.sendMessage({ kind: "submit", chatId, runtime: "main", input: { text: message, attachments: [], replyToMessageTimestamp: null }, turn: { kind: "execute", hideUserMessage: true }, notifyReply: false }).catch((error) => {
+}
+
+/** Sends a hidden follow-up turn to the goal chat. */
+function sendGoalFollowUp(chatId: string, message: string): void {
+  void Tools.Chat.sendMessage({
+    kind: "submit", chatId, runtime: "main",
+    input: { text: message, attachments: [], replyToMessageTimestamp: null },
+    turn: { kind: "execute", hideUserMessage: true }, notifyReply: false,
+  }).catch((error) => {
     void Tools.System.toast(`Goal follow-up failed: ${error instanceof Error ? error.message : String(error)}`);
   });
 }
 
-/** Reviews one persisted assistant response and applies the resulting goal transition. */
+/**
+ * Applies one judge verdict. Completed completes the goal. Anything else
+ * continues, unless a round or budget limit pauses the goal first with
+ * the exact numbers recorded on the goal and shown in the status card.
+ */
+async function applyJudgeVerdict(
+  chatId: string,
+  verdict: GoalJudgeVerdict,
+  settings: GoalJudgeSettings,
+): Promise<void> {
+  const goal = await GoalService.read(chatId);
+  if (!goal || goal.status !== "active") return;
+  if (verdict.decision === "completed") {
+    // GoalService.status re-arms only when the user has not manually
+    // turned goal mode off, so a manual off wins even over a review
+    // that was already in flight when the user turned it off.
+    await GoalService.status(chatId, "completed");
+    await writeGoalFile(chatId, settings);
+    return;
+  }
+  const pause = goalBudgetPause(
+    {
+      rounds: goal.rounds,
+      inputTokens: goal.inputTokens,
+      outputTokens: goal.outputTokens,
+      activeMs: goalActiveMs(goal, Date.now()),
+    },
+    settings,
+  );
+  if (pause !== null) {
+    await GoalService.budgetPause(chatId, pause);
+    await writeGoalFile(chatId, settings);
+    void Tools.System.toast(pause);
+    return;
+  }
+  const downgrade = verdict.downgradedFromCompleted
+    ? `\nJudge note: ${verdict.downgradedFromCompleted} Produce tool-result evidence, for example run the check, read the file back, or show the output.`
+    : "";
+  const message = verdict.decision === "incomplete"
+    ? `Please continue completing the current goal. Judge verdict: ${verdict.reason}\nStill missing: ${verdict.missing}${downgrade}`
+    : `Please re-check your last result against the current goal and its completion criteria, item by item. Only add the actually missing work, verify it with tools so the result is in tool output, and at the end clearly state what is still incomplete.${downgrade}`;
+  sendGoalFollowUp(chatId, message);
+}
+
+/**
+ * Judges one persisted assistant response with a separate model call.
+ * The judge sees the objective, the completion criteria, the worker
+ * assertion, and tool results as evidence. The evidence gate then runs
+ * in code: completed without cited tool-result evidence, or with a
+ * criterion unmet, is downgraded before anything completes.
+ */
 export async function onChatMessagePersisted(event: ToolPkg.ChatMessageHookEvent): Promise<void> {
   if (event.eventName !== "message_persisted") {
     return;
@@ -124,7 +199,8 @@ export async function onChatMessagePersisted(event: ToolPkg.ChatMessageHookEvent
   if (!response) {
     return;
   }
-  const goal = await GoalService.read(payload.chatId);
+  const settings = await GoalService.settings();
+  const goal = await syncGoalFromFile(payload.chatId, settings);
   if (!goal || goal.status !== "active") {
     return;
   }
@@ -137,23 +213,80 @@ export async function onChatMessagePersisted(event: ToolPkg.ChatMessageHookEvent
   }
   reviewedMessageTimestamps.add(reviewKey);
   try {
+    const criteria = parseCriteria(goal.criteria);
+    const evidence = extractToolEvidence(response);
     const result = await Tools.Chat.call({
-      functionType: "CHAT",
+      functionType: settings.judgeFunctionType,
       turns: [
         {
           kind: "SYSTEM",
-          content: "You are a strict task-completion reviewer. Do not call tools.",
+          content: "You are a strict task-completion judge, separate from the worker model. Do not call tools.",
         },
-        { kind: "USER", content: buildGoalReviewPrompt(goal.objective, response) },
+        {
+          kind: "USER",
+          content: buildJudgePrompt(goal.objective, criteria, stripToolMarkup(response), evidence, settings),
+        },
       ],
-      recordTokenUsage: false,
+      recordTokenUsage: true,
       enableThinking: false,
     });
-    const review = parseGoalReviewResult(result.text);
-    await applyGoalReviewDecision(payload.chatId, review);
+    const gated = applyEvidenceGate(parseJudgeVerdict(result.text), criteria, evidence, settings.requireEvidence);
+    const verdict: GoalJudgeVerdict = {
+      ...gated,
+      at: Date.now(),
+      round: goal.rounds + 1,
+      judgeFunctionType: settings.judgeFunctionType,
+    };
+    await GoalService.recordRound(payload.chatId, {
+      inputTokens: typeof payload.inputTokens === "number" ? payload.inputTokens : 0,
+      outputTokens: typeof payload.outputTokens === "number" ? payload.outputTokens : 0,
+      verdict,
+    });
+    await applyJudgeVerdict(payload.chatId, verdict, settings);
     await GoalService.reviewed(payload.chatId, payload.timestamp);
+    await writeGoalFile(payload.chatId, settings);
   } finally {
     reviewedMessageTimestamps.delete(reviewKey);
+  }
+}
+
+/**
+ * Heartbeat advancement, opt in and off by default. On the interval
+ * schedule, idle active goals are re-read from their goal file and
+ * advanced one round. Manual off, paused, completed, and budget-paused
+ * goals are never advanced, and a goal advances at most once per
+ * heartbeat interval.
+ */
+export async function onGoalHeartbeat(): Promise<void> {
+  const settings = await GoalService.settings();
+  if (!settings.heartbeatEnabled) return;
+  const now = Date.now();
+  for (const { chatId, goal } of await GoalService.list()) {
+    if (!heartbeatDue(goal, settings, now)) continue;
+    if (await GoalService.manualOff(chatId)) continue;
+    const current = await syncGoalFromFile(chatId, settings);
+    if (!current || current.status !== "active") continue;
+    const pause = goalBudgetPause(
+      {
+        rounds: current.rounds,
+        inputTokens: current.inputTokens,
+        outputTokens: current.outputTokens,
+        activeMs: goalActiveMs(current, now),
+      },
+      settings,
+    );
+    if (pause !== null) {
+      await GoalService.budgetPause(chatId, pause);
+      await writeGoalFile(chatId, settings);
+      continue;
+    }
+    await GoalService.heartbeat(chatId, now);
+    sendGoalFollowUp(
+      chatId,
+      `Heartbeat: continue the current goal. Goal: ${current.objective}`
+        + (current.criteria.trim() ? `\nCompletion criteria:\n${current.criteria.trim()}` : "")
+        + "\nVerify progress with tools so completion can be judged from tool-result evidence.",
+    );
   }
 }
 
@@ -197,8 +330,16 @@ export async function onGoalCommand(event: ToolPkg.CoreCommandHookEvent): Promis
   const chatId = viewOrResult.chatId;
   if (args.length === 0) {
     const goal = await GoalService.read(chatId);
+    if (!goal) return { stdout: "No task goal is set.", json: { ok: true, chatId, goal } };
+    const last = goal.verdicts.length > 0 ? goal.verdicts[goal.verdicts.length - 1] : null;
     return {
-      stdout: goal ? `Goal (${goal.status}): ${goal.objective}` : "No task goal is set.",
+      stdout: [
+        `Goal (${goal.status}): ${goal.objective}`,
+        ...(goal.criteria.trim() ? [`Completion criteria:\n${goal.criteria.trim()}`] : []),
+        `Judged rounds: ${goal.rounds}, tokens: ${goal.inputTokens} input, ${goal.outputTokens} output`,
+        ...(last ? [`Last judge verdict: ${last.decision} (round ${last.round}): ${last.reason}`] : []),
+        ...(goal.budgetPauseReason ? [goal.budgetPauseReason] : []),
+      ].join("\n"),
       json: { ok: true, chatId, goal },
     };
   }
@@ -221,6 +362,17 @@ export async function onGoalCommand(event: ToolPkg.CoreCommandHookEvent): Promis
       json: { ok: goal !== null, action: "resume", chatId, goal },
     };
   }
+  if (command === "criteria") {
+    const criteria = args.slice(1).join(" ").split(";").map((item) => item.trim()).filter(Boolean).join("\n");
+    const goal = await GoalService.updateText(chatId, { criteria });
+    if (goal) await writeGoalFile(chatId, await GoalService.settings());
+    return {
+      stdout: goal
+        ? criteria ? `Completion criteria set:\n${criteria}` : "Completion criteria cleared."
+        : "No task goal is set.",
+      json: { ok: goal !== null, action: "criteria", chatId, goal },
+    };
+  }
   const objective = command === "edit" ? args.slice(1).join(" ") : args.join(" ");
   if (!objective) {
     return { stderr: "Goal objective is required.", json: { ok: false, error: "objective_required" } };
@@ -231,7 +383,10 @@ export async function onGoalCommand(event: ToolPkg.CoreCommandHookEvent): Promis
       json: { ok: false, error: "objective_too_long" },
     };
   }
-  const goal = await GoalService.set(chatId, objective);
+  const goal = command === "edit"
+    ? (await GoalService.updateText(chatId, { objective })) ?? (await GoalService.set(chatId, objective))
+    : await GoalService.set(chatId, objective);
+  await writeGoalFile(chatId, await GoalService.settings());
   return {
     stdout: command === "edit" ? "Task goal updated." : "Task goal set.",
     json: { ok: true, action: command === "edit" ? "edit" : "set", chatId, goal },
@@ -375,11 +530,12 @@ export async function onPromptFinalize(
   if (stage !== "before_send_to_model" || payload.chatId === undefined || payload.preparedHistory === undefined) {
     return null;
   }
-  const goal = await GoalService.read(payload.chatId);
+  const settings = await GoalService.settings();
+  const goal = await syncGoalFromFile(payload.chatId, settings);
   if (!goal || goal.status !== "active") {
     return null;
   }
-  const instruction = buildGoalPrompt(goal.objective, resolveUseEnglish(payload.useEnglish));
+  const instruction = buildGoalPrompt(goal);
   const history = payload.preparedHistory.slice();
   const systemIndex = history.findIndex((turn) => turn.kind === "SYSTEM");
   if (systemIndex < 0) {
@@ -398,12 +554,14 @@ export async function goalRead(event: ToolPkg.PublicApiEvent<{ chatId: string }>
   if (typeof event.payload?.chatId !== "string" || !event.payload.chatId.trim()) throw new Error("chatId is required");
   return GoalService.read(event.payload.chatId);
 }
-export async function goalCreate(event: ToolPkg.PublicApiEvent<{ chatId: string; objective: string }>) {
-  const { chatId, objective } = event.payload ?? {};
+export async function goalCreate(event: ToolPkg.PublicApiEvent<{ chatId: string; objective: string; criteria?: string }>) {
+  const { chatId, objective, criteria } = event.payload ?? {};
   if (typeof chatId !== "string" || !chatId.trim() || typeof objective !== "string" || !objective.trim() || objective.length > MAX_GOAL_OBJECTIVE_LENGTH) throw new Error("A chatId and objective are required");
   const existing = await GoalService.read(chatId);
   if (existing !== null && existing.status !== "completed") throw new Error("This chat already has an unfinished goal");
-  return GoalService.set(chatId, objective);
+  const goal = await GoalService.set(chatId, objective, typeof criteria === "string" ? criteria : undefined);
+  await writeGoalFile(chatId, await GoalService.settings());
+  return goal;
 }
 export async function goalStatus(event: ToolPkg.PublicApiEvent<{ chatId: string; status: "active" | "paused" | "completed" }>) {
   const { chatId, status } = event.payload ?? {};
@@ -423,7 +581,7 @@ export function registerToolPkg(): boolean {
     name: GOAL_COMMAND_NAME,
     title: { zh: "Task Goal", en: "Task Goal" },
     description: { zh: "Set, view, pause, resume, edit, or clear the current chat task goal.", en: "Set, view, pause, resume, edit, or clear the current chat task goal." },
-    usage: "/goal [objective|edit <objective>|pause|resume|clear]",
+    usage: "/goal [objective|edit <objective>|criteria <criterion; criterion>|pause|resume|clear]",
     function: onGoalCommand,
   });
   ToolPkg.registerInputMenuTogglePlugin({
@@ -435,6 +593,28 @@ export function registerToolPkg(): boolean {
   ToolPkg.registerChatMessageHook({ id: "goal_mode_message_persisted", function: onChatMessagePersisted });
   ToolPkg.registerPromptFinalizeHook({ id: "goal_mode_prompt_finalize", function: onPromptFinalize });
   ToolPkg.registerPromptEstimateFinalizeHook({ id: "goal_mode_prompt_estimate", function: onPromptFinalize });
+  ToolPkg.registerUiRoute({
+    id: "settings",
+    route: "toolpkg:com.operit.goal_mode_bundle:ui:settings",
+    screen: GoalSettingsScreen,
+    runtime: "compose_dsl",
+    keepAlive: false,
+    title: { zh: "Goal Mode", en: "Goal Mode" },
+  });
+  ToolPkg.registerNavigationEntry({
+    id: "goal-mode-settings",
+    route: "toolpkg:com.operit.goal_mode_bundle:ui:settings",
+    surface: "toolbox",
+    title: { zh: "Goal Mode", en: "Goal Mode" },
+    icon: "flag",
+    order: 153,
+  });
+  ToolPkg.registerHostEventHook({
+    id: "goal_mode_heartbeat",
+    source: "interval",
+    trigger: { kind: "interval", intervalMs: 900000 },
+    function: onGoalHeartbeat,
+  });
   ToolPkg.registerChatComposerSlot({
     id: GOAL_SLOT_ID,
     slot: "above_input",

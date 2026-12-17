@@ -28,6 +28,7 @@ import '../system/ChatAgentBehaviorSettingsPanel.dart';
 import '../system/AgentSettingsAccessSettingsPanel.dart';
 import '../system/CodingSuiteSettingsPanel.dart';
 import '../system/ChatSyncSettingsPanel.dart';
+import '../system/GoalModeSettingsPanel.dart';
 import '../system/ChatHistorySettingsPanel.dart';
 import '../system/SystemSettingsPanels.dart';
 
@@ -88,6 +89,7 @@ class SettingsDetailView extends StatelessWidget {
         SettingsCategory.agentSettingsAccess =>
           const AgentSettingsAccessSettingsPanel(),
         SettingsCategory.chatSync => const ChatSyncSettingsPanel(),
+        SettingsCategory.goalMode => const GoalModeSettingsPanel(),
         SettingsCategory.device => const DeviceSettingsPanel(),
         SettingsCategory.prompt => const PromptSettingsPanel(),
         SettingsCategory.chatHistory => const ChatHistorySettingsPanel(),

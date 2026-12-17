@@ -192,6 +192,24 @@ const Map<SettingsCategory, List<String>> settingsControlIndex =
         'Delete private workspace with chat',
         'Connect workspace',
       ],
+      SettingsCategory.goalMode: <String>[
+        'Goal Mode',
+        'Task goal',
+        'Goal judge',
+        'Judge model',
+        'Completion criteria',
+        'Require tool-result evidence',
+        'Evidence rule',
+        'Max judged rounds',
+        'Goal token budget',
+        'Goal cost budget',
+        'Goal time budget',
+        'Persistent goal file',
+        'Goal file',
+        'Heartbeat advancement',
+        'Heartbeat interval',
+        'Judge verdicts',
+      ],
       SettingsCategory.agentSettingsAccess: <String>[
         'Agent settings access',
         'Let the agent change settings',
@@ -762,6 +780,7 @@ List<(String, List<SettingsCategory>)> settingsListGroups(
         SettingsCategory.codingSuite,
         SettingsCategory.agentSettingsAccess,
         SettingsCategory.chatSync,
+        SettingsCategory.goalMode,
       ],
     ),
     (
@@ -860,6 +879,7 @@ enum SettingsCategory {
   codingSuite,
   agentSettingsAccess,
   chatSync,
+  goalMode,
   device,
   prompt,
   chatHistory,
@@ -1106,6 +1126,19 @@ class SettingsCategorySpec {
             'workspace, connect an existing workspace, and delete '
             'private workspace with chat.',
         icon: Icons.sync_outlined,
+      ),
+      SettingsCategory.goalMode => SettingsCategorySpec(
+        title: 'Goal Mode',
+        subtitle:
+            'Goal judge, completion criteria, budgets, heartbeat',
+        description:
+            'Goal Mode: task goal with completion criteria, separate '
+            'judge model by Functional Config, require tool-result '
+            'evidence so a model assertion cannot complete a goal, '
+            'max judged rounds, goal token, cost, and time budgets, '
+            'persistent goal file re-read every round, heartbeat '
+            'advancement default off, and judge verdict history.',
+        icon: Icons.flag_outlined,
       ),
       SettingsCategory.device => SettingsCategorySpec(
         title: 'Device',

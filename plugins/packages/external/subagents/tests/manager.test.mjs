@@ -10,7 +10,7 @@ test("nested delegation preference applies to new tasks and persists", async () 
   assert.equal((await h.manager.capacity()).active, 1);
   const root = await h.spawn({}, "another-root");
   assert.equal(root.status, "starting");
-  assert.deepEqual(h.repository.settings, {defaultWaitMs: 10000, allowNested: false, expandPanel: true});
+  assert.deepEqual(h.repository.settings, {defaultWaitMs: 10000, allowNested: false, expandPanel: true, maxDepth: 3, timeoutSeconds: 1800, notifyParent: true});
   await assert.rejects(h.manager.setSettings({defaultWaitMs: 31000, allowNested: true, expandPanel: false}), /Invalid/);
 });
 
@@ -30,7 +30,7 @@ test("configured concurrency controls simultaneous starts, lowering, and subsequ
   assert.equal((await h.manager.capacity()).available, 1);
   assert.equal(h.repository.limit, 1);
   await assert.rejects(h.manager.setLimit(0), /integer/);
-  await assert.rejects(h.manager.setLimit(9), /integer/);
+  await assert.rejects(h.manager.setLimit(33), /integer/);
   assert.equal(h.repository.limit, 1);
 });
 
@@ -120,10 +120,10 @@ test("30-second timeout only ends the wait, and the same agent can be waited aga
   const h = harness(); const agent = await h.spawn();
   const first = h.request("wait", { agentIds: [agent.id], timeoutMs: 30_000 });
   await flush();
-  assert.equal(h.clock.timers.size, 1);
+  assert.equal(h.clock.timers.size, 2);
   h.clock.advance(30_000);
   assert.equal((await first).timed_out, true);
-  assert.equal(h.clock.timers.size, 0);
+  assert.equal(h.clock.timers.size, 1);
   assert.equal(h.chat.cancellations.length, 0);
   const second = h.request("wait", { agentIds: [agent.id], timeoutMs: 30_000 });
   await flush();
@@ -132,6 +132,7 @@ test("30-second timeout only ends the wait, and the same agent can be waited aga
   assert.equal(finished.timed_out, false);
   assert.equal(finished.agents[0].result.response, "actual response");
   assert.equal(finished.agents[0].result.outcome.assistant.messageTimestamp, 20);
+  await flush();
   assert.equal(h.clock.timers.size, 0);
   assert.equal(h.chat.sends.length, 1);
   assert.equal(h.chat.cancellations.length, 0);
@@ -143,7 +144,7 @@ test("wait wakes on any selected completion and validates the entire selection f
   await assert.rejects(h.request("wait", { agentIds: [one.id, "foreign"], timeoutMs: 30000 }), /does not belong/);
   await assert.rejects(h.request("wait", { agentIds: [one.id, one.id], timeoutMs: 30000 }), /unique/);
   await assert.rejects(h.request("wait", { agentIds: [one.id], timeoutMs: 30001 }), /30000/);
-  assert.equal(h.clock.timers.size, 0);
+  assert.equal(h.clock.timers.size, 2);
   const waiting = h.request("wait", { agentIds: [one.id, two.id], timeoutMs: 30000 });
   await flush(); h.chat.complete(two.id);
   const result = await waiting;
@@ -182,7 +183,7 @@ test("a pending wait returns its captured turn rather than a later replacement",
   assert.equal(observed.agents[0].runNumber, 1);
   assert.equal(observed.agents[0].status, "cancelled");
   assert.equal(next.runNumber, 2);
-  assert.equal(h.clock.timers.size, 0);
+  assert.equal(h.clock.timers.size, 1);
 });
 
 /** Covers creation followed immediately by cancellation before the native send is admitted. */
@@ -415,4 +416,40 @@ test('recovery fence persists across a manager restart', async () => {
   const restarted=harness([...original.repository.records.values()]);
   await assert.rejects(restarted.spawn({},agent.id),/parent subagent/);
   await assert.rejects(restarted.request('send',{agentId:agent.id,message:'new work',interrupt:false}),/closed/);
+});
+
+test("depth limit, tool scope intersection, read-only and model label", async () => {
+  const h = harness();
+  await h.manager.setSettings({defaultWaitMs: 10000, allowNested: true, expandPanel: false, maxDepth: 2, timeoutSeconds: 0, notifyParent: false});
+  const parent = await h.spawn({model: "fast-model", allowedTools: ["read_file", "grep_code", "spawn_agent"], deniedTools: ["terminal"]});
+  assert.equal(parent.depth, 1); assert.equal(parent.model, "fast-model");
+  assert.equal(h.manager.toolAllowed(parent.id, "read_file").allowed, true);
+  assert.equal(h.manager.toolAllowed(parent.id, "write_file").allowed, false);
+  assert.equal(h.manager.toolAllowed(parent.id, "terminal").allowed, false);
+  const child = await h.spawn({allowedTools: ["read_file", "write_file"], permissionMode: "read_only"}, parent.id);
+  assert.equal(child.depth, 2);
+  assert.deepEqual(copy(child.allowedTools), ["read_file"]);
+  assert.equal(child.permissionMode, "read_only");
+  await assert.rejects(h.spawn({}, child.id), /depth limit/);
+});
+
+test("steering queues guidance and delivers it as the next round, parent notified", async () => {
+  const h = harness(); const notes = [];
+  h.chat.notifyParent = async (chatId, text) => { notes.push({chatId, text}); };
+  const agent = await h.spawn();
+  const queued = await h.request("send", {agentId: agent.id, message: "focus on tests", interrupt: false, steer: true});
+  assert.deepEqual(copy(queued.queuedSteering), ["focus on tests"]);
+  h.chat.complete(agent.id); await flush();
+  assert.equal(h.chat.latest(agent.id).request.input.text, "focus on tests");
+  assert.equal(notes.length, 1); assert.match(notes[0].text, /completed/);
+});
+
+test("timeout cancels and records timed_out", async () => {
+  const h = harness();
+  await h.manager.setSettings({defaultWaitMs: 10000, allowNested: true, expandPanel: false, maxDepth: 3, timeoutSeconds: 10, notifyParent: false});
+  const agent = await h.spawn();
+  h.clock.advance(10001); await flush();
+  const listed = await h.request("list");
+  assert.equal(listed.agents[0].status, "timed_out");
+  assert.ok(h.chat.cancellations.includes(agent.id));
 });

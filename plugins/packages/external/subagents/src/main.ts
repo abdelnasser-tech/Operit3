@@ -2,7 +2,7 @@ import Screen from "./ui/panel.ui.js";
 import Conversation from "./ui/conversation.ui.js";
 import Settings from "./ui/settings.ui.js";
 import { CONVERSATION_ROUTE } from "./ui/shared.js";
-import { receive, registerService } from "./service.js";
+import { receive, registerService, toolScopeCheck } from "./service.js";
 
 registerService();
 
@@ -10,7 +10,21 @@ registerService();
 export async function agentRequest(event: ToolPkg.PublicApiEvent<unknown>) { return receive(event.payload); }
 
 /** Registers the same platform-independent composer contribution for every supported chat input style. */
+/** Enforces per-subagent tool scope; failures allow so chat never deadlocks. */
+async function toolIntercept(event: ToolPkg.ToolLifecycleHookEvent) {
+  try {
+    const payload = event.eventPayload as unknown as Record<string, unknown>;
+    const toolName = typeof payload.toolName === "string" ? payload.toolName : "";
+    const rc = payload.runtimeContext && typeof payload.runtimeContext === "object" ? payload.runtimeContext as Record<string, unknown> : {};
+    const chatId = typeof rc.chatId === "string" ? rc.chatId : "";
+    if (event.eventName !== "tool_call_intercept" || !chatId || !toolName) return { action: "allow" as const };
+    const verdict = toolScopeCheck(chatId, toolName);
+    return verdict.allowed ? { action: "allow" as const } : { action: "block" as const, reason: verdict.reason };
+  } catch { return { action: "allow" as const }; }
+}
+
 export function registerToolPkg(): boolean {
+  if (typeof ToolPkg.registerToolLifecycleHook === "function") ToolPkg.registerToolLifecycleHook({ id: "subagents-tool-scope", function: toolIntercept });
   ToolPkg.registerApi({ name: "agents.request", function: agentRequest });
   ToolPkg.registerUiRoute({ id: "conversation", route: CONVERSATION_ROUTE, runtime: "compose_dsl", screen: Conversation,
     keepAlive: true, title: { zh: "子代理会话", en: "Subagent conversation" } });

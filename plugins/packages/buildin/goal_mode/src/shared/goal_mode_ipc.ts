@@ -1,7 +1,11 @@
 import {
   readSingleActiveChatView,
+  markGoalHeartbeat,
+  recordGoalRound,
   removeTrackedChatView,
   setGoal,
+  setGoalBudgetPauseReason,
+  updateGoalText,
   setGoalStatus,
   markGoalMessageReviewed,
   isGoalRuntime,
@@ -15,7 +19,9 @@ import {
   deletePersistedGoal, readPersistedGoal, writePersistedGoal,
   isGoalInputSlotEnabled, setGoalInputSlotEnabled, watchPersistedGoal,
   isGoalManuallyOff, setGoalManuallyOff, rearmGoalInputSlotIfAllowed,
+  listPersistedGoals, readGoalJudgeSettings, writeGoalJudgeSettings,
 } from "./goal_mode_persistence.js";
+import type { GoalJudgeSettings, GoalJudgeVerdict } from "./goal_mode_judge.js";
 
 export const GOAL_MODE_ACTIVE_VIEW_CHANNEL = "goal_mode.active_view";
 export const GOAL_MODE_TRACK_VIEW_CHANNEL = "goal_mode.track_view";
@@ -81,9 +87,59 @@ export class GoalService {
   /** Stores a newly established goal. Setting a goal is an explicit
    * choice to have goal mode on, so it clears any manual-off flag. */
   @ToolPkg.route({ binding: 0 })
-  static async set(chatId: string, objective: string): Promise<GoalRecord> {
+  static async set(chatId: string, objective: string, criteria?: string): Promise<GoalRecord> {
     await setGoalManuallyOff(chatId, false);
-    return writePersistedGoal(chatId, setGoal(chatId, objective));
+    const settings = await readGoalJudgeSettings();
+    return writePersistedGoal(chatId, setGoal(chatId, objective, criteria ?? settings.defaultCriteria));
+  }
+  /** Updates objective or criteria without resetting rounds or usage. */
+  @ToolPkg.route({ binding: 0 })
+  static async updateText(
+    chatId: string,
+    patch: { objective?: string; criteria?: string },
+  ): Promise<GoalRecord | null> {
+    await readPersistedGoal(chatId);
+    const goal = updateGoalText(chatId, patch);
+    return goal ? writePersistedGoal(chatId, goal) : null;
+  }
+  /** Records one judged round with usage and verdict. */
+  @ToolPkg.route({ binding: 0 })
+  static async recordRound(
+    chatId: string,
+    round: { inputTokens: number; outputTokens: number; verdict: GoalJudgeVerdict },
+  ): Promise<GoalRecord | null> {
+    await readPersistedGoal(chatId);
+    const settings = await readGoalJudgeSettings();
+    const goal = recordGoalRound(chatId, { ...round, verdictHistoryLimit: settings.verdictHistoryLimit });
+    return goal ? writePersistedGoal(chatId, goal) : null;
+  }
+  /** Pauses the goal for a budget or round limit, recording the reason. */
+  @ToolPkg.route({ binding: 0 })
+  static async budgetPause(chatId: string, reason: string): Promise<GoalRecord | null> {
+    await readPersistedGoal(chatId);
+    if (!setGoalStatus(chatId, "paused")) return null;
+    const goal = setGoalBudgetPauseReason(chatId, reason);
+    return goal ? writePersistedGoal(chatId, goal) : null;
+  }
+  /** Records a heartbeat advancement. */
+  @ToolPkg.route({ binding: 0 })
+  static async heartbeat(chatId: string, at: number): Promise<GoalRecord | null> {
+    await readPersistedGoal(chatId);
+    const goal = markGoalHeartbeat(chatId, at);
+    return goal ? writePersistedGoal(chatId, goal) : null;
+  }
+  /** Reads judge and budget settings. */
+  @ToolPkg.route({ binding: 0 })
+  static async settings(): Promise<GoalJudgeSettings> { return readGoalJudgeSettings(); }
+  /** Saves judge and budget settings. */
+  @ToolPkg.route({ binding: 0 })
+  static async saveSettings(settings: GoalJudgeSettings): Promise<GoalJudgeSettings> {
+    return writeGoalJudgeSettings(settings);
+  }
+  /** Lists all goals, for heartbeat advancement checks. */
+  @ToolPkg.route({ binding: 0 })
+  static async list(): Promise<Array<{ chatId: string; goal: GoalRecord }>> {
+    return listPersistedGoals();
   }
   /** Applies a status change to the current durable goal. */
   @ToolPkg.route({ binding: 0 })

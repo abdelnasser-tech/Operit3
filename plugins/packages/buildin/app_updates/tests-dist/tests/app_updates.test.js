@@ -80,14 +80,16 @@ function makeFileDeps(dir) {
         body: "notes",
         assets: [
             { name: "app-universal.apk", browser_download_url: "https://x/u.apk", size: 100 },
-            { name: "app-arm64-v8a.apk", browser_download_url: "https://x/a.apk", size: 200 },
+            { name: "app-arm64-v8a.apk", browser_download_url: "https://x/a.apk", size: 200, digest: `sha256:${"b".repeat(64)}` },
             { name: "checksums.txt", browser_download_url: "https://x/c.txt", size: 10 },
         ],
     }));
     strict_1.default.equal(release.tag, "v1.0.0");
     strict_1.default.equal(release.assets.length, 3);
     strict_1.default.equal((0, updates_js_1.pickApkAsset)(release.assets)?.name, "app-arm64-v8a.apk");
-    strict_1.default.equal((0, updates_js_1.pickApkAsset)([{ name: "notes.txt", downloadUrl: "https://x", size: 1 }]), null);
+    strict_1.default.equal((0, updates_js_1.pickApkAsset)(release.assets)?.sha256, "b".repeat(64));
+    strict_1.default.equal(release.assets[0].sha256, "");
+    strict_1.default.equal((0, updates_js_1.pickApkAsset)([{ name: "notes.txt", downloadUrl: "https://x", size: 1, sha256: "" }]), null);
     strict_1.default.throws(() => (0, updates_js_1.parseRelease)("{}"), /tag_name/);
 });
 (0, node_test_1.test)("parseLatestCommit reads the first commit's short message and date", () => {
@@ -158,7 +160,13 @@ function makeFileDeps(dir) {
     strict_1.default.equal(again.path, downloaded.path);
     const installed = await (0, updates_js_1.installDownloadedApk)(config, deps, runtime);
     strict_1.default.equal(installed.installed, true);
+    strict_1.default.match(installed.message, /versionCode is now 2070/);
     strict_1.default.deepEqual(runtime.installed, [downloaded.path]);
+    strict_1.default.deepEqual(runtime.installOptions, [{
+            selfUpdate: true,
+            silentInstall: false,
+            expectedSha256: "a".repeat(64),
+        }]);
     const { loadAppUpdateConfig } = await Promise.resolve().then(() => __importStar(require("../src/config.js")));
     const savedConfig = await loadAppUpdateConfig(deps);
     strict_1.default.equal(savedConfig.installedTag, "v2.0.0-preview.51");
@@ -174,4 +182,34 @@ function makeFileDeps(dir) {
     const normalized = (0, config_js_1.normalizeAppUpdateConfig)({ checkIntervalHours: 9999, autoInstall: "yes" });
     strict_1.default.equal(normalized.checkIntervalHours, 9999);
     strict_1.default.equal(normalized.autoInstall, false);
+});
+(0, node_test_1.test)("download is refused when the release asset has no SHA-256 digest", async () => {
+    const dir = tempDir();
+    const deps = makeFileDeps(dir);
+    const runtime = new fake_runtime_js_1.FakeUpdateRuntime();
+    runtime.releaseBody = JSON.stringify({
+        tag_name: "v2.0.0-preview.51",
+        assets: [{ name: "operit3.apk", browser_download_url: "https://example.com/o.apk", size: 10 }],
+    });
+    const config = { ...(0, config_js_1.defaultAppUpdateConfig)(), installedTag: "v2.0.0-preview.50", downloadDir: node_path_1.default.join(dir, "dl") };
+    await (0, updates_js_1.checkForUpdate)(config, deps, runtime);
+    await strict_1.default.rejects(() => (0, updates_js_1.downloadLatestApk)(config, deps, runtime), /no GitHub SHA-256 digest/);
+});
+(0, node_test_1.test)("installer_opened does not record the installed tag, silent follows auto-install", async () => {
+    const dir = tempDir();
+    const deps = makeFileDeps(dir);
+    const runtime = new fake_runtime_js_1.FakeUpdateRuntime();
+    runtime.installState = "installer_opened";
+    const config = { ...(0, config_js_1.defaultAppUpdateConfig)(), installedTag: "v2.0.0-preview.50", downloadDir: node_path_1.default.join(dir, "dl"), autoInstall: true };
+    await (0, updates_js_1.checkForUpdate)(config, deps, runtime);
+    await (0, updates_js_1.downloadLatestApk)(config, deps, runtime);
+    const result = await (0, updates_js_1.installDownloadedApk)(config, deps, runtime);
+    strict_1.default.equal(result.installed, false);
+    strict_1.default.match(result.message, /nothing is recorded as installed yet/);
+    strict_1.default.equal(runtime.installOptions[0].silentInstall, true);
+    const { loadAppUpdateConfig } = await Promise.resolve().then(() => __importStar(require("../src/config.js")));
+    const savedConfig = await loadAppUpdateConfig(deps);
+    strict_1.default.notEqual(savedConfig.installedTag, "v2.0.0-preview.51");
+    const status = await (0, updates_js_1.loadUpdateStatus)(deps);
+    strict_1.default.notEqual(status.downloadedPath, "");
 });

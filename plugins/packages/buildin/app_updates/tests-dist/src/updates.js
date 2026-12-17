@@ -2,11 +2,14 @@
 /**
  * App update checking for Operit 3.
  *
- * Copied from talon in timschneeb/awesome-shizuku#ai-agents ("Shizuku
- * enables silent self-updates"). Operit 3 had no update check at all: no
- * release check, no download, no install. Tools.System.installApp already
- * exists in the host (silent when Shizuku grants it, system prompt
- * otherwise), but nothing ever called it for the app itself.
+ * Idea from Talos in timschneeb/awesome-shizuku#ai-agents (Shizuku
+ * enables silent self-updates); no Talos code is used. Install goes
+ * through Tools.System.installApp with selfUpdate set, so Android
+ * verifies package name, signer certificate, not-older versionCode, and
+ * the release SHA-256 before installing, and refuses on any mismatch.
+ * Silent install without a tap happens only when auto-install is
+ * enabled (off by default) and Shizuku or root is granted; otherwise
+ * the system installer opens.
  *
  * Honest limits, stated in the tool results, not hidden:
  * - GitHub releases are checked unauthenticated (60 requests/hour). A
@@ -47,6 +50,7 @@ function defaultUpdateStatus() {
         noReleaseAssets: false,
         downloadedPath: "",
         downloadedTag: "",
+        downloadedSha256: "",
         lastError: "",
     };
 }
@@ -111,7 +115,9 @@ function parseRelease(body) {
     if (Array.isArray(r.assets)) {
         for (const a of r.assets) {
             if (typeof a.name === "string" && typeof a.browser_download_url === "string") {
-                assets.push({ name: a.name, downloadUrl: a.browser_download_url, size: typeof a.size === "number" ? a.size : 0 });
+                const digest = typeof a.digest === "string" ? a.digest : "";
+                const sha256 = /^sha256:[0-9a-f]{64}$/.test(digest) ? digest.slice("sha256:".length) : "";
+                assets.push({ name: a.name, downloadUrl: a.browser_download_url, size: typeof a.size === "number" ? a.size : 0, sha256 });
             }
         }
     }
@@ -282,7 +288,7 @@ async function downloadLatestApk(config, deps, runtime) {
         throw new Error("No release found to download. Run check_update first.");
     if (fresh.noReleaseAssets)
         throw new Error(`Release ${fresh.latestTag} has no APK asset to download.`);
-    if (fresh.downloadedTag === fresh.latestTag && fresh.downloadedPath !== "") {
+    if (fresh.downloadedTag === fresh.latestTag && fresh.downloadedPath !== "" && fresh.downloadedSha256 !== "") {
         return { path: fresh.downloadedPath, tag: fresh.latestTag, asset: fresh.downloadedPath.split("/").pop() ?? "" };
     }
     const releaseResponse = await runtime.http({
@@ -295,28 +301,50 @@ async function downloadLatestApk(config, deps, runtime) {
     const asset = pickApkAsset(parseRelease(releaseResponse.body).assets);
     if (asset === null)
         throw new Error(`Release ${fresh.latestTag} has no APK asset to download.`);
+    if (asset.sha256 === "") {
+        throw new Error(`Update refused: release ${fresh.latestTag} asset ${asset.name} has no GitHub SHA-256 digest, so it cannot be verified before install.`);
+    }
     const dir = config.downloadDir !== "" ? config.downloadDir : exports.DEFAULT_DOWNLOAD_DIR;
     const path = `${dir.endsWith("/") ? dir.slice(0, -1) : dir}/${asset.name}`;
     await deps.files.mkdir(dir, true).catch(() => undefined);
     await deps.files.download(asset.downloadUrl, path);
-    const next = { ...fresh, downloadedPath: path, downloadedTag: fresh.latestTag };
+    const next = { ...fresh, downloadedPath: path, downloadedTag: fresh.latestTag, downloadedSha256: asset.sha256 };
     await saveUpdateStatus(deps, next);
     return { path, tag: fresh.latestTag, asset: asset.name };
 }
-/** Installs a downloaded APK through the host installer (silent when Shizuku grants it, system prompt otherwise). Records the installed tag on success. */
+/**
+ * Installs a downloaded APK as a verified self-update. Android refuses
+ * wrong package, wrong signer, older versionCode, or SHA-256 mismatch.
+ * Silent install runs only when auto-install is enabled; the installed
+ * tag is recorded only when the host reports a completed install, never
+ * when it merely opened the system installer.
+ */
 async function installDownloadedApk(config, deps, runtime, path) {
     const status = await loadUpdateStatus(deps);
     const target = path !== undefined && path !== "" ? path : status.downloadedPath;
     if (target === "")
         throw new Error("No APK has been downloaded yet. Run download_update first.");
-    const result = await runtime.installApp(target);
-    if (!result.success) {
-        return { installed: false, message: `Install failed: ${result.message ?? "the host installer reported failure"}.` };
+    if (status.downloadedSha256 === "" || target !== status.downloadedPath) {
+        throw new Error("Update refused: no release SHA-256 is recorded for this APK. Run download_update so the package is verified against release metadata before install.");
     }
-    const next = { ...status, downloadedPath: "", downloadedTag: "" };
+    const result = await runtime.installApp(target, {
+        selfUpdate: true,
+        silentInstall: config.autoInstall,
+        expectedSha256: status.downloadedSha256,
+    });
+    if (!result.success) {
+        return { installed: false, message: `Install refused or failed: ${result.message ?? "the host installer reported failure"}.` };
+    }
+    if (result.installState !== "completed") {
+        return {
+            installed: false,
+            message: `Verified update package handed to the system installer (${result.installState ?? "installer_opened"}). Confirm the install dialog to finish; nothing is recorded as installed yet. ${result.message ?? ""}`.trim(),
+        };
+    }
+    const next = { ...status, downloadedPath: "", downloadedTag: "", downloadedSha256: "" };
     await saveUpdateStatus(deps, next);
     if (status.latestTag !== "") {
         await (0, config_1.saveAppUpdateConfig)(deps, { ...config, installedTag: status.latestTag });
     }
-    return { installed: true, message: `Install started for ${target}${status.latestTag !== "" ? ` (${status.latestTag})` : ""}. If Shizuku granted silent install there is no prompt; otherwise confirm the system install dialog.` };
+    return { installed: true, message: result.message ?? `Update installed${status.latestTag !== "" ? ` (${status.latestTag})` : ""}.` };
 }

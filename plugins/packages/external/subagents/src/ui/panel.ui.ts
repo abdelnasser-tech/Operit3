@@ -96,7 +96,10 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
         onClick: () => openConversation(child),
       }, [
         ctx.UI.Icon({ name: statusIcons[child.status], size: 16, tint: child.status === "failed" ? "error" : "onSurfaceVariant" }),
-        ctx.UI.Text({ text: child.name, style: "bodySmall", weight: 1, maxLines: 1, overflow: "ellipsis" }),
+        ctx.UI.Column({ weight: 1, spacing: 2 }, [
+          ctx.UI.Text({ text: child.name, style: "bodySmall", maxLines: 2, overflow: "ellipsis" }),
+          ctx.UI.Text({ text: child.status + " · depth " + (child.depth ?? 1) + " · " + (child.model ?? "inherited model") + " · " + (child.toolCount ?? 0) + " tools · " + Math.max(0, Math.round(((child.finishedAt ?? Date.now()) - (child.startedAt ?? child.createdAt)) / 1000)) + "s", style: "bodySmall", maxLines: 2 }),
+        ]),
         ctx.UI.IconButton({ content: ctx.UI.Icon({ name: "close", size: 16 }), tooltip: text("close"), width: 28, height: 28, enabled: !busy && child.status !== "closing" && child.status !== "closed",
           /** Cancels and closes the actual child while retaining its transcript. */
           onClick: () => close(child.id) }),

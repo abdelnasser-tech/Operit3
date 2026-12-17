@@ -120,6 +120,26 @@ void main() {
     expect(selected, SettingsCategory.chatSync);
   });
 
+  testWidgets('typing Goal judge finds Goal Mode judging and budgets', (
+    tester,
+  ) async {
+    SettingsCategory? selected;
+    await _pumpList(
+      tester,
+      onCategorySelected: (category) => selected = category,
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('settings-search-field')),
+      'Goal judge',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Goal Mode'), findsOneWidget);
+    expect(find.text('No matching settings'), findsNothing);
+    await tester.tap(find.text('Goal Mode'));
+    expect(selected, SettingsCategory.goalMode);
+  });
+
   testWidgets('typing theme finds Appearance and Interaction', (tester) async {
     await _pumpList(tester);
     await tester.pumpAndSettle();

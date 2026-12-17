@@ -109,11 +109,11 @@ test("concurrency settings survive repository recreation", async () => {
   });
   const { Repository } = runtime.load("./storage");
   const first = new Repository();
-  assert.equal(await first.loadLimit(), 8);
+  assert.equal(await first.loadLimit(), 4);
   await first.saveLimit(3);
   assert.equal(await new Repository().loadLimit(), 3);
   await first.saveSettings({defaultWaitMs: 10000, allowNested: false, expandPanel: true});
-  assert.deepEqual(copy(await new Repository().loadSettings()), {defaultWaitMs: 10000, allowNested: false, expandPanel: true});
+  assert.deepEqual(copy(await new Repository().loadSettings()), {defaultWaitMs: 10000, allowNested: false, expandPanel: true, maxDepth: 3, timeoutSeconds: 1800, notifyParent: true});
   await assert.rejects(first.saveLimit(0), /integer/);
   assert.equal(await first.loadLimit(), 3);
 });
@@ -133,7 +133,7 @@ test("tool entry captures host origin before IPC and uses the current participan
   await result;
   assert.deepEqual(requests[0], {
     channel: "subagents.control", options: { targetRuntime: "main" },
-    payload: { action: "spawn", parentChatId: "actual-parent", name: "Inspect", task: "source task", participantId: "actual-participant" },
+    payload: { action: "spawn", parentChatId: "actual-parent", name: "Inspect", task: "source task", participantId: "actual-participant", model: null, allowedTools: null, deniedTools: [], permissionMode: "inherit" },
   });
   await tools.wait_agent({ agent_ids: ["child"] });
   assert.equal(requests[2].payload.timeoutMs, 15000);
@@ -251,7 +251,7 @@ test("settings page commits behavior controls through the owner", async () => {
   /** Collects rendered controls without depending on visual positioning. */
   function nodes(node, type) { return [...(node.type === type ? [node] : []), ...node.children.flatMap(child => nodes(child, type))]; }
   const switches = nodes(tree, "Switch");
-  assert.equal(switches.length, 2);
+  assert.equal(switches.length, 3);
   switches[0].props.onCheckedChange(false); await flush();
   assert.equal((await h.manager.getSettings()).allowNested, false);
   assert.equal(ui.errors.length, 0);
@@ -350,7 +350,7 @@ test("workspace embeds the native child chat and disposes observers without canc
   assert.equal(ui.find(tree, "subagents.interrupt").props.enabled, true);
   assert.equal(ui.find(tree, "subagents.wait").props.enabled, true);
   await ui.find(tree, "subagents.interrupt").props.onClick();
-  assert.deepEqual(requests.at(-1), { action: "send", parentChatId: "parent", agentId: child.id, message: "Follow up", interrupt: true });
+  assert.deepEqual(requests.at(-1), { action: "send", parentChatId: "parent", agentId: child.id, message: "Follow up", interrupt: true, steer: false });
   const completed = copy(h.repository.records.get(child.id)); completed.status = "completed";
   await repository.save(completed); await flush();
   ui.state.set("subagents.message", "Next turn"); tree = ui.render();
@@ -358,7 +358,7 @@ test("workspace embeds the native child chat and disposes observers without canc
   assert.equal(ui.find(tree, "subagents.send").props.enabled, true);
   assert.equal(ui.find(tree, "subagents.interrupt"), null);
   await ui.find(tree, "subagents.send").props.onClick();
-  assert.deepEqual(requests.at(-1), { action: "send", parentChatId: "parent", agentId: child.id, message: "Next turn", interrupt: false });
+  assert.deepEqual(requests.at(-1), { action: "send", parentChatId: "parent", agentId: child.id, message: "Next turn", interrupt: false, steer: false });
   const closed = { ...completed, status: "closed" };
   await repository.save(closed); await flush();
   ui.state.set("subagents.message", "Cannot send"); tree = ui.render();
@@ -535,7 +535,7 @@ test("real Compose workspace preserves the child transcript after parent switchi
   const completed = copy(h.repository.records.get(child.id)); completed.status = "completed";
   await repository.save(completed); await flush();
   assert.ok([...fixture.nodes.values()].some(node => node.nodeType === "AiChat" && node.props.chatId === child.chatId));
-  assert.ok([...fixture.nodes.values()].some(node => node.nodeType === "Text" && node.props.text === "Completed - Round 1"));
+  assert.ok([...fixture.nodes.values()].some(node => node.nodeType === "Text" && node.props.text === "Completed · Turn 1"));
   runtime.sandbox.OperitComposeReactive.dispose(runtime.sandbox.__operit_compose_bundle.ctx);
   await flush();
   assert.equal([...storage.observers.values()].reduce((count, values) => count + values.size, 0), 0);

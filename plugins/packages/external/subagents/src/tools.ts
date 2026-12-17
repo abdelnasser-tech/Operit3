@@ -14,7 +14,11 @@
       "description": "Create and start an independent subagent, returning the agent ID immediately without waiting for completion. Independent tasks can run at the same time; check the current space concurrency limit and available slots with get_capacity first. At the limit, wait for existing agents to finish before creating more. The task should be self-contained.",
       "parameters": [
         { "name": "name", "type": "string", "required": true, "description": "Short task name shown above the input box" },
-        { "name": "task", "type": "string", "required": true, "description": "Self-contained task instructions and necessary background" }
+        { "name": "task", "type": "string", "required": true, "description": "Self-contained task instructions and necessary background" },
+        { "name": "model", "type": "string", "required": false, "description": "Requested model label; omit to inherit the parent chat model. Recorded and shown on the card" },
+        { "name": "allowed_tools", "type": "array", "required": false, "description": "Optional tool allowlist; child scope is the intersection with the parent scope, never wider" },
+        { "name": "denied_tools", "type": "array", "required": false, "description": "Tools blocked for this subagent, enforced by intercept hook" },
+        { "name": "permission_mode", "type": "string", "required": false, "description": "inherit (default) or read_only; read_only blocks mutating tools" }
       ]
     },
     {
@@ -36,7 +40,8 @@
       "parameters": [
         { "name": "agent_id", "type": "string", "required": true, "description": "Subagent ID created in this chat" },
         { "name": "message", "type": "string", "required": true, "description": "New instruction" },
-        { "name": "interrupt", "type": "boolean", "required": false, "description": "Whether to interrupt the current round, default false" }
+        { "name": "interrupt", "type": "boolean", "required": false, "description": "Whether to interrupt the current round, default false" },
+        { "name": "steer", "type": "boolean", "required": false, "description": "Queue guidance delivered as the next round when the current round finishes, without interrupting" }
       ]
     },
     {
@@ -61,10 +66,13 @@ function parentChat(): string {
 }
 
 /** Starts a self-contained task with the actual host-selected participant identity. */
-export async function spawn_agent(params: { name: string; task: string }): Promise<AgentSummary> {
+export async function spawn_agent(params: { name: string; task: string; model?: string; allowed_tools?: string[]; denied_tools?: string[]; permission_mode?: string }): Promise<AgentSummary> {
   const parentChatId = parentChat();
   const participant = getCallerParticipantId();
-  return Agents.spawn(parentChatId, params.name, params.task, participant === undefined ? null : requireText(participant, "authenticated participantId"));
+  return Agents.spawn(parentChatId, params.name, params.task, participant === undefined ? null : requireText(participant, "authenticated participantId"), {
+    model: params.model ?? null, allowedTools: params.allowed_tools ?? null,
+    deniedTools: params.denied_tools ?? [], permissionMode: params.permission_mode === "read_only" ? "read_only" : "inherit",
+  });
 }
 
 /** Exposes the same shared admission counters used by the manager. */
@@ -78,9 +86,9 @@ export async function wait_agent(params: { agent_ids: string[]; timeout_ms?: num
 }
 
 /** Sends one follow-up with an explicit interruption policy. */
-export async function send_input(params: { agent_id: string; message: string; interrupt?: boolean }): Promise<AgentSummary> {
-  const { interrupt = false } = params;
-  return Agents.send(parentChat(), params.agent_id, params.message, interrupt);
+export async function send_input(params: { agent_id: string; message: string; interrupt?: boolean; steer?: boolean }): Promise<AgentSummary> {
+  const { interrupt = false, steer = false } = params;
+  return Agents.send(parentChat(), params.agent_id, params.message, interrupt, steer);
 }
 
 /** Closes only an agent owned by the actual calling conversation. */

@@ -10,7 +10,7 @@ class FakeUpdateRuntime {
             published_at: "2026-12-10T00:00:00Z",
             body: "Nightly build",
             assets: [
-                { name: "operit3-2.0.0-preview.51.apk", browser_download_url: "https://example.com/operit3.apk", size: 200000000 },
+                { name: "operit3-2.0.0-preview.51.apk", browser_download_url: "https://example.com/operit3.apk", size: 200000000, digest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
                 { name: "checksums.txt", browser_download_url: "https://example.com/checksums.txt", size: 100 },
             ],
         });
@@ -19,7 +19,9 @@ class FakeUpdateRuntime {
         ]);
         this.releaseStatus = 200;
         this.installed = [];
+        this.installOptions = [];
         this.installSuccess = true;
+        this.installState = "completed";
         this.clock = 1700000000000;
     }
     async http(request) {
@@ -36,9 +38,14 @@ class FakeUpdateRuntime {
         }
         throw new Error(`FakeUpdateRuntime: no route for ${request.url}`);
     }
-    async installApp(path) {
+    async installApp(path, options) {
         this.installed.push(path);
-        return { success: this.installSuccess, message: this.installSuccess ? "ok" : "denied" };
+        this.installOptions.push(options);
+        return {
+            success: this.installSuccess,
+            message: this.installSuccess ? "Silent update installed through Shizuku. Installed versionCode is now 2070." : "denied",
+            installState: this.installState,
+        };
     }
     now() {
         return this.clock;

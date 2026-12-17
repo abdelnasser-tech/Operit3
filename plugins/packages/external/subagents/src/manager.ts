@@ -18,6 +18,8 @@ export interface ChatPort {
   isProcessing(chatId: string): Promise<boolean>;
   /** Host atomically checks ownership and idleness before closing. */
   closeIdleTerminal(sessionId: string, sessionName: string): Promise<void>;
+  /** Delivers a completion note into the parent chat; optional for tests and older hosts. */
+  notifyParent?(parentChatId: string, text: string): Promise<void>;
 }
 
 /** Defines removable timers so each wait releases its resources after either completion or timeout. */
@@ -35,6 +37,7 @@ interface Execution {
   agentId: string;
   runNumber: number;
   settled: boolean;
+  cancelTimeout?: () => void;
   failure: unknown | null;
   done: Promise<Agent>;
 }
@@ -182,6 +185,11 @@ export class AgentManager {
     if (request.participantId !== null) requireText(request.participantId, "participantId");
     await this.reserveStart();
     const managedParent = this.agents.get(request.parentChatId);
+    const depth = managedParent === undefined ? 1 : (managedParent.depth ?? 1) + 1;
+    if (depth > this.settings.maxDepth) {
+      this.pendingStarts--;
+      throw new Error("Subagent depth limit reached (" + this.settings.maxDepth + "); this agent cannot spawn deeper subagents");
+    }
     if (managedParent !== undefined && !this.settings.allowNested) {
       this.pendingStarts--;
       throw new Error("Nested subagents are disabled in subagent settings");
@@ -201,6 +209,11 @@ export class AgentManager {
         name: request.name, task: request.task, participantId: request.participantId,
         status: "starting", runNumber: 1, lastInput: request.task,
         createdAt: now, updatedAt: now, error: null, result: null, messages: [],
+        depth, model: request.model ?? null,
+        allowedTools: intersectTools(managedParent?.allowedTools ?? null, request.allowedTools ?? null),
+        deniedTools: [...new Set([...(managedParent?.deniedTools ?? []), ...(request.deniedTools ?? [])])],
+        permissionMode: managedParent?.permissionMode === "read_only" ? "read_only" : (request.permissionMode ?? "inherit"),
+        startedAt: now, finishedAt: null, queuedSteering: [],
       };
       await this.save(agent);
       this.launch(agent);
@@ -237,7 +250,13 @@ export class AgentManager {
     const done = new Promise<Agent>((resolve, reject) => { resolveDone = resolve; rejectDone = reject; });
     const execution: Execution = { agentId: agent.id, runNumber: agent.runNumber, settled: false, failure: null, done };
     this.executions.set(agent.id, execution);
-    void this.execute(execution).then(resolveDone, rejectDone);
+    if (this.settings.timeoutSeconds > 0) {
+      execution.cancelTimeout = this.clock.schedule(() => { void this.timeoutExecution(execution); }, this.settings.timeoutSeconds * 1000);
+    }
+    void this.execute(execution).then(async finished => {
+      await this.afterFinish(finished);
+      resolveDone(finished);
+    }, rejectDone);
     void done.catch(error => {
       this.failWaiters(execution, error);
       this.reportError(error);
@@ -292,7 +311,7 @@ export class AgentManager {
           default: throw new Error("Unknown native subagent outcome");
         }
         const finished: Agent = {
-          ...current, status: current.status === "closing" ? "closed" : status,
+          ...current, status: current.status === "closing" ? "closed" : current.status === "timed_out" ? "timed_out" : status,
           updatedAt: this.clock.now(), error,
           result: { response: event.result.aiResponse === undefined ? null : event.result.aiResponse, outcome },
         };
@@ -304,6 +323,7 @@ export class AgentManager {
       try {
         if (iterator.return !== undefined) await iterator.return();
       } finally {
+        if (execution.cancelTimeout !== undefined) execution.cancelTimeout();
         execution.settled = true;
       }
     }
@@ -329,10 +349,53 @@ export class AgentManager {
   /** Persists an actual observation failure without inventing a successful native receipt. */
   private async finishFailure(execution: Execution, error: string): Promise<Agent> {
     const current = this.current(execution.agentId);
-    const failed: Agent = { ...current, status: "failed", updatedAt: this.clock.now(), error, result: null };
+    const failed: Agent = { ...current, status: current.status === "timed_out" ? "timed_out" : "failed", updatedAt: this.clock.now(), finishedAt: this.clock.now(), error: current.status === "timed_out" ? current.error : error, result: null };
     await this.save(failed);
     this.publish(failed);
     return failed;
+  }
+
+  /** Cancels a turn that exceeded the configured subagent timeout and records timed_out. */
+  private async timeoutExecution(execution: Execution): Promise<void> {
+    if (execution.settled) return;
+    try { await this.chat.cancel(execution.agentId); } catch { /* receipt still recorded below */ }
+    const current = this.current(execution.agentId);
+    if (current.runNumber === execution.runNumber && isActive(current.status)) {
+      const timedOut: Agent = { ...current, status: "timed_out", finishedAt: this.clock.now(), updatedAt: this.clock.now(),
+        error: "Subagent timed out after " + this.settings.timeoutSeconds + " seconds", result: null };
+      await this.save(timedOut); this.publish(timedOut);
+    }
+  }
+
+  /** Notifies the parent chat and delivers queued steering as the next round. */
+  private async afterFinish(finished: Agent): Promise<void> {
+    try {
+      const current = this.current(finished.id);
+      if (this.settings.notifyParent && this.chat.notifyParent !== undefined && current.status !== "closed") {
+        const note = "[Subagent " + current.name + " " + current.status + "] " +
+          (current.result?.response ? current.result.response.slice(0, 2000) : (current.error ?? ""));
+        await this.chat.notifyParent(current.parentChatId, note);
+      }
+      const queued = current.queuedSteering ?? [];
+      if (queued.length > 0 && current.status !== "closed" && current.status !== "closing") {
+        const next: Agent = { ...current, status: "starting", runNumber: current.runNumber + 1,
+          lastInput: queued.join("\n\n"), queuedSteering: [], result: null, error: null, messages: [],
+          startedAt: this.clock.now(), finishedAt: null, updatedAt: this.clock.now() };
+        await this.save(next);
+        this.launch(next);
+      }
+    } catch (error) { this.reportError(error); }
+  }
+
+  /** Tool scope check for the intercept hook; narrower than parent by construction. */
+  toolAllowed(chatId: string, toolName: string): { allowed: boolean; reason: string } {
+    const agent = this.agents.get(chatId);
+    if (agent === undefined) return { allowed: true, reason: "" };
+    if ((agent.deniedTools ?? []).includes(toolName)) return { allowed: false, reason: "Tool " + toolName + " is denied for this subagent" };
+    if (agent.allowedTools != null && !agent.allowedTools.includes(toolName)) return { allowed: false, reason: "Tool " + toolName + " is outside this subagent allowed tool list" };
+    if (agent.permissionMode === "read_only" && MUTATING_TOOL.test(toolName)) return { allowed: false, reason: "Subagent is read-only; mutating tool " + toolName + " is blocked" };
+    if (toolName.endsWith("spawn_agent") && (agent.depth ?? 1) >= this.settings.maxDepth) return { allowed: false, reason: "Subagent depth limit reached" };
+    return { allowed: true, reason: "" };
   }
 
   /** Waits for cancellation admission or settlement of this same turn while the command lock excludes newer turns. */
@@ -354,7 +417,12 @@ export class AgentManager {
     if (current.status === "closed" || current.status === "closing") throw new Error("Subagent is closed or closing");
     const execution = this.executions.get(current.id);
     if (execution !== undefined && !execution.settled) {
-      if (!request.interrupt) throw new Error("Subagent is running; set interrupt=true to replace its current turn");
+      if (request.steer === true && !request.interrupt) {
+        const queued: Agent = { ...current, queuedSteering: [...(current.queuedSteering ?? []), request.message], updatedAt: this.clock.now() };
+        await this.save(queued);
+        return summary(queued);
+      }
+      if (!request.interrupt) throw new Error("Subagent is running; set interrupt=true to replace its current turn, or steer=true to queue guidance for the next round");
       await this.cancelExecution(execution);
     }
     await this.reserveStart();
@@ -468,4 +536,12 @@ export class AgentManager {
       waiter.reject(error);
     }
   }
+}
+
+const MUTATING_TOOL = /(write|edit|delete|move|copy|create_file|apply|install|uninstall|send|post|execute|terminal|shell|bash|run_command)/i;
+/** Intersection keeps a child scope narrower than or equal to its parent. */
+function intersectTools(parent: string[] | null, child: string[] | null): string[] | null {
+  if (parent === null) return child;
+  if (child === null) return parent;
+  return parent.filter(tool => child.includes(tool));
 }

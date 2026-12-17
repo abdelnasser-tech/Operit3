@@ -1,3 +1,5 @@
+import type { GoalJudgeVerdict } from "./goal_mode_judge.js";
+
 export type GoalStatus = "active" | "paused" | "completed";
 export type GoalRuntime = "main" | "floating";
 
@@ -8,6 +10,8 @@ export function isGoalRuntime(value: unknown): value is GoalRuntime {
 
 export type GoalRecord = {
   objective: string;
+  /** Completion criteria, one per line. Empty means judge the objective. */
+  criteria: string;
   status: GoalStatus;
   updatedAt: number;
   startedAt: number;
@@ -15,6 +19,15 @@ export type GoalRecord = {
   pausedDurationMs: number;
   completedAt?: number;
   lastReviewedMessageTimestamp?: number;
+  /** Judged rounds so far. */
+  rounds: number;
+  inputTokens: number;
+  outputTokens: number;
+  verdicts: GoalJudgeVerdict[];
+  lastActivityAt?: number;
+  heartbeatLastAt?: number;
+  /** Why a budget or round limit paused the goal, when it did. */
+  budgetPauseReason?: string;
 };
 
 export type GoalTrackedChatView = {
@@ -32,6 +45,7 @@ const trackedViewsByChatId: Record<string, GoalTrackedChatView> = {};
 function cloneGoal(goal: GoalRecord): GoalRecord {
   return {
     objective: goal.objective,
+    criteria: goal.criteria,
     status: goal.status,
     updatedAt: goal.updatedAt,
     startedAt: goal.startedAt,
@@ -39,6 +53,17 @@ function cloneGoal(goal: GoalRecord): GoalRecord {
     pausedDurationMs: goal.pausedDurationMs,
     completedAt: goal.completedAt,
     lastReviewedMessageTimestamp: goal.lastReviewedMessageTimestamp,
+    rounds: goal.rounds,
+    inputTokens: goal.inputTokens,
+    outputTokens: goal.outputTokens,
+    verdicts: goal.verdicts.map((verdict) => ({
+      ...verdict,
+      evidence: [...verdict.evidence],
+      criteria: verdict.criteria.map((row) => ({ ...row })),
+    })),
+    lastActivityAt: goal.lastActivityAt,
+    heartbeatLastAt: goal.heartbeatLastAt,
+    budgetPauseReason: goal.budgetPauseReason,
   };
 }
 
@@ -60,14 +85,20 @@ export function readGoal(chatId: string): GoalRecord | null {
 }
 
 /** Stores one active goal for a chat. */
-export function setGoal(chatId: string, objective: string): GoalRecord {
+export function setGoal(chatId: string, objective: string, criteria = ""): GoalRecord {
   const now = Date.now();
   const goal: GoalRecord = {
     objective,
+    criteria,
     status: "active",
     updatedAt: now,
     startedAt: now,
     pausedDurationMs: 0,
+    rounds: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    verdicts: [],
+    lastActivityAt: now,
   };
   goalsByChatId[chatId] = goal;
   return cloneGoal(goal);
@@ -95,6 +126,10 @@ export function setGoalStatus(chatId: string, status: GoalStatus): GoalRecord | 
   }
   if (status === "active" && goal.status === "completed") {
     delete goal.completedAt;
+  }
+  if (status === "active") {
+    delete goal.budgetPauseReason;
+    goal.lastActivityAt = now;
   }
   if (status === "completed") {
     if (goal.pausedAt !== undefined) {
@@ -153,4 +188,59 @@ export function readSingleActiveChatView(): GoalTrackedChatView | null {
   return cloneTrackedView(
     views.reduce((latest, view) => view.updatedAt > latest.updatedAt ? view : latest)
   );
+}
+
+/** Updates objective or criteria without resetting rounds or usage. */
+export function updateGoalText(
+  chatId: string,
+  patch: { objective?: string; criteria?: string },
+): GoalRecord | null {
+  const goal = goalsByChatId[chatId];
+  if (!goal) return null;
+  if (patch.objective !== undefined) goal.objective = patch.objective;
+  if (patch.criteria !== undefined) goal.criteria = patch.criteria;
+  goal.updatedAt = Date.now();
+  return cloneGoal(goal);
+}
+
+/** Records one judged round: usage, verdict, and activity time. */
+export function recordGoalRound(
+  chatId: string,
+  round: {
+    inputTokens: number;
+    outputTokens: number;
+    verdict: GoalJudgeVerdict;
+    verdictHistoryLimit: number;
+  },
+): GoalRecord | null {
+  const goal = goalsByChatId[chatId];
+  if (!goal) return null;
+  goal.rounds += 1;
+  goal.inputTokens += Math.max(0, round.inputTokens);
+  goal.outputTokens += Math.max(0, round.outputTokens);
+  goal.verdicts = [...goal.verdicts, round.verdict];
+  if (round.verdictHistoryLimit > 0 && goal.verdicts.length > round.verdictHistoryLimit) {
+    goal.verdicts = goal.verdicts.slice(goal.verdicts.length - round.verdictHistoryLimit);
+  }
+  goal.lastActivityAt = Date.now();
+  goal.updatedAt = goal.lastActivityAt;
+  return cloneGoal(goal);
+}
+
+/** Records a budget pause reason on the goal. */
+export function setGoalBudgetPauseReason(chatId: string, reason: string): GoalRecord | null {
+  const goal = goalsByChatId[chatId];
+  if (!goal) return null;
+  goal.budgetPauseReason = reason;
+  goal.updatedAt = Date.now();
+  return cloneGoal(goal);
+}
+
+/** Records a heartbeat advancement time on the goal. */
+export function markGoalHeartbeat(chatId: string, at: number): GoalRecord | null {
+  const goal = goalsByChatId[chatId];
+  if (!goal) return null;
+  goal.heartbeatLastAt = at;
+  goal.updatedAt = at;
+  return cloneGoal(goal);
 }

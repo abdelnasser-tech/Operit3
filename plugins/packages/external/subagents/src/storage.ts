@@ -1,5 +1,5 @@
 import type { Storage } from "../../../../types/v200/storage";
-import { concurrencyLimit, DEFAULT_SETTINGS, MAX_ACTIVE_AGENTS, parseAgent, parseSettings, requireText, summary, type Agent, type AgentSettings, type AgentSummary, type ParentSnapshot } from "./model.js";
+import { concurrencyLimit, DEFAULT_CONCURRENCY, DEFAULT_SETTINGS, parseAgent, parseSettings, requireText, summary, type Agent, type AgentSettings, type AgentSummary, type ParentSnapshot } from "./model.js";
 
 export interface AgentRepository {
   /** Loads durable agents once into the owning manager. */
@@ -28,7 +28,7 @@ export class Repository implements AgentRepository {
   /** Reads the persisted space-wide limit, retaining the original limit for existing installations. */
   async loadLimit(): Promise<number> {
     const entry = await (await openDatabase()).collection<unknown>("settings").get("concurrency");
-    return entry === null ? MAX_ACTIVE_AGENTS : concurrencyLimit(entry.value);
+    return entry === null ? DEFAULT_CONCURRENCY : concurrencyLimit(entry.value);
   }
 
   /** Stores an explicitly validated concurrency setting. */

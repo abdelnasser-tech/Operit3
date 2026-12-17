@@ -1,6 +1,6 @@
 /* METADATA
 {
-    "api_version": "2.0.0",
+    "api_version": "2.0.1",
     "name": "app_update_tools",
     "display_name": {
         "zh": "应用更新工具",

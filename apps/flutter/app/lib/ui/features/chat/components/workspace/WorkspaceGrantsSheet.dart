@@ -514,6 +514,7 @@ Future<bool> showSwitchWorkspaceSheet(
   final saved = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
     builder: (_) => SwitchWorkspaceSheet(
       chatId: chatId,
       clients: clients,

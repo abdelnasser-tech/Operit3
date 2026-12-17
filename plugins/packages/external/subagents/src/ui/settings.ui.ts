@@ -73,6 +73,20 @@ export default function Settings(ctx: ComposeDslContext): ComposeNode {
         ctx.UI.Button({ text: "+", enabled: !busy && settings !== null && settings.defaultWaitMs < 30000, onClick: () => { if (settings !== null) void update({ defaultWaitMs: Math.min(30000, settings.defaultWaitMs + 5000) }); } }),
       ]),
     ]),
+    card("AccountTree", "Depth, timeout and completion", [
+      description("Max depth default 3. Timeout default 1800 seconds, 0 turns it off. Completion note goes into the parent chat."),
+      ctx.UI.Row({ spacing: 12, verticalAlignment: "center" }, [
+        ctx.UI.Button({ text: "-", enabled: !busy && settings !== null && settings.maxDepth > 1, onClick: () => { if (settings !== null) void update({ maxDepth: settings.maxDepth - 1 }); } }),
+        ctx.UI.Text({ text: settings === null ? "..." : "Max depth " + settings.maxDepth, style: "titleMedium" }),
+        ctx.UI.Button({ text: "+", enabled: !busy && settings !== null && settings.maxDepth < 32, onClick: () => { if (settings !== null) void update({ maxDepth: settings.maxDepth + 1 }); } }),
+      ]),
+      ctx.UI.Row({ spacing: 12, verticalAlignment: "center" }, [
+        ctx.UI.Button({ text: "-", enabled: !busy && settings !== null && settings.timeoutSeconds > 0, onClick: () => { if (settings !== null) void update({ timeoutSeconds: Math.max(0, settings.timeoutSeconds - 300) }); } }),
+        ctx.UI.Text({ text: settings === null ? "..." : "Timeout " + (settings.timeoutSeconds === 0 ? "off" : settings.timeoutSeconds + "s"), style: "titleMedium" }),
+        ctx.UI.Button({ text: "+", enabled: !busy && settings !== null && settings.timeoutSeconds < 86400, onClick: () => { if (settings !== null) void update({ timeoutSeconds: settings.timeoutSeconds === 0 ? 300 : settings.timeoutSeconds + 300 }); } }),
+      ]),
+      toggle("Notify parent chat", "Post a completion note with the result summary into the parent chat.", settings?.notifyParent ?? true, value => { void update({ notifyParent: value }); }),
+    ]),
     card("ViewList", text("chatDisplay"), [
       toggle(text("expandPanel"), text("expandPanelHint"), settings?.expandPanel ?? false, value => { void update({ expandPanel: value }); }),
     ]),

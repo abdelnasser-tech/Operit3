@@ -1,5 +1,10 @@
 import type { Storage } from "../../../../../types/v200/storage";
 import { clearGoal, restoreGoal, type GoalRecord } from "./goal_mode_state.js";
+import {
+  parseGoalJudgeSettings,
+  type GoalJudgeSettings,
+  type GoalJudgeVerdict,
+} from "./goal_mode_judge.js";
 
 let database: Promise<Storage.ObjectDatabase> | null = null;
 
@@ -69,12 +74,25 @@ function parsePersistedGoal(parsed: unknown): GoalRecord {
     typeof value.updatedAt !== "number" || typeof value.startedAt !== "number" ||
     typeof value.pausedDurationMs !== "number"
   ) throw new Error("Persisted goal has invalid fields.");
-  for (const field of ["pausedAt", "completedAt", "lastReviewedMessageTimestamp"]) {
+  for (const field of ["pausedAt", "completedAt", "lastReviewedMessageTimestamp", "lastActivityAt", "heartbeatLastAt"]) {
     if (value[field] !== undefined && typeof value[field] !== "number") {
       throw new Error("Persisted goal has an invalid timestamp: " + field);
     }
   }
-  return value as GoalRecord;
+  // Records written before judging and budgets existed get honest zeros.
+  const numberOrZero = (field: string): number =>
+    typeof value[field] === "number" && Number.isFinite(value[field] as number)
+      ? (value[field] as number)
+      : 0;
+  return {
+    ...(value as unknown as GoalRecord),
+    criteria: typeof value.criteria === "string" ? value.criteria : "",
+    rounds: numberOrZero("rounds"),
+    inputTokens: numberOrZero("inputTokens"),
+    outputTokens: numberOrZero("outputTokens"),
+    verdicts: Array.isArray(value.verdicts) ? (value.verdicts as GoalJudgeVerdict[]) : [],
+    budgetPauseReason: typeof value.budgetPauseReason === "string" ? value.budgetPauseReason : undefined,
+  };
 }
 
 /** Reads the current chat goal and clears memory when its durable record was deleted. */
@@ -87,12 +105,17 @@ export async function readPersistedGoal(chatId: string): Promise<GoalRecord | nu
 /** Saves a goal as plain structured data with absent optional properties omitted. */
 export async function writePersistedGoal(chatId: string, goal: GoalRecord): Promise<GoalRecord> {
   const value: Record<string, Storage.Value> = {
-    objective: goal.objective, status: goal.status, updatedAt: goal.updatedAt,
+    objective: goal.objective, criteria: goal.criteria, status: goal.status, updatedAt: goal.updatedAt,
     startedAt: goal.startedAt, pausedDurationMs: goal.pausedDurationMs,
+    rounds: goal.rounds, inputTokens: goal.inputTokens, outputTokens: goal.outputTokens,
+    verdicts: goal.verdicts as unknown as Storage.Value,
   };
   if (goal.pausedAt !== undefined) value.pausedAt = goal.pausedAt;
   if (goal.completedAt !== undefined) value.completedAt = goal.completedAt;
   if (goal.lastReviewedMessageTimestamp !== undefined) value.lastReviewedMessageTimestamp = goal.lastReviewedMessageTimestamp;
+  if (goal.lastActivityAt !== undefined) value.lastActivityAt = goal.lastActivityAt;
+  if (goal.heartbeatLastAt !== undefined) value.heartbeatLastAt = goal.heartbeatLastAt;
+  if (goal.budgetPauseReason !== undefined) value.budgetPauseReason = goal.budgetPauseReason;
   await (await openGoalDatabase()).collection("goals").put(chatId, value);
   return restoreGoal(chatId, goal);
 }
@@ -114,4 +137,37 @@ export async function* watchPersistedGoal(chatId: string, signal: AbortSignal): 
       yield restoreGoal(chatId, parsePersistedGoal(entry.value));
     }
   }
+}
+
+/** Reads Goal Mode judge and budget settings, defaults when unset. */
+export async function readGoalJudgeSettings(): Promise<GoalJudgeSettings> {
+  const entry = await (await openGoalDatabase()).collection("settings").get("judge");
+  return parseGoalJudgeSettings(entry?.value);
+}
+
+/** Persists validated Goal Mode judge and budget settings. */
+export async function writeGoalJudgeSettings(settings: GoalJudgeSettings): Promise<GoalJudgeSettings> {
+  const validated = parseGoalJudgeSettings(settings);
+  await (await openGoalDatabase()).collection("settings").put(
+    "judge",
+    validated as unknown as Storage.Value,
+  );
+  return validated;
+}
+
+/** Lists every persisted goal with its chat id, for heartbeat checks. */
+export async function listPersistedGoals(): Promise<Array<{ chatId: string; goal: GoalRecord }>> {
+  const collection = (await openGoalDatabase()).collection("goals");
+  const results: Array<{ chatId: string; goal: GoalRecord }> = [];
+  let after: string | null = null;
+  for (;;) {
+    const page = await collection.list(after, 100);
+    if (page.length === 0) break;
+    for (const entry of page) {
+      results.push({ chatId: entry.key, goal: restoreGoal(entry.key, parsePersistedGoal(entry.value)) });
+    }
+    after = page[page.length - 1].key;
+    if (page.length < 100) break;
+  }
+  return results;
 }
