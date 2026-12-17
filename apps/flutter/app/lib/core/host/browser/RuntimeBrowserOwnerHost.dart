@@ -395,8 +395,10 @@ class _RuntimeBrowserOwnerHostState extends State<RuntimeBrowserOwnerHost> {
         if (width <= 0 || height <= 0) {
           throw StateError('browser_resize width and height must be positive');
         }
-        await _controller(request).resizeViewport(Size(width, height));
-        return 'OK';
+        final resizeResult = await _controller(
+          request,
+        ).resizeViewport(Size(width, height));
+        return jsonEncode(resizeResult);
       case 'browser_dialog':
         final controller = _controller(request);
         if (!controller

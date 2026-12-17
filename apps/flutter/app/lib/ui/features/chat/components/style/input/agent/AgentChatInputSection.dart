@@ -368,7 +368,8 @@ class _AgentChatInputSectionState extends State<AgentChatInputSection>
       targetKey: _modelPopupTargetKey,
       alignEnd: false,
       alignment: Alignment.bottomLeft,
-      maxWidth: 300,
+      maxWidth: modelPickerMaxWidth,
+      maxAllowedHeight: modelPickerMaxHeight,
       builder: (context, animation) => AgentModelSelectorPopup(
         key: _modelPopupWidgetKey,
         viewModel: widget.viewModel,

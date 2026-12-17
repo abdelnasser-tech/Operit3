@@ -8,7 +8,7 @@ const read = (path) => readFileSync(new URL(path, root), "utf8");
 test("manifest upgrades device-only v0.1.5 in place", () => {
   const manifest = JSON.parse(read("manifest.json"));
   assert.equal(manifest.toolpkg_id, "com.operit.visible_browser");
-  assert.equal(manifest.version, "0.2.1");
+  assert.equal(manifest.version, "0.2.2");
   assert.equal(manifest.main, "main.js");
   assert.equal(manifest.subpackages[0].id, "browser_open");
 });
@@ -69,6 +69,8 @@ test("agent bridge keeps snapshot refs, click, type, evaluate", () => {
     "browser_wait_for",
     "browser_scroll",
     "browser_extract",
+    "browser_find",
+    "browser_storage",
   ]) {
     assert.ok(tools.includes(`"name": "${name}"`), name);
     assert.ok(tools.includes(`exports.${name}`), name);
@@ -92,6 +94,53 @@ test("dialog bridge answers prompts and reports waiting dialogs", () => {
   assert.ok(tools.includes('action: "dialog_accept"'));
   assert.ok(tools.includes('action: "dialog_dismiss"'));
   assert.ok(tools.includes("out.dialog"));
+});
+
+test("find, storage, and network idle wait reach the live page", () => {
+  const ui = read("ui/browser/index.ui.js");
+  assert.ok(ui.includes('action === "find"'));
+  assert.ok(ui.includes('action === "storage"'));
+  assert.ok(ui.includes("networkIdle"));
+  assert.ok(ui.includes("export_session"));
+  assert.ok(ui.includes("HttpOnly cookies are not included"));
+  const tools = read("packages/browser_open.js");
+  assert.ok(tools.includes('action: "find"'));
+  assert.ok(tools.includes('action: "storage"'));
+  assert.ok(tools.includes('"name": "networkIdle"'));
+});
+
+test("builtin browser package exposes host tools it used to hide", () => {
+  const pkg = read("../browser.ts");
+  const metadata = JSON.parse(
+    pkg.match(/\/\* METADATA\n(\{[\s\S]*?\})\*\//)[1],
+  );
+  const names = metadata.tools.map((tool) => tool.name);
+  assert.equal(new Set(names).size, names.length);
+  for (const name of [
+    "forward",
+    "reload",
+    "stop",
+    "status",
+    "scroll",
+    "read_page",
+    "find",
+    "act",
+    "downloads",
+    "storage",
+  ]) {
+    assert.ok(names.includes(name), name);
+    assert.ok(pkg.includes(`exports.${name} =`), name);
+  }
+  const waitFor = metadata.tools.find((tool) => tool.name === "wait_for");
+  const waitParams = waitFor.parameters.map((param) => param.name);
+  for (const param of ["selector", "urlContains", "networkIdle", "timeout"]) {
+    assert.ok(waitParams.includes(param), param);
+  }
+  const screenshot = metadata.tools.find(
+    (tool) => tool.name === "take_screenshot",
+  );
+  assert.ok(screenshot.description.en.includes("Android"));
+  assert.equal(screenshot.description.en.includes("do not yet support"), false);
 });
 
 test("snapshot refs are stable and password values never leak", () => {

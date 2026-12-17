@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use serde_json::{json, Map, Value};
 use operit_model::MessagePart::{MessagePart, MessagePartKind};
 use operit_model::MessagePartCodec::MessagePartCodec;
@@ -232,6 +232,7 @@ impl StructuredToolCallBridge {
             None => return messages,
         };
         let mut out: Vec<Value> = Vec::with_capacity(list.len());
+        let mut usedIds: HashSet<String> = HashSet::new();
         let mut i = 0usize;
         while i < list.len() {
             let message = &list[i];
@@ -243,13 +244,20 @@ impl StructuredToolCallBridge {
                     i += 1;
                     continue;
                 }
-                let mut ids: Vec<String> = Vec::new();
+                // Original ids match the following tool block. Final ids are
+                // unique across the whole request, so a repeated id from a
+                // variant, branch switch, or import is renamed with its result
+                // instead of colliding with the earlier call.
+                let mut ids: Vec<(String, String)> = Vec::new();
                 let mut uniqueCalls: Vec<Value> = Vec::new();
                 for call in &calls {
                     let id = call.get("id").and_then(Value::as_str).unwrap_or("");
-                    if id.is_empty() || ids.iter().any(|existing| existing.as_str() == id) { continue; }
-                    ids.push(id.to_string());
-                    uniqueCalls.push(call.clone());
+                    if id.is_empty() || ids.iter().any(|(existing, _)| existing.as_str() == id) { continue; }
+                    let finalId = Self::uniqueWireId(id, &mut usedIds);
+                    let mut call = call.clone();
+                    call["id"] = json!(finalId);
+                    ids.push((id.to_string(), finalId));
+                    uniqueCalls.push(call);
                 }
                 let mut block: Vec<Value> = Vec::new();
                 let mut j = i + 1;
@@ -259,19 +267,21 @@ impl StructuredToolCallBridge {
                 }
                 let mut orderedTools: Vec<Value> = Vec::new();
                 let mut used = vec![false; block.len()];
-                for id in &ids {
+                for (originalId, finalId) in &ids {
                     let mut matched = false;
                     for (index, tool) in block.iter().enumerate() {
                         if used[index] { continue; }
-                        if tool.get("tool_call_id").and_then(Value::as_str) == Some(id.as_str()) {
+                        if tool.get("tool_call_id").and_then(Value::as_str) == Some(originalId.as_str()) {
                             used[index] = true;
-                            orderedTools.push(tool.clone());
+                            let mut tool = tool.clone();
+                            tool["tool_call_id"] = json!(finalId);
+                            orderedTools.push(tool);
                             matched = true;
                             break;
                         }
                     }
                     if !matched {
-                        orderedTools.push(json!({"role": "tool", "tool_call_id": id, "content": "[tool result unavailable]"}));
+                        orderedTools.push(json!({"role": "tool", "tool_call_id": finalId, "content": "[tool result unavailable]"}));
                     }
                 }
                 let mut leftovers: Vec<Value> = Vec::new();
@@ -306,6 +316,297 @@ impl StructuredToolCallBridge {
             i += 1;
         }
         Value::Array(out)
+    }
+
+    /// Returns the id unchanged when unused, else a suffixed variant within 64 chars.
+    fn uniqueWireId(id: &str, used: &mut HashSet<String>) -> String {
+        if used.insert(id.to_string()) { return id.to_string(); }
+        for ordinal in 2usize.. {
+            let suffix = format!("_{ordinal}");
+            let head: String = id.chars().take(64usize.saturating_sub(suffix.len())).collect();
+            let candidate = format!("{head}{suffix}");
+            if used.insert(candidate.clone()) { return candidate; }
+        }
+        unreachable!("ordinal space is unbounded")
+    }
+
+    /// Extracts plain text from a Claude tool_result content value for note conversion.
+    fn claudeResultText(content: Option<&Value>) -> String {
+        match content {
+            Some(Value::String(text)) => text.clone(),
+            Some(Value::Array(blocks)) => blocks.iter()
+                .filter_map(|block| block.get("text").and_then(Value::as_str))
+                .collect::<Vec<_>>().join("\n"),
+            Some(value) => value.to_string(),
+            None => String::new(),
+        }
+    }
+
+    /// Enforces Anthropic tool pairing on the final message array: every tool_use
+    /// block is answered by exactly one tool_result block at the start of the next
+    /// user message. Missing results get a placeholder, duplicate ids are renamed
+    /// with their result, and stray tool_result blocks become labelled text.
+    pub fn sanitizeClaudeToolPairs(messages: Vec<Value>) -> Vec<Value> {
+        let mut out: Vec<Value> = Vec::with_capacity(messages.len());
+        let mut usedIds: HashSet<String> = HashSet::new();
+        let mut i = 0usize;
+        while i < messages.len() {
+            let message = &messages[i];
+            let role = message.get("role").and_then(Value::as_str).unwrap_or("");
+            let blocks = message.get("content").and_then(Value::as_array).cloned();
+            let Some(blocks) = blocks else { out.push(message.clone()); i += 1; continue; };
+            if role == "assistant" {
+                let mut calls: Vec<(String, String)> = Vec::new();
+                let mut kept: Vec<Value> = Vec::new();
+                for block in &blocks {
+                    if block.get("type").and_then(Value::as_str) == Some("tool_use") {
+                        let id = block.get("id").and_then(Value::as_str).unwrap_or("");
+                        if id.is_empty() || calls.iter().any(|(existing, _)| existing.as_str() == id) { continue; }
+                        let finalId = Self::uniqueWireId(id, &mut usedIds);
+                        let mut block = block.clone();
+                        block["id"] = json!(finalId);
+                        calls.push((id.to_string(), finalId));
+                        kept.push(block);
+                    } else { kept.push(block.clone()); }
+                }
+                if calls.is_empty() {
+                    if !kept.is_empty() { out.push(json!({"role": role, "content": kept})); }
+                    i += 1;
+                    continue;
+                }
+                out.push(json!({"role": role, "content": kept}));
+                let mut results: Vec<Value> = Vec::new();
+                let mut rest: Vec<Value> = Vec::new();
+                let mut consumedNext = false;
+                if i + 1 < messages.len() && messages[i + 1].get("role").and_then(Value::as_str) == Some("user") {
+                    if let Some(nextBlocks) = messages[i + 1].get("content").and_then(Value::as_array) {
+                        consumedNext = true;
+                        let mut pool: Vec<Value> = Vec::new();
+                        for block in nextBlocks {
+                            if block.get("type").and_then(Value::as_str) == Some("tool_result") { pool.push(block.clone()); }
+                            else { rest.push(block.clone()); }
+                        }
+                        let mut used = vec![false; pool.len()];
+                        for (originalId, finalId) in &calls {
+                            let mut matched = false;
+                            for (index, block) in pool.iter().enumerate() {
+                                if used[index] { continue; }
+                                if block.get("tool_use_id").and_then(Value::as_str) == Some(originalId.as_str()) {
+                                    used[index] = true;
+                                    let mut block = block.clone();
+                                    block["tool_use_id"] = json!(finalId);
+                                    results.push(block);
+                                    matched = true;
+                                    break;
+                                }
+                            }
+                            if !matched {
+                                results.push(json!({"type": "tool_result", "tool_use_id": finalId, "content": [{"type": "text", "text": "[tool result unavailable]"}], "is_error": true}));
+                            }
+                        }
+                        for (index, block) in pool.iter().enumerate() {
+                            if !used[index] {
+                                let id = block.get("tool_use_id").and_then(Value::as_str).unwrap_or("");
+                                rest.push(json!({"type": "text", "text": format!("[previous tool result {}]\n{}", id, Self::claudeResultText(block.get("content")))}));
+                            }
+                        }
+                    }
+                }
+                if !consumedNext {
+                    for (_, finalId) in &calls {
+                        results.push(json!({"type": "tool_result", "tool_use_id": finalId, "content": [{"type": "text", "text": "[tool result unavailable]"}], "is_error": true}));
+                    }
+                }
+                results.extend(rest);
+                out.push(json!({"role": "user", "content": results}));
+                i += if consumedNext { 2 } else { 1 };
+                continue;
+            }
+            if role == "user" {
+                let kept: Vec<Value> = blocks.iter().map(|block| {
+                    if block.get("type").and_then(Value::as_str) == Some("tool_result") {
+                        let id = block.get("tool_use_id").and_then(Value::as_str).unwrap_or("");
+                        json!({"type": "text", "text": format!("[previous tool result {}]\n{}", id, Self::claudeResultText(block.get("content")))})
+                    } else { block.clone() }
+                }).collect();
+                if !kept.is_empty() { out.push(json!({"role": role, "content": kept})); }
+                i += 1;
+                continue;
+            }
+            out.push(message.clone());
+            i += 1;
+        }
+        out
+    }
+
+    /// Enforces Gemini function pairing on the final contents array: every
+    /// functionCall part in a model content is answered by exactly one
+    /// functionResponse part in the next user content, matched by id when
+    /// present and by name otherwise. Missing responses get a placeholder,
+    /// duplicate ids are renamed with their response, a response with no
+    /// name takes the call name, and stray responses become labelled text.
+    /// Other parts keep their place so role alternation is preserved.
+    pub fn sanitizeGeminiToolPairs(contents: Vec<Value>) -> Vec<Value> {
+        let mut out: Vec<Value> = Vec::with_capacity(contents.len());
+        let mut usedIds: HashSet<String> = HashSet::new();
+        let mut i = 0usize;
+        while i < contents.len() {
+            let content = &contents[i];
+            let role = content.get("role").and_then(Value::as_str).unwrap_or("");
+            let parts = content.get("parts").and_then(Value::as_array).cloned();
+            let Some(parts) = parts else { out.push(content.clone()); i += 1; continue; };
+            if role == "model" {
+                // (original id, final id, name)
+                let mut calls: Vec<(Option<String>, Option<String>, String)> = Vec::new();
+                let mut kept: Vec<Value> = Vec::new();
+                for part in &parts {
+                    if let Some(call) = part.get("functionCall") {
+                        let id = call.get("id").and_then(Value::as_str).filter(|id| !id.is_empty()).map(str::to_string);
+                        if let Some(id) = &id {
+                            if calls.iter().any(|(existing, _, _)| existing.as_deref() == Some(id.as_str())) { continue; }
+                        }
+                        let name = call.get("name").and_then(Value::as_str).unwrap_or("").to_string();
+                        let finalId = id.as_deref().map(|id| Self::uniqueWireId(id, &mut usedIds));
+                        let mut part = part.clone();
+                        if let Some(finalId) = &finalId { part["functionCall"]["id"] = json!(finalId); }
+                        calls.push((id, finalId, name));
+                        kept.push(part);
+                    } else { kept.push(part.clone()); }
+                }
+                if calls.is_empty() {
+                    if !kept.is_empty() { out.push(json!({"role": role, "parts": kept})); }
+                    i += 1;
+                    continue;
+                }
+                out.push(json!({"role": role, "parts": kept}));
+                let placeholder = |finalId: &Option<String>, name: &str| {
+                    let mut response = json!({"name": name, "response": {"result": "[tool result unavailable]"}});
+                    if let Some(finalId) = finalId { response["id"] = json!(finalId); }
+                    json!({"functionResponse": response})
+                };
+                let mut consumedNext = false;
+                if i + 1 < contents.len() && contents[i + 1].get("role").and_then(Value::as_str) == Some("user") {
+                    if let Some(nextParts) = contents[i + 1].get("parts").and_then(Value::as_array) {
+                        consumedNext = true;
+                        let mut pool: Vec<Value> = Vec::new();
+                        let mut rest: Vec<Value> = Vec::new();
+                        for part in nextParts {
+                            if part.get("functionResponse").is_some() { pool.push(part.clone()); }
+                            else { rest.push(part.clone()); }
+                        }
+                        let mut used = vec![false; pool.len()];
+                        let mut responses: Vec<Value> = Vec::new();
+                        for (originalId, finalId, name) in &calls {
+                            let mut matched = false;
+                            for (index, part) in pool.iter().enumerate() {
+                                if used[index] { continue; }
+                                let response = &part["functionResponse"];
+                                let responseId = response.get("id").and_then(Value::as_str).filter(|id| !id.is_empty());
+                                let responseName = response.get("name").and_then(Value::as_str).unwrap_or("");
+                                let idMatches = match (originalId.as_deref(), responseId) {
+                                    (Some(callId), Some(resultId)) => callId == resultId,
+                                    _ => responseName == name.as_str(),
+                                };
+                                if idMatches {
+                                    used[index] = true;
+                                    let mut part = part.clone();
+                                    if let Some(finalId) = finalId { part["functionResponse"]["id"] = json!(finalId); }
+                                    if responseName.is_empty() { part["functionResponse"]["name"] = json!(name); }
+                                    responses.push(part);
+                                    matched = true;
+                                    break;
+                                }
+                            }
+                            if !matched { responses.push(placeholder(finalId, name)); }
+                        }
+                        for (index, part) in pool.iter().enumerate() {
+                            if !used[index] {
+                                let response = &part["functionResponse"];
+                                let id = response.get("id").and_then(Value::as_str).unwrap_or("");
+                                let text = response.pointer("/response/result").and_then(Value::as_str).unwrap_or("");
+                                rest.push(json!({"text": format!("[previous tool result {}]\n{}", id, text)}));
+                            }
+                        }
+                        responses.extend(rest);
+                        out.push(json!({"role": "user", "parts": responses}));
+                    }
+                }
+                if !consumedNext {
+                    let responses: Vec<Value> = calls.iter().map(|(_, finalId, name)| placeholder(finalId, name)).collect();
+                    out.push(json!({"role": "user", "parts": responses}));
+                }
+                i += if consumedNext { 2 } else { 1 };
+                continue;
+            }
+            if role == "user" {
+                let kept: Vec<Value> = parts.iter().map(|part| {
+                    if let Some(response) = part.get("functionResponse") {
+                        let id = response.get("id").and_then(Value::as_str).unwrap_or("");
+                        let text = response.pointer("/response/result").and_then(Value::as_str).unwrap_or("");
+                        json!({"text": format!("[previous tool result {}]\n{}", id, text)})
+                    } else { part.clone() }
+                }).collect();
+                if !kept.is_empty() { out.push(json!({"role": role, "parts": kept})); }
+                i += 1;
+                continue;
+            }
+            out.push(content.clone());
+            i += 1;
+        }
+        out
+    }
+
+    /// Enforces Responses function pairing on the final input array: every
+    /// function_call item is answered by exactly one function_call_output
+    /// with the same call_id before the next user, developer, or system
+    /// message. Missing outputs get a placeholder, duplicate call ids are
+    /// renamed with their output, a call with no id gets a recovered id,
+    /// and stray outputs become labelled user notes. Assistant message and
+    /// reasoning items between a call and its output are left in place.
+    pub fn sanitizeResponsesToolPairs(input: Vec<Value>) -> Vec<Value> {
+        let mut out: Vec<Value> = Vec::with_capacity(input.len());
+        let mut usedIds: HashSet<String> = HashSet::new();
+        // (original id, final id) in call order.
+        let mut pending: Vec<(String, String)> = Vec::new();
+        let mut recovered = 0usize;
+        for item in input {
+            let itemType = item.get("type").and_then(Value::as_str).unwrap_or("");
+            match itemType {
+                "function_call" => {
+                    let originalId = item.get("call_id").and_then(Value::as_str).filter(|id| !id.is_empty())
+                        .map(str::to_string)
+                        .unwrap_or_else(|| { recovered += 1; format!("call_recovered_{recovered}") });
+                    let finalId = Self::uniqueWireId(&originalId, &mut usedIds);
+                    let mut item = item.clone();
+                    item["call_id"] = json!(finalId);
+                    pending.push((originalId, finalId));
+                    out.push(item);
+                }
+                "function_call_output" => {
+                    let originalId = item.get("call_id").and_then(Value::as_str).unwrap_or("");
+                    if let Some(position) = pending.iter().position(|(existing, _)| existing.as_str() == originalId) {
+                        let (_, finalId) = pending.remove(position);
+                        let mut item = item.clone();
+                        item["call_id"] = json!(finalId);
+                        out.push(item);
+                    } else {
+                        let text = item.get("output").map(|value| value.as_str().map(str::to_string).unwrap_or_else(|| value.to_string())).unwrap_or_default();
+                        out.push(json!({"type": "message", "role": "user", "content": format!("[previous tool result {}]\n{}", originalId, text)}));
+                    }
+                }
+                "message" if matches!(item.get("role").and_then(Value::as_str), Some("user" | "developer" | "system")) => {
+                    for (_, finalId) in pending.drain(..) {
+                        out.push(json!({"type": "function_call_output", "call_id": finalId, "output": "[tool result unavailable]"}));
+                    }
+                    out.push(item);
+                }
+                _ => out.push(item),
+            }
+        }
+        for (_, finalId) in pending.drain(..) {
+            out.push(json!({"type": "function_call_output", "call_id": finalId, "output": "[tool result unavailable]"}));
+        }
+        out
     }
 
     /// Serializes provider fields only at a JSON request boundary.
@@ -476,6 +777,27 @@ mod sanitize_tool_message_pairs_tests {
     }
 
     #[test]
+    fn duplicate_call_id_across_messages_is_renamed_with_its_result() {
+        let messages = json!([
+            {"role": "assistant", "content": "", "tool_calls": [
+                {"id": "c1", "type": "function", "function": {"name": "a", "arguments": "{}"}}
+            ]},
+            {"role": "tool", "tool_call_id": "c1", "content": "first"},
+            {"role": "assistant", "content": "", "tool_calls": [
+                {"id": "c1", "type": "function", "function": {"name": "a", "arguments": "{}"}}
+            ]},
+            {"role": "tool", "tool_call_id": "c1", "content": "second"}
+        ]);
+        let out = StructuredToolCallBridge::sanitizeToolMessagePairs(messages);
+        let list = out.as_array().expect("array");
+        assert_eq!(list[0]["tool_calls"][0]["id"], json!("c1"));
+        assert_eq!(list[1]["tool_call_id"], json!("c1"));
+        assert_eq!(list[2]["tool_calls"][0]["id"], json!("c1_2"));
+        assert_eq!(list[3]["tool_call_id"], json!("c1_2"));
+        assert_eq!(list[3]["content"], json!("second"));
+    }
+
+    #[test]
     fn valid_pairs_pass_through_unchanged() {
         let messages = json!([
             {"role": "assistant", "content": "", "tool_calls": [
@@ -484,5 +806,137 @@ mod sanitize_tool_message_pairs_tests {
             {"role": "tool", "tool_call_id": "c1", "content": "ok"}
         ]);
         assert_eq!(StructuredToolCallBridge::sanitizeToolMessagePairs(messages.clone()), messages);
+    }
+}
+
+#[cfg(test)]
+mod sanitize_vendor_tool_pairs_tests {
+    use super::StructuredToolCallBridge;
+    use serde_json::json;
+
+    #[test]
+    fn claude_missing_result_gets_placeholder_before_user_text() {
+        let messages = vec![
+            json!({"role": "assistant", "content": [
+                {"type": "tool_use", "id": "t1", "name": "a", "input": {}},
+                {"type": "tool_use", "id": "t2", "name": "b", "input": {}}
+            ]}),
+            json!({"role": "user", "content": [
+                {"type": "text", "text": "continue"},
+                {"type": "tool_result", "tool_use_id": "t1", "content": [{"type": "text", "text": "ok"}]}
+            ]}),
+        ];
+        let out = StructuredToolCallBridge::sanitizeClaudeToolPairs(messages);
+        assert_eq!(out.len(), 2);
+        let blocks = out[1]["content"].as_array().expect("blocks");
+        assert_eq!(blocks[0]["type"], json!("tool_result"));
+        assert_eq!(blocks[0]["tool_use_id"], json!("t1"));
+        assert_eq!(blocks[1]["type"], json!("tool_result"));
+        assert_eq!(blocks[1]["tool_use_id"], json!("t2"));
+        assert_eq!(blocks[2]["text"], json!("continue"));
+    }
+
+    #[test]
+    fn claude_orphan_result_and_unanswered_call_are_normalized() {
+        let messages = vec![
+            json!({"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": "zz", "content": [{"type": "text", "text": "stray"}]}
+            ]}),
+            json!({"role": "assistant", "content": [
+                {"type": "tool_use", "id": "t1", "name": "a", "input": {}}
+            ]}),
+        ];
+        let out = StructuredToolCallBridge::sanitizeClaudeToolPairs(messages);
+        assert_eq!(out.len(), 3);
+        assert_eq!(out[0]["content"][0]["type"], json!("text"));
+        assert_eq!(out[2]["role"], json!("user"));
+        assert_eq!(out[2]["content"][0]["tool_use_id"], json!("t1"));
+    }
+
+    #[test]
+    fn claude_duplicate_id_across_messages_is_renamed_with_its_result() {
+        let messages = vec![
+            json!({"role": "assistant", "content": [{"type": "tool_use", "id": "t1", "name": "a", "input": {}}]}),
+            json!({"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "first"}]}),
+            json!({"role": "assistant", "content": [{"type": "tool_use", "id": "t1", "name": "a", "input": {}}]}),
+            json!({"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "second"}]}),
+        ];
+        let out = StructuredToolCallBridge::sanitizeClaudeToolPairs(messages);
+        assert_eq!(out[2]["content"][0]["id"], json!("t1_2"));
+        assert_eq!(out[3]["content"][0]["tool_use_id"], json!("t1_2"));
+    }
+
+    #[test]
+    fn gemini_missing_response_gets_placeholder_and_orphan_becomes_text() {
+        let contents = vec![
+            json!({"role": "user", "parts": [
+                {"functionResponse": {"id": "zz", "name": "a", "response": {"result": "stray"}}}
+            ]}),
+            json!({"role": "model", "parts": [
+                {"functionCall": {"id": "g1", "name": "a", "args": {}}},
+                {"functionCall": {"id": "g2", "name": "b", "args": {}}}
+            ]}),
+            json!({"role": "user", "parts": [
+                {"functionResponse": {"id": "g1", "name": "a", "response": {"result": "ok"}}},
+                {"text": "continue"}
+            ]}),
+        ];
+        let out = StructuredToolCallBridge::sanitizeGeminiToolPairs(contents);
+        assert_eq!(out.len(), 3);
+        assert!(out[0]["parts"][0].get("text").is_some());
+        let parts = out[2]["parts"].as_array().expect("parts");
+        assert_eq!(parts[0]["functionResponse"]["id"], json!("g1"));
+        assert_eq!(parts[1]["functionResponse"]["id"], json!("g2"));
+        assert_eq!(parts[1]["functionResponse"]["name"], json!("b"));
+        assert_eq!(parts[2]["text"], json!("continue"));
+    }
+
+    #[test]
+    fn gemini_response_without_name_takes_call_name() {
+        let contents = vec![
+            json!({"role": "model", "parts": [{"functionCall": {"id": "g1", "name": "echo", "args": {}}}]}),
+            json!({"role": "user", "parts": [{"functionResponse": {"id": "g1", "name": null, "response": {"result": "ok"}}}]}),
+        ];
+        let out = StructuredToolCallBridge::sanitizeGeminiToolPairs(contents);
+        assert_eq!(out[1]["parts"][0]["functionResponse"]["name"], json!("echo"));
+    }
+
+    #[test]
+    fn responses_missing_output_placeholder_and_orphan_note() {
+        let input = vec![
+            json!({"type": "function_call", "call_id": "c1", "name": "a", "arguments": "{}"}),
+            json!({"type": "message", "role": "assistant", "content": "working"}),
+            json!({"type": "function_call_output", "call_id": "zz", "output": "stray"}),
+            json!({"type": "message", "role": "user", "content": "next"}),
+        ];
+        let out = StructuredToolCallBridge::sanitizeResponsesToolPairs(input);
+        assert_eq!(out.len(), 5);
+        assert_eq!(out[2]["role"], json!("user"));
+        assert_eq!(out[3]["type"], json!("function_call_output"));
+        assert_eq!(out[3]["call_id"], json!("c1"));
+        assert_eq!(out[4]["content"], json!("next"));
+    }
+
+    #[test]
+    fn responses_duplicate_call_id_is_renamed_with_its_output() {
+        let input = vec![
+            json!({"type": "function_call", "call_id": "c1", "name": "a", "arguments": "{}"}),
+            json!({"type": "function_call_output", "call_id": "c1", "output": "first"}),
+            json!({"type": "function_call", "call_id": "c1", "name": "a", "arguments": "{}"}),
+            json!({"type": "function_call_output", "call_id": "c1", "output": "second"}),
+        ];
+        let out = StructuredToolCallBridge::sanitizeResponsesToolPairs(input);
+        assert_eq!(out[2]["call_id"], json!("c1_2"));
+        assert_eq!(out[3]["call_id"], json!("c1_2"));
+        assert_eq!(out[3]["output"], json!("second"));
+    }
+
+    #[test]
+    fn responses_call_without_id_gets_recovered_id_and_placeholder() {
+        let input = vec![json!({"type": "function_call", "name": "a", "arguments": "{}"})];
+        let out = StructuredToolCallBridge::sanitizeResponsesToolPairs(input);
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0]["call_id"], out[1]["call_id"]);
+        assert_eq!(out[1]["type"], json!("function_call_output"));
     }
 }

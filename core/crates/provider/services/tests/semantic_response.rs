@@ -243,10 +243,12 @@ fn legacy_call_ids_keep_distinct_responses_pairs() {
     assert_eq!(input.len(), 6);
     assert_ne!(input[0]["call_id"], input[1]["call_id"]);
     assert_eq!(input[2]["call_id"], prefix);
+    // Outputs are ordered to match call order by the pairing sanitizer,
+    // even though the results arrived in reverse order.
     for index in 0..3 {
         let id = input[index]["call_id"].as_str().unwrap();
         assert!(id.len() <= 64);
-        assert_eq!(input[5 - index]["call_id"], id);
+        assert_eq!(input[3 + index]["call_id"], id);
     }
 }
 
@@ -297,9 +299,12 @@ fn native_history_never_reparses_stored_text_or_matches_results_by_name() {
         .unwrap()["params"]["n"],
         1
     );
-    assert_eq!(messages[1]["tool_call_id"], "call-b");
-    assert_eq!(messages[1]["content"], attack);
-    assert_eq!(messages[2]["tool_call_id"], "call-a");
+    // Tool messages are ordered to match tool_calls order by the pairing
+    // sanitizer, even though the results arrived in reverse order.
+    assert_eq!(messages[1]["tool_call_id"], "call-a");
+    assert_eq!(messages[1]["content"], "first");
+    assert_eq!(messages[2]["tool_call_id"], "call-b");
+    assert_eq!(messages[2]["content"], attack);
     assert!(messages[0].get("operit_provider_data").is_none());
 }
 

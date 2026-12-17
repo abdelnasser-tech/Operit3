@@ -1183,18 +1183,33 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
   }
 
   Future<void> _openModelSelectorDialog() {
-    final maxDialogHeight = (MediaQuery.sizeOf(context).height * 0.72).clamp(
-      280.0,
-      440.0,
-    );
+    final mediaQuery = MediaQuery.of(context);
+    final maxDialogHeight =
+        (mediaQuery.size.height -
+                mediaQuery.padding.top -
+                mediaQuery.padding.bottom -
+                mediaQuery.viewInsets.bottom -
+                32)
+            .clamp(280.0, modelPickerMaxHeight)
+            .toDouble();
+    final dialogWidth =
+        (mediaQuery.size.width -
+                mediaQuery.padding.left -
+                mediaQuery.padding.right -
+                32)
+            .clamp(0.0, modelPickerMaxWidth)
+            .toDouble();
     return showDialog<void>(
       context: context,
       builder: (dialogContext) => Dialog(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        insetPadding: const EdgeInsets.all(24),
+        insetPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 16,
+        ),
         child: SizedBox(
-          width: 300,
+          width: dialogWidth,
           child: ConstrainedBox(
             constraints: BoxConstraints(maxHeight: maxDialogHeight),
             child: AgentModelSelectorPopup(

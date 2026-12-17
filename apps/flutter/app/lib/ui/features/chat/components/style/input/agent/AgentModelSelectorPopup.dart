@@ -27,6 +27,15 @@ import '../../../../../settings/model/ProviderLogo.dart';
 import '../../../../../settings/model/ModelFilter.dart';
 import '../../../../../settings/model/ModelParameters.dart';
 
+/// Widest the model picker popup may grow. On a phone the screen width,
+/// minus safe areas and the placement margins, is the real limit, so the
+/// picker uses nearly the full width and model names stop truncating.
+const double modelPickerMaxWidth = 640;
+
+/// Tallest the model picker popup may grow. The anchored placement still
+/// caps it to the space above the composer, below the top safe area.
+const double modelPickerMaxHeight = 760;
+
 class AgentModelSelectorPopup extends StatefulWidget {
   const AgentModelSelectorPopup({
     super.key,
@@ -229,7 +238,10 @@ class _AgentModelSelectorPopupState extends State<AgentModelSelectorPopup> {
 
     Widget buildBody() {
       return ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 300, maxHeight: 420),
+        constraints: const BoxConstraints(
+          maxWidth: modelPickerMaxWidth,
+          maxHeight: modelPickerMaxHeight,
+        ),
         child: FutureBuilder<_AgentModelSelectorData>(
             future: _settingsFuture,
             initialData: _cachedData,
@@ -1258,7 +1270,7 @@ class ModelPickerFlatList extends StatelessWidget {
         return Row(
           children: <Widget>[
             SizedBox(
-              width: 76,
+              width: 64,
               child: Text(
                 entry.provider.name,
                 maxLines: 1,
@@ -1788,8 +1800,9 @@ class _ModelSelectorItemState extends State<_ModelSelectorItem> {
         ),
       );
     }
+    final screenHeight = MediaQuery.sizeOf(context).height;
     return SizedBox(
-      height: 260,
+      height: (screenHeight * 0.52).clamp(300.0, 560.0).toDouble(),
       child: ModelPickerFlatList(
         entries: entries,
         selectedProviderId: widget.currentBinding.providerId,
@@ -2304,7 +2317,7 @@ class AgentModelProviderRow extends StatelessWidget {
           _SmoothExpandCollapse(
             expanded: expanded,
             builder: (context, anim) => Container(
-              margin: const EdgeInsets.only(left: 15, top: 2, bottom: 2),
+              margin: const EdgeInsets.only(left: 10, top: 2, bottom: 2),
               decoration: BoxDecoration(
                 border: Border(
                   left: BorderSide(
@@ -2474,8 +2487,8 @@ class AgentModelProviderRow extends StatelessWidget {
               );
             }
             return Container(
-              margin: const EdgeInsets.only(left: 14, top: 1, bottom: 2),
-              padding: const EdgeInsets.only(left: 8),
+              margin: const EdgeInsets.only(left: 8, top: 1, bottom: 2),
+              padding: const EdgeInsets.only(left: 6),
               decoration: BoxDecoration(
                 border: Border(
                   left: BorderSide(
@@ -2603,14 +2616,17 @@ class _ModelFamilyRow extends StatelessWidget {
             constraints: const BoxConstraints(minHeight: 20),
             child: Row(
               children: <Widget>[
-                Text(
-                  label,
-                  style: textTheme.labelSmall!.copyWith(
-                    color: open ? colorScheme.primary : colorScheme.onSurface,
-                    fontWeight: OperitFontWeight.bold,
+                Expanded(
+                  child: Text(
+                    label,
+                    softWrap: true,
+                    style: textTheme.labelSmall!.copyWith(
+                      color: open ? colorScheme.primary : colorScheme.onSurface,
+                      fontWeight: OperitFontWeight.bold,
+                    ),
                   ),
                 ),
-                const Spacer(),
+                const SizedBox(width: 6),
                 Text(
                   '$count',
                   style: textTheme.labelSmall!.copyWith(
@@ -2716,8 +2732,7 @@ class _CurrentModelLine extends StatelessWidget {
                         model.id,
                         listedName: model.listed?.name,
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      softWrap: true,
                       style: textTheme.bodySmall!.copyWith(
                         color: colorScheme.primary,
                         fontWeight: OperitFontWeight.bold,
@@ -2817,7 +2832,7 @@ class _ModelNameRow extends StatelessWidget {
           duration: const Duration(milliseconds: 160),
           curve: Curves.easeOutCubic,
           width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
           constraints: const BoxConstraints(minHeight: 20),
           decoration: BoxDecoration(
             color: selected
@@ -2830,8 +2845,7 @@ class _ModelNameRow extends StatelessWidget {
               Expanded(
                 child: Text(
                   modelDisplayName(model.id, listedName: model.listed?.name),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  softWrap: true,
                   style: textTheme.labelSmall!.copyWith(
                     color: selected
                         ? colorScheme.primary
@@ -2875,7 +2889,7 @@ class _ModelMetaChip extends StatelessWidget {
             borderRadius: BorderRadius.circular(4),
           );
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
       decoration: decoration,
       child: Text(
         label,
@@ -2909,7 +2923,7 @@ List<Widget> _modelMetaChips(
     return chips;
   }
   return chips
-      .expand((chip) => <Widget>[const SizedBox(width: 4), chip])
+      .expand((chip) => <Widget>[const SizedBox(width: 3), chip])
       .toList();
 }
 
@@ -3250,7 +3264,7 @@ class _DelayedLoadingSpinnerState extends State<_DelayedLoadingSpinner> {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 300,
+      width: double.infinity,
       height: 96,
       child: Center(
         child: AnimatedOpacity(

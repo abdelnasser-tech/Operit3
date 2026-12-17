@@ -69,9 +69,66 @@ class RuntimeBrowserAutomationController {
   }
 
   /// Resizes the owner WebView viewport for automation requests.
-  Future<void> resizeViewport(Size size) async {
-    await controller.platform.resizeBrowserSurface(size, _surfaceScaleFactor);
-    _surfaceSize = size;
+  ///
+  /// Windows hosts resize the real surface. Android WebView size is
+  /// owned by the visible layout, so there the layout viewport is set
+  /// through the page viewport meta instead: innerWidth becomes the
+  /// requested width and responsive pages re-layout at that width,
+  /// which is what agents use resize for. The result reports the
+  /// requested and actual viewport so a partial resize is never
+  /// mistaken for an exact one. The meta applies to the current page;
+  /// a navigation to a page with its own viewport meta replaces it.
+  Future<Map<String, Object?>> resizeViewport(Size size) async {
+    try {
+      await controller.platform.resizeBrowserSurface(
+        size,
+        _surfaceScaleFactor,
+      );
+      _surfaceSize = size;
+      return <String, Object?>{
+        'mode': 'surface',
+        'requestedWidth': size.width.round(),
+        'requestedHeight': size.height.round(),
+        'width': size.width.round(),
+        'height': size.height.round(),
+      };
+    } on UnsupportedError {
+      final width = size.width.round();
+      final result = await controller.runJavaScriptReturningResult('''
+JSON.stringify((function() {
+  var meta = document.querySelector('meta[name="viewport"]');
+  if (!meta) {
+    meta = document.createElement('meta');
+    meta.setAttribute('name', 'viewport');
+    (document.head || document.documentElement).appendChild(meta);
+  }
+  meta.setAttribute('content', 'width=$width, initial-scale=1');
+  return {
+    innerWidth: window.innerWidth,
+    innerHeight: window.innerHeight,
+    devicePixelRatio: window.devicePixelRatio
+  };
+})())
+''');
+      _surfaceSize = size;
+      Object? decoded = result;
+      if (decoded is String) {
+        try {
+          decoded = jsonDecode(decoded);
+        } catch (_) {
+          decoded = null;
+        }
+      }
+      final actual = decoded is Map ? decoded : const <String, Object?>{};
+      return <String, Object?>{
+        'mode': 'viewportMeta',
+        'requestedWidth': width,
+        'requestedHeight': size.height.round(),
+        'width': actual['innerWidth'],
+        'height': actual['innerHeight'],
+        'devicePixelRatio': actual['devicePixelRatio'],
+      };
+    }
   }
 
   /// Gives sessions a usable viewport before any workspace view reports a size.

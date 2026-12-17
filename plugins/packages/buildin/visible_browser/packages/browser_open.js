@@ -122,6 +122,7 @@
                 { "name": "textGone", "description": "Text to wait to disappear.", "type": "string", "required": false },
                 { "name": "selector", "description": "CSS selector to wait for.", "type": "string", "required": false },
                 { "name": "urlContains", "description": "URL substring to wait for.", "type": "string", "required": false },
+                { "name": "networkIdle", "description": "Wait until page resource loading is idle.", "type": "boolean", "required": false },
                 { "name": "timeoutMs", "description": "Timeout in milliseconds, default 10000.", "type": "number", "required": false }
             ]
         },
@@ -138,6 +139,29 @@
             "description": "Extract visible page text and links from the live page, capped, with truncation reported.",
             "parameters": [
                 { "name": "maxChars", "description": "Text cap, default 20000.", "type": "number", "required": false }
+            ]
+        },
+        {
+            "name": "browser_find",
+            "description": "Find text or elements matching a CSS selector in the visible page. Returns match count and snippets, and can scroll the first match into view.",
+            "parameters": [
+                { "name": "text", "description": "Text to find; provide text or selector.", "type": "string", "required": false },
+                { "name": "selector", "description": "CSS selector to find; provide text or selector.", "type": "string", "required": false },
+                { "name": "maxResults", "description": "Maximum matches to return, default 20, maximum 100.", "type": "number", "required": false },
+                { "name": "scrollToFirst", "description": "Scroll the first match into view.", "type": "boolean", "required": false },
+                { "name": "caseSensitive", "description": "Case-sensitive text search.", "type": "boolean", "required": false }
+            ]
+        },
+        {
+            "name": "browser_storage",
+            "description": "Read and write visible page cookies and web storage. Actions: get_cookies, set_cookie, delete_cookie, list_local, get_local, set_local, remove_local, clear_local, list_session, get_session, set_session, remove_session, clear_session, export_session, import_session. HttpOnly cookies are not readable from page script.",
+            "parameters": [
+                { "name": "action", "description": "Storage action name.", "type": "string", "required": true },
+                { "name": "key", "description": "Cookie or storage key name.", "type": "string", "required": false },
+                { "name": "value", "description": "Value to write.", "type": "string", "required": false },
+                { "name": "days", "description": "Cookie lifetime in days for set_cookie; omitted means a session cookie.", "type": "number", "required": false },
+                { "name": "path", "description": "Cookie path, default /.", "type": "string", "required": false },
+                { "name": "data", "description": "Session export JSON for import_session.", "type": "string", "required": false }
             ]
         },
         {
@@ -273,6 +297,25 @@ async function browser_extract(params) {
     return sendCommand(Object.assign({ action: "extract" }, params || {}));
 }
 
+/** Finds text or selector matches in the live page. */
+async function browser_find(params) {
+    return sendCommand(Object.assign({ action: "find" }, params || {}));
+}
+
+/** Reads and writes cookies and web storage in the live page. */
+async function browser_storage(params) {
+    const p = params || {};
+    return sendCommand({
+        action: "storage",
+        storageAction: p.action,
+        key: p.key,
+        value: p.value,
+        days: p.days,
+        path: p.path,
+        data: p.data,
+    });
+}
+
 /** Evaluates JavaScript in the live page. */
 async function browser_evaluate(params) {
     return sendCommand({ action: "evaluate", script: params && params.script });
@@ -295,3 +338,5 @@ exports.browser_diagnostics = browser_diagnostics;
 exports.browser_wait_for = browser_wait_for;
 exports.browser_scroll = browser_scroll;
 exports.browser_extract = browser_extract;
+exports.browser_find = browser_find;
+exports.browser_storage = browser_storage;

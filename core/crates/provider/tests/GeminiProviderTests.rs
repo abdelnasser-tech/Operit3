@@ -58,8 +58,10 @@ fn parallel_responses_precede_interleaved_assistant_parts() {
     ])];
     let (contents, _, _) = test_provider().build_contents_and_count_tokens(&history, None, true).unwrap();
     assert_eq!(contents.len(), 3);
-    assert_eq!(contents[1]["parts"][0]["functionResponse"]["id"], "b");
-    assert_eq!(contents[1]["parts"][1]["functionResponse"]["id"], "a");
+    // Responses are ordered to match the functionCall order, so positional
+    // matching pairs each result with its call even without ids.
+    assert_eq!(contents[1]["parts"][0]["functionResponse"]["id"], "a");
+    assert_eq!(contents[1]["parts"][1]["functionResponse"]["id"], "b");
     assert_eq!(contents[2]["parts"][0]["thoughtSignature"], "signature");
     assert_eq!(contents[2]["parts"][0]["text"], "inspect");
     assert_eq!(contents[2]["parts"][1]["text"], "  progress\n");

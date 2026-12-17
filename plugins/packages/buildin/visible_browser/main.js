@@ -35,7 +35,7 @@ const BROWSER_PROVIDER = {
     packageId: "com.operit.visible_browser",
     kind: "built-in toolpkg (upgrades device v0.1.5/v0.1.6 in place)",
     route: exports.ROUTE,
-    version: "0.2.1",
+    version: "0.2.2",
     note: "Visible Browser screen is provided by com.operit.visible_browser. The built-in Browser screen is separate and shows its build head in its overflow menu.",
 };
 ToolPkg.ipc.on("visible_browser.get_state", async () => ({

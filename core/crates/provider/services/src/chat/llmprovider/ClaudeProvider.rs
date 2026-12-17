@@ -372,10 +372,10 @@ impl ClaudeProvider {
                         }
                         MessagePartKind::ToolCall if !part.incomplete => {
                             let (name, input) = StructuredToolCallBridge::toolFunction(part);
-                            blocks.push(json!({"type": "tool_use", "id": part.toolCallId.as_deref().ok_or_else(|| AiServiceError::RequestFailed("Tool call has no ID".into()))?, "name": name, "input": input}));
+                            blocks.push(json!({"type": "tool_use", "id": super::StructuredToolCallBridge::wire_tool_call_id(part.toolCallId.as_deref().ok_or_else(|| AiServiceError::RequestFailed("Tool call has no ID".into()))?), "name": name, "input": input}));
                         }
                         MessagePartKind::ToolResult => blocks.push(json!({
-                            "type": "tool_result", "tool_use_id": part.toolCallId.as_deref().ok_or_else(|| AiServiceError::RequestFailed("Tool result has no call ID".into()))?,
+                            "type": "tool_result", "tool_use_id": super::StructuredToolCallBridge::wire_tool_call_id(part.toolCallId.as_deref().ok_or_else(|| AiServiceError::RequestFailed("Tool result has no call ID".into()))?),
                             "content": self.build_content_array(&part.content), "is_error": part.attributes.get("status").is_some_and(|status| status != "success"),
                         })),
                         _ => {}
@@ -389,6 +389,7 @@ impl ClaudeProvider {
             }
         }
         let system = if system.is_empty() { Value::Null } else { json!([{"type": "text", "text": system.join("\n\n")}]) };
+        let messages = if self.enable_tool_call { StructuredToolCallBridge::sanitizeClaudeToolPairs(messages) } else { messages };
         Ok((system, messages))
     }
 

@@ -241,8 +241,8 @@ class _ClassicChatInputSectionState extends State<ClassicChatInputSection>
           context,
           targetKey: _inputMenuPopupTargetKey,
           alignEnd: false,
-          maxWidth: 280,
-          maxAllowedHeight: 380,
+          maxWidth: modelPickerMaxWidth,
+          maxAllowedHeight: modelPickerMaxHeight,
         );
         return _ClassicPopupShell(
           left: placement.left,
@@ -259,6 +259,8 @@ class _ClassicChatInputSectionState extends State<ClassicChatInputSection>
               onDismiss: _dismissInputMenuPopup,
               isChatContextCurrent: isChatContextCurrent,
               showNativeStatistics: false,
+              maxWidth: modelPickerMaxWidth,
+              maxHeight: modelPickerMaxHeight,
               leadingChildren: <Widget>[
                 AgentModelMenuSection(
                   viewModel: viewModel,

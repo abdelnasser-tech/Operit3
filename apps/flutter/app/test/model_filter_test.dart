@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:operit2/core/proxy/generated/CoreProxyModels.g.dart' as core;
 import 'package:operit2/ui/features/chat/components/style/input/agent/AgentModelSelectorPopup.dart';
@@ -475,6 +476,75 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Model 0'), findsNothing);
       expect(find.text('Model 438'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('long model names wrap instead of truncating', (
+      tester,
+    ) async {
+      // The picker is capped well past phone width, so placement margins
+      // and safe areas set the real width on a phone.
+      expect(modelPickerMaxWidth, 640);
+      expect(modelPickerMaxHeight, 760);
+      tester.view.physicalSize = const Size(400, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final provider = core.ProviderProfile(
+        id: 'opencode',
+        name: 'OpenCode Go',
+        providerTypeId: 'OPENCODE',
+        providerType: core.ApiProviderType.openrouter,
+        authMethodId: null,
+        endpoint: 'https://example.invalid/v1',
+        apiKey: '',
+        useMultipleApiKeys: false,
+        apiKeyPool: const [],
+        currentKeyIndex: 0,
+        keyRotationMode: 'ROUND_ROBIN',
+        customHeaders: '{}',
+        requestLimitPerMinute: 0,
+        maxConcurrentRequests: 1,
+        models: const [],
+      );
+      const modelId = 'opencode/crouton-alpine-preview-long-name';
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 376,
+              height: 200,
+              child: ModelPickerFlatList(
+                entries: <PickerModelEntry>[
+                  PickerModelEntry(
+                    provider: provider,
+                    model: model(modelId),
+                    summary: summary(
+                      modelId,
+                      capabilities: capabilitiesImage,
+                      thinking: true,
+                    ),
+                  ),
+                ],
+                selectedProviderId: 'opencode',
+                selectedModelId: modelId,
+                onSelect: (_, _) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final name = find.text('Crouton Alpine Preview Long Name');
+      expect(name, findsOneWidget);
+      final text = tester.widget<Text>(name);
+      expect(text.overflow, isNot(TextOverflow.ellipsis));
+      expect(text.maxLines, isNull);
+      expect(text.softWrap, isTrue);
+      final paragraph = tester.renderObject<RenderParagraph>(name);
+      expect(paragraph.didExceedMaxLines, isFalse);
       expect(tester.takeException(), isNull);
     });
   });

@@ -771,7 +771,7 @@ impl OpenAIResponsesPayloadAdapter {
                 Self::append_message(messageObject, role, &mut input);
             }
         }
-        input
+        StructuredToolCallBridge::sanitizeResponsesToolPairs(input)
     }
 
     /// Appends native calls with their original continuation identities.

@@ -25,7 +25,7 @@ exports.default = screen;
  * v0.1.4 agent bridge: on load this page registers its UI context
  * with main; agent tools (navigate/back/snapshot/click/type/evaluate)
  * are routed back here and executed on the live WebView controller
- * in-process — no OS accessibility tapping inside our own WebView.
+ * in-process , no OS accessibility tapping inside our own WebView.
  */
 function screen(ctx) {
     const [sessionKey, setSessionKey] = ctx.useState("vb-session-key", 0);
@@ -196,14 +196,18 @@ function screen(ctx) {
                 const textGone = cmd.textGone ? String(cmd.textGone) : "";
                 const selector = cmd.selector ? String(cmd.selector) : "";
                 const urlContains = cmd.urlContains ? String(cmd.urlContains) : "";
-                if (!text && !textGone && !selector && !urlContains) {
+                const networkIdle = cmd.networkIdle === true;
+                if (!text && !textGone && !selector && !urlContains && !networkIdle) {
                     const waitMs = Math.min(Math.max(Number(cmd.timeMs || 0), 0), 30000);
                     await new Promise(function (resolve) { setTimeout(resolve, waitMs); });
                     return { ok: true };
                 }
+                let lastResourceCount = -1;
+                let lastResourceChange = Date.now();
                 while (Date.now() < deadline) {
                     const probe = "(function(){var body=(document.body?document.body.innerText:'')||'';"
-                        + "return JSON.stringify({url:location.href,"
+                        + "return JSON.stringify({url:location.href,readyState:document.readyState,"
+                        + "resources:performance.getEntriesByType('resource').length,"
                         + "text:" + JSON.stringify(text) + "?body.indexOf(" + JSON.stringify(text) + ")>=0:true,"
                         + "gone:" + JSON.stringify(textGone) + "?body.indexOf(" + JSON.stringify(textGone) + ")<0:true,"
                         + "selector:" + JSON.stringify(selector) + "?!!document.querySelector(" + JSON.stringify(selector) + "):true});})()";
@@ -212,7 +216,13 @@ function screen(ctx) {
                     let parsed = r;
                     if (typeof r === "string") { try { parsed = JSON.parse(r); } catch (e) { parsed = {}; } }
                     const urlOk = !urlContains || String(parsed.url || "").indexOf(urlContains) >= 0;
-                    if (parsed.text && parsed.gone && parsed.selector && urlOk) {
+                    if (parsed.resources !== lastResourceCount) {
+                        lastResourceCount = parsed.resources;
+                        lastResourceChange = Date.now();
+                    }
+                    const idleOk = !networkIdle ||
+                        (parsed.readyState !== "loading" && Date.now() - lastResourceChange >= 500);
+                    if (parsed.text && parsed.gone && parsed.selector && urlOk && idleOk) {
                         return { ok: true, url: parsed.url };
                     }
                     await new Promise(function (resolve) { setTimeout(resolve, 150); });
@@ -234,6 +244,92 @@ function screen(ctx) {
                     + "return {text:String(a.innerText||'').trim().replace(/\\s+/g,' ').slice(0,120),href:a.href};});"
                     + "return {url:location.href,title:document.title,text:text.slice(0," + cap + "),"
                     + "textChars:text.length,truncated:text.length>" + cap + ",links:links};})())";
+                const r = await safe(() => controller.evaluateJavascript(script));
+                if (r && r.__error) return { ok: false, error: r.__error };
+                let parsed = r;
+                if (typeof r === "string") { try { parsed = JSON.parse(r); } catch (e) { parsed = { raw: r }; } }
+                return { ok: true, result: parsed };
+            }
+            if (action === "find") {
+                const text = cmd.text ? String(cmd.text) : "";
+                const selector = cmd.selector ? String(cmd.selector) : "";
+                if (!text && !selector) return { ok: false, error: "find requires text or selector" };
+                const cfg = JSON.stringify({
+                    text: text || null,
+                    selector: selector || null,
+                    maxResults: Math.min(Math.max(Number(cmd.maxResults || 20), 1), 100),
+                    scrollToFirst: cmd.scrollToFirst === true,
+                    caseSensitive: cmd.caseSensitive === true
+                });
+                const script = "(function(){var cfg=" + cfg + ";var matches=[];var total=0;var first=null;"
+                    + "if(cfg.selector){var els=document.querySelectorAll(cfg.selector);total=els.length;"
+                    + "els.forEach(function(el,index){if(index===0)first=el;"
+                    + "if(matches.length<cfg.maxResults){var r=el.getBoundingClientRect();"
+                    + "matches.push({index:index,tag:el.tagName.toLowerCase(),"
+                    + "text:String(el.innerText||el.textContent||'').trim().replace(/\\s+/g,' ').slice(0,200),"
+                    + "href:el.href||null,visible:r.width>0&&r.height>0});}});}"
+                    + "else{var needle=cfg.caseSensitive?cfg.text:cfg.text.toLowerCase();"
+                    + "var walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);var node;"
+                    + "while((node=walker.nextNode())){var raw=node.nodeValue||'';"
+                    + "var hay=cfg.caseSensitive?raw:raw.toLowerCase();var at=hay.indexOf(needle);"
+                    + "while(at!==-1){total+=1;var parent=node.parentElement;"
+                    + "if(!first&&parent)first=parent;"
+                    + "if(matches.length<cfg.maxResults){var start=Math.max(0,at-60);"
+                    + "matches.push({index:total-1,tag:parent?parent.tagName.toLowerCase():null,"
+                    + "snippet:raw.slice(start,at+cfg.text.length+60).replace(/\\s+/g,' ').trim()});}"
+                    + "at=hay.indexOf(needle,at+Math.max(needle.length,1));}}}"
+                    + "var scrolled=false;"
+                    + "if(cfg.scrollToFirst&&first){first.scrollIntoView({block:'center'});scrolled=true;}"
+                    + "return JSON.stringify({url:location.href,title:document.title,total:total,"
+                    + "returned:matches.length,scrolledToFirst:scrolled,matches:matches});})()";
+                const r = await safe(() => controller.evaluateJavascript(script));
+                if (r && r.__error) return { ok: false, error: r.__error };
+                let parsed = r;
+                if (typeof r === "string") { try { parsed = JSON.parse(r); } catch (e) { parsed = { raw: r }; } }
+                return { ok: true, result: parsed };
+            }
+            if (action === "storage") {
+                const cfg = JSON.stringify({
+                    action: String(cmd.storageAction || ""),
+                    key: cmd.key || null,
+                    value: cmd.value == null ? null : String(cmd.value),
+                    days: typeof cmd.days === "number" ? cmd.days : null,
+                    path: cmd.path || "/",
+                    data: cmd.data || null
+                });
+                const script = "(function(){var cfg=" + cfg + ";"
+                    + "function readCookies(){var out={};document.cookie.split(';').forEach(function(part){"
+                    + "var t=part.trim();if(!t)return;var eq=t.indexOf('=');"
+                    + "if(eq===-1){out[t]='';return;}out[t.slice(0,eq)]=decodeURIComponent(t.slice(eq+1));});return out;}"
+                    + "function readStore(store){var out={};for(var i=0;i<store.length;i++){var k=store.key(i);out[k]=store.getItem(k);}return out;}"
+                    + "function needKey(){if(!cfg.key)throw new Error('storage action '+cfg.action+' requires key');}"
+                    + "switch(cfg.action){"
+                    + "case 'get_cookies':return JSON.stringify({url:location.href,cookies:readCookies(),httpOnlyReadable:false});"
+                    + "case 'set_cookie':needKey();var c=cfg.key+'='+encodeURIComponent(cfg.value||'')+'; path='+cfg.path;"
+                    + "if(cfg.days!==null)c+='; max-age='+Math.round(cfg.days*86400);document.cookie=c;"
+                    + "return JSON.stringify({set:cfg.key,cookies:readCookies()});"
+                    + "case 'delete_cookie':needKey();document.cookie=cfg.key+'=; path='+cfg.path+'; max-age=0';"
+                    + "return JSON.stringify({deleted:cfg.key,cookies:readCookies()});"
+                    + "case 'list_local':return JSON.stringify({keys:Object.keys(readStore(localStorage))});"
+                    + "case 'get_local':needKey();return JSON.stringify({key:cfg.key,value:localStorage.getItem(cfg.key)});"
+                    + "case 'set_local':needKey();localStorage.setItem(cfg.key,cfg.value||'');return JSON.stringify({set:cfg.key});"
+                    + "case 'remove_local':needKey();localStorage.removeItem(cfg.key);return JSON.stringify({removed:cfg.key});"
+                    + "case 'clear_local':localStorage.clear();return JSON.stringify({cleared:'local'});"
+                    + "case 'list_session':return JSON.stringify({keys:Object.keys(readStore(sessionStorage))});"
+                    + "case 'get_session':needKey();return JSON.stringify({key:cfg.key,value:sessionStorage.getItem(cfg.key)});"
+                    + "case 'set_session':needKey();sessionStorage.setItem(cfg.key,cfg.value||'');return JSON.stringify({set:cfg.key});"
+                    + "case 'remove_session':needKey();sessionStorage.removeItem(cfg.key);return JSON.stringify({removed:cfg.key});"
+                    + "case 'clear_session':sessionStorage.clear();return JSON.stringify({cleared:'session'});"
+                    + "case 'export_session':return JSON.stringify({origin:location.origin,exportedAt:new Date().toISOString(),"
+                    + "cookies:readCookies(),localStorage:readStore(localStorage),sessionStorage:readStore(sessionStorage),"
+                    + "limits:'HttpOnly cookies are not included because page script cannot read them.'});"
+                    + "case 'import_session':if(!cfg.data)throw new Error('storage import_session requires data');"
+                    + "var parsed=JSON.parse(cfg.data);var counts={cookies:0,localStorage:0,sessionStorage:0};"
+                    + "Object.keys(parsed.cookies||{}).forEach(function(k){document.cookie=k+'='+encodeURIComponent(parsed.cookies[k])+'; path=/';counts.cookies+=1;});"
+                    + "Object.keys(parsed.localStorage||{}).forEach(function(k){localStorage.setItem(k,parsed.localStorage[k]);counts.localStorage+=1;});"
+                    + "Object.keys(parsed.sessionStorage||{}).forEach(function(k){sessionStorage.setItem(k,parsed.sessionStorage[k]);counts.sessionStorage+=1;});"
+                    + "return JSON.stringify({imported:counts,origin:location.origin});"
+                    + "default:throw new Error('unknown storage action: '+cfg.action);}})()";
                 const r = await safe(() => controller.evaluateJavascript(script));
                 if (r && r.__error) return { ok: false, error: r.__error };
                 let parsed = r;
@@ -276,7 +372,7 @@ function screen(ctx) {
     async function initialize() {
         // (Re)register this UI instance so main can route agent commands here.
         // The command handler itself is registered once in the screen body
-        // below (Office-plugin pattern) — registering inside initialize()
+        // below (Office-plugin pattern) , registering inside initialize()
         // stacked a duplicate handler on every onLoad/recomposition.
         await safe(() => ToolPkg.ipc.call("visible_browser.registry", { kind: "register" }));
         const res = await safe(() => ToolPkg.ipc.call("visible_browser.get_url"));
@@ -373,7 +469,7 @@ function screen(ctx) {
         ? "Dialog waiting (" + dialog.type + "): " + dialog.message + " - answer with dialog_accept or dialog_dismiss, or tap OK or Cancel"
         : webErr ? webErr : (title ? title + "  ·  " : "") + (loading ? "Loading…" : currentUrl);
 
-    // Themed chrome, v0.2.1. Colors are real host theme tokens from
+    // Themed chrome, v0.2.2. Colors are real host theme tokens from
     // ctx.theme, never hardcoded hex, so AMOLED Red stays pure black
     // with red accents and every other theme follows too. The
     // provider footer makes a screenshot prove which package owns
@@ -405,7 +501,7 @@ function screen(ctx) {
         ]),
         ctx.UI.Box({ weight: 1, fillMaxWidth: true, background: chromeBackground, onLoad: initialize }, [webview]),
         ctx.UI.Row({ fillMaxWidth: true, padding: { start: 10, end: 10, top: 4, bottom: 6 }, background: chromeBackground }, [
-            ctx.UI.Text({ text: "Visible Browser v0.2.1 · com.operit.visible_browser · themed", fontSize: 11, weight: 1, maxLines: 1, overflow: "ellipsis", color: "primary" }),
+            ctx.UI.Text({ text: "Visible Browser v0.2.2 · com.operit.visible_browser · themed", fontSize: 11, weight: 1, maxLines: 1, overflow: "ellipsis", color: "primary" }),
         ]),
     ]);
 }

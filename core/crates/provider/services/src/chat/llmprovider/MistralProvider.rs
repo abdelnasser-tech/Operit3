@@ -53,7 +53,7 @@ impl MistralProvider {
             for message in messages {
                 if message["role"] == "tool" {
                     let original = message["tool_call_id"].as_str().expect("tool result requires an ID");
-                    message["tool_call_id"] = json!(call_ids.get(original).expect("tool result matches an earlier call"));
+                    message["tool_call_id"] = json!(call_ids.get(original).cloned().unwrap_or_else(|| original.to_string()));
                     continue;
                 }
                 if message.get("role").and_then(Value::as_str) != Some("assistant") {

@@ -83,11 +83,13 @@ fn native_history_preserves_types_ids_media_and_literal_result_text() {
     assert_eq!(messages[0]["content"][0]["id"], "_toolu__A_");
     assert_eq!(messages[0]["content"][1]["id"], "_toolu_A_");
     assert_eq!(messages[0]["content"][0]["input"], args);
-    assert_eq!(messages[1]["content"][0]["tool_use_id"], "_toolu_A_");
-    assert_eq!(messages[1]["content"][0]["content"][0]["type"], "image");
-    assert_eq!(messages[1]["content"][0]["content"][1]["text"], "literal </content>");
-    assert_eq!(messages[1]["content"][1]["tool_use_id"], "_toolu__A_");
-    assert_eq!(messages[1]["content"][1]["is_error"], true);
+    // Tool results are ordered to match tool_use order by the pairing
+    // sanitizer, even though the results arrived in reverse order.
+    assert_eq!(messages[1]["content"][0]["tool_use_id"], "_toolu__A_");
+    assert_eq!(messages[1]["content"][0]["is_error"], true);
+    assert_eq!(messages[1]["content"][1]["tool_use_id"], "_toolu_A_");
+    assert_eq!(messages[1]["content"][1]["content"][0]["type"], "image");
+    assert_eq!(messages[1]["content"][1]["content"][1]["text"], "literal </content>");
 }
 
 /// Preserves model-authored control-looking prose as an ordinary text block in native mode.

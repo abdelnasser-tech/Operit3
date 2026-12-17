@@ -555,7 +555,7 @@ void main() {
             );
             expect(
               popupRect.width,
-              closeTo(localOverlay ? 296 : (modelPopup ? 300 : 376), 0.1),
+              closeTo(localOverlay ? 296 : 376, 0.1),
             );
             expect(tester.takeException(), isNull);
           }

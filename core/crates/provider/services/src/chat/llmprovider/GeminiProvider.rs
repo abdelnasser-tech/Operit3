@@ -336,6 +336,7 @@ impl GeminiProvider {
                 } else { contents.push(json!({"role": role, "parts": parts})); }
             }
         }
+        let contents = if self.enable_tool_call { StructuredToolCallBridge::sanitizeGeminiToolPairs(contents) } else { contents };
         let system_instruction = (!system.is_empty()).then(|| json!({"parts": [{"text": system.join("\n\n")}]}));
         let bytes = serde_json::to_vec(&contents).map_err(|error| AiServiceError::RequestFailed(error.to_string()))?.len() + tools_json.map(str::len).unwrap_or(0);
         Ok((contents, system_instruction, ((bytes + 3) / 4) as i64))

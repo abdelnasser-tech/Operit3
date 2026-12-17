@@ -313,6 +313,8 @@ class AgentInputMenuPopup extends StatefulWidget {
     this.showNativeStatistics = true,
     this.leadingChildren = const <Widget>[],
     this.transitionAnimation,
+    this.maxWidth = 280,
+    this.maxHeight = 380,
   });
 
   final ChatViewModel viewModel;
@@ -322,6 +324,12 @@ class AgentInputMenuPopup extends StatefulWidget {
   final bool showNativeStatistics;
   final List<Widget> leadingChildren;
   final Animation<double>? transitionAnimation;
+
+  /// Size caps for the popup card. The classic composer raises these
+  /// because its menu embeds the model selector, which needs room for
+  /// full model names.
+  final double maxWidth;
+  final double maxHeight;
 
   @override
   State<AgentInputMenuPopup> createState() => _AgentInputMenuPopupState();
@@ -623,7 +631,10 @@ class _AgentInputMenuPopupState extends State<AgentInputMenuPopup> {
     return ThemeComposerPopupSurface(
       transitionAnimation: widget.transitionAnimation,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 280, maxHeight: 380),
+        constraints: BoxConstraints(
+          maxWidth: widget.maxWidth,
+          maxHeight: widget.maxHeight,
+        ),
         child: FutureBuilder<_AgentInputMenuData>(
           future: _settingsFuture,
           initialData: _cachedData,
@@ -650,10 +661,10 @@ class _AgentInputMenuPopupState extends State<AgentInputMenuPopup> {
             }
             final data = snapshot.data;
             if (data == null) {
-              return const SizedBox(
-                width: 280,
+              return SizedBox(
+                width: widget.maxWidth,
                 height: 92,
-                child: Center(
+                child: const Center(
                   child: SizedBox(
                     width: 18,
                     height: 18,
