@@ -718,33 +718,82 @@ if (start && end) {
     }
   }
 
-  /// Waits for a selector to be visible or a URL substring, polling
-  /// from the owner runtime. Returns false on timeout; the host
-  /// turns that into a named error.
+  /// Waits until every supplied condition holds at once: text
+  /// present, textGone absent, a selector visible, a URL substring,
+  /// and network idle (no new resource entries for 500 ms and the
+  /// document past loading). Polls from the owner runtime so hidden
+  /// page timers cannot stall the wait. Returns false on timeout;
+  /// the host turns that into a named error.
   Future<bool> waitForCondition({
+    String? text,
+    String? textGone,
     String? selector,
     String? urlContains,
+    bool networkIdle = false,
     Duration timeout = const Duration(seconds: 10),
   }) async {
     final stopwatch = Stopwatch()..start();
+    var lastResourceCount = -1;
+    var lastResourceChange = Duration.zero;
     while (stopwatch.elapsed < timeout) {
       var matched = true;
       if (urlContains != null) {
         final url = await controller.currentUrl() ?? '';
         matched = url.contains(urlContains);
       }
-      if (matched && selector != null) {
+      if (matched) {
         final result = await controller.runJavaScriptReturningResult('''
 (function() {
-  const el = document.querySelector(${jsonEncode(selector)});
-  if (!el) return false;
-  const rect = el.getBoundingClientRect();
-  const style = getComputedStyle(el);
-  return rect.width > 0 && rect.height > 0 &&
-    style.display !== 'none' && style.visibility !== 'hidden';
+  const body = (document.body ? document.body.innerText : '') || '';
+  const selector = ${jsonEncode(selector)};
+  let selectorOk = true;
+  if (selector) {
+    const el = document.querySelector(selector);
+    if (!el) {
+      selectorOk = false;
+    } else {
+      const rect = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      selectorOk = rect.width > 0 && rect.height > 0 &&
+        style.display !== 'none' && style.visibility !== 'hidden';
+    }
+  }
+  return JSON.stringify({
+    text: ${jsonEncode(text)} ? body.includes(${jsonEncode(text)}) : true,
+    gone: ${jsonEncode(textGone)} ? !body.includes(${jsonEncode(textGone)}) : true,
+    selector: selectorOk,
+    readyState: document.readyState,
+    resources: performance.getEntriesByType('resource').length
+  });
 })()
 ''');
-        matched = result == true || result == 'true';
+        Object? decoded = result;
+        if (result is String) {
+          try {
+            decoded = jsonDecode(result);
+          } catch (_) {
+            decoded = null;
+          }
+        }
+        if (decoded is Map) {
+          final resources = decoded['resources'];
+          if (resources is num && resources.toInt() != lastResourceCount) {
+            lastResourceCount = resources.toInt();
+            lastResourceChange = stopwatch.elapsed;
+          }
+          final idleOk =
+              !networkIdle ||
+              (decoded['readyState'] != 'loading' &&
+                  stopwatch.elapsed - lastResourceChange >=
+                      const Duration(milliseconds: 500));
+          matched =
+              decoded['text'] == true &&
+              decoded['gone'] == true &&
+              decoded['selector'] == true &&
+              idleOk;
+        } else {
+          matched = false;
+        }
       }
       if (matched) return true;
       await Future<void>.delayed(const Duration(milliseconds: 100));

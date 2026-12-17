@@ -8,7 +8,9 @@ enum ModelFilterCapability { tools, image, audio, video, thinking }
 
 /// Whether a model matches a search query, case-insensitive, against its id,
 /// display name, provider name, capability tags (Tools, Image, Audio, Video,
-/// Thinking, Free, Vision, Text-only), context size label, and custom flag.
+/// Thinking, Free, Vision, Text-only), context size label, custom flag, and
+/// sync state. Unavailable and hidden models remain searchable by those
+/// state names; this matcher never excludes a model for either state.
 /// Every word in the query must match somewhere, so `qwen image` finds Qwen
 /// models with image support and `text-only` finds models with no direct
 /// image, audio, or video input, the ones that need a separate
@@ -20,6 +22,8 @@ bool modelMatchesSearchQuery({
   required core_proxy.ModelCapabilities capabilities,
   required String? contextLabel,
   required bool custom,
+  bool unavailable = false,
+  bool hiddenFromPicker = false,
   required String query,
   bool thinkingSupported = false,
   bool free = false,
@@ -49,6 +53,8 @@ bool modelMatchesSearchQuery({
     if (free) 'free',
     ?contextLabel,
     if (custom) 'custom',
+    if (unavailable) 'unavailable',
+    if (hiddenFromPicker) 'hidden hidden-from-picker',
   ].join(' ').toLowerCase();
   return words.every(haystack.contains);
 }
@@ -270,6 +276,8 @@ bool modelMatchesSavedFilter({
   required String? contextLabel,
   required bool free,
   required bool custom,
+  bool unavailable = false,
+  bool hiddenFromPicker = false,
   required String query,
   SavedModelFilter? filter,
 }) {
@@ -310,6 +318,8 @@ bool modelMatchesSavedFilter({
     capabilities: capabilities,
     contextLabel: contextLabel,
     custom: custom,
+    unavailable: unavailable,
+    hiddenFromPicker: hiddenFromPicker,
     query: effectiveQuery,
     thinkingSupported: thinkingSupported,
     free: free,

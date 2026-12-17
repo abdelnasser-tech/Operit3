@@ -2226,6 +2226,10 @@ impl OpenAIProvider {
             let on_tool_invocation = request.on_tool_invocation.clone();
             let request_body_bytes = serde_json::to_vec(&request_body)
                 .map_err(|error| AiServiceError::RequestFailed(error.to_string()))?;
+            let request_digest = super::RequestShapeDigest::request_shape_digest(
+                &provider.provider_model(),
+                &request_body,
+            );
             defaultHostRuntimeTaskSchedulerHost()
                 .scheduleHostRuntimeAsyncTask(
                     "openai-response-stream",
@@ -2259,7 +2263,13 @@ impl OpenAIProvider {
                                     let status = response.status();
                                     if !status.is_success() {
                                         let body = provider.readResponseText(response).await?;
-                                        return Err(AiServiceError::RequestFailed(format!("{status}: {body}")));
+                                        return Err(AiServiceError::RequestFailed(
+                                            super::RequestShapeDigest::provider_error_text(
+                                                &status.to_string(),
+                                                &body,
+                                                &request_digest,
+                                            ),
+                                        ));
                                     }
                                     provider
                                         .read_streaming_response(
@@ -2372,7 +2382,17 @@ impl OpenAIProvider {
                         let status = response.status();
                         if !status.is_success() {
                             let message = self.readResponseText(response).await?;
-                            return Err(AiServiceError::RequestFailed(format!("{status}: {message}")));
+                            let digest = super::RequestShapeDigest::request_shape_digest(
+                                &self.provider_model(),
+                                &request_body,
+                            );
+                            return Err(AiServiceError::RequestFailed(
+                                super::RequestShapeDigest::provider_error_text(
+                                    &status.to_string(),
+                                    &message,
+                                    &digest,
+                                ),
+                            ));
                         }
                         let json = self.readResponseJson(response).await?;
                         if let Some(usage) = json.get("usage") {

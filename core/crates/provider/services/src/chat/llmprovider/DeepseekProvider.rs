@@ -880,9 +880,17 @@ impl AIService for DeepseekProvider {
             let message = response
                 .text()
                 .await?;
-            return Err(AiServiceError::RequestFailed(format!(
-                "{status}: {message}"
-            )));
+            let digest = super::RequestShapeDigest::request_shape_digest(
+                &self.provider_model(),
+                &request_body,
+            );
+            return Err(AiServiceError::RequestFailed(
+                super::RequestShapeDigest::provider_error_text(
+                    &status.to_string(),
+                    &message,
+                    &digest,
+                ),
+            ));
         }
 
         let json_response: Value = response

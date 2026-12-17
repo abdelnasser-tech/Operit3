@@ -508,8 +508,26 @@ class _RuntimeBrowserOwnerHostState extends State<RuntimeBrowserOwnerHost> {
 
   Future<String> _handleWaitFor(BrowserAutomationRequest request) async {
     final params = request.parameters;
+    final text = _optional(params, 'text');
+    final textGone = _optional(params, 'textGone');
+    final selector = _optional(params, 'selector');
+    final urlContains =
+        _optional(params, 'urlContains') ?? _optional(params, 'url_contains');
+    final networkIdle = _boolParam(params, 'networkIdle');
+    final hasCondition =
+        text != null ||
+        textGone != null ||
+        selector != null ||
+        urlContains != null ||
+        networkIdle;
     final timeText = _optional(params, 'time');
-    if (timeText != null) {
+    if (!hasCondition) {
+      if (timeText == null) {
+        throw StateError(
+          'time, text, textGone, selector, urlContains, or '
+          'networkIdle is required',
+        );
+      }
       final seconds = double.parse(timeText).clamp(0, 30);
       await Future<void>.delayed(
         Duration(milliseconds: (seconds * 1000).round()),
@@ -518,47 +536,32 @@ class _RuntimeBrowserOwnerHostState extends State<RuntimeBrowserOwnerHost> {
     }
     final controller = _controller(request);
     final timeoutSeconds =
-        (double.tryParse(_optional(params, 'timeout') ?? '') ?? 10).clamp(
+        (double.tryParse(_optional(params, 'timeout') ?? '') ?? 15).clamp(
           1,
           60,
         );
-    final text = _optional(params, 'text');
-    if (text != null) {
-      if (await controller.waitForText(text) != true) {
-        throw StateError('browser_wait_for timed out waiting for text: $text');
-      }
-      return _pageState(controller);
-    }
-    final textGone = _optional(params, 'textGone');
-    if (textGone != null) {
-      if (await controller.waitForTextGone(textGone) != true) {
-        throw StateError(
-          'browser_wait_for timed out waiting for text to disappear: '
-          '$textGone',
-        );
-      }
-      return _pageState(controller);
-    }
-    final selector = _optional(params, 'selector');
-    final urlContains =
-        _optional(params, 'urlContains') ?? _optional(params, 'url_contains');
-    if (selector != null || urlContains != null) {
-      final matched = await controller.waitForCondition(
-        selector: selector,
-        urlContains: urlContains,
-        timeout: Duration(seconds: timeoutSeconds.round()),
-      );
-      if (!matched) {
-        throw StateError(
-          'browser_wait_for timed out waiting for '
-          '${selector != null ? 'selector $selector' : 'url containing $urlContains'}',
-        );
-      }
-      return _pageState(controller);
-    }
-    throw StateError(
-      'time, text, textGone, selector, or urlContains is required',
+    final matched = await controller.waitForCondition(
+      text: text,
+      textGone: textGone,
+      selector: selector,
+      urlContains: urlContains,
+      networkIdle: networkIdle,
+      timeout: Duration(milliseconds: (timeoutSeconds * 1000).round()),
     );
+    if (!matched) {
+      final wanted = <String>[
+        if (text != null) 'text: $text',
+        if (textGone != null) 'text to disappear: $textGone',
+        if (selector != null) 'selector $selector',
+        if (urlContains != null) 'url containing $urlContains',
+        if (networkIdle) 'network idle',
+      ].join(', ');
+      throw StateError(
+        'browser_wait_for timed out after ${timeoutSeconds.round()}s '
+        'waiting for $wanted',
+      );
+    }
+    return _pageState(controller);
   }
 
   /// Action result with page state instead of a bare OK, so the

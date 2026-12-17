@@ -146,6 +146,83 @@ export function hostOf(rawUrl: string): string {
   return match[1].split("@").pop()?.replace(/:\d+$/, "") ?? "";
 }
 
+const BASE64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/** Base64 or base64url to a UTF-8 string, without Buffer or atob (neither is guaranteed in the plugin runtime). */
+function decodeBase64ToString(input: string): string | null {
+  const normalized = input.replace(/-/g, "+").replace(/_/g, "/").replace(/\s+/g, "");
+  if (!normalized || /[^A-Za-z0-9+/=]/.test(normalized)) return null;
+  const bytes: number[] = [];
+  let buffer = 0;
+  let bits = 0;
+  for (const ch of normalized) {
+    if (ch === "=") break;
+    const value = BASE64_ALPHABET.indexOf(ch);
+    if (value < 0) return null;
+    buffer = (buffer << 6) | value;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes.push((buffer >> bits) & 0xff);
+      buffer &= (1 << bits) - 1;
+    }
+  }
+  let out = "";
+  let i = 0;
+  while (i < bytes.length) {
+    const b = bytes[i];
+    if (b < 0x80) {
+      out += String.fromCharCode(b);
+      i += 1;
+    } else if ((b & 0xe0) === 0xc0 && i + 1 < bytes.length) {
+      out += String.fromCharCode(((b & 0x1f) << 6) | (bytes[i + 1] & 0x3f));
+      i += 2;
+    } else if ((b & 0xf0) === 0xe0 && i + 2 < bytes.length) {
+      out += String.fromCharCode(((b & 0x0f) << 12) | ((bytes[i + 1] & 0x3f) << 6) | (bytes[i + 2] & 0x3f));
+      i += 3;
+    } else if ((b & 0xf8) === 0xf0 && i + 3 < bytes.length) {
+      const codePoint = ((b & 0x07) << 18) | ((bytes[i + 1] & 0x3f) << 12) | ((bytes[i + 2] & 0x3f) << 6) | (bytes[i + 3] & 0x3f);
+      const adjusted = codePoint - 0x10000;
+      out += String.fromCharCode(0xd800 + (adjusted >> 10), 0xdc00 + (adjusted & 0x3ff));
+      i += 4;
+    } else {
+      return null;
+    }
+  }
+  return out;
+}
+
+/**
+ * Unwrap a Bing ck/a redirect to its real target.
+ * Shape: https://www.bing.com/ck/a?!&&p=<hash>&u=a1<base64url target>&ntb=1
+ * The u value carries an "a1" prefix, then the target URL in base64url
+ * (padding usually omitted). Returns the target for ck/a links, the input
+ * unchanged for any other URL, and null for a ck/a link that cannot be
+ * decoded, so callers drop it instead of showing a redirect URL.
+ */
+export function unwrapBingRedirect(rawUrl: string): string | null {
+  const href = rawUrl.trim().replace(/&amp;/g, "&");
+  const match = /^https?:\/\/([^\/?#]+)([^#]*)/i.exec(href);
+  if (!match) return href;
+  const host = (match[1].split("@").pop() ?? "").replace(/:\d+$/, "").toLowerCase();
+  if (host !== "bing.com" && !host.endsWith(".bing.com")) return href;
+  const pathAndQuery = match[2] || "";
+  if (!/^\/ck\/a(\?|$)/i.test(pathAndQuery)) return href;
+  const query = pathAndQuery.split("?")[1] || "";
+  for (const pair of query.split("&")) {
+    const eq = pair.indexOf("=");
+    if (eq <= 0) continue;
+    if (pair.slice(0, eq) !== "u") continue;
+    let value = pair.slice(eq + 1);
+    try { value = decodeURIComponent(value); } catch (_error) { /* keep raw value */ }
+    const payload = value.startsWith("a1") ? value.slice(2) : value;
+    const decoded = decodeBase64ToString(payload)?.trim();
+    if (decoded && /^https?:\/\//i.test(decoded)) return decoded;
+    return null;
+  }
+  return null;
+}
+
 export function toQueryString(params: Record<string, string | undefined>): string {
   return Object.entries(params)
     .filter((entry): entry is [string, string] => entry[1] !== undefined && entry[1] !== "")
@@ -214,8 +291,11 @@ export function parseBingHtml(html: string): WebSearchResult[] {
     const block = item[0];
     const link = /<h2><a[^>]*href="([^"]+)"[^>]*>(.*?)<\/a>/.exec(block);
     if (!link) continue;
+    // Raw Bing HTML also carries ck/a redirect hrefs; show real targets only.
+    const url = unwrapBingRedirect(link[1]);
+    if (!url || !url.startsWith("http")) continue;
     const snippet = /<p[^>]*>(.*?)<\/p>/s.exec(block)?.[1];
-    out.push({ title: cleanHtml(link[2]), url: link[1], snippet: cleanHtml(snippet ?? "") });
+    out.push({ title: cleanHtml(link[2]), url, snippet: cleanHtml(snippet ?? "") });
   }
   return out;
 }
@@ -610,6 +690,13 @@ async function fetchVisitEngine(ctx: SearchContext, engine: string, options: Sea
     const uddg = /[?&]uddg=([^&]+)/.exec(href)?.[1];
     if (uddg) { try { href = decodeURIComponent(uddg); } catch (_e) { /* keep href */ } }
     if (!href.startsWith("http")) continue;
+    // Bing visit links arrive as bing.com/ck/a redirects. Unwrap before the
+    // host filter, which would otherwise drop every organic result and force
+    // the raw HTTP fallback. An undecodable ck/a link is dropped, never shown.
+    const unwrapped = unwrapBingRedirect(href);
+    if (!unwrapped) continue;
+    href = unwrapped;
+    if (!href.startsWith("http")) continue;
     const linkHost = hostOf(href);
     if (!linkHost) continue;
     if (linkHost === host || linkHost.endsWith(`.${host}`)) continue;
@@ -761,6 +848,60 @@ export function clearSearchCache(): void {
   SEARCH_CACHE.clear();
 }
 
+export interface SearchCacheStatus {
+  entries: number;
+  /** Epoch ms of the oldest cached entry, or null when empty. */
+  oldestAt: number | null;
+  /** Epoch ms of the newest cached entry, or null when empty. */
+  newestAt: number | null;
+}
+
+/** Cache size and age, so a retest right after a patch can tell a stale hit from a fresh answer. */
+export function searchCacheStatus(): SearchCacheStatus {
+  let oldestAt: number | null = null;
+  let newestAt: number | null = null;
+  for (const entry of SEARCH_CACHE.values()) {
+    if (oldestAt === null || entry.at < oldestAt) oldestAt = entry.at;
+    if (newestAt === null || entry.at > newestAt) newestAt = entry.at;
+  }
+  return { entries: SEARCH_CACHE.size, oldestAt, newestAt };
+}
+
+export interface EngineErrorRecord {
+  engine: string;
+  message: string;
+  /** Epoch ms when the error was recorded. */
+  at: number;
+}
+
+/**
+ * Last failure per engine, kept in module state like the search cache, so
+ * web_search_status can show it without a search having just run. A later
+ * success does not erase the record; the timestamp says how old it is.
+ */
+const LAST_ENGINE_ERRORS = new Map<string, EngineErrorRecord>();
+
+/** Strip anything key-shaped before an error is stored or shown. */
+function sanitizeEngineError(message: string): string {
+  return message
+    .replace(/(Bearer\s+)[A-Za-z0-9._\-]+/gi, "$1[redacted]")
+    .replace(/([?&](?:api_key|apikey|key|token)=)[^&\s]+/gi, "$1[redacted]")
+    .slice(0, 300);
+}
+
+export function recordEngineError(engine: string, message: string, at: number): void {
+  LAST_ENGINE_ERRORS.set(engine, { engine, message: sanitizeEngineError(message), at });
+}
+
+/** Most recent first. */
+export function lastEngineErrors(): EngineErrorRecord[] {
+  return [...LAST_ENGINE_ERRORS.values()].sort((a, b) => b.at - a.at);
+}
+
+export function clearEngineErrors(): void {
+  LAST_ENGINE_ERRORS.clear();
+}
+
 function cacheKey(options: SearchOptions, chain: string[], config: WebSearchConfig): string {
   // Every setting that changes what a search returns must be in the key.
   // Before this fix it was only query/count/freshness/chain, so changing
@@ -845,17 +986,28 @@ export async function searchWeb(options: SearchOptions, ctx: SearchContext): Pro
       const outcome = await runOneEngine(ctx, engine, { ...options, maxResults: maxResults - collected.length });
       const results = outcome.results;
       if (!answer && outcome.answer) answer = outcome.answer;
-      if (results.length === 0) { errors[engine] = "returned no results"; continue; }
+      if (results.length === 0) {
+        errors[engine] = "returned no results";
+        recordEngineError(engine, errors[engine], ctx.runtime.now());
+        continue;
+      }
       used.push(engine);
       for (const result of results) {
-        const canonical = canonicalResultUrl(result.url);
+        // Final safety net for every engine, keyed included: a Bing ck/a
+        // redirect is unwrapped here if an earlier path missed it, and an
+        // undecodable one is dropped. Result URLs are real targets only.
+        const unwrappedUrl = unwrapBingRedirect(result.url);
+        if (!unwrappedUrl) continue;
+        const cleanResult = unwrappedUrl === result.url ? result : { ...result, url: unwrappedUrl };
+        const canonical = canonicalResultUrl(cleanResult.url);
         if (seen.has(canonical)) continue;
         seen.add(canonical);
-        collected.push(result);
+        collected.push(cleanResult);
         if (collected.length >= maxResults) break;
       }
     } catch (error) {
       errors[engine] = error instanceof Error ? error.message : String(error);
+      recordEngineError(engine, errors[engine], ctx.runtime.now());
     }
   }
   const outcome: SearchOutcome = { results: collected.slice(0, maxResults), via: used, errors, cached: false, answer };
@@ -1055,8 +1207,10 @@ export async function searchScholar(params: { query: string; maxResults?: number
       const out: WebSearchResult[] = [];
       const seen = new Set<string>();
       for (const link of result.links ?? []) {
-        const href = (link.url ?? "").trim();
-        if (!href.startsWith("http") || href.includes("scholar.google.com")) continue;
+        const rawHref = (link.url ?? "").trim();
+        if (!rawHref.startsWith("http") || rawHref.includes("scholar.google.com")) continue;
+        const href = unwrapBingRedirect(rawHref);
+        if (!href) continue;
         const key = canonicalResultUrl(href);
         if (seen.has(key)) continue;
         seen.add(key);

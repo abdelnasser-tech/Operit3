@@ -1761,6 +1761,12 @@ export interface ComposeWebViewController {
    * Dismisses the pending dialog: confirm resolves false, prompt null.
    */
   dialogDismiss(): Promise<ComposeWebViewDialog | null | undefined>;
+  /**
+   * Captures the current WebView viewport as a PNG data URI.
+   * Fails loudly when the view is not attached, has no size, or
+   * the platform host cannot capture, never a blank image.
+   */
+  captureScreenshot(): Promise<string>;
 }
 
 /**

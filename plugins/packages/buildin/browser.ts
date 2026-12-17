@@ -661,65 +661,23 @@ function clampWaitTimeoutSeconds(timeout?: number): number {
 }
 
 /**
- * Waits inside the page for a selector, URL substring, or network idle.
- * Runs through run_code because the host wait validation only accepts
- * time, text, and textGone, so selector waits would be rejected there.
+ * Waits through the host wait path, which accepts the full
+ * condition set (text, textGone, selector, urlContains,
+ * networkIdle) and polls from the owner runtime, so hidden page
+ * timers cannot stall the wait. Timeout is clamped to the
+ * advertised 1 to 25 second range before dispatch.
  */
-async function waitForPageCondition(params: {
-    selector?: string;
-    urlContains?: string;
-    networkIdle?: boolean;
-    timeout?: number;
-}): Promise<string> {
-    const timeoutMs = Math.round(clampWaitTimeoutSeconds(params.timeout) * 1000);
-    const config = JSON.stringify({
-        selector: params.selector || null,
-        urlContains: params.urlContains || null,
-        networkIdle: params.networkIdle === true,
-        timeoutMs: timeoutMs
+async function waitForHostCondition(params: WaitForPayload): Promise<string> {
+    const result = await Tools.Net.browserWaitFor({
+        time: params.time,
+        text: normalizeOptionalString(params.text),
+        textGone: normalizeOptionalString(params.textGone),
+        selector: normalizeOptionalString(params.selector),
+        urlContains: normalizeOptionalString(params.urlContains),
+        networkIdle: params.networkIdle === true ? true : undefined,
+        timeout: clampWaitTimeoutSeconds(params.timeout)
     });
-    const code = [
-        "const cfg = " + config + ";",
-        "const start = Date.now();",
-        "let lastResourceCount = -1;",
-        "let lastResourceChange = Date.now();",
-        "while (Date.now() - start < cfg.timeoutMs) {",
-        "  let ok = true;",
-        "  if (cfg.selector && !document.querySelector(cfg.selector)) ok = false;",
-        "  if (cfg.urlContains && location.href.indexOf(cfg.urlContains) === -1) ok = false;",
-        "  if (cfg.networkIdle) {",
-        "    const count = performance.getEntriesByType('resource').length;",
-        "    if (count !== lastResourceCount) { lastResourceCount = count; lastResourceChange = Date.now(); }",
-        "    if (document.readyState === 'loading' || Date.now() - lastResourceChange < 500) ok = false;",
-        "  }",
-        "  if (ok) return { matched: true, url: location.href, title: document.title, waitedMs: Date.now() - start };",
-        "  await new Promise(function (resolve) { setTimeout(resolve, 100); });",
-        "}",
-        "return { matched: false, url: location.href, title: document.title, waitedMs: Date.now() - start };"
-    ].join("\n");
-    const result = browserResultText(await Tools.Net.browserRunCode({ code: code }));
-    let parsed: { matched?: boolean } = {};
-    try {
-        parsed = JSON.parse(result);
-    } catch (_) {
-        parsed = {};
-    }
-    if (parsed.matched !== true) {
-        const wanted = params.selector
-            ? "selector " + params.selector
-            : params.urlContains
-              ? "url containing " + params.urlContains
-              : "network idle";
-        throw new Error(
-            "browser wait timed out after " +
-                clampWaitTimeoutSeconds(params.timeout) +
-                "s waiting for " +
-                wanted +
-                ": " +
-                result
-        );
-    }
-    return result;
+    return browserResultText(result);
 }
 
 async function goto(params: GotoPayload) {
@@ -730,16 +688,12 @@ async function goto(params: GotoPayload) {
         params.waitForSelector ||
         params.waitForNetworkIdle
     ) {
-        if (params.waitForText) {
-            await Tools.Net.browserWaitFor({ text: params.waitForText });
-        }
-        if (params.waitForSelector || params.waitForNetworkIdle) {
-            await waitForPageCondition({
-                selector: normalizeOptionalString(params.waitForSelector),
-                networkIdle: params.waitForNetworkIdle,
-                timeout: params.timeout
-            });
-        }
+        await waitForHostCondition({
+            text: params.waitForText,
+            selector: params.waitForSelector,
+            networkIdle: params.waitForNetworkIdle,
+            timeout: params.timeout
+        });
         const state = browserResultText(await Tools.Net.browserStatus({}));
         return JSON.parse(state);
     }
@@ -836,20 +790,7 @@ async function type(params: TypePayload) {
 }
 
 async function wait_for(params: WaitForPayload = {}) {
-    if (params.selector || params.urlContains || params.networkIdle) {
-        const result = await waitForPageCondition({
-            selector: normalizeOptionalString(params.selector),
-            urlContains: normalizeOptionalString(params.urlContains),
-            networkIdle: params.networkIdle,
-            timeout: params.timeout
-        });
-        return maybePersistLargeBrowserResponse(result, "wait_for");
-    }
-    const result = await Tools.Net.browserWaitFor({
-        time: params.time,
-        text: params.text,
-        textGone: params.textGone
-    });
+    const result = await waitForHostCondition(params);
     return maybePersistLargeBrowserResponse(result, "wait_for");
 }
 

@@ -529,6 +529,22 @@ class ComposeDslWebViewHostRegistry {
           return _bridgeSuccess(
             jsonDecode(binding.dialogs.dialog(action: 'dismiss')),
           );
+        case 'captureScreenshot':
+          // Same platform capture the workspace browser uses: the
+          // Android host draws the live WebView to a PNG bitmap and
+          // fails loudly for a zero-size or unattached view, other
+          // hosts throw UnsupportedError. Either way the caller gets
+          // an error, never a blank image.
+          final bytes = await controller.platform.captureScreenshot();
+          if (bytes.isEmpty) {
+            return _bridgeError(
+              'webview screenshot was empty; the page may still be '
+              'loading or the browser is not visible',
+            );
+          }
+          return _bridgeSuccess(
+            'data:image/png;base64,${base64Encode(bytes)}',
+          );
         case 'addJavascriptInterface':
           final result = _registerJavascriptInterfaceCommand(
             executionContextKey: executionContextKey,

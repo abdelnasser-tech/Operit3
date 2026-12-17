@@ -37,6 +37,62 @@ void main() {
   });
 
   testWidgets(
+    'combined selector, url, and text conditions wait together',
+    (tester) async {
+      final platform = _Controller()
+        ..results.addAll([
+          '{"text":true,"gone":true,"selector":false,'
+              '"readyState":"complete","resources":3}',
+          '{"text":true,"gone":true,"selector":true,'
+              '"readyState":"complete","resources":3}',
+        ]);
+      final browser = RuntimeBrowserAutomationController(
+        controller: WebViewController.fromPlatform(platform),
+        onSurfaceFrame: (_, _, _) async {},
+        onSurfaceError: (_, _) async {},
+      );
+      final wait = browser.waitForCondition(
+        text: 'Ready',
+        selector: '#done',
+        urlContains: '/home',
+        timeout: const Duration(seconds: 5),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(await wait, isTrue);
+      expect(platform.calls, 2);
+    },
+  );
+
+  testWidgets('an unmet condition returns false at the timeout', (
+    tester,
+  ) async {
+    final platform = _Controller()
+      ..results.addAll(
+        List<String>.filled(
+          30,
+          '{"text":false,"gone":true,"selector":true,'
+          '"readyState":"complete","resources":1}',
+        ),
+      );
+    final browser = RuntimeBrowserAutomationController(
+      controller: WebViewController.fromPlatform(platform),
+      onSurfaceFrame: (_, _, _) async {},
+      onSurfaceError: (_, _) async {},
+    );
+    final wait = browser.waitForCondition(
+      text: 'Never',
+      timeout: const Duration(milliseconds: 250),
+    );
+    // The wait polls on a real stopwatch, so let real time pass.
+    final matched = await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      return wait;
+    });
+    expect(matched, isFalse);
+  });
+
+  testWidgets(
     'a native evaluation that never responds cannot stall a text wait',
     (tester) async {
       final platform = _Controller()..stalled = Completer<Object>();
@@ -58,6 +114,9 @@ class _Controller extends PlatformWebViewController {
   final results = <Object>[];
   Completer<Object>? stalled;
   int calls = 0;
+
+  @override
+  Future<String?> currentUrl() async => 'https://example.com/home';
 
   @override
   Future<Object> runJavaScriptReturningResult(String javaScript) async {

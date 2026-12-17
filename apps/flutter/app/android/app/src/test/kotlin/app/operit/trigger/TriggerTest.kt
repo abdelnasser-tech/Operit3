@@ -469,3 +469,88 @@ class TriggerSecureDefaultsTest {
         assertEquals(chosen, TriggerStore.secureDefaults(chosen))
     }
 }
+
+class TriggerAckAndBackoffTest {
+    private fun event(id: String) = TriggerEvent(
+        deliveryId = id, routeId = "muse_dialogue_check", kind = "schedule",
+        event = "fired", chatId = "", prompt = "p", payload = "{}",
+        wake = WakeOptions(), occurredAtMillis = 1L,
+    )
+
+    @Test
+    fun ackRemovesOnlyNamedDeliveries() {
+        val pending = listOf(event("a"), event("b"), event("c"))
+        val (kept, removed) = TriggerStore.pendingWithoutIds(pending, listOf("b"))
+        assertEquals(1, removed)
+        assertEquals(listOf("a", "c"), kept.map { it.deliveryId })
+    }
+
+    @Test
+    fun ackIsIdempotentForUnknownAndRepeatIds() {
+        val pending = listOf(event("a"))
+        val (keptUnknown, removedUnknown) =
+            TriggerStore.pendingWithoutIds(pending, listOf("missing"))
+        assertEquals(0, removedUnknown)
+        assertEquals(pending, keptUnknown)
+        val (keptOnce, removedOnce) =
+            TriggerStore.pendingWithoutIds(pending, listOf("a"))
+        assertEquals(1, removedOnce)
+        val (keptTwice, removedTwice) =
+            TriggerStore.pendingWithoutIds(keptOnce, listOf("a"))
+        assertEquals(0, removedTwice)
+        assertTrue(keptTwice.isEmpty())
+        val (keptEmpty, removedEmpty) =
+            TriggerStore.pendingWithoutIds(pending, emptyList())
+        assertEquals(0, removedEmpty)
+        assertEquals(pending, keptEmpty)
+    }
+
+    @Test
+    fun ackBodyShapesParse() {
+        assertEquals(listOf("x"),
+            TriggerControlServer.parseAckIds("""{"deliveryId":"x"}"""))
+        assertEquals(listOf("x", "y"),
+            TriggerControlServer.parseAckIds("""{"deliveryIds":["x","y","x",""]}"""))
+        assertEquals(listOf("x"),
+            TriggerControlServer.parseAckIds("""{"ids":["x"]}"""))
+        assertEquals(listOf("x", "y"),
+            TriggerControlServer.parseAckIds("""["x","y"]"""))
+        assertEquals(emptyList<String>(),
+            TriggerControlServer.parseAckIds("""{"deliveryIds":[]}"""))
+    }
+
+    @Test
+    fun ackBodyInvalidThrows() {
+        assertThrows(IllegalArgumentException::class.java) {
+            TriggerControlServer.parseAckIds("")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            TriggerControlServer.parseAckIds("not json")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            TriggerControlServer.parseAckIds("[broken")
+        }
+    }
+
+    @Test
+    fun retryDelayDoublesToCap() {
+        assertEquals(60L, TriggerEngine.retryDelaySeconds(60, 1))
+        assertEquals(120L, TriggerEngine.retryDelaySeconds(60, 2))
+        assertEquals(240L, TriggerEngine.retryDelaySeconds(60, 3))
+        assertEquals(480L, TriggerEngine.retryDelaySeconds(60, 4))
+        assertEquals(900L, TriggerEngine.retryDelaySeconds(60, 5))
+        assertEquals(900L, TriggerEngine.retryDelaySeconds(60, 20))
+        // Base below the floor is raised, base above the cap is kept.
+        assertEquals(5L, TriggerEngine.retryDelaySeconds(1, 1))
+        assertEquals(1800L, TriggerEngine.retryDelaySeconds(1800, 3))
+    }
+
+    @Test
+    fun replayIntervalDoublesToCap() {
+        assertEquals(60_000L, TriggerEngine.replayIntervalMs(0))
+        assertEquals(120_000L, TriggerEngine.replayIntervalMs(1))
+        assertEquals(240_000L, TriggerEngine.replayIntervalMs(2))
+        assertEquals(900_000L, TriggerEngine.replayIntervalMs(4))
+        assertEquals(900_000L, TriggerEngine.replayIntervalMs(30))
+    }
+}

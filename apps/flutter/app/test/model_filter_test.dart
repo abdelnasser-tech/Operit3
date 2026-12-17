@@ -110,6 +110,8 @@ void main() {
     bool thinking = false,
     int? contextTokens = 1000000,
     bool free = false,
+    bool unavailable = false,
+    bool hiddenFromPicker = false,
     String query = '',
     SavedModelFilter? filter,
   }) {
@@ -123,8 +125,8 @@ void main() {
       contextLabel: contextTokens == null ? null : '1M',
       free: free,
       custom: false,
-      unavailable: false,
-      hiddenFromPicker: false,
+      unavailable: unavailable,
+      hiddenFromPicker: hiddenFromPicker,
       query: query,
       filter: filter,
     );
@@ -276,6 +278,23 @@ void main() {
           filter: filter,
         ),
         isFalse,
+      );
+    });
+
+    test('unavailable and hidden models still pass saved filters', () {
+      const filter = SavedModelFilter(
+        id: 'f1',
+        name: 'Retired',
+        query: 'unavailable hidden',
+      );
+      expect(
+        matches(
+          modelId: 'example/retired-model',
+          unavailable: true,
+          hiddenFromPicker: true,
+          filter: filter,
+        ),
+        isTrue,
       );
     });
 

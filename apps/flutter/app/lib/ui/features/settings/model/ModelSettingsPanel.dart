@@ -5462,6 +5462,8 @@ List<ProviderModelListEntry> filterProviderModelEntries({
       contextLabel: _formatContextLength(summary.context.maxContextTokens),
       free: modelIsFree(model),
       custom: model.custom,
+      unavailable: model.unavailable,
+      hiddenFromPicker: model.hiddenFromPicker,
       query: query,
       filter: filter,
     )) {

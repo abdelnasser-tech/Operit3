@@ -157,14 +157,35 @@ object TriggerStore {
         }
     }
 
-    fun ack(context: Context, deliveryIds: Collection<String>) = synchronized(lock) {
-        if (deliveryIds.isEmpty()) return@synchronized
-        val ids = deliveryIds.toSet()
-        val kept = JSONArray()
-        for (event in pending(context)) {
-            if (event.deliveryId !in ids) kept.put(event.toJson())
+    /**
+     * Pure ack: pending events surviving [ids], plus how many were
+     * removed. Unknown or already-acked ids remove nothing, so ack
+     * is idempotent and a repeat ack is a success no-op.
+     */
+    internal fun pendingWithoutIds(
+        events: List<TriggerEvent>,
+        ids: Collection<String>,
+    ): Pair<List<TriggerEvent>, Int> {
+        val idSet = ids.toSet()
+        val kept = events.filterNot { it.deliveryId in idSet }
+        return kept to (events.size - kept.size)
+    }
+
+    /**
+     * Removes acked deliveries from pending and persists. Returns
+     * how many were actually removed; 0 for unknown or repeat ids.
+     */
+    fun ack(context: Context, deliveryIds: Collection<String>): Int = synchronized(lock) {
+        if (deliveryIds.isEmpty()) return@synchronized 0
+        val (kept, removed) = pendingWithoutIds(pending(context), deliveryIds)
+        if (removed > 0) {
+            val committed = prefs(context).edit()
+                .putString(KEY_PENDING, JSONArray(kept.map { it.toJson() }).toString())
+                .commit()
+            check(committed) { "failed to persist trigger ack" }
+            writeStatusLocked(context, load(context))
         }
-        prefs(context).edit().putString(KEY_PENDING, kept.toString()).commit()
+        removed
     }
 
     /** Pending events that survive deleting [scheduleId]: every other trigger. */
@@ -492,6 +513,27 @@ object TriggerStore {
         }.onFailure { Log.w(TAG, "trigger ack import failed", it) }
     }
 
+    /**
+     * Most recent schedule fire outcome from the delivery log, so a
+     * silent skip is visible in status instead of eating a real
+     * fire invisibly. Null when no schedule fire was ever recorded.
+     */
+    internal fun lastFireOutcome(context: Context): JSONObject? {
+        val array = readArray(context, KEY_LOG)
+        for (index in array.length() - 1 downTo 0) {
+            val entry = array.optJSONObject(index) ?: continue
+            if (entry.optString("kind") == "schedule") {
+                return JSONObject()
+                    .put("atMillis", entry.optLong("atMillis"))
+                    .put("routeId", entry.optString("routeId"))
+                    .put("event", entry.optString("event"))
+                    .put("status", entry.optString("status"))
+                    .put("detail", entry.optString("detail"))
+            }
+        }
+        return null
+    }
+
     fun writeStatus(context: Context) = synchronized(lock) {
         writeStatusLocked(context, load(context))
     }
@@ -514,6 +556,10 @@ object TriggerStore {
                 }))
                 .put("config", config.toJson(includeSecrets = false))
                 .put("pendingCount", pending(context).size)
+                .put("externalDir", externalDir(context).absolutePath)
+                .put("controlAckPath", "/control/ack")
+                .put("replayBackoffSeconds", TriggerEngine.replayBackoffSeconds())
+                .put("lastFireOutcome", lastFireOutcome(context))
                 .put("importPending", importFile(context).isFile)
                 .put("controlListening", TriggerControlServer.isListening())
                 .put("controlPort", TriggerControlServer.PORT)

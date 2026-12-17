@@ -512,3 +512,117 @@ const SERPER_BODY = JSON.stringify({
     strict_1.default.equal(outcome.results.length, 1);
     strict_1.default.equal(outcome.via[0], "zhipu");
 });
+/* --- Dec 17, 2026: Bing ck/a unwrap, last engine errors, cache status, packaging guard --- */
+// Real-shaped Bing redirect: u=a1 plus base64url of the target, padding omitted.
+const BING_CK_WIKIPEDIA = "https://www.bing.com/ck/a?!&&p=0123456789abcdef&u=a1aHR0cHM6Ly9lbi53aWtpcGVkaWEub3JnL3dpa2kvT3Blcml0&ntb=1";
+const BING_CK_EXAMPLE = "https://www.bing.com/ck/a?!&&p=fedcba9876543210&u=a1aHR0cHM6Ly9leGFtcGxlLmNvbS9wYXRoP3E9aGVsbG8gd29ybGQmeD0x&ntb=1";
+(0, node_test_1.test)("unwrapBingRedirect decodes ck/a targets and leaves other URLs alone", () => {
+    strict_1.default.equal((0, search_js_1.unwrapBingRedirect)(BING_CK_WIKIPEDIA), "https://en.wikipedia.org/wiki/Operit");
+    // HTML-escaped ampersands, as they appear in raw Bing markup.
+    strict_1.default.equal((0, search_js_1.unwrapBingRedirect)(BING_CK_EXAMPLE.replace(/&/g, "&amp;")), "https://example.com/path?q=hello world&x=1");
+    // Base64url alphabet and UTF-8 targets.
+    strict_1.default.equal((0, search_js_1.unwrapBingRedirect)("https://www.bing.com/ck/a?u=a1aHR0cHM6Ly9leGFtcGxlLm9yZy_DvG7Dr2NvZGU&ntb=1"), "https://example.org/ünïcode");
+    // Non-redirect URLs pass through unchanged, Bing included.
+    strict_1.default.equal((0, search_js_1.unwrapBingRedirect)("https://example.com/page"), "https://example.com/page");
+    strict_1.default.equal((0, search_js_1.unwrapBingRedirect)("https://www.bing.com/search?q=test"), "https://www.bing.com/search?q=test");
+    // Undecodable or target-less ck/a links return null so callers drop them.
+    strict_1.default.equal((0, search_js_1.unwrapBingRedirect)("https://www.bing.com/ck/a?u=a1!!!not-base64!!!&ntb=1"), null);
+    strict_1.default.equal((0, search_js_1.unwrapBingRedirect)("https://www.bing.com/ck/a?p=abc&ntb=1"), null);
+});
+(0, node_test_1.test)("Bing HTML parser unwraps ck/a hrefs and drops undecodable ones", () => {
+    const html = `
+<li class="b_algo"><h2><a href="${BING_CK_WIKIPEDIA.replace(/&/g, "&amp;")}">Operit Wiki</a></h2><p>wiki snippet</p></li>
+<li class="b_algo"><h2><a href="https://www.bing.com/ck/a?u=a1!!!&amp;ntb=1">Broken</a></h2><p>broken snippet</p></li>
+<li class="b_algo"><h2><a href="https://direct.example.com/page">Direct</a></h2><p>direct snippet</p></li>`;
+    const results = (0, search_js_1.parseBingHtml)(html);
+    strict_1.default.deepEqual(results.map((r) => r.url), ["https://en.wikipedia.org/wiki/Operit", "https://direct.example.com/page"]);
+    strict_1.default.equal(results[0].title, "Operit Wiki");
+});
+(0, node_test_1.test)("Bing visit results unwrap ck/a instead of falling back to raw HTTP", async () => {
+    (0, search_js_1.clearSearchCache)();
+    (0, search_js_1.clearEngineErrors)();
+    const { ctx, runtime } = (0, fake_runtime_js_1.fakeContext)({ provider: "bing" });
+    runtime.visitHandler = async () => ({
+        title: "bing - Search",
+        content: "Operit Wiki wiki snippet text. Example Page example snippet text.",
+        links: [
+            { text: "Images", url: "https://www.bing.com/images/search?q=operit" },
+            { text: "Operit Wiki", url: BING_CK_WIKIPEDIA },
+            { text: "Example Page", url: BING_CK_EXAMPLE },
+        ],
+    });
+    const outcome = await (0, search_js_1.searchWeb)({ query: "operit", maxResults: 2 }, ctx);
+    strict_1.default.deepEqual(outcome.via, ["bing"]);
+    strict_1.default.deepEqual(outcome.results.map((r) => r.url), [
+        "https://en.wikipedia.org/wiki/Operit",
+        "https://example.com/path?q=hello world&x=1",
+    ]);
+    strict_1.default.equal(runtime.visits.length, 1);
+    strict_1.default.equal(runtime.requests.length, 0);
+});
+(0, node_test_1.test)("fallback line names the failed engine and status keeps its last error", async () => {
+    (0, search_js_1.clearSearchCache)();
+    (0, search_js_1.clearEngineErrors)();
+    const { ctx, runtime } = (0, fake_runtime_js_1.fakeContext)({}, undefined, { TAVILY_API_KEY: "tvly-test-key" });
+    runtime.onHttpUrl("api.tavily.com/search", JSON.stringify({ error: "invalid key" }), 401);
+    runtime.onHttpUrl("html.duckduckgo.com", DDG_HTML);
+    const text = await (0, search_js_1.renderWebSearch)({ query: "fallback check", maxResults: 2 }, ctx);
+    strict_1.default.match(text, /\(via duckduckgo\)/);
+    strict_1.default.match(text, /\[fallback: tavily: .*401.*\]/);
+    const records = (0, search_js_1.lastEngineErrors)();
+    const tavily = records.find((record) => record.engine === "tavily");
+    strict_1.default.ok(tavily);
+    strict_1.default.match(tavily.message, /401/);
+    strict_1.default.equal(tavily.at, runtime.clock);
+    strict_1.default.ok(!tavily.message.includes("tvly-test-key"));
+});
+(0, node_test_1.test)("cache status reports entries and age, and clears with the cache", async () => {
+    (0, search_js_1.clearSearchCache)();
+    const { ctx, runtime } = (0, fake_runtime_js_1.fakeContext)({ provider: "duckduckgo", cacheEnabled: true, cacheTtlMs: 600000 });
+    runtime.onHttpUrl("html.duckduckgo.com", DDG_HTML);
+    strict_1.default.deepEqual((0, search_js_1.searchCacheStatus)(), { entries: 0, oldestAt: null, newestAt: null });
+    await (0, search_js_1.searchWeb)({ query: "cache status query" }, ctx);
+    const status = (0, search_js_1.searchCacheStatus)();
+    strict_1.default.equal(status.entries, 1);
+    strict_1.default.equal(status.newestAt, runtime.clock);
+    strict_1.default.equal(status.oldestAt, runtime.clock);
+    (0, search_js_1.clearSearchCache)();
+    strict_1.default.equal((0, search_js_1.searchCacheStatus)().entries, 0);
+});
+(0, node_test_1.test)("packaging guard: manifest entries and compiled output match the TypeScript source", () => {
+    // Find the package root from the working directory (CI runs this suite
+    // with the package dir as cwd; walking up keeps local runs honest too).
+    let root = process.cwd();
+    for (let depth = 0; depth < 6; depth++) {
+        const manifestPath = node_path_1.default.join(root, "manifest.json");
+        if (node_fs_1.default.existsSync(manifestPath) && node_fs_1.default.readFileSync(manifestPath, "utf8").includes("com.operit.web_search"))
+            break;
+        root = node_path_1.default.dirname(root);
+    }
+    const manifest = JSON.parse(node_fs_1.default.readFileSync(node_path_1.default.join(root, "manifest.json"), "utf8"));
+    strict_1.default.equal(manifest.main, "dist/main.js");
+    strict_1.default.equal(manifest.subpackages[0].entry, "dist/packages/web_search_tools.js");
+    const tsconfig = JSON.parse(node_fs_1.default.readFileSync(node_path_1.default.join(root, "tsconfig.json"), "utf8"));
+    strict_1.default.equal(tsconfig.compilerOptions.outDir, "./dist");
+    strict_1.default.equal(tsconfig.compilerOptions.rootDir, "./src");
+    // The tracked tests-dist copy is what CI executes for this package, and CI
+    // does not recompile it. Every exported function in src/search.ts must be
+    // present in the compiled copy, or the suite is testing stale code and
+    // this fails loudly instead of passing on an old bundle.
+    const source = node_fs_1.default.readFileSync(node_path_1.default.join(root, "src", "search.ts"), "utf8");
+    const compiled = node_fs_1.default.readFileSync(node_path_1.default.join(root, "tests-dist", "src", "search.js"), "utf8");
+    const exported = [...source.matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1]);
+    strict_1.default.ok(exported.length > 10);
+    for (const name of exported) {
+        strict_1.default.ok(compiled.includes(name), `tests-dist/src/search.js is stale: missing ${name}. Recompile with tsc -p tsconfig.tests.json`);
+    }
+    // When dist exists (the APK packaging step and the CI node shard compile
+    // it from src), it must carry the current source too.
+    const distSearch = node_path_1.default.join(root, "dist", "search.js");
+    if (node_fs_1.default.existsSync(distSearch)) {
+        const dist = node_fs_1.default.readFileSync(distSearch, "utf8");
+        for (const name of exported) {
+            strict_1.default.ok(dist.includes(name), `dist/search.js is stale: missing ${name}. Recompile with tsc -p tsconfig.json`);
+        }
+    }
+});

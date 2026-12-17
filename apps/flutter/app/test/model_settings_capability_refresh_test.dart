@@ -1514,6 +1514,8 @@ class _ModelSettingsBridge extends OperitRuntimeBridge {
       core.ModelProfile(
         id: id,
         custom: custom,
+        unavailable: false,
+        hiddenFromPicker: false,
         pricingOverride: null,
         contextOverride: contextSpec,
         capabilitiesOverride: core.ModelCapabilityOverrides(
@@ -1884,9 +1886,6 @@ class _ModelSettingsBridge extends OperitRuntimeBridge {
                   endpointOptions: [],
                   operations: [],
                   models: [],
-                  modelListCustomized: false,
-                  lastModelSyncAtMillis: 0,
-                  lastModelSyncError: null,
                 ).toJson(),
                 const core.ProviderCatalogEntry(
                   providerTypeId: 'LOCAL_GATEWAY',
@@ -1901,9 +1900,6 @@ class _ModelSettingsBridge extends OperitRuntimeBridge {
                   endpointOptions: [],
                   operations: [],
                   models: [],
-                  modelListCustomized: false,
-                  lastModelSyncAtMillis: 0,
-                  lastModelSyncError: null,
                 ).toJson(),
               ]
             : request.target == 'core/preferences.sttConfigManager'

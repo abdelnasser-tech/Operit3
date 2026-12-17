@@ -58,6 +58,17 @@
             "parameters": []
         },
         {
+            "name": "browser_screenshot",
+            "description": "Capture the visible page viewport as a PNG image file and return its path and image link. Viewport only: element and full-page capture fail loudly. Requires the Browser page to be open once (bridge attaches on load); a not-attached page is a clear error, never a blank image.",
+            "parameters": [
+                { "name": "type", "description": "Image format. Only png is supported on this host; jpeg fails loudly.", "type": "string", "required": false },
+                { "name": "filename", "description": "Optional output file name or path.", "type": "string", "required": false },
+                { "name": "ref", "description": "Optional element reference. Element capture is not supported and fails loudly.", "type": "string", "required": false },
+                { "name": "element", "description": "Optional element description, kept for parity with the builtin browser tool.", "type": "string", "required": false },
+                { "name": "fullPage", "description": "Full-page capture is not supported and fails loudly.", "type": "boolean", "required": false }
+            ]
+        },
+        {
             "name": "browser_click",
             "description": "Click a snapshot element by ref in the live page.",
             "parameters": [
@@ -181,11 +192,25 @@
 */
 "use strict";
 
-/** Sends one command to the live Browser page via main's registry router. */
+/** Sends one command to the live Browser page via main's registry router.
+ * Every failure is a clear error object: not attached, bridge call
+ * threw, or the page reported an error. Never a blank success. */
 async function sendCommand(command) {
-    const res = await ToolPkg.ipc.call("visible_browser.registry", { kind: "command", command: command });
+    let res;
+    try {
+        res = await ToolPkg.ipc.call("visible_browser.registry", { kind: "command", command: command });
+    } catch (e) {
+        return {
+            success: false,
+            error: "browser bridge call failed: " + String(e) +
+                ". If the Browser page was closed or the plugin reloaded, open the Browser page (sidebar) once so the bridge attaches, then retry",
+            attached: false,
+        };
+    }
     if (!res || res.ok !== true) {
-        return { success: false, error: (res && res.error) || "browser bridge call failed", attached: false };
+        const error = (res && res.error) ||
+            "browser bridge not attached: open the Browser page (sidebar) once so the page registers, then retry";
+        return { success: false, error: error, attached: false };
     }
     const out = { success: true };
     if (res.snapshot !== undefined) out.snapshot = res.snapshot;
@@ -249,6 +274,44 @@ async function browser_reload() {
 /** Returns the live page's interactive-element snapshot with refs. */
 async function browser_snapshot() {
     return sendCommand({ action: "snapshot" });
+}
+
+/** Captures the visible viewport as a PNG file, builtin take_screenshot shape. */
+async function browser_screenshot(params) {
+    const p = params || {};
+    const type = String(p.type || "png").toLowerCase();
+    if (type !== "png") {
+        return { success: false, error: "visible browser screenshot type must be png on this host: " + type };
+    }
+    if (p.ref) {
+        return { success: false, error: "visible browser captures the viewport only; element screenshots are not supported" };
+    }
+    if (p.fullPage) {
+        return { success: false, error: "visible browser captures the viewport only; full-page screenshots are not supported" };
+    }
+    const res = await sendCommand({ action: "screenshot" });
+    if (!res.success) return res;
+    const dataUri = res.result && res.result.screenshot;
+    const match = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUri || ""));
+    if (!match) {
+        return { success: false, error: "visible browser screenshot did not return PNG image data", attached: true };
+    }
+    let path = p.filename ? String(p.filename).trim() : "";
+    if (!path) {
+        const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+        const rand = Math.floor(Math.random() * 1000000);
+        path = OPERIT_CLEAN_ON_EXIT_DIR + "/visible_browser_screenshot_" + stamp + "_" + rand + ".png";
+        await Tools.Files.mkdir(OPERIT_CLEAN_ON_EXIT_DIR, true);
+    }
+    await Tools.Files.writeBinary(path, match[1]);
+    const image = await Tools.Media.registerFromPath({ type: "image", path: path });
+    return {
+        success: true,
+        attached: true,
+        file_path: path,
+        image_link: image.link,
+        url: (res.result && res.result.url) || null,
+    };
 }
 
 /** Clicks a snapshot element by ref. */
@@ -328,6 +391,7 @@ exports.browser_back = browser_back;
 exports.browser_forward = browser_forward;
 exports.browser_reload = browser_reload;
 exports.browser_snapshot = browser_snapshot;
+exports.browser_screenshot = browser_screenshot;
 exports.browser_click = browser_click;
 exports.browser_type = browser_type;
 exports.browser_evaluate = browser_evaluate;

@@ -1733,6 +1733,8 @@ class _ModelSelectorItemState extends State<_ModelSelectorItem> {
           contextLabel: _formatContextChip(summary?.context.maxContextTokens),
           free: modelIsFree(model),
           custom: model.custom,
+          unavailable: model.unavailable,
+          hiddenFromPicker: model.hiddenFromPicker,
           query: _searchQuery,
           filter: _liveFilter,
         )) {
@@ -1775,6 +1777,8 @@ class _ModelSelectorItemState extends State<_ModelSelectorItem> {
       contextLabel: _formatContextChip(summary?.context.maxContextTokens),
       free: modelIsFree(model),
       custom: model.custom,
+      unavailable: model.unavailable,
+      hiddenFromPicker: model.hiddenFromPicker,
       query: '',
       filter: filter,
     );
@@ -2202,6 +2206,8 @@ class AgentModelProviderRow extends StatelessWidget {
           ),
           free: modelIsFree(model),
           custom: model.custom,
+          unavailable: model.unavailable,
+          hiddenFromPicker: model.hiddenFromPicker,
           query: '',
           filter: filter,
         ))

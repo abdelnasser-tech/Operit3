@@ -462,7 +462,7 @@ jobs:
         run: |
           export PATH="$PWD/.fvm/flutter_sdk/bin:$PATH"
           flutter pub get
-          flutter test test/background_triggers_schedule_actions_test.dart test/nav_bar_inset_test.dart test/app_content_safe_area_test.dart test/phone_layout_safe_area_test.dart test/stale_ime_inset_guard_test.dart test/chat_message_lookup_requests_test.dart test/app_switch_keyboard_resume_test.dart test/back_press_outcome_test.dart test/settings_search_test.dart test/model_search_test.dart test/model_filter_test.dart test/model_auto_sync_test.dart test/preference_store_crash_test.dart test/message_copy_preview_test.dart test/message_context_menu_test.dart test/skill_markdown_import_test.dart test/skill_import_dialog_test.dart test/worldbook_manager_toggle_test.dart test/extra_settings_store_test.dart test/extra_settings_panels_test.dart test/link_preview_test.dart test/references_display_test.dart test/browser_standalone_test.dart test/browser_chrome_test.dart test/system_bar_style_test.dart test/startup_conversation_test.dart test/functional_config_panel_test.dart test/subpackages_overview_test.dart test/extension_avatar_test.dart test/extension_catalog_manager_test.dart test/desktop_window_chrome_test.dart test/systematic_settings_smoke_test.dart test/chat_input_submit_decision_test.dart test/chat_composer_send_action_menu_test.dart test/chat_input_ime_keyboard_test.dart test/model_parameters_test.dart test/provider_limit_fields_validation_test.dart test/tool_permission_settings_test.dart test/system_settings_test.dart test/settings_screen_layout_test.dart test/warning_detail_english_test.dart test/workspace_config_editor_test.dart test/avatar_renderer_test.dart test/avatar_model_renderer_test.dart test/chat_avatar_image_test.dart test/settings_wave_test.dart test/plugin_theme_snapshot_test.dart test/scroll_capture_stitch_test.dart test/chat_input_popup_geometry_test.dart
+          flutter test test/background_triggers_schedule_actions_test.dart test/nav_bar_inset_test.dart test/app_content_safe_area_test.dart test/phone_layout_safe_area_test.dart test/stale_ime_inset_guard_test.dart test/chat_message_lookup_requests_test.dart test/app_switch_keyboard_resume_test.dart test/back_press_outcome_test.dart test/settings_search_test.dart test/model_search_test.dart test/model_filter_test.dart test/model_auto_sync_test.dart test/preference_store_crash_test.dart test/message_copy_preview_test.dart test/message_context_menu_test.dart test/skill_markdown_import_test.dart test/skill_import_dialog_test.dart test/worldbook_manager_toggle_test.dart test/extra_settings_store_test.dart test/extra_settings_panels_test.dart test/link_preview_test.dart test/references_display_test.dart test/browser_standalone_test.dart test/browser_chrome_test.dart test/core/browser/runtime_browser_wait_test.dart test/system_bar_style_test.dart test/startup_conversation_test.dart test/functional_config_panel_test.dart test/subpackages_overview_test.dart test/extension_avatar_test.dart test/extension_catalog_manager_test.dart test/desktop_window_chrome_test.dart test/systematic_settings_smoke_test.dart test/chat_input_submit_decision_test.dart test/chat_composer_send_action_menu_test.dart test/chat_input_ime_keyboard_test.dart test/model_parameters_test.dart test/provider_limit_fields_validation_test.dart test/tool_permission_settings_test.dart test/system_settings_test.dart test/settings_screen_layout_test.dart test/warning_detail_english_test.dart test/workspace_config_editor_test.dart test/avatar_renderer_test.dart test/avatar_model_renderer_test.dart test/chat_avatar_image_test.dart test/settings_wave_test.dart test/plugin_theme_snapshot_test.dart test/scroll_capture_stitch_test.dart test/chat_input_popup_geometry_test.dart
       # Kotlin unit tests (Dec 13, 2026): scheduler restore after
       # process death, trigger store, notification codec, and storage
       # permission tests existed under android/app/src/test but no CI
@@ -489,12 +489,15 @@ jobs:
             echo "== $p"
             .ci-tools/typescript/node_modules/.bin/tsc -p "plugins/packages/buildin/$p/tsconfig.json"
           done
-          # background_triggers tests run from tests-dist, which only
+          # Package tests run from tests-dist, which only
           # tsconfig.tests.json builds (tsconfig.json covers src ->
-          # dist). Without this the node test step ran the stale
-          # tracked tests-dist copy instead of the current tests.
-          echo "== background_triggers tests"
-          .ci-tools/typescript/node_modules/.bin/tsc -p "plugins/packages/buildin/background_triggers/tsconfig.tests.json"
+          # dist). Without this the node test steps ran stale tracked
+          # tests-dist copies instead of the current tests. web_search
+          # tests-dist predated the 0.2.2 visit routing before this.
+          for p in worldbook coding_suite web_search notification_triggers background_triggers document_translate; do
+            echo "== $p tests"
+            .ci-tools/typescript/node_modules/.bin/tsc -p "plugins/packages/buildin/$p/tsconfig.tests.json"
+          done
       - name: Builtin tool catalog parity tests
         if: matrix.shard == 'node'
         run: node --test tools/tests/builtin_tool_catalog.test.mjs

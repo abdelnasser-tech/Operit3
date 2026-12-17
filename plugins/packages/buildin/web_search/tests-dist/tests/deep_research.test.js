@@ -122,7 +122,9 @@ function fakeChat(handler) {
     const runtime2 = researchRuntime();
     const { ctx: ctx2 } = (0, fake_runtime_js_1.fakeContext)({ provider: "duckduckgo" }, runtime2);
     await (0, deep_research_js_1.deepResearch)({ query: "snippets topic", subQueries: ["angle"], rounds: 1, synthesize: false, fetchTopSources: 0 }, ctx2);
-    strict_1.default.equal(runtime2.visits.length, 0);
+    // Search itself visits engine results pages (visit routing since 0.2.2);
+    // fetch 0 must still fetch no source pages.
+    strict_1.default.equal(runtime2.visits.filter((url) => url.includes("example.com")).length, 0);
 });
 (0, node_test_1.test)("deep research saves the report when asked and names the path", async () => {
     (0, search_js_1.clearSearchCache)();

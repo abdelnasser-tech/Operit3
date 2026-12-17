@@ -26,6 +26,7 @@ exports.cleanHtml = cleanHtml;
 exports.shortSnippet = shortSnippet;
 exports.canonicalResultUrl = canonicalResultUrl;
 exports.hostOf = hostOf;
+exports.unwrapBingRedirect = unwrapBingRedirect;
 exports.toQueryString = toQueryString;
 exports.parseDuckDuckGoHtml = parseDuckDuckGoHtml;
 exports.parseBingHtml = parseBingHtml;
@@ -33,6 +34,10 @@ exports.parseBraveHtml = parseBraveHtml;
 exports.parseGoogleHtml = parseGoogleHtml;
 exports.buildSearchChain = buildSearchChain;
 exports.clearSearchCache = clearSearchCache;
+exports.searchCacheStatus = searchCacheStatus;
+exports.recordEngineError = recordEngineError;
+exports.lastEngineErrors = lastEngineErrors;
+exports.clearEngineErrors = clearEngineErrors;
 exports.renderSearchResults = renderSearchResults;
 exports.parseRenderedSearchResults = parseRenderedSearchResults;
 exports.searchWeb = searchWeb;
@@ -81,6 +86,96 @@ function hostOf(rawUrl) {
     if (!match)
         return "";
     return match[1].split("@").pop()?.replace(/:\d+$/, "") ?? "";
+}
+const BASE64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+/** Base64 or base64url to a UTF-8 string, without Buffer or atob (neither is guaranteed in the plugin runtime). */
+function decodeBase64ToString(input) {
+    const normalized = input.replace(/-/g, "+").replace(/_/g, "/").replace(/\s+/g, "");
+    if (!normalized || /[^A-Za-z0-9+/=]/.test(normalized))
+        return null;
+    const bytes = [];
+    let buffer = 0;
+    let bits = 0;
+    for (const ch of normalized) {
+        if (ch === "=")
+            break;
+        const value = BASE64_ALPHABET.indexOf(ch);
+        if (value < 0)
+            return null;
+        buffer = (buffer << 6) | value;
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            bytes.push((buffer >> bits) & 0xff);
+            buffer &= (1 << bits) - 1;
+        }
+    }
+    let out = "";
+    let i = 0;
+    while (i < bytes.length) {
+        const b = bytes[i];
+        if (b < 0x80) {
+            out += String.fromCharCode(b);
+            i += 1;
+        }
+        else if ((b & 0xe0) === 0xc0 && i + 1 < bytes.length) {
+            out += String.fromCharCode(((b & 0x1f) << 6) | (bytes[i + 1] & 0x3f));
+            i += 2;
+        }
+        else if ((b & 0xf0) === 0xe0 && i + 2 < bytes.length) {
+            out += String.fromCharCode(((b & 0x0f) << 12) | ((bytes[i + 1] & 0x3f) << 6) | (bytes[i + 2] & 0x3f));
+            i += 3;
+        }
+        else if ((b & 0xf8) === 0xf0 && i + 3 < bytes.length) {
+            const codePoint = ((b & 0x07) << 18) | ((bytes[i + 1] & 0x3f) << 12) | ((bytes[i + 2] & 0x3f) << 6) | (bytes[i + 3] & 0x3f);
+            const adjusted = codePoint - 0x10000;
+            out += String.fromCharCode(0xd800 + (adjusted >> 10), 0xdc00 + (adjusted & 0x3ff));
+            i += 4;
+        }
+        else {
+            return null;
+        }
+    }
+    return out;
+}
+/**
+ * Unwrap a Bing ck/a redirect to its real target.
+ * Shape: https://www.bing.com/ck/a?!&&p=<hash>&u=a1<base64url target>&ntb=1
+ * The u value carries an "a1" prefix, then the target URL in base64url
+ * (padding usually omitted). Returns the target for ck/a links, the input
+ * unchanged for any other URL, and null for a ck/a link that cannot be
+ * decoded, so callers drop it instead of showing a redirect URL.
+ */
+function unwrapBingRedirect(rawUrl) {
+    const href = rawUrl.trim().replace(/&amp;/g, "&");
+    const match = /^https?:\/\/([^\/?#]+)([^#]*)/i.exec(href);
+    if (!match)
+        return href;
+    const host = (match[1].split("@").pop() ?? "").replace(/:\d+$/, "").toLowerCase();
+    if (host !== "bing.com" && !host.endsWith(".bing.com"))
+        return href;
+    const pathAndQuery = match[2] || "";
+    if (!/^\/ck\/a(\?|$)/i.test(pathAndQuery))
+        return href;
+    const query = pathAndQuery.split("?")[1] || "";
+    for (const pair of query.split("&")) {
+        const eq = pair.indexOf("=");
+        if (eq <= 0)
+            continue;
+        if (pair.slice(0, eq) !== "u")
+            continue;
+        let value = pair.slice(eq + 1);
+        try {
+            value = decodeURIComponent(value);
+        }
+        catch (_error) { /* keep raw value */ }
+        const payload = value.startsWith("a1") ? value.slice(2) : value;
+        const decoded = decodeBase64ToString(payload)?.trim();
+        if (decoded && /^https?:\/\//i.test(decoded))
+            return decoded;
+        return null;
+    }
+    return null;
 }
 function toQueryString(params) {
     return Object.entries(params)
@@ -147,8 +242,12 @@ function parseBingHtml(html) {
         const link = /<h2><a[^>]*href="([^"]+)"[^>]*>(.*?)<\/a>/.exec(block);
         if (!link)
             continue;
+        // Raw Bing HTML also carries ck/a redirect hrefs; show real targets only.
+        const url = unwrapBingRedirect(link[1]);
+        if (!url || !url.startsWith("http"))
+            continue;
         const snippet = /<p[^>]*>(.*?)<\/p>/s.exec(block)?.[1];
-        out.push({ title: cleanHtml(link[2]), url: link[1], snippet: cleanHtml(snippet ?? "") });
+        out.push({ title: cleanHtml(link[2]), url, snippet: cleanHtml(snippet ?? "") });
     }
     return out;
 }
@@ -536,25 +635,57 @@ const VISIT_ENGINE_URLS = {
     baidu: (q) => `https://www.baidu.com/s?wd=${encodeURIComponent(q)}`,
     sogou: (q) => `https://www.sogou.com/web?query=${encodeURIComponent(q)}`,
     quark: (q) => `https://quark.sm.cn/s?q=${encodeURIComponent(q)}`,
+    duckduckgo: (q, c, f) => keylessSearchUrl("duckduckgo", q, c, f),
+    bing: (q, c, f) => keylessSearchUrl("bing", q, c, f),
+    brave: (q, c, f) => keylessSearchUrl("brave", q, c, f),
+};
+/** SERP navigation/support hosts that must never crowd out organic results. */
+const VISIT_SKIP_HOSTS = {
+    duckduckgo: ["duckduckgo.com"],
+    bing: ["microsoft.com", "msn.com", "bing.com"],
+    brave: ["brave.com"],
+    google: ["google.com", "gstatic.com", "googleusercontent.com", "youtube.com"],
 };
 /** Operit 1 various_search fetched Baidu/Sogou/Quark with Tools.Net.visit and read its extracted links. */
 async function fetchVisitEngine(ctx, engine, options) {
     const buildUrl = VISIT_ENGINE_URLS[engine];
     if (!buildUrl)
         return [];
-    const url = buildUrl(options.query);
+    const url = buildUrl(options.query, ctx.config, options.freshness);
     const result = await withTimeout(ctx.runtime.visit(url), ctx.config.timeoutMs, (0, config_1.providerInfo)(engine)?.label ?? engine);
     const host = hostOf(url);
+    const skipHosts = VISIT_SKIP_HOSTS[engine] ?? [];
     const out = [];
     const seen = new Set();
     for (const link of result.links ?? []) {
-        const href = (link.url ?? "").trim();
+        let href = (link.url ?? "").trim();
+        if (!href.startsWith("http"))
+            continue;
+        // DuckDuckGo visit links arrive as /l/?uddg=<encoded> redirects; decode before host filtering.
+        const uddg = /[?&]uddg=([^&]+)/.exec(href)?.[1];
+        if (uddg) {
+            try {
+                href = decodeURIComponent(uddg);
+            }
+            catch (_e) { /* keep href */ }
+        }
+        if (!href.startsWith("http"))
+            continue;
+        // Bing visit links arrive as bing.com/ck/a redirects. Unwrap before the
+        // host filter, which would otherwise drop every organic result and force
+        // the raw HTTP fallback. An undecodable ck/a link is dropped, never shown.
+        const unwrapped = unwrapBingRedirect(href);
+        if (!unwrapped)
+            continue;
+        href = unwrapped;
         if (!href.startsWith("http"))
             continue;
         const linkHost = hostOf(href);
         if (!linkHost)
             continue;
         if (linkHost === host || linkHost.endsWith(`.${host}`))
+            continue;
+        if (skipHosts.some((s) => linkHost === s || linkHost.endsWith(`.${s}`)))
             continue;
         const key = canonicalResultUrl(href);
         if (seen.has(key))
@@ -576,9 +707,125 @@ function snippetNearTitle(content, title) {
         return "";
     return shortSnippet(flat.slice(Math.max(0, idx + title.length), idx + title.length + 300));
 }
+/* Google via the WebView visit path (Operit 1 google_search_fixed port).
+   Plain HTTP to google.com/search answers with a 429 challenge page. A rendered
+   visit with udm=14 (web-only), filter=0 and host rotation returns real results. */
+const GOOGLE_VISIT_HOSTS = ["www.google.ca", "www.google.com.au", "www.google.co.uk", "www.google.co.nz", "www.google.ie", "www.google.com"];
+const GOOGLE_VISIT_BLOCK_RE = /unusual traffic|verifying your request|recaptcha|before you continue|i'm not a robot|sorry\/index/i;
+function googleVisitUrl(host, query, config, freshness) {
+    const encoded = encodeURIComponent(query);
+    const lang = config.language || "en";
+    const country = config.region || "us";
+    let url = `https://${host}/search?q=${encoded}&num=${Math.min(Math.max(config.maxResults || 10, 1), 20)}&hl=${lang}&gl=${country}&udm=14&filter=0&pws=0`;
+    const range = googleRange(freshness ?? config.freshness);
+    if (range)
+        url += `&tbs=${range}`;
+    if (config.safeSearch === "off")
+        url += "&safe=off";
+    if (config.safeSearch === "strict")
+        url += "&safe=active";
+    return url;
+}
+function unwrapGoogleRedirect(href) {
+    // Plugin TS has no DOM lib, so parse without the URL type.
+    const match = /^https?:\/\/([^\/?#]+)([^#]*)/i.exec(href);
+    if (!match)
+        return href;
+    const host = match[1].toLowerCase();
+    if (!/(^|\.)google\.[a-z.]+$/.test(host))
+        return href;
+    const pathAndQuery = match[2] || "";
+    if (!/^\/url(\?|$)/i.test(pathAndQuery))
+        return href;
+    const query = pathAndQuery.split("?")[1] || "";
+    for (const pair of query.split("&")) {
+        const eq = pair.indexOf("=");
+        if (eq <= 0)
+            continue;
+        const key = pair.slice(0, eq);
+        if (key !== "q" && key !== "url")
+            continue;
+        let value = pair.slice(eq + 1).replace(/\+/g, " ");
+        try {
+            value = decodeURIComponent(value);
+        }
+        catch (_error) { /* keep */ }
+        if (/^https?:\/\//i.test(value))
+            return value;
+    }
+    return href;
+}
+function resultsFromGoogleVisit(result, maxResults) {
+    const out = [];
+    const seen = new Set();
+    for (const link of (result && result.links) || []) {
+        const href = unwrapGoogleRedirect((link.url || "").trim());
+        if (!href.startsWith("http"))
+            continue;
+        const linkHost = hostOf(href);
+        if (!linkHost)
+            continue;
+        if (/(^|\.)google\.[a-z.]+$/.test(linkHost))
+            continue;
+        const key = canonicalResultUrl(href);
+        if (seen.has(key))
+            continue;
+        seen.add(key);
+        const title = cleanHtml(link.text);
+        if (!title)
+            continue;
+        out.push({ title, url: href, snippet: snippetNearTitle((result && result.content) || "", title) });
+        if (out.length >= maxResults)
+            break;
+    }
+    return out;
+}
+async function fetchGoogleViaVisit(ctx, options) {
+    let lastError = null;
+    const maxResults = options.maxResults ?? ctx.config.maxResults;
+    for (const host of GOOGLE_VISIT_HOSTS) {
+        const url = googleVisitUrl(host, options.query, ctx.config, options.freshness);
+        try {
+            const result = await withTimeout(ctx.runtime.visit(url), Math.max(ctx.config.timeoutMs || 10000, 20000), "Google");
+            const content = String((result && result.content) || "");
+            if (GOOGLE_VISIT_BLOCK_RE.test(content)) {
+                lastError = new Error(`Google showed a block page on ${host}`);
+                continue;
+            }
+            const results = resultsFromGoogleVisit(result, maxResults);
+            if (results.length > 0)
+                return results;
+            lastError = new Error(`Google returned no parseable results on ${host} (links=${((result && result.links) || []).length}, text=${content.length})`);
+        }
+        catch (error) {
+            lastError = error instanceof Error ? error : new Error(String(error));
+        }
+    }
+    if (lastError)
+        throw new Error(`Google via visit failed on every host: ${lastError.message}`);
+    return [];
+}
 async function fetchKeylessEngine(ctx, engine, options) {
-    if (VISIT_ENGINE_URLS[engine])
-        return fetchVisitEngine(ctx, engine, options);
+    if (engine === "google") {
+        try {
+            const googleViaVisit = await fetchGoogleViaVisit(ctx, options);
+            if (googleViaVisit.length > 0)
+                return googleViaVisit;
+        }
+        catch (error) {
+            /* Google visit failed; fall through to the plain HTTP path. */
+        }
+    }
+    // Engines whose raw-GET HTML is bot-walled (DuckDuckGo anomaly/202, Brave 429
+    // captcha) go through the visit path; raw HTTP stays as the fallback.
+    if (VISIT_ENGINE_URLS[engine]) {
+        try {
+            const viaVisit = await fetchVisitEngine(ctx, engine, options);
+            if (viaVisit.length > 0)
+                return viaVisit;
+        }
+        catch (_e) { /* fall through to raw HTTP */ }
+    }
     const url = keylessSearchUrl(engine, options.query, ctx.config, options.freshness);
     const response = await withTimeout(ctx.runtime.http({
         url, method: "GET",
@@ -607,6 +854,41 @@ const SEARCH_CACHE = new Map();
 const MAX_CACHE_ENTRIES = 10000;
 function clearSearchCache() {
     SEARCH_CACHE.clear();
+}
+/** Cache size and age, so a retest right after a patch can tell a stale hit from a fresh answer. */
+function searchCacheStatus() {
+    let oldestAt = null;
+    let newestAt = null;
+    for (const entry of SEARCH_CACHE.values()) {
+        if (oldestAt === null || entry.at < oldestAt)
+            oldestAt = entry.at;
+        if (newestAt === null || entry.at > newestAt)
+            newestAt = entry.at;
+    }
+    return { entries: SEARCH_CACHE.size, oldestAt, newestAt };
+}
+/**
+ * Last failure per engine, kept in module state like the search cache, so
+ * web_search_status can show it without a search having just run. A later
+ * success does not erase the record; the timestamp says how old it is.
+ */
+const LAST_ENGINE_ERRORS = new Map();
+/** Strip anything key-shaped before an error is stored or shown. */
+function sanitizeEngineError(message) {
+    return message
+        .replace(/(Bearer\s+)[A-Za-z0-9._\-]+/gi, "$1[redacted]")
+        .replace(/([?&](?:api_key|apikey|key|token)=)[^&\s]+/gi, "$1[redacted]")
+        .slice(0, 300);
+}
+function recordEngineError(engine, message, at) {
+    LAST_ENGINE_ERRORS.set(engine, { engine, message: sanitizeEngineError(message), at });
+}
+/** Most recent first. */
+function lastEngineErrors() {
+    return [...LAST_ENGINE_ERRORS.values()].sort((a, b) => b.at - a.at);
+}
+function clearEngineErrors() {
+    LAST_ENGINE_ERRORS.clear();
 }
 function cacheKey(options, chain, config) {
     // Every setting that changes what a search returns must be in the key.
@@ -691,21 +973,30 @@ async function searchWeb(options, ctx) {
                 answer = outcome.answer;
             if (results.length === 0) {
                 errors[engine] = "returned no results";
+                recordEngineError(engine, errors[engine], ctx.runtime.now());
                 continue;
             }
             used.push(engine);
             for (const result of results) {
-                const canonical = canonicalResultUrl(result.url);
+                // Final safety net for every engine, keyed included: a Bing ck/a
+                // redirect is unwrapped here if an earlier path missed it, and an
+                // undecodable one is dropped. Result URLs are real targets only.
+                const unwrappedUrl = unwrapBingRedirect(result.url);
+                if (!unwrappedUrl)
+                    continue;
+                const cleanResult = unwrappedUrl === result.url ? result : { ...result, url: unwrappedUrl };
+                const canonical = canonicalResultUrl(cleanResult.url);
                 if (seen.has(canonical))
                     continue;
                 seen.add(canonical);
-                collected.push(result);
+                collected.push(cleanResult);
                 if (collected.length >= maxResults)
                     break;
             }
         }
         catch (error) {
             errors[engine] = error instanceof Error ? error.message : String(error);
+            recordEngineError(engine, errors[engine], ctx.runtime.now());
         }
     }
     const outcome = { results: collected.slice(0, maxResults), via: used, errors, cached: false, answer };
@@ -788,7 +1079,9 @@ async function renderWebSearch(options, ctx) {
         const details = Object.entries(outcome.errors).map(([engine, message]) => `${engine}: ${message}`).join("; ");
         return `Web search found no results for "${query}". Tried: ${tried}. ${details ? `Details: ${details}. ` : ""}If every engine failed, check the connection, or add a search API key in Web Search settings (Tavily, Brave, Serper) and try again.`;
     }
-    return renderSearchResults(query, outcome.results, outcome.via, outcome.answer);
+    const rendered = renderSearchResults(query, outcome.results, outcome.via, outcome.answer);
+    const failed = Object.entries(outcome.errors || {}).map(([engine, message]) => `${engine}: ${message}`);
+    return failed.length ? `${rendered}\n[fallback: ${failed.join("; ")}]` : rendered;
 }
 /**
  * Deep search for Deep Research: runs the main query plus each sub-query
@@ -897,8 +1190,11 @@ async function searchScholar(params, ctx) {
             const out = [];
             const seen = new Set();
             for (const link of result.links ?? []) {
-                const href = (link.url ?? "").trim();
-                if (!href.startsWith("http") || href.includes("scholar.google.com"))
+                const rawHref = (link.url ?? "").trim();
+                if (!rawHref.startsWith("http") || rawHref.includes("scholar.google.com"))
+                    continue;
+                const href = unwrapBingRedirect(rawHref);
+                if (!href)
                     continue;
                 const key = canonicalResultUrl(href);
                 if (seen.has(key))

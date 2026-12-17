@@ -89,6 +89,43 @@ object TriggerEngine {
     private val retryLoopsInFlight = ConcurrentHashMap.newKeySet<String>()
     @Volatile private var importObserver: FileObserver? = null
 
+    // Replay backoff state: consecutive replay passes that saw the
+    // same unacked pending set. The replay interval doubles per
+    // pass up to REPLAY_MAX_INTERVAL_MS instead of redelivering at
+    // full rate forever when acks never land, and resets as soon
+    // as the pending set changes or drains.
+    @Volatile private var replayPassesUnchanged = 0
+    @Volatile private var replayLastPendingIds: Set<String> = emptySet()
+
+    /** Current replay interval in seconds, for status. */
+    fun replayBackoffSeconds(): Long =
+        replayIntervalMs(replayPassesUnchanged) / 1000
+
+    /**
+     * Replay interval after [unchangedPasses] passes over the same
+     * unacked set: 60s doubling to a 15 minute cap.
+     */
+    internal fun replayIntervalMs(unchangedPasses: Int): Long {
+        var interval = REPLAY_INTERVAL_MS
+        repeat(unchangedPasses.coerceAtLeast(0)) {
+            interval = minOf(interval * 2, REPLAY_MAX_INTERVAL_MS)
+        }
+        return interval
+    }
+
+    /**
+     * Schedule retry delay for redelivery [attempt] (1-based):
+     * the configured base doubling per attempt to a 15 minute cap,
+     * so an unacked schedule delivery backs off instead of
+     * replaying at the base rate until acked.
+     */
+    internal fun retryDelaySeconds(baseSeconds: Long, attempt: Int): Long {
+        val base = baseSeconds.coerceAtLeast(5)
+        return TriggerCrypto.backoffSeconds(
+            base, maxOf(base, RETRY_MAX_DELAY_SECONDS), attempt.coerceAtLeast(1),
+        )
+    }
+
     /**
      * Watch import.json directly. The agent terminal that writes it may
      * run in proot where `am broadcast` never reaches Android, and the
@@ -557,8 +594,27 @@ object TriggerEngine {
     private fun replayLoop(context: Context, gen: Long) {
         while (running.get() && gen == generation) {
             runCatching {
-                Thread.sleep(REPLAY_INTERVAL_MS)
-                if (TriggerStore.pending(context).isNotEmpty()) replayPending(context)
+                Thread.sleep(replayIntervalMs(replayPassesUnchanged))
+                val pendingIds = TriggerStore.pending(context)
+                    .map { it.deliveryId }.toSet()
+                if (pendingIds.isEmpty()) {
+                    replayPassesUnchanged = 0
+                    replayLastPendingIds = emptySet()
+                } else {
+                    // Same unacked set as last pass: back off. A
+                    // changed set (new delivery, partial ack) resets
+                    // to the base interval so fresh work is prompt.
+                    replayPassesUnchanged = if (pendingIds == replayLastPendingIds) {
+                        replayPassesUnchanged + 1
+                    } else 0
+                    replayLastPendingIds = pendingIds
+                    if (replayPassesUnchanged > 0) {
+                        Log.i(TAG, "replay backoff passes=$replayPassesUnchanged " +
+                            "pending=${pendingIds.size} " +
+                            "nextIntervalSeconds=${replayBackoffSeconds()}")
+                    }
+                    replayPending(context)
+                }
                 TriggerStore.importDefinitions(context)
             }.onFailure { if (it is InterruptedException) return }
         }
@@ -844,19 +900,50 @@ object TriggerEngine {
         return next to claimed
     }
 
-    /** Fired by alarm, worker or boot catch-up. Agent execution, not a notification. */
+    /**
+     * Fired by alarm, worker or boot catch-up. Agent execution, not a
+     * notification. Every entry, skip and dispatch is logged with a
+     * timestamp to logcat and the delivery log in status.json, so a
+     * silent skip can never eat a real fire invisibly (Dec 14, 2026:
+     * alarm fired, worker ok, zero kind=schedule events observed).
+     * Logs carry ids, slots and reasons only, never prompts or tokens.
+     */
     fun fireSchedule(context: Context, scheduleId: String, missedCount: Long = 0, force: Boolean = false) {
         val appContext = context.applicationContext
+        val enteredAt = System.currentTimeMillis()
+        Log.i(TAG, "schedule fire entered id=$scheduleId at=$enteredAt " +
+            "missed=$missedCount force=$force")
         val config = TriggerStore.load(appContext)
-        if (config.isHeldOff()) return
-        val schedule = config.schedules.firstOrNull { it.id == scheduleId } ?: return
-        if (!schedule.enabled) return
+        if (config.isHeldOff()) {
+            val reason = if (config.exited) "exited" else "stopped_by_user"
+            Log.i(TAG, "schedule fire skipped id=$scheduleId at=$enteredAt reason=$reason")
+            TriggerStore.log(appContext, scheduleId, "schedule", "fire", "-",
+                "skipped", "reason=$reason at=$enteredAt")
+            return
+        }
+        val schedule = config.schedules.firstOrNull { it.id == scheduleId }
+        if (schedule == null) {
+            Log.i(TAG, "schedule fire skipped id=$scheduleId at=$enteredAt reason=not_found")
+            TriggerStore.log(appContext, scheduleId, "schedule", "fire", "-",
+                "skipped", "reason=not_found at=$enteredAt")
+            return
+        }
+        if (!schedule.enabled) {
+            Log.i(TAG, "schedule fire skipped id=$scheduleId at=$enteredAt reason=disabled")
+            TriggerStore.log(appContext, scheduleId, "schedule", "fire", "-",
+                "skipped", "reason=disabled at=$enteredAt")
+            return
+        }
         val now = System.currentTimeMillis()
         // Catch-up during ensureStarted may already have fired this slot and
         // advanced it. The alarm receiver then lands here with a future
         // next slot and must not fire again. Run now passes force.
         if (!force && missedCount == 0L && schedule.nextFireAtMillis > now + 2000) {
-            Log.i(TAG, "schedule fire skipped, already advanced id=$scheduleId")
+            Log.i(TAG, "schedule fire skipped, already advanced id=$scheduleId " +
+                "at=$now nextFire=${schedule.nextFireAtMillis}")
+            TriggerStore.log(appContext, scheduleId, "schedule", "fire", "-",
+                "skipped", "reason=already_advanced at=$now " +
+                    "nextFire=${schedule.nextFireAtMillis}")
             return
         }
         val fires = when (schedule.missedPolicy) {
@@ -885,7 +972,10 @@ object TriggerEngine {
         }
         val won = claimed ?: run {
             Log.i(TAG, "schedule fire skipped, slot already claimed id=$scheduleId " +
-                "slot=${schedule.nextFireAtMillis}")
+                "at=$now slot=${schedule.nextFireAtMillis}")
+            TriggerStore.log(appContext, scheduleId, "schedule", "fire", "-",
+                "skipped", "reason=slot_already_claimed at=$now " +
+                    "slot=${schedule.nextFireAtMillis}")
             return
         }
         if (won.enabled) armSchedule(appContext, won)
@@ -897,6 +987,7 @@ object TriggerEngine {
         } else {
             won.lastFiredAtMillis
         }
+        var dispatched = 0
         repeat(fires) { index ->
             val payload = JSONObject()
                 .put("scheduleId", won.id)
@@ -904,16 +995,25 @@ object TriggerEngine {
                 .put("catchUpIndex", index)
                 .put("firedAtMillis", now)
                 .toString()
-            dispatch(appContext, makeEvent(
+            val accepted = dispatch(appContext, makeEvent(
                 routeId = won.id, kind = "schedule", event = "fired",
                 chatId = won.chatId, template = won.promptTemplate,
                 payload = payload, wake = won.wake,
                 deliveryId = scheduleDeliveryId(won.id, slotMillis, index),
             ))
+            if (accepted) dispatched++
         }
         if (fires == 0) {
             TriggerStore.log(appContext, won.id, "schedule", "missed", "-",
-                "skipped", "missed=$missedCount policy=skip")
+                "skipped", "missed=$missedCount policy=skip at=$now")
+        } else {
+            Log.i(TAG, "schedule fire dispatched id=${won.id} at=$now " +
+                "slot=$slotMillis fires=$fires accepted=$dispatched " +
+                "nextFire=${TriggerStore.load(appContext).schedules
+                    .firstOrNull { it.id == won.id }?.nextFireAtMillis ?: 0}")
+            TriggerStore.log(appContext, won.id, "schedule", "fire", "-",
+                "dispatched", "at=$now slot=$slotMillis fires=$fires " +
+                    "accepted=$dispatched missed=$missedCount")
         }
         scheduleRetryCheck(appContext, won)
     }
@@ -940,13 +1040,18 @@ object TriggerEngine {
             Log.i(TAG, "schedule retry loop already running id=${schedule.id}")
             return
         }
-        val delayMs = schedule.retryDelaySeconds.coerceAtLeast(5) * 1000
         try {
             executor.execute {
                 try {
                     var attempt = 0
                     while (running.get()) {
-                        Thread.sleep(delayMs)
+                        // Backoff: base delay doubling per attempt to
+                        // a 15 minute cap, so a delivery whose ack
+                        // never lands does not replay at full rate.
+                        val delaySeconds = retryDelaySeconds(
+                            schedule.retryDelaySeconds, attempt + 1,
+                        )
+                        Thread.sleep(delaySeconds * 1000)
                         // A schedule disabled or deleted mid-retry stops
                         // redelivering. Pending stays for re-enable;
                         // delete already purged it.
@@ -963,7 +1068,10 @@ object TriggerEngine {
                                 "retry_exhausted", "attempts=$attempt")
                             return@execute
                         }
-                        Log.i(TAG, "schedule retry id=${schedule.id} attempt=$attempt pending=${pending.size}")
+                        Log.i(TAG, "schedule retry id=${schedule.id} attempt=$attempt " +
+                            "pending=${pending.size} delaySeconds=$delaySeconds " +
+                            "nextDelaySeconds=" +
+                            retryDelaySeconds(schedule.retryDelaySeconds, attempt + 1))
                         pending.forEach { deliver(context, it) }
                     }
                 } finally {
@@ -1451,6 +1559,8 @@ object TriggerEngine {
     private const val MAX_FETCH_BYTES = 1024 * 1024
     private const val POLL_TICK_MS = 5_000L
     private const val REPLAY_INTERVAL_MS = 60_000L
+    private const val REPLAY_MAX_INTERVAL_MS = 15 * 60_000L
+    private const val RETRY_MAX_DELAY_SECONDS = 15 * 60L
     const val WATCHDOG_INTERVAL_MS = 15 * 60_000L
     private const val WATCHDOG_REQUEST_CODE = 0x77617463
 }

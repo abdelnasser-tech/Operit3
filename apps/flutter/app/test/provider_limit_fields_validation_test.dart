@@ -487,9 +487,6 @@ class _ProviderLimitBridge extends OperitRuntimeBridge {
             endpointOptions: [],
             operations: [],
             models: [],
-            modelListCustomized: false,
-            lastModelSyncAtMillis: 0,
-            lastModelSyncError: null,
           ).toJson(),
         ];
       default:

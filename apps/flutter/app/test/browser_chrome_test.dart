@@ -878,6 +878,8 @@ void main() {
     expect(host, contains("'dialogAccept'"));
     expect(host, contains("'dialogDismiss'"));
     expect(host, contains("'getDialog'"));
+    expect(host, contains("'captureScreenshot'"));
+    expect(host, contains('data:image/png;base64,'));
     expect(host, contains('observeResult'));
     expect(host, contains('BrowserJsDialog'));
 
@@ -895,6 +897,7 @@ void main() {
     ).readAsStringSync();
     expect(webview, contains('invokeDirect'));
     expect(webview, contains('dialogAccept'));
+    expect(webview, contains('captureScreenshot'));
   });
 
   test('host default TextField and Button follow the theme', () {
@@ -970,7 +973,9 @@ void main() {
       'browser_extract',
       'browser_downloads',
       'browser_clear_logs',
-      'timed out waiting for text',
+      'networkIdle',
+      'timed out',
+      'waiting for $wanted',
     ]) {
       expect(host, contains(token), reason: token);
     }

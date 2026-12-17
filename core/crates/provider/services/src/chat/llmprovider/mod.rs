@@ -61,6 +61,8 @@ pub mod OpenCodeProvider;
 pub mod OpenRouterProvider;
 #[path = "QwenAIProvider.rs"]
 pub mod QwenAIProvider;
+#[path = "RequestShapeDigest.rs"]
+mod RequestShapeDigest;
 #[path = "RateLimitedAIService.rs"]
 pub mod RateLimitedAIService;
 #[path = "RateLimiterRegistry.rs"]

@@ -343,6 +343,16 @@ pub struct NetHostBrowserWaitForOptions {
     /// Waits until this text is no longer present on the page.
     #[serde(rename = "textGone")]
     pub text_gone: Option<String>,
+    /// Waits until an element matching this CSS selector is visible.
+    pub selector: Option<String>,
+    /// Waits until the page URL contains this substring.
+    #[serde(rename = "urlContains")]
+    pub url_contains: Option<String>,
+    /// Waits until page resource loading is idle.
+    #[serde(rename = "networkIdle")]
+    pub network_idle: Option<bool>,
+    /// Bounds condition waits in seconds; hosts clamp to their range.
+    pub timeout: Option<f64>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 /// Scrolls the active browser page by a pixel offset.

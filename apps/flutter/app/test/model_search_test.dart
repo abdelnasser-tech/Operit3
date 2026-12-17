@@ -53,6 +53,8 @@ void main() {
     return core.ModelProfile(
       id: id,
       custom: custom,
+      unavailable: false,
+      hiddenFromPicker: false,
       pricingOverride: null,
       contextOverride: contextSpec,
       capabilitiesOverride: const core.ModelCapabilityOverrides(
@@ -256,6 +258,23 @@ void main() {
         ),
         isFalse,
       );
+    });
+
+    test('unavailable and hidden state is searchable, not excluded', () {
+      bool matches(String query) => modelMatchesSearchQuery(
+        modelId: 'example/retired-model',
+        displayName: 'Retired Model',
+        providerName: 'OpenRouter',
+        capabilities: capabilitiesPlain,
+        contextLabel: '1M',
+        custom: false,
+        unavailable: true,
+        hiddenFromPicker: true,
+        query: query,
+      );
+      expect(matches(''), isTrue);
+      expect(matches('retired unavailable'), isTrue);
+      expect(matches('hidden-from-picker'), isTrue);
     });
 
     test('a nonsense query matches nothing', () {

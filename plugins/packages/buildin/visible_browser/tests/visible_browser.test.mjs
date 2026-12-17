@@ -8,7 +8,7 @@ const read = (path) => readFileSync(new URL(path, root), "utf8");
 test("manifest upgrades device-only v0.1.5 in place", () => {
   const manifest = JSON.parse(read("manifest.json"));
   assert.equal(manifest.toolpkg_id, "com.operit.visible_browser");
-  assert.equal(manifest.version, "0.2.2");
+  assert.equal(manifest.version, "0.2.3");
   assert.equal(manifest.main, "main.js");
   assert.equal(manifest.subpackages[0].id, "browser_open");
 });
@@ -59,6 +59,7 @@ test("agent bridge keeps snapshot refs, click, type, evaluate", () => {
     "browser_forward",
     "browser_reload",
     "browser_snapshot",
+    "browser_screenshot",
     "browser_click",
     "browser_type",
     "browser_evaluate",
@@ -141,6 +142,29 @@ test("builtin browser package exposes host tools it used to hide", () => {
   );
   assert.ok(screenshot.description.en.includes("Android"));
   assert.equal(screenshot.description.en.includes("do not yet support"), false);
+});
+
+test("screenshot reaches the host capture and errors stay loud", () => {
+  const ui = read("ui/browser/index.ui.js");
+  assert.ok(ui.includes('action === "screenshot"'));
+  assert.ok(ui.includes("controller.captureScreenshot()"));
+  assert.ok(ui.includes("data:image/png;base64,"));
+  assert.ok(ui.includes("Visible Browser v0.2.3"));
+  const tools = read("packages/browser_open.js");
+  assert.ok(tools.includes('action: "screenshot"'));
+  assert.ok(tools.includes("image_link"));
+  assert.ok(tools.includes("full-page screenshots are not supported"));
+  const main = read("main.js");
+  assert.ok(main.includes('version: "0.2.3"'));
+});
+
+test("not-attached commands return a clear error, never a blank", () => {
+  const main = read("main.js");
+  assert.ok(main.includes("browser bridge not attached"));
+  const tools = read("packages/browser_open.js");
+  assert.ok(tools.includes("browser bridge call failed"));
+  assert.ok(tools.includes("attached: false"));
+  assert.ok(tools.includes("open the Browser page (sidebar) once"));
 });
 
 test("snapshot refs are stable and password values never leak", () => {

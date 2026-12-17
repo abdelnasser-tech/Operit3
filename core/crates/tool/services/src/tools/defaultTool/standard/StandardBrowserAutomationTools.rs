@@ -97,11 +97,8 @@ impl AsyncToolExecutor for BrowserAutomationToolExecutor {
                 }
             }
             "browser_wait_for" => {
-                if parameterValue(tool, "time").trim().is_empty()
-                    && parameterValue(tool, "text").trim().is_empty()
-                    && parameterValue(tool, "textGone").trim().is_empty()
-                {
-                    return invalid("time, text, or textGone is required.");
+                if let Err(error) = validateBrowserWaitFor(tool) {
+                    return invalid(&error);
                 }
             }
             _ => {}
@@ -125,6 +122,77 @@ impl AsyncToolExecutor for BrowserAutomationToolExecutor {
     fn invokeAndStreamAsync<'a>(&'a self, tool: &'a AITool, _: &'a ToolInvocationContext) -> ToolInvocationFuture<'a> {
         Box::pin(async move { vec![self.tools.invoke(tool).await] })
     }
+}
+
+/// Validates the full browser_wait_for parameter set the browser
+/// package sends: a duration, text, textGone, selector, urlContains,
+/// and networkIdle conditions, bounded by an optional timeout.
+/// Unknown or malformed parameters are rejected by name instead of
+/// being silently ignored by the host.
+fn validateBrowserWaitFor(tool: &AITool) -> Result<(), String> {
+    const KNOWN: [&str; 7] = [
+        "time",
+        "text",
+        "textGone",
+        "selector",
+        "urlContains",
+        "networkIdle",
+        "timeout",
+    ];
+    for parameter in &tool.parameters {
+        if !KNOWN.contains(&parameter.name.as_str()) {
+            return Err(format!(
+                "unknown browser_wait_for parameter: {}",
+                parameter.name
+            ));
+        }
+    }
+    let mut has_condition = false;
+    for name in ["text", "textGone", "selector", "urlContains"] {
+        if let Some(value) = optionalParameterValue(tool, name) {
+            if value.trim().is_empty() {
+                return Err(format!("{name} must not be empty."));
+            }
+            has_condition = true;
+        }
+    }
+    if let Some(value) = optionalParameterValue(tool, "networkIdle") {
+        match value.trim() {
+            "true" | "1" => has_condition = true,
+            "false" | "0" => {}
+            _ => return Err("networkIdle must be true or false.".to_string()),
+        }
+    }
+    if let Some(value) = optionalParameterValue(tool, "time") {
+        match value.trim().parse::<f64>() {
+            Ok(seconds) if seconds.is_finite() && (0.0..=30.0).contains(&seconds) => {
+                has_condition = true;
+            }
+            _ => {
+                return Err(
+                    "time must be a number of seconds between 0 and 30.".to_string(),
+                );
+            }
+        }
+    }
+    if let Some(value) = optionalParameterValue(tool, "timeout") {
+        match value.trim().parse::<f64>() {
+            Ok(seconds) if seconds.is_finite() && seconds > 0.0 && seconds <= 60.0 => {}
+            _ => {
+                return Err(
+                    "timeout must be a number of seconds greater than 0 and at most 60."
+                        .to_string(),
+                );
+            }
+        }
+    }
+    if !has_condition {
+        return Err(
+            "time, text, textGone, selector, urlContains, or networkIdle is required."
+                .to_string(),
+        );
+    }
+    Ok(())
 }
 
 fn browserToolEffect(tool: &AITool) -> ToolEffect {
@@ -359,6 +427,86 @@ mod tests {
         assert!(executor.validateParameters(&tool("browser_extract", "maxChars", "5000")).valid);
         assert!(!executor.validateParameters(&tool("browser_extract", "maxChars", "0")).valid);
         assert!(!executor.validateParameters(&tool("browser_extract", "maxChars", "many")).valid);
+    }
+
+    /// Accepts every wait condition the browser package sends, alone
+    /// and combined, with a bounded timeout.
+    #[test]
+    fn wait_for_accepts_full_parameter_set() {
+        let executor = BrowserAutomationToolExecutor {
+            tools: StandardBrowserAutomationTools {
+                browserAutomationHost: std::sync::Arc::new(UnusedBrowserHost),
+            },
+        };
+        let tool = |parameters: Vec<(&str, &str)>| AITool {
+            name: "browser_wait_for".to_string(),
+            parameters: parameters
+                .into_iter()
+                .map(|(name, value)| ToolParameter {
+                    name: name.to_string(),
+                    value: value.to_string(),
+                })
+                .collect(),
+        };
+        for parameters in [
+            vec![("time", "2")],
+            vec![("text", "Ready")],
+            vec![("textGone", "Loading")],
+            vec![("selector", "#done")],
+            vec![("urlContains", "/home")],
+            vec![("networkIdle", "true")],
+            vec![
+                ("selector", "#done"),
+                ("urlContains", "/home"),
+                ("networkIdle", "true"),
+                ("timeout", "25"),
+            ],
+            vec![("text", "Ready"), ("timeout", "0.5")],
+        ] {
+            assert!(
+                executor.validateParameters(&tool(parameters.clone())).valid,
+                "{parameters:?}"
+            );
+        }
+    }
+
+    /// Rejects missing conditions, unknown names, and malformed or
+    /// out-of-bounds values by name.
+    #[test]
+    fn wait_for_rejects_unknown_and_malformed_parameters() {
+        let executor = BrowserAutomationToolExecutor {
+            tools: StandardBrowserAutomationTools {
+                browserAutomationHost: std::sync::Arc::new(UnusedBrowserHost),
+            },
+        };
+        let tool = |parameters: Vec<(&str, &str)>| AITool {
+            name: "browser_wait_for".to_string(),
+            parameters: parameters
+                .into_iter()
+                .map(|(name, value)| ToolParameter {
+                    name: name.to_string(),
+                    value: value.to_string(),
+                })
+                .collect(),
+        };
+        for parameters in [
+            vec![],
+            vec![("timeout", "10")],
+            vec![("networkIdle", "false")],
+            vec![("selector", "  ")],
+            vec![("bogus", "x"), ("text", "Ready")],
+            vec![("networkIdle", "yes")],
+            vec![("time", "-1")],
+            vec![("time", "31")],
+            vec![("time", "soon")],
+            vec![("text", "Ready"), ("timeout", "0")],
+            vec![("text", "Ready"), ("timeout", "61")],
+            vec![("text", "Ready"), ("timeout", "later")],
+        ] {
+            let result = executor.validateParameters(&tool(parameters.clone()));
+            assert!(!result.valid, "{parameters:?}");
+            assert!(!result.errorMessage.is_empty(), "{parameters:?}");
+        }
     }
 
     /// Preserves path spelling, spaces, Unicode, and caller-defined file ordering.

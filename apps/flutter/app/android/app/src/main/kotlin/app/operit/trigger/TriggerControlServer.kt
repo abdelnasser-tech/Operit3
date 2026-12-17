@@ -36,6 +36,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  *   GET  /control/health       loopback liveness, no auth
  *   GET  /control/status       auth, full redacted status with proof fields
  *   POST /control/definitions  auth, merge routes/polls/schedules, arm, proof
+ *   POST /control/ack          auth, ack deliveries by id, idempotent
  *   POST /control/test/{id}    auth, test delivery for a route
  *   GET  /control/schedules    auth, list schedules with enabled/next-fire
  *   GET  /control/schedules/{id}            auth, one schedule or 404
@@ -182,6 +183,26 @@ object TriggerControlServer {
                         val incoming = JSONObject(body.toString(Charsets.UTF_8))
                         val merged = applyAndArm(context, incoming)
                         respond(output, 200, proofJson(context, merged).toString())
+                    }
+                    method == "POST" && path == "/control/ack" -> {
+                        // Native ack, Dec 17, 2026: ack.json written
+                        // through Tools.Files landed in a mis-resolved
+                        // sandbox path, so pending never drained and
+                        // deliveries replayed forever. The ToolPkg now
+                        // acks over loopback HTTP with the same bearer
+                        // auth; the ack.json file stays as a fallback.
+                        val ids = parseAckIds(body.toString(Charsets.UTF_8))
+                        val removed = TriggerStore.ack(context, ids)
+                        val pendingCount = TriggerStore.pending(context).size
+                        TriggerStore.log(context, "-", "control", "ack", "-",
+                            "ok", "requested=${ids.size} removed=$removed " +
+                                "pending=$pendingCount")
+                        respond(output, 200, JSONObject()
+                            .put("ok", true)
+                            .put("requested", ids.size)
+                            .put("removed", removed)
+                            .put("pendingCount", pendingCount)
+                            .toString())
                     }
                     method == "POST" && path.startsWith("/control/test/") -> {
                         val routeId = path.removePrefix("/control/test/")
@@ -395,17 +416,61 @@ object TriggerControlServer {
         return bytes.toByteArray().toString(Charsets.UTF_8)
     }
 
+    /**
+     * Delivery ids from an ack body. Accepted shapes, matching the
+     * deliveryId field every delivery payload already carries:
+     * {"deliveryId": "x"}, {"deliveryIds": ["x", "y"]},
+     * {"ids": ["x"]}, or a bare JSON array ["x", "y"] (the old
+     * ack.json shape). Blank and duplicate ids are dropped.
+     * Throws IllegalArgumentException on an unparseable body, which
+     * the handler turns into a 400, never a silent no-op.
+     */
+    internal fun parseAckIds(body: String): List<String> {
+        val trimmed = body.trim()
+        require(trimmed.isNotEmpty()) { "ack body is required" }
+        val ids = mutableListOf<String>()
+        if (trimmed.startsWith("[")) {
+            val array = runCatching { JSONArray(trimmed) }
+                .getOrElse { throw IllegalArgumentException("ack body is not valid JSON") }
+            for (index in 0 until array.length()) ids.add(array.optString(index))
+        } else {
+            val obj = runCatching { JSONObject(trimmed) }
+                .getOrElse { throw IllegalArgumentException("ack body is not valid JSON") }
+            ids.add(obj.optString("deliveryId"))
+            for (key in listOf("deliveryIds", "ids")) {
+                val array = obj.optJSONArray(key) ?: continue
+                for (index in 0 until array.length()) ids.add(array.optString(index))
+            }
+        }
+        return ids.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    }
+
     fun statusJson(context: Context): JSONObject {
         TriggerStore.writeStatus(context)
         val config = TriggerStore.load(context)
         val statusFile = File(TriggerStore.externalDir(context), "status.json")
+        // Surface read and parse errors in the response instead of
+        // masking them as an empty status, which read as "no status
+        // yet" while status.json existed during the Dec 14 to 17
+        // dialogue bridge debugging.
+        var statusFileError: String? = null
         val status = if (statusFile.isFile) {
-            runCatching { JSONObject(statusFile.readText()) }.getOrElse { JSONObject() }
-        } else JSONObject()
+            runCatching { JSONObject(statusFile.readText()) }
+                .getOrElse { error ->
+                    statusFileError = error.message ?: error.javaClass.simpleName
+                    JSONObject()
+                }
+        } else {
+            statusFileError = "status.json missing at ${statusFile.absolutePath}"
+            JSONObject()
+        }
+        if (statusFileError != null) status.put("statusFileError", statusFileError)
         status.put("controlListening", isListening())
         status.put("controlPort", PORT)
         status.put("externalDir", TriggerStore.externalDir(context).absolutePath)
+        status.put("pendingCount", TriggerStore.pending(context).size)
         status.put("nextFireAtMillis", nextFireAtMillis(config))
+        status.put("lastFireOutcome", TriggerStore.lastFireOutcome(context))
         return status
     }
 

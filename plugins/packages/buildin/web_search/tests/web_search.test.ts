@@ -5,9 +5,11 @@ import path from "node:path";
 
 import {
   buildSearchChain,
+  clearEngineErrors,
   clearSearchCache,
   deepSearch,
   explainKeyError,
+  lastEngineErrors,
   parseBingHtml,
   parseBraveHtml,
   parseDuckDuckGoHtml,
@@ -15,8 +17,10 @@ import {
   parseRenderedSearchResults,
   renderSearchResults,
   renderWebSearch,
+  searchCacheStatus,
   searchWeb,
   testSearchProvider,
+  unwrapBingRedirect,
   webFetch,
   type WebSearchResult,
 } from "../src/search.js";
@@ -592,4 +596,128 @@ test("Zhipu falls back to DEFAULT_API_KEY and honours a per-call api_key", async
   assert.equal(auth, "Bearer per-call-key");
   assert.equal(outcome.results.length, 1);
   assert.equal(outcome.via[0], "zhipu");
+});
+
+/* --- Dec 17, 2026: Bing ck/a unwrap, last engine errors, cache status, packaging guard --- */
+
+// Real-shaped Bing redirect: u=a1 plus base64url of the target, padding omitted.
+const BING_CK_WIKIPEDIA = "https://www.bing.com/ck/a?!&&p=0123456789abcdef&u=a1aHR0cHM6Ly9lbi53aWtpcGVkaWEub3JnL3dpa2kvT3Blcml0&ntb=1";
+const BING_CK_EXAMPLE = "https://www.bing.com/ck/a?!&&p=fedcba9876543210&u=a1aHR0cHM6Ly9leGFtcGxlLmNvbS9wYXRoP3E9aGVsbG8gd29ybGQmeD0x&ntb=1";
+
+test("unwrapBingRedirect decodes ck/a targets and leaves other URLs alone", () => {
+  assert.equal(unwrapBingRedirect(BING_CK_WIKIPEDIA), "https://en.wikipedia.org/wiki/Operit");
+  // HTML-escaped ampersands, as they appear in raw Bing markup.
+  assert.equal(unwrapBingRedirect(BING_CK_EXAMPLE.replace(/&/g, "&amp;")), "https://example.com/path?q=hello world&x=1");
+  // Base64url alphabet and UTF-8 targets.
+  assert.equal(
+    unwrapBingRedirect("https://www.bing.com/ck/a?u=a1aHR0cHM6Ly9leGFtcGxlLm9yZy_DvG7Dr2NvZGU&ntb=1"),
+    "https://example.org/ünïcode",
+  );
+  // Non-redirect URLs pass through unchanged, Bing included.
+  assert.equal(unwrapBingRedirect("https://example.com/page"), "https://example.com/page");
+  assert.equal(unwrapBingRedirect("https://www.bing.com/search?q=test"), "https://www.bing.com/search?q=test");
+  // Undecodable or target-less ck/a links return null so callers drop them.
+  assert.equal(unwrapBingRedirect("https://www.bing.com/ck/a?u=a1!!!not-base64!!!&ntb=1"), null);
+  assert.equal(unwrapBingRedirect("https://www.bing.com/ck/a?p=abc&ntb=1"), null);
+});
+
+test("Bing HTML parser unwraps ck/a hrefs and drops undecodable ones", () => {
+  const html = `
+<li class="b_algo"><h2><a href="${BING_CK_WIKIPEDIA.replace(/&/g, "&amp;")}">Operit Wiki</a></h2><p>wiki snippet</p></li>
+<li class="b_algo"><h2><a href="https://www.bing.com/ck/a?u=a1!!!&amp;ntb=1">Broken</a></h2><p>broken snippet</p></li>
+<li class="b_algo"><h2><a href="https://direct.example.com/page">Direct</a></h2><p>direct snippet</p></li>`;
+  const results = parseBingHtml(html);
+  assert.deepEqual(results.map((r) => r.url), ["https://en.wikipedia.org/wiki/Operit", "https://direct.example.com/page"]);
+  assert.equal(results[0].title, "Operit Wiki");
+});
+
+test("Bing visit results unwrap ck/a instead of falling back to raw HTTP", async () => {
+  clearSearchCache();
+  clearEngineErrors();
+  const { ctx, runtime } = fakeContext({ provider: "bing" });
+  runtime.visitHandler = async () => ({
+    title: "bing - Search",
+    content: "Operit Wiki wiki snippet text. Example Page example snippet text.",
+    links: [
+      { text: "Images", url: "https://www.bing.com/images/search?q=operit" },
+      { text: "Operit Wiki", url: BING_CK_WIKIPEDIA },
+      { text: "Example Page", url: BING_CK_EXAMPLE },
+    ],
+  });
+  const outcome = await searchWeb({ query: "operit", maxResults: 2 }, ctx);
+  assert.deepEqual(outcome.via, ["bing"]);
+  assert.deepEqual(outcome.results.map((r) => r.url), [
+    "https://en.wikipedia.org/wiki/Operit",
+    "https://example.com/path?q=hello world&x=1",
+  ]);
+  assert.equal(runtime.visits.length, 1);
+  assert.equal(runtime.requests.length, 0);
+});
+
+test("fallback line names the failed engine and status keeps its last error", async () => {
+  clearSearchCache();
+  clearEngineErrors();
+  const { ctx, runtime } = fakeContext({}, undefined, { TAVILY_API_KEY: "tvly-test-key" });
+  runtime.onHttpUrl("api.tavily.com/search", JSON.stringify({ error: "invalid key" }), 401);
+  runtime.onHttpUrl("html.duckduckgo.com", DDG_HTML);
+  const text = await renderWebSearch({ query: "fallback check", maxResults: 2 }, ctx);
+  assert.match(text, /\(via duckduckgo\)/);
+  assert.match(text, /\[fallback: tavily: .*401.*\]/);
+  const records = lastEngineErrors();
+  const tavily = records.find((record) => record.engine === "tavily");
+  assert.ok(tavily);
+  assert.match(tavily.message, /401/);
+  assert.equal(tavily.at, runtime.clock);
+  assert.ok(!tavily.message.includes("tvly-test-key"));
+});
+
+test("cache status reports entries and age, and clears with the cache", async () => {
+  clearSearchCache();
+  const { ctx, runtime } = fakeContext({ provider: "duckduckgo", cacheEnabled: true, cacheTtlMs: 600000 });
+  runtime.onHttpUrl("html.duckduckgo.com", DDG_HTML);
+  assert.deepEqual(searchCacheStatus(), { entries: 0, oldestAt: null, newestAt: null });
+  await searchWeb({ query: "cache status query" }, ctx);
+  const status = searchCacheStatus();
+  assert.equal(status.entries, 1);
+  assert.equal(status.newestAt, runtime.clock);
+  assert.equal(status.oldestAt, runtime.clock);
+  clearSearchCache();
+  assert.equal(searchCacheStatus().entries, 0);
+});
+
+test("packaging guard: manifest entries and compiled output match the TypeScript source", () => {
+  // Find the package root from the working directory (CI runs this suite
+  // with the package dir as cwd; walking up keeps local runs honest too).
+  let root = process.cwd();
+  for (let depth = 0; depth < 6; depth++) {
+    const manifestPath = path.join(root, "manifest.json");
+    if (fs.existsSync(manifestPath) && fs.readFileSync(manifestPath, "utf8").includes("com.operit.web_search")) break;
+    root = path.dirname(root);
+  }
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
+  assert.equal(manifest.main, "dist/main.js");
+  assert.equal(manifest.subpackages[0].entry, "dist/packages/web_search_tools.js");
+  const tsconfig = JSON.parse(fs.readFileSync(path.join(root, "tsconfig.json"), "utf8"));
+  assert.equal(tsconfig.compilerOptions.outDir, "./dist");
+  assert.equal(tsconfig.compilerOptions.rootDir, "./src");
+  // The tracked tests-dist copy is what CI executes for this package, and CI
+  // does not recompile it. Every exported function in src/search.ts must be
+  // present in the compiled copy, or the suite is testing stale code and
+  // this fails loudly instead of passing on an old bundle.
+  const source = fs.readFileSync(path.join(root, "src", "search.ts"), "utf8");
+  const compiled = fs.readFileSync(path.join(root, "tests-dist", "src", "search.js"), "utf8");
+  const exported = [...source.matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1]);
+  assert.ok(exported.length > 10);
+  for (const name of exported) {
+    assert.ok(compiled.includes(name), `tests-dist/src/search.js is stale: missing ${name}. Recompile with tsc -p tsconfig.tests.json`);
+  }
+  // When dist exists (the APK packaging step and the CI node shard compile
+  // it from src), it must carry the current source too.
+  const distSearch = path.join(root, "dist", "search.js");
+  if (fs.existsSync(distSearch)) {
+    const dist = fs.readFileSync(distSearch, "utf8");
+    for (const name of exported) {
+      assert.ok(dist.includes(name), `dist/search.js is stale: missing ${name}. Recompile with tsc -p tsconfig.json`);
+    }
+  }
 });

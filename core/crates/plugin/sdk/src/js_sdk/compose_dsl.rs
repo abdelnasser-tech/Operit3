@@ -1549,6 +1549,10 @@ pub trait ComposeWebViewControllerMethods: Send + Sync {
     fn dialogAccept(&self, promptText: Option<String>) -> JsFuture<JsOptional<ComposeWebViewDialog>>;
     /// Dismisses the pending dialog: confirm resolves false, prompt null.
     fn dialogDismiss(&self) -> JsFuture<JsOptional<ComposeWebViewDialog>>;
+    /// Captures the current WebView viewport as a PNG data URI.
+    /// Fails loudly when the view is not attached, has no size, or
+    /// the platform host cannot capture, never a blank image.
+    fn captureScreenshot(&self) -> JsFuture<String>;
 }
 /// Policy for HTTP subresources requested by an HTTPS page.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]

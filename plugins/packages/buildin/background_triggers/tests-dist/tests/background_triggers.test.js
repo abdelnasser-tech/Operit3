@@ -44,15 +44,24 @@ function fakeHost() {
         sent: [],
         acks: [],
         seen: [],
+        httpAcks: [],
+        logs: [],
+        failHttpAck: false,
         async createChat() { return "chat-new"; },
         async sendToChat(chatId, prompt, notifyReply) {
             host.sent.push({ chatId, prompt, notifyReply });
+        },
+        async ackHttp(ids) {
+            host.httpAcks.push(ids);
+            if (host.failHttpAck)
+                throw new Error("connect ECONNREFUSED 127.0.0.1:8766");
+            return { requested: ids.length, removed: ids.length, pendingCount: 0 };
         },
         async readAck() { return host.acks; },
         async writeAck(ids) { host.acks = ids; },
         async seenIds() { return host.seen; },
         async rememberSeen(ids) { host.seen = ids; },
-        log() { },
+        log(message) { host.logs.push(message); },
     };
     return host;
 }
@@ -60,19 +69,125 @@ const data = {
     deliveryId: "d1", routeId: "github", kind: "github", event: "push",
     chatId: "", prompt: "act on push", payload: "{}", notifyReply: true,
 };
-(0, node_test_1.default)("webhook delivery creates background chat, sends, acks", async () => {
+(0, node_test_1.default)("webhook delivery creates background chat, sends, acks over http", async () => {
     const host = fakeHost();
     strict_1.default.equal(await (0, main_1.handleTrigger)(data, host), true);
     strict_1.default.deepEqual(host.sent, [{ chatId: "chat-new", prompt: "act on push", notifyReply: true }]);
-    strict_1.default.deepEqual(host.acks, ["d1"]);
+    strict_1.default.deepEqual(host.httpAcks, [["d1"]]);
+    strict_1.default.deepEqual(host.acks, []);
     strict_1.default.deepEqual(host.seen, ["d1"]);
+    strict_1.default.ok(host.logs.some((line) => line.includes("ack via http")));
 });
-(0, node_test_1.default)("duplicate delivery does not send twice", async () => {
+(0, node_test_1.default)("duplicate delivery does not send twice, still acks over http", async () => {
     const host = fakeHost();
     host.seen = ["d1"];
     strict_1.default.equal(await (0, main_1.handleTrigger)(data, host), false);
     strict_1.default.equal(host.sent.length, 0);
+    strict_1.default.deepEqual(host.httpAcks, [["d1"]]);
+});
+(0, node_test_1.default)("no ack when handling fails, native replay keeps the delivery", async () => {
+    const host = fakeHost();
+    host.sendToChat = async () => { throw new Error("send failed"); };
+    await strict_1.default.rejects(() => (0, main_1.handleTrigger)(data, host), /send failed/);
+    strict_1.default.deepEqual(host.httpAcks, []);
+    strict_1.default.deepEqual(host.acks, []);
+    strict_1.default.deepEqual(host.seen, []);
+});
+(0, node_test_1.default)("unreachable control server falls back to ack.json", async () => {
+    const host = fakeHost();
+    host.failHttpAck = true;
+    strict_1.default.equal(await (0, main_1.handleTrigger)(data, host), true);
+    strict_1.default.deepEqual(host.httpAcks, [["d1"]]);
     strict_1.default.deepEqual(host.acks, ["d1"]);
+    strict_1.default.ok(host.logs.some((line) => line.includes("falling back to ack.json")));
+    strict_1.default.ok(host.logs.some((line) => line.includes("ack via ack.json")));
+});
+(0, node_test_1.default)("ack failure on both paths is logged, handling still succeeds", async () => {
+    const host = fakeHost();
+    host.failHttpAck = true;
+    host.writeAck = async () => { throw new Error("read-only"); };
+    strict_1.default.equal(await (0, main_1.handleTrigger)(data, host), true);
+    strict_1.default.ok(host.logs.some((line) => line.includes("ack FAILED")));
+});
+(0, node_test_1.default)("batch ack sends one http call with deduped deliveryIds", async () => {
+    const host = fakeHost();
+    strict_1.default.equal(await (0, main_1.ackDeliveries)(host, ["a", "b", "a", " "]), "http");
+    strict_1.default.deepEqual(host.httpAcks, [["a", "b"]]);
+    strict_1.default.equal(await (0, main_1.ackDeliveries)(host, []), "none");
+    strict_1.default.equal(host.httpAcks.length, 1);
+});
+(0, node_test_1.default)("real host posts /control/ack with bearer auth and deliveryIds", async () => {
+    const requests = [];
+    const writes = [];
+    const previousTools = globalThis.Tools;
+    const previousToolPkg = globalThis.ToolPkg;
+    globalThis.ToolPkg = { getConfigDir: () => "/config" };
+    globalThis.Tools = {
+        Files: {
+            async read(path) {
+                return { content: path.endsWith("control.token") ? "test-token\n" : "[]" };
+            },
+            async write(path) { writes.push(path); },
+            async move() { },
+        },
+        Chat: {
+            async createNew() { return { chatId: "chat-1" }; },
+            async sendMessage() { return {}; },
+        },
+        Net: {
+            async http(request) {
+                requests.push(request);
+                return {
+                    statusCode: 200,
+                    content: JSON.stringify({ ok: true, requested: 1, removed: 1, pendingCount: 0 }),
+                };
+            },
+        },
+    };
+    try {
+        await (0, main_1.onExternalTrigger)({ eventPayload: { payload: { data: { ...data, deliveryId: "d-http" } } } });
+    }
+    finally {
+        globalThis.Tools = previousTools;
+        globalThis.ToolPkg = previousToolPkg;
+    }
+    strict_1.default.equal(requests.length, 1);
+    strict_1.default.equal(requests[0].method, "POST");
+    strict_1.default.equal(requests[0].url, "http://127.0.0.1:8766/control/ack");
+    strict_1.default.equal(requests[0].headers.Authorization, "Bearer test-token");
+    strict_1.default.deepEqual(JSON.parse(requests[0].body), { deliveryIds: ["d-http"] });
+    // HTTP ack succeeded, so no ack.json write happened.
+    strict_1.default.ok(!writes.some((path) => path.includes("ack.json")));
+});
+(0, node_test_1.default)("real host falls back to ack.json when control server is down", async () => {
+    const writes = [];
+    const previousTools = globalThis.Tools;
+    const previousToolPkg = globalThis.ToolPkg;
+    globalThis.ToolPkg = { getConfigDir: () => "/config" };
+    globalThis.Tools = {
+        Files: {
+            async read(path) {
+                return { content: path.endsWith("control.token") ? "test-token" : "[]" };
+            },
+            async write(path) { writes.push(path); },
+            async move() { },
+        },
+        Chat: {
+            async createNew() { return { chatId: "chat-1" }; },
+            async sendMessage() { return {}; },
+        },
+        Net: {
+            async http() { throw new Error("connect ECONNREFUSED 127.0.0.1:8766"); },
+        },
+    };
+    try {
+        await (0, main_1.onExternalTrigger)({ eventPayload: { payload: { data: { ...data, deliveryId: "d-file" } } } });
+    }
+    finally {
+        globalThis.Tools = previousTools;
+        globalThis.ToolPkg = previousToolPkg;
+    }
+    strict_1.default.ok(writes.some((path) => path.endsWith("ack.json.tmp")));
 });
 (0, node_test_1.default)("existing chat is reused, no new chat", async () => {
     const host = fakeHost();

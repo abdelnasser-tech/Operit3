@@ -478,6 +478,22 @@ export namespace Net {
      * Waits until this text is no longer present on the page.
      */
     textGone?: string;
+    /**
+     * Waits until an element matching this CSS selector is visible.
+     */
+    selector?: string;
+    /**
+     * Waits until the page URL contains this substring.
+     */
+    urlContains?: string;
+    /**
+     * Waits until page resource loading is idle.
+     */
+    networkIdle?: boolean;
+    /**
+     * Bounds condition waits in seconds; hosts clamp to their range.
+     */
+    timeout?: number;
   }
 
   /**

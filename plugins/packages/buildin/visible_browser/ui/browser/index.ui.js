@@ -336,6 +336,17 @@ function screen(ctx) {
                 if (typeof r === "string") { try { parsed = JSON.parse(r); } catch (e) { parsed = { raw: r }; } }
                 return { ok: true, result: parsed };
             }
+            if (action === "screenshot") {
+                if (typeof controller.captureScreenshot !== "function") {
+                    return { ok: false, error: "screenshot is not supported by this host build; update Operit 3" };
+                }
+                const r = await safe(() => controller.captureScreenshot());
+                if (r && r.__error) return { ok: false, error: r.__error };
+                if (typeof r !== "string" || r.indexOf("data:image/png;base64,") !== 0) {
+                    return { ok: false, error: "screenshot did not return PNG image data" };
+                }
+                return { ok: true, result: { screenshot: r, url: live.current.currentUrl } };
+            }
             if (action === "dialog_accept" || action === "dialog_dismiss" || action === "dialog_get" || action === "dialog") {
                 // Queue-bypassing host commands: they answer while an
                 // evaluate or click call is blocked on this dialog.
@@ -469,7 +480,7 @@ function screen(ctx) {
         ? "Dialog waiting (" + dialog.type + "): " + dialog.message + " - answer with dialog_accept or dialog_dismiss, or tap OK or Cancel"
         : webErr ? webErr : (title ? title + "  ·  " : "") + (loading ? "Loading…" : currentUrl);
 
-    // Themed chrome, v0.2.2. Colors are real host theme tokens from
+    // Themed chrome, v0.2.3. Colors are real host theme tokens from
     // ctx.theme, never hardcoded hex, so AMOLED Red stays pure black
     // with red accents and every other theme follows too. The
     // provider footer makes a screenshot prove which package owns
@@ -501,7 +512,7 @@ function screen(ctx) {
         ]),
         ctx.UI.Box({ weight: 1, fillMaxWidth: true, background: chromeBackground, onLoad: initialize }, [webview]),
         ctx.UI.Row({ fillMaxWidth: true, padding: { start: 10, end: 10, top: 4, bottom: 6 }, background: chromeBackground }, [
-            ctx.UI.Text({ text: "Visible Browser v0.2.2 · com.operit.visible_browser · themed", fontSize: 11, weight: 1, maxLines: 1, overflow: "ellipsis", color: "primary" }),
+            ctx.UI.Text({ text: "Visible Browser v0.2.3 · com.operit.visible_browser · themed", fontSize: 11, weight: 1, maxLines: 1, overflow: "ellipsis", color: "primary" }),
         ]),
     ]);
 }

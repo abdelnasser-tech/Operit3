@@ -166,6 +166,9 @@ pub fn retry_error_text(error: &AiServiceError) -> String {
         return "AI first token wait exceeded 120 seconds".to_string();
     }
     let message = error.to_string();
+    // Retry progress shows the provider message only. The request shape
+    // digest stays on the final error and in the log.
+    let message = strip_request_shape_digest(&message);
     let lower = message.to_ascii_lowercase();
     if lower.contains("timeout") || lower.contains("timed out") {
         "Connection timed out".to_string()
@@ -180,14 +183,22 @@ pub fn retry_error_text(error: &AiServiceError) -> String {
             AiServiceError::ConnectionFailed(value) if value.trim().is_empty() => {
                 "Network interrupted".to_string()
             }
-            AiServiceError::ConnectionFailed(value) => value.clone(),
+            AiServiceError::ConnectionFailed(value) => strip_request_shape_digest(value),
             AiServiceError::RequestFailed(value) if value.trim().is_empty() => {
                 "Network interrupted".to_string()
             }
-            AiServiceError::RequestFailed(value) => value.clone(),
+            AiServiceError::RequestFailed(value) => strip_request_shape_digest(value),
             AiServiceError::RequestCancelled => "Request cancelled".to_string(),
             _ => message,
         }
+    }
+}
+
+/// Drops the request shape digest suffix from an error value.
+fn strip_request_shape_digest(value: &str) -> String {
+    match value.split_once("\n[request shape]") {
+        Some((head, _)) => head.to_string(),
+        None => value.to_string(),
     }
 }
 

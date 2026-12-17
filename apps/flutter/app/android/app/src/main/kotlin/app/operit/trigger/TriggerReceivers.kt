@@ -94,28 +94,43 @@ class TriggerAlarmReceiver : BroadcastReceiver() {
         val pending = goAsync()
         Thread({
             try {
-                Log.i(TAG, "alarm fired action=${intent.action}")
+                val receivedAt = System.currentTimeMillis()
+                Log.i(TAG, "alarm received action=${intent.action} at=$receivedAt " +
+                    "id=${intent.getStringExtra(EXTRA_ID) ?: "-"}")
                 if (!TriggerStore.isUserUnlocked(context)) {
                     // Direct Boot: defer. Re-arm a short watchdog so the
                     // full start and catch-up run right after unlock.
                     TriggerEngine.armLockedBootWatchdog(context)
-                    Log.i(TAG, "alarm deferred until unlock action=${intent.action}")
+                    Log.i(TAG, "alarm deferred until unlock action=${intent.action} " +
+                        "at=$receivedAt")
                     return@Thread
                 }
                 when (intent.action) {
                     ACTION_WATCHDOG -> TriggerEngine.onWatchdog(context)
                     ACTION_SCHEDULE -> {
-                        val id = intent.getStringExtra(EXTRA_ID) ?: return@Thread
+                        val id = intent.getStringExtra(EXTRA_ID)
+                        if (id == null) {
+                            Log.w(TAG, "schedule alarm skipped reason=missing_id " +
+                                "at=$receivedAt")
+                            return@Thread
+                        }
                         TriggerService.start(context)
                         TriggerEngine.ensureStarted(context, "alarm:schedule")
                         TriggerEngine.fireSchedule(context, id)
                     }
                     ACTION_POLL -> {
-                        val id = intent.getStringExtra(EXTRA_ID) ?: return@Thread
+                        val id = intent.getStringExtra(EXTRA_ID)
+                        if (id == null) {
+                            Log.w(TAG, "poll alarm skipped reason=missing_id " +
+                                "at=$receivedAt")
+                            return@Thread
+                        }
                         TriggerService.start(context)
                         TriggerEngine.ensureStarted(context, "alarm:poll")
                         TriggerEngine.pollOnce(context, id)
                     }
+                    else -> Log.i(TAG, "alarm ignored action=${intent.action} " +
+                        "at=$receivedAt reason=unknown_action")
                 }
             } catch (error: Exception) {
                 Log.e(TAG, "alarm handling failed action=${intent.action}", error)

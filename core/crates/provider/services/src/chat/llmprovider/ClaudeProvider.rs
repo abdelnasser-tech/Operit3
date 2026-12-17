@@ -884,10 +884,18 @@ impl ClaudeProvider {
                         .await?;
                     if !response.status().is_success() {
                         let status = response.status();
-                        return Err(AiServiceError::RequestFailed(format!(
-                            "{status}: {}",
-                            self.readResponseText(response).await?
-                        )));
+                        let text = self.readResponseText(response).await?;
+                        let digest = super::RequestShapeDigest::request_shape_digest(
+                            &self.provider_model(),
+                            &request_body,
+                        );
+                        return Err(AiServiceError::RequestFailed(
+                            super::RequestShapeDigest::provider_error_text(
+                                &status.to_string(),
+                                &text,
+                                &digest,
+                            ),
+                        ));
                     }
                     self.process_streaming_response(response, output, &first_output)
                         .await
@@ -941,7 +949,17 @@ impl ClaudeProvider {
                     let status = response.status();
                     if !status.is_success() {
                         let text = self.readResponseText(response).await?;
-                        return Err(AiServiceError::RequestFailed(format!("{status}: {text}")));
+                        let digest = super::RequestShapeDigest::request_shape_digest(
+                            &self.provider_model(),
+                            &request_body,
+                        );
+                        return Err(AiServiceError::RequestFailed(
+                            super::RequestShapeDigest::provider_error_text(
+                                &status.to_string(),
+                                &text,
+                                &digest,
+                            ),
+                        ));
                     }
                     self.readResponseJson(response).await
                 })

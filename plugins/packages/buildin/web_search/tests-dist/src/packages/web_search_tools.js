@@ -177,7 +177,7 @@
         },
         {
             "name": "web_search_status",
-            "description": { "zh": "查看网络搜索的当前配置：默认搜索引擎、已配置 API Key 的服务商（只显示是否配置，不显示 Key）、缓存状态。", "en": "Show the current web search setup: default provider, which providers have an API key configured (yes/no only, never the key itself), and cache state." },
+            "description": { "zh": "查看网络搜索的当前配置：默认搜索引擎、已配置 API Key 的服务商（只显示是否配置，不显示 Key）、缓存状态。", "en": "Show the current web search setup: default provider, which providers have an API key configured (yes/no only, never the key itself), cache state with entry count and age, and the last error recorded per engine with its age. Takes no parameters." },
             "parameters": []
         }
     ]
@@ -295,16 +295,36 @@ async function scholarSearch(params) {
     const ctx = await context();
     return { success: true, results: await (0, search_1.searchScholar)(params, ctx) };
 }
+function formatAge(at, now) {
+    const seconds = Math.max(0, Math.round((now - at) / 1000));
+    if (seconds < 60)
+        return `${seconds}s ago`;
+    const minutes = Math.floor(seconds / 60);
+    if (minutes < 60)
+        return `${minutes} min ago`;
+    const hours = Math.floor(minutes / 60);
+    return `${hours}h ${minutes % 60} min ago`;
+}
 async function status() {
     const ctx = await context();
     const keyed = (0, config_1.configuredKeyedProviders)(ctx.config, ctx.getEnv);
     const providerLabel = ctx.config.provider === "auto" ? "auto" : (0, config_1.providerInfo)(ctx.config.provider)?.label ?? ctx.config.provider;
+    const now = ctx.runtime.now();
+    const cache = (0, search_1.searchCacheStatus)();
+    const cacheDetail = cache.entries === 0
+        ? "0 entries"
+        : `${cache.entries} ${cache.entries === 1 ? "entry" : "entries"}, newest ${cache.newestAt !== null ? formatAge(cache.newestAt, now) : "unknown"}, oldest ${cache.oldestAt !== null ? formatAge(cache.oldestAt, now) : "unknown"}`;
+    const engineErrors = (0, search_1.lastEngineErrors)();
     const lines = [
         `Web search provider: ${providerLabel}`,
         `Keyed providers with a key configured: ${keyed.length > 0 ? keyed.map((id) => (0, config_1.providerInfo)(id)?.label ?? id).join(", ") : "none (keyless engines will be used)"}`,
         `Keyless fallback order: ${ctx.config.fallbackOrder.join(", ")}`,
         `Default results: ${ctx.config.maxResults}, timeout: ${ctx.config.timeoutMs}ms, safe search: ${ctx.config.safeSearch}, region: ${ctx.config.region || "default"}, language: ${ctx.config.language || "default"}`,
-        `Cache: ${ctx.config.cacheEnabled ? `on (${Math.round(ctx.config.cacheTtlMs / 60000)} min)` : "off"}, Deep Research: ${ctx.config.deepResearchEnabled ? "on" : "off"}`,
+        `Cache: ${ctx.config.cacheEnabled ? `on (${Math.round(ctx.config.cacheTtlMs / 60000)} min)` : "off"}, ${cacheDetail}. A repeat of the same query and settings within the cache time returns the cached answer, so judge a fresh patch with a new query formulation.`,
+        engineErrors.length > 0
+            ? `Last engine errors (most recent first): ${engineErrors.map((record) => `${record.engine}: ${record.message} (${formatAge(record.at, now)})`).join("; ")}`
+            : "Last engine errors: none recorded this session.",
+        `Deep Research: ${ctx.config.deepResearchEnabled ? "on" : "off"}`,
         `Deep research defaults: ${ctx.config.deepMaxSubQueries} sub-queries, ${ctx.config.deepResultsPerQuery} results per query, ${ctx.config.deepMaxSources} sources, fetch top ${ctx.config.deepFetchTopSources} (${ctx.config.deepMaxSourceChars} chars each), ${ctx.config.deepRounds} round(s), model planning ${ctx.config.deepPlanWithModel ? "on" : "off"}, synthesis ${ctx.config.deepSynthesize ? "on" : "off"} via ${ctx.config.deepFunctionType}, save reports ${ctx.config.deepSaveReports ? "on" : "off"}.`,
         "Add an API key in Web Search settings (Tavily, Brave, Serper, and more) to use the keyed providers.",
     ];

@@ -110,6 +110,12 @@ var OperitComposeWebView = function () {
     });
     /// Dismisses the pending confirm or prompt dialog.
     method('dialogDismiss', function () { return invokeDirect('dialogDismiss', {}); });
+    /// Captures the viewport as a PNG data URI after earlier commands
+    /// finish, so the shot shows the page those commands produced.
+    /// Rejects with the host error when the view cannot be captured.
+    method('captureScreenshot', function () {
+      return invoke('captureScreenshot', function () { return {}; });
+    });
     /// Requests the mounted WebView's current state.
     method('getState', legacy ? readSnapshot : function () { return invoke('getState', function () { return {}; }); });
 
