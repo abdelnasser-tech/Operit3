@@ -218,7 +218,94 @@ impl StructuredToolCallBridge {
             }
             messages.push(message);
         }
-        Value::Array(messages)
+        if native { Self::sanitizeToolMessagePairs(Value::Array(messages)) } else { Value::Array(messages) }
+    }
+
+    /// Enforces the OpenAI-compatible tool protocol on the final message array so no
+    /// provider can reject a request for tool pairing: every assistant message with
+    /// tool_calls is followed by exactly one tool message per call id. Missing results
+    /// get a placeholder, duplicate call ids collapse to the first occurrence, and any
+    /// stray tool message becomes a labelled user note instead of an orphan tool turn.
+    pub fn sanitizeToolMessagePairs(messages: Value) -> Value {
+        let list = match messages.as_array() {
+            Some(list) => list.clone(),
+            None => return messages,
+        };
+        let mut out: Vec<Value> = Vec::with_capacity(list.len());
+        let mut i = 0usize;
+        while i < list.len() {
+            let message = &list[i];
+            let role = message.get("role").and_then(Value::as_str).unwrap_or("");
+            if role == "assistant" {
+                let calls = message.get("tool_calls").and_then(Value::as_array).cloned().unwrap_or_default();
+                if calls.is_empty() {
+                    out.push(message.clone());
+                    i += 1;
+                    continue;
+                }
+                let mut ids: Vec<String> = Vec::new();
+                let mut uniqueCalls: Vec<Value> = Vec::new();
+                for call in &calls {
+                    let id = call.get("id").and_then(Value::as_str).unwrap_or("");
+                    if id.is_empty() || ids.iter().any(|existing| existing.as_str() == id) { continue; }
+                    ids.push(id.to_string());
+                    uniqueCalls.push(call.clone());
+                }
+                let mut block: Vec<Value> = Vec::new();
+                let mut j = i + 1;
+                while j < list.len() && list[j].get("role").and_then(Value::as_str) == Some("tool") {
+                    block.push(list[j].clone());
+                    j += 1;
+                }
+                let mut orderedTools: Vec<Value> = Vec::new();
+                let mut used = vec![false; block.len()];
+                for id in &ids {
+                    let mut matched = false;
+                    for (index, tool) in block.iter().enumerate() {
+                        if used[index] { continue; }
+                        if tool.get("tool_call_id").and_then(Value::as_str) == Some(id.as_str()) {
+                            used[index] = true;
+                            orderedTools.push(tool.clone());
+                            matched = true;
+                            break;
+                        }
+                    }
+                    if !matched {
+                        orderedTools.push(json!({"role": "tool", "tool_call_id": id, "content": "[tool result unavailable]"}));
+                    }
+                }
+                let mut leftovers: Vec<Value> = Vec::new();
+                for (index, tool) in block.iter().enumerate() {
+                    if !used[index] { leftovers.push(tool.clone()); }
+                }
+                let mut assistant = message.clone();
+                if let Some(object) = assistant.as_object_mut() {
+                    if uniqueCalls.is_empty() { object.remove("tool_calls"); } else { object.insert("tool_calls".to_string(), Value::Array(uniqueCalls)); }
+                }
+                let hasCalls = assistant.get("tool_calls").is_some();
+                let emptyAssistant = assistant.get("content").and_then(Value::as_str).is_none_or(|text| text.trim().is_empty())
+                    && assistant.get("reasoning_content").and_then(Value::as_str).is_none_or(|text| text.is_empty());
+                if hasCalls || !emptyAssistant { out.push(assistant); }
+                out.extend(orderedTools);
+                for tool in leftovers {
+                    let id = tool.get("tool_call_id").and_then(Value::as_str).unwrap_or("");
+                    let content = tool.get("content").map(|value| value.as_str().map(str::to_string).unwrap_or_else(|| value.to_string())).unwrap_or_default();
+                    out.push(json!({"role": "user", "content": format!("[previous tool result {}]\n{}", id, content)}));
+                }
+                i = j;
+                continue;
+            }
+            if role == "tool" {
+                let id = message.get("tool_call_id").and_then(Value::as_str).unwrap_or("");
+                let content = message.get("content").map(|value| value.as_str().map(str::to_string).unwrap_or_else(|| value.to_string())).unwrap_or_default();
+                out.push(json!({"role": "user", "content": format!("[previous tool result {}]\n{}", id, content)}));
+                i += 1;
+                continue;
+            }
+            out.push(message.clone());
+            i += 1;
+        }
+        Value::Array(out)
     }
 
     /// Serializes provider fields only at a JSON request boundary.
@@ -341,5 +428,61 @@ mod wire_tool_call_id_tests {
         for raw in ["x".repeat(100_000), "工具".repeat(100), String::new()] {
             assert!(wire_tool_call_id(&raw).chars().count() <= 64);
         }
+    }
+}
+
+#[cfg(test)]
+mod sanitize_tool_message_pairs_tests {
+    use super::StructuredToolCallBridge;
+    use serde_json::json;
+
+    #[test]
+    fn missing_tool_result_gets_placeholder() {
+        let messages = json!([
+            {"role": "user", "content": "hi"},
+            {"role": "assistant", "content": "", "tool_calls": [
+                {"id": "c1", "type": "function", "function": {"name": "a", "arguments": "{}"}},
+                {"id": "c2", "type": "function", "function": {"name": "b", "arguments": "{}"}}
+            ]},
+            {"role": "tool", "tool_call_id": "c1", "content": "ok"}
+        ]);
+        let out = StructuredToolCallBridge::sanitizeToolMessagePairs(messages);
+        let list = out.as_array().expect("array");
+        assert_eq!(list.len(), 4);
+        assert_eq!(list[1]["tool_calls"].as_array().expect("calls").len(), 2);
+        assert_eq!(list[2]["tool_call_id"], json!("c1"));
+        assert_eq!(list[3]["tool_call_id"], json!("c2"));
+        assert_eq!(list[3]["role"], json!("tool"));
+    }
+
+    #[test]
+    fn duplicate_call_id_and_orphan_tool_are_normalized() {
+        let messages = json!([
+            {"role": "assistant", "content": "", "tool_calls": [
+                {"id": "c1", "type": "function", "function": {"name": "a", "arguments": "{}"}},
+                {"id": "c1", "type": "function", "function": {"name": "b", "arguments": "{}"}}
+            ]},
+            {"role": "tool", "tool_call_id": "c1", "content": "ok"},
+            {"role": "tool", "tool_call_id": "c1", "content": "stray"},
+            {"role": "tool", "tool_call_id": "zz", "content": "orphan"}
+        ]);
+        let out = StructuredToolCallBridge::sanitizeToolMessagePairs(messages);
+        let list = out.as_array().expect("array");
+        assert_eq!(list[0]["tool_calls"].as_array().expect("calls").len(), 1);
+        assert_eq!(list[1]["role"], json!("tool"));
+        assert_eq!(list[1]["tool_call_id"], json!("c1"));
+        assert_eq!(list[2]["role"], json!("user"));
+        assert_eq!(list[3]["role"], json!("user"));
+    }
+
+    #[test]
+    fn valid_pairs_pass_through_unchanged() {
+        let messages = json!([
+            {"role": "assistant", "content": "", "tool_calls": [
+                {"id": "c1", "type": "function", "function": {"name": "a", "arguments": "{}"}}
+            ]},
+            {"role": "tool", "tool_call_id": "c1", "content": "ok"}
+        ]);
+        assert_eq!(StructuredToolCallBridge::sanitizeToolMessagePairs(messages.clone()), messages);
     }
 }
