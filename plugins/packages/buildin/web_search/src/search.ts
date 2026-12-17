@@ -651,13 +651,23 @@ function googleVisitUrl(host: string, query: string, config: WebSearchConfig, fr
 }
 
 function unwrapGoogleRedirect(href: string): string {
-  try {
-    const u = new URL(href);
-    if (/(^|\.)google\.[a-z.]+$/.test(u.hostname) && u.pathname === "/url") {
-      const q = u.searchParams.get("q") || u.searchParams.get("url");
-      if (q && /^https?:\/\//.test(q)) return q;
-    }
-  } catch (_error) { /* keep */ }
+  // Plugin TS has no DOM lib, so parse without the URL type.
+  const match = /^https?:\/\/([^\/?#]+)([^#]*)/i.exec(href);
+  if (!match) return href;
+  const host = match[1].toLowerCase();
+  if (!/(^|\.)google\.[a-z.]+$/.test(host)) return href;
+  const pathAndQuery = match[2] || "";
+  if (!/^\/url(\?|$)/i.test(pathAndQuery)) return href;
+  const query = pathAndQuery.split("?")[1] || "";
+  for (const pair of query.split("&")) {
+    const eq = pair.indexOf("=");
+    if (eq <= 0) continue;
+    const key = pair.slice(0, eq);
+    if (key !== "q" && key !== "url") continue;
+    let value = pair.slice(eq + 1).replace(/\+/g, " ");
+    try { value = decodeURIComponent(value); } catch (_error) { /* keep */ }
+    if (/^https?:\/\//i.test(value)) return value;
+  }
   return href;
 }
 
