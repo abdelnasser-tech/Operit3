@@ -144,6 +144,8 @@ class _ClaudeSettingsBridge extends OperitRuntimeBridge {
   core.ModelProfile get model => core.ModelProfile(
     id: binding.modelId,
     custom: false,
+    unavailable: false,
+    hiddenFromPicker: false,
     pricingOverride: null,
     contextOverride: contextSpec,
     capabilitiesOverride: core.ModelCapabilityOverrides(
@@ -185,6 +187,9 @@ class _ClaudeSettingsBridge extends OperitRuntimeBridge {
     requestLimitPerMinute: 0,
     maxConcurrentRequests: 1,
     models: [model],
+    modelListCustomized: false,
+    lastModelSyncAtMillis: 0,
+    lastModelSyncError: null,
   );
 
   core.ResolvedModelConfig get config => core.ResolvedModelConfig(

@@ -869,11 +869,23 @@ impl ModelConfigManager {
         Ok(models)
     }
 
-    /// Syncs a provider's configured models against its live listing, replacing stale fetched
-    /// models while keeping user-added custom models and existing per-model settings.
+    /// Syncs a provider's configured models against its live listing. Existing models
+    /// keep their settings, custom models are always kept, models the provider stopped
+    /// listing are marked unavailable instead of deleted, and new models start hidden
+    /// when the list was customized. Manual sync entry point, default options.
     pub async fn syncProviderModels(
         &self,
         providerId: &str,
+    ) -> Result<ProviderModelSyncResult, ModelConfigError> {
+        self.syncProviderModelsWithOptions(providerId, false).await
+    }
+
+    /// Syncs with explicit options. `showNewModels` makes new catalog entries visible
+    /// in the picker even after the provider list was customized.
+    pub async fn syncProviderModelsWithOptions(
+        &self,
+        providerId: &str,
+        showNewModels: bool,
     ) -> Result<ProviderModelSyncResult, ModelConfigError> {
         let provider = self.getProviderProfile(providerId)?;
         if ApiProviderType::isToolPkgProviderTypeId(&provider.providerTypeId) {
@@ -886,9 +898,36 @@ impl ModelConfigManager {
                 "local model provider uses installed local models".to_string(),
             ));
         }
+        // Matches the Dart sync rule: these providers expose no usable model
+        // inventory for sync, even when the catalog lists an operation.
+        if matches!(
+            provider.providerType,
+            ApiProviderType::BAIDU | ApiProviderType::XUNFEI
+        ) {
+            return Err(ModelConfigError::ModelListFetch(format!(
+                "{} does not support fetching a model list",
+                provider.providerTypeId
+            )));
+        }
         let resolver = ModelSpecResolver::new(&provider)?;
-        let liveModels = self.fetchRemoteProviderModels(&provider, &resolver, true).await?;
-        self.syncProviderModelsWithFetched(providerId, liveModels)
+        let liveModels = match self.fetchRemoteProviderModels(&provider, &resolver, true).await {
+            Ok(models) => models,
+            Err(error) => {
+                self.recordModelSyncError(providerId, &error.to_string());
+                return Err(error);
+            }
+        };
+        self.syncProviderModelsWithFetched(providerId, liveModels, showNewModels)
+    }
+
+    /// Records a sync failure on the provider profile so the UI can surface it with
+    /// a retry action. Best effort, the original error still propagates.
+    fn recordModelSyncError(&self, providerId: &str, message: &str) {
+        let message = message.to_string();
+        let _ = self.updateProviderInternal(providerId, |mut provider| {
+            provider.lastModelSyncError = Some(message);
+            provider
+        });
     }
 
     /// Discovers and syncs a provider through its active ToolPkg runtime service. Built-in
@@ -897,15 +936,23 @@ impl ModelConfigManager {
         &self,
         providerId: &str,
         providerRuntimeContext: ProviderRuntimeContext,
+        showNewModels: bool,
     ) -> Result<ProviderModelSyncResult, ModelConfigError> {
         let provider = self.getProviderProfile(providerId)?;
         if !ApiProviderType::isToolPkgProviderTypeId(&provider.providerTypeId) {
-            return self.syncProviderModels(providerId).await;
+            return self.syncProviderModelsWithOptions(providerId, showNewModels).await;
         }
-        let liveModels = self
+        let liveModels = match self
             .getAvailableProviderModelsWithRuntime(providerId, providerRuntimeContext)
-            .await?;
-        self.syncProviderModelsWithFetched(providerId, liveModels)
+            .await
+        {
+            Ok(models) => models,
+            Err(error) => {
+                self.recordModelSyncError(providerId, &error.to_string());
+                return Err(error);
+            }
+        };
+        self.syncProviderModelsWithFetched(providerId, liveModels, showNewModels)
     }
 
     /// Fetches the provider's live model listing (or fixed list for Codex).
@@ -973,21 +1020,45 @@ impl ModelConfigManager {
         Ok(models)
     }
 
+    /// Merges a fetched live listing into the provider profile.
+    ///
+    /// Merge rules, in order: custom models are always kept and never marked
+    /// unavailable. Existing models the provider still lists keep every setting,
+    /// only the listed spec refreshes and any unavailable flag clears. Existing
+    /// models the provider stopped listing are kept and marked unavailable, never
+    /// deleted, so chats and function bindings that reference them keep their
+    /// identity and stay selectable where already in use. New models are added,
+    /// hidden from the picker when the list was customized and `showNewModels`
+    /// is off. Saved filters, selection, and the active model are untouched.
+    /// An empty live listing against a non-empty configured list is treated as a
+    /// fetch failure, not as the provider removing every model.
     pub(crate) fn syncProviderModelsWithFetched(
         &self,
         providerId: &str,
         liveModels: Vec<AvailableProviderModel>,
+        showNewModels: bool,
     ) -> Result<ProviderModelSyncResult, ModelConfigError> {
         let provider = self.getProviderProfile(providerId)?;
+        if liveModels.is_empty() && provider.models.iter().any(|model| !model.custom) {
+            let error = ModelConfigError::ModelListFetch(
+                "provider returned an empty model list".to_string(),
+            );
+            self.recordModelSyncError(providerId, &error.to_string());
+            return Err(error);
+        }
         let resolver = ModelSpecResolver::new(&provider)?;
         let mut addedCount = 0i32;
+        let mut removedCount = 0i32;
         let mut keptCustomCount = 0i32;
-        let mut removedModelIds = Vec::new();
+        let mut unchangedCount = 0i32;
+        let mut unavailableCount = 0i32;
 
         let updatedProvider = self.updateProviderInternalResult(providerId, |mut provider| {
             addedCount = 0;
+            removedCount = 0;
             keptCustomCount = 0;
-            removedModelIds.clear();
+            unchangedCount = 0;
+            unavailableCount = 0;
 
             let mut liveById = HashMap::with_capacity(liveModels.len());
             for model in &liveModels {
@@ -996,24 +1067,34 @@ impl ModelConfigManager {
 
             let mut existingById = HashMap::with_capacity(provider.models.len());
             let mut customModels = Vec::new();
+            let mut unavailableModels = Vec::new();
             for existing in provider.models {
                 if existing.custom {
                     customModels.push(existing);
-                } else {
-                    if !liveById.contains_key(&existing.id) {
-                        removedModelIds.push(existing.id.clone());
-                    }
+                } else if liveById.contains_key(&existing.id) {
                     existingById.insert(existing.id.clone(), existing);
+                } else {
+                    // No longer listed. Keep the profile so references survive,
+                    // mark it unavailable, and count it once per transition.
+                    let mut model = existing;
+                    if !model.unavailable {
+                        removedCount += 1;
+                    }
+                    model.unavailable = true;
+                    unavailableModels.push(model);
                 }
             }
 
-            let mut nextModels = Vec::with_capacity(customModels.len() + liveModels.len());
-            let mut seenIds = HashSet::with_capacity(customModels.len() + liveModels.len());
+            let mut nextModels = Vec::with_capacity(
+                customModels.len() + liveModels.len() + unavailableModels.len(),
+            );
+            let mut seenIds = HashSet::with_capacity(nextModels.capacity());
 
             for mut customModel in customModels {
                 if let Some(live) = liveById.get(&customModel.id) {
                     customModel.listed = live.listed.clone();
                 }
+                customModel.unavailable = false;
                 if seenIds.insert(customModel.id.clone()) {
                     keptCustomCount += 1;
                     nextModels.push(customModel);
@@ -1026,56 +1107,72 @@ impl ModelConfigManager {
                 }
                 if let Some(mut existing) = existingById.remove(&live.modelId) {
                     existing.listed = live.listed.clone();
+                    existing.unavailable = false;
+                    unchangedCount += 1;
                     nextModels.push(existing);
                 } else {
                     let mut profile = ModelProfile::new(live.modelId.clone());
                     profile.listed = live.listed.clone();
                     profile.builtinToolsOverride = Some(live.builtinTools.clone());
+                    profile.hiddenFromPicker =
+                        provider.modelListCustomized && !showNewModels;
                     resolver.initializeNewModel(&mut profile);
                     addedCount += 1;
                     nextModels.push(profile);
                 }
             }
 
+            for model in unavailableModels {
+                if seenIds.insert(model.id.clone()) {
+                    unavailableCount += 1;
+                    nextModels.push(model);
+                }
+            }
+
             provider.models = nextModels;
+            provider.lastModelSyncAtMillis =
+                operit_host_api::TimeUtils::currentTimeMillis();
+            provider.lastModelSyncError = None;
             Ok(provider)
         })?;
 
-        let remainingModelIds: Vec<String> = updatedProvider
-            .models
-            .iter()
-            .map(|model| model.id.clone())
-            .collect();
-        let bindingAdjustments: Vec<ModelBindingAdjustment> = if removedModelIds.is_empty() {
-            Vec::new()
-        } else {
-            self.removeModelConnectionTests(
-                providerId, removedModelIds.iter().map(String::as_str),
-            )?;
-            let preferredChatModelId = updatedProvider
-                .models
-                .iter()
-                .find(|model| !model.id.to_ascii_lowercase().contains("autoglm"))
-                .or_else(|| updatedProvider.models.first())
-                .map(|model| model.id.as_str());
-            let generalReplacementId = updatedProvider.models.first().map(|model| model.id.as_str());
-            FunctionalConfigManager::forModelConfig(self.clone())
-                .reconcileRemovedProviderModels(
-                    providerId,
-                    &remainingModelIds,
-                    preferredChatModelId,
-                    generalReplacementId,
-                )
-                .map_err(|error| ModelConfigError::FunctionalConfig(error.to_string()))?
-        };
-
         Ok(ProviderModelSyncResult {
             addedCount,
-            removedCount: removedModelIds.len() as i32,
+            removedCount,
             keptCustomCount,
-            totalCount: remainingModelIds.len() as i32,
-            bindingAdjustments,
+            unchangedCount,
+            unavailableCount,
+            totalCount: updatedProvider.models.len() as i32,
+            // Bindings are never rewritten by sync now, removed models stay
+            // configured as unavailable. The field stays for result compatibility.
+            bindingAdjustments: Vec::new(),
         })
+    }
+
+    /// Hides or shows one model in the chat model picker. Either action marks the
+    /// provider list customized, so later syncs keep new catalog entries hidden
+    /// unless the show-new-models setting is on.
+    pub fn setModelHiddenFromPicker(
+        &self,
+        providerId: &str,
+        modelId: &str,
+        hidden: bool,
+    ) -> Result<(), ModelConfigError> {
+        self.updateProviderInternalResult(providerId, |mut provider| {
+            let mut found = false;
+            for model in &mut provider.models {
+                if model.id == modelId {
+                    model.hiddenFromPicker = hidden;
+                    found = true;
+                }
+            }
+            if !found {
+                return Err(ModelConfigError::ModelNotFound(format!("{providerId}:{modelId}")));
+            }
+            provider.modelListCustomized = true;
+            Ok(provider)
+        })?;
+        Ok(())
     }
 
     /// Adds a model chosen from `getAvailableProviderModels`, keeping what the provider's
@@ -1154,6 +1251,11 @@ impl ModelConfigManager {
             let before = provider.models.len();
             provider.models.retain(|model| !modelIds.contains(model.id.as_str()));
             count = (before - provider.models.len()) as i32;
+            if count > 0 {
+                // Deleting a model customizes the list, new catalog entries
+                // stay hidden after this unless shown by setting.
+                provider.modelListCustomized = true;
+            }
             provider
         })?;
         self.removeModelConnectionTests(providerId, modelIds)?;
@@ -3941,21 +4043,37 @@ mod tests {
                         available_model("gpt-new", Some(newListed.clone())),
                         available_model("user-custom-listed", Some(customListed.clone())),
                     ],
+                    false,
                 )
                 .expect("sync provider models");
 
             assert_eq!(result.addedCount, 1);
+            // Removed from the listing means newly unavailable, never deleted.
             assert_eq!(result.removedCount, 2);
             assert_eq!(result.keptCustomCount, 2);
-            assert_eq!(result.totalCount, 4);
+            assert_eq!(result.unchangedCount, 1);
+            assert_eq!(result.unavailableCount, 2);
+            assert_eq!(result.totalCount, 6);
             assert!(result.bindingAdjustments.is_empty());
 
             let updated = manager.getProviderProfile(&providerId).expect("updated provider");
+            assert!(updated.lastModelSyncAtMillis > 0);
+            assert!(updated.lastModelSyncError.is_none());
             let ids: Vec<&str> = updated.models.iter().map(|m| m.id.as_str()).collect();
             assert_eq!(
                 ids,
-                vec!["user-custom-1", "user-custom-listed", "gpt-kept", "gpt-new"]
+                vec![
+                    "user-custom-1",
+                    "user-custom-listed",
+                    "gpt-kept",
+                    "gpt-new",
+                    "legacy-stale",
+                    "legacy-no-custom-field",
+                ]
             );
+            assert!(updated.models[4].unavailable);
+            assert!(updated.models[5].unavailable);
+            assert!(!updated.models[3].hiddenFromPicker);
 
             assert!(updated.models[0].custom);
             assert!(updated.models[1].custom);
@@ -3985,14 +4103,15 @@ mod tests {
                 .into_iter()
                 .map(|(key, _)| key)
                 .collect();
-            assert!(!storedEntries.contains(&ModelConfigManager::connectionTestKey(&providerId, "legacy-stale")));
+            // Unavailable models stay configured, their test records stay too.
+            assert!(storedEntries.contains(&ModelConfigManager::connectionTestKey(&providerId, "legacy-stale")));
             assert!(storedEntries.contains(&ModelConfigManager::connectionTestKey(&providerId, "gpt-kept")));
         }
         let _ = fs::remove_dir_all(root);
     }
 
     #[test]
-    fn sync_provider_models_reconciles_chat_and_function_bindings() {
+    fn sync_provider_models_keeps_removed_models_unavailable_and_bindings_intact() {
         use operit_model::FunctionType::FunctionType;
         use operit_model::ModelConfigData::ModelProfile;
 
@@ -4046,47 +4165,190 @@ mod tests {
                         available_model("autoglm-vision", None),
                         available_model("kept-chat", None),
                     ],
+                    false,
                 )
                 .expect("sync remaining models");
 
+            // Removed models are kept unavailable, bindings are never rewritten,
+            // so a chat or function bound to a removed model keeps its identity.
             assert_eq!(result.removedCount, 2);
-            assert_eq!(result.totalCount, 2);
+            assert_eq!(result.unavailableCount, 2);
+            assert_eq!(result.unchangedCount, 2);
+            assert_eq!(result.totalCount, 4);
+            assert!(result.bindingAdjustments.is_empty());
 
             let chatBinding = functional
                 .getModelBindingForFunction(FunctionType::CHAT)
                 .expect("chat binding");
-            assert_eq!(chatBinding.modelId, "kept-chat");
-
-            let memoryBinding = functional
-                .getModelBindingForFunction(FunctionType::MEMORY)
-                .expect("memory binding");
-            assert_eq!(memoryBinding.modelId, "kept-chat");
+            assert_eq!(chatBinding.modelId, "old-chat");
 
             let summaryBinding = functional
                 .getModelBindingForFunction(FunctionType::SUMMARY)
                 .expect("summary binding");
-            assert_eq!(summaryBinding.modelId, "autoglm-vision");
+            assert_eq!(summaryBinding.modelId, "old-summary");
 
-            assert!(result.bindingAdjustments.iter().any(|item| {
-                item.functionType == FunctionType::CHAT
-                    && item.previousModelId == "old-chat"
-                    && item.newModelId.as_deref() == Some("kept-chat")
-            }));
-            assert!(result.bindingAdjustments.iter().any(|item| {
-                item.functionType == FunctionType::SUMMARY
-                    && item.previousModelId == "old-summary"
-                    && item.newModelId.as_deref() == Some("autoglm-vision")
-            }));
-
-            let emptyResult = manager
-                .syncProviderModelsWithFetched(&providerId, Vec::new())
-                .expect("sync empty models");
-            assert_eq!(emptyResult.totalCount, 0);
-            assert_eq!(emptyResult.removedCount, 2);
-            assert!(emptyResult
-                .bindingAdjustments
+            let updated = manager.getProviderProfile(&providerId).expect("updated provider");
+            let unavailable: Vec<&str> = updated
+                .models
                 .iter()
-                .all(|item| item.newModelId.is_none()));
+                .filter(|model| model.unavailable)
+                .map(|model| model.id.as_str())
+                .collect();
+            assert_eq!(unavailable, vec!["old-chat", "old-summary"]);
+
+            // An empty listing against configured models is a fetch failure,
+            // not a wipe. Nothing changes and the error is recorded.
+            let emptyError = manager
+                .syncProviderModelsWithFetched(&providerId, Vec::new(), false)
+                .expect_err("empty listing must fail");
+            assert!(matches!(emptyError, ModelConfigError::ModelListFetch(_)));
+            let afterEmpty = manager.getProviderProfile(&providerId).expect("after empty");
+            assert_eq!(afterEmpty.models.len(), 4);
+            assert!(afterEmpty.lastModelSyncError.is_some());
+
+            // A model that comes back in the listing becomes available again.
+            let restored = manager
+                .syncProviderModelsWithFetched(
+                    &providerId,
+                    vec![
+                        available_model("old-chat", None),
+                        available_model("autoglm-vision", None),
+                        available_model("kept-chat", None),
+                    ],
+                    false,
+                )
+                .expect("sync restored model");
+            assert_eq!(restored.removedCount, 0);
+            assert_eq!(restored.unavailableCount, 1);
+            let afterRestore = manager.getProviderProfile(&providerId).expect("after restore");
+            assert!(afterRestore.lastModelSyncError.is_none());
+            assert!(
+                !afterRestore
+                    .models
+                    .iter()
+                    .find(|model| model.id == "old-chat")
+                    .expect("old-chat kept")
+                    .unavailable
+            );
+        }
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn sync_new_models_hidden_after_customization_unless_shown() {
+        use operit_model::ModelConfigData::ModelProfile;
+
+        let root = unique_test_root("sync_new_models_hidden_after_customization");
+        setup_test_runtime(root.clone());
+        {
+            let manager = ModelConfigManager::withStorage(operit_store::RuntimeStorageHost::defaultRuntimeStorageHost());
+            let providerId = manager
+                .createProvider(
+                    "Customized Sync Provider".to_string(),
+                    ApiProviderType::OPENAI.name().to_string(),
+                    "https://api.openai.com/v1/chat/completions".to_string(),
+                )
+                .expect("create provider");
+            manager
+                .updateProviderInternal(&providerId, |mut provider| {
+                    provider.models = vec![
+                        ModelProfile::new("model-a".to_string()),
+                        ModelProfile::new("model-b".to_string()),
+                    ];
+                    provider
+                })
+                .expect("seed models");
+            manager
+                .createProviderModel(&providerId, "manual-1".to_string())
+                .expect("create manual model");
+
+            // Hiding a model customizes the list.
+            manager
+                .setModelHiddenFromPicker(&providerId, "model-b", true)
+                .expect("hide model-b");
+            let customized = manager.getProviderProfile(&providerId).expect("customized");
+            assert!(customized.modelListCustomized);
+
+            // New catalog entries stay hidden, hidden state and the manual
+            // model survive the sync untouched.
+            let result = manager
+                .syncProviderModelsWithFetched(
+                    &providerId,
+                    vec![
+                        available_model("model-a", None),
+                        available_model("model-b", None),
+                        available_model("model-new", None),
+                    ],
+                    false,
+                )
+                .expect("sync with hidden new model");
+            assert_eq!(result.addedCount, 1);
+            assert_eq!(result.keptCustomCount, 1);
+            let after = manager.getProviderProfile(&providerId).expect("after sync");
+            let by_id = |id: &str| {
+                after
+                    .models
+                    .iter()
+                    .find(|model| model.id == id)
+                    .unwrap_or_else(|| panic!("model {id} kept"))
+            };
+            assert!(by_id("model-new").hiddenFromPicker);
+            assert!(by_id("model-b").hiddenFromPicker);
+            assert!(!by_id("model-a").hiddenFromPicker);
+            assert!(by_id("manual-1").custom);
+            assert!(!by_id("manual-1").unavailable);
+
+            // With show-new-models on, the next new entry is visible, and the
+            // already hidden one stays hidden until the user shows it.
+            manager
+                .syncProviderModelsWithFetched(
+                    &providerId,
+                    vec![
+                        available_model("model-a", None),
+                        available_model("model-b", None),
+                        available_model("model-new", None),
+                        available_model("model-newer", None),
+                    ],
+                    true,
+                )
+                .expect("sync with shown new model");
+            let afterShow = manager.getProviderProfile(&providerId).expect("after show sync");
+            let newer = afterShow
+                .models
+                .iter()
+                .find(|model| model.id == "model-newer")
+                .expect("model-newer kept");
+            assert!(!newer.hiddenFromPicker);
+            let stillHidden = afterShow
+                .models
+                .iter()
+                .find(|model| model.id == "model-new")
+                .expect("model-new kept");
+            assert!(stillHidden.hiddenFromPicker);
+
+            // Deleting a model also customizes the list.
+            let provider2Id = manager
+                .createProvider(
+                    "Delete Customizes Provider".to_string(),
+                    ApiProviderType::OPENAI.name().to_string(),
+                    "https://api.openai.com/v1/chat/completions".to_string(),
+                )
+                .expect("create second provider");
+            manager
+                .updateProviderInternal(&provider2Id, |mut provider| {
+                    provider.models = vec![ModelProfile::new("only-model".to_string())];
+                    provider
+                })
+                .expect("seed second provider");
+            manager
+                .deleteModel(&provider2Id, "only-model")
+                .expect("delete only model");
+            assert!(
+                manager
+                    .getProviderProfile(&provider2Id)
+                    .expect("second provider")
+                    .modelListCustomized
+            );
         }
         let _ = fs::remove_dir_all(root);
     }

@@ -541,7 +541,13 @@ void main() {
           for (final keyboard in [0.0, 260.0, 0.0]) {
             tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
             await tester.pump();
-            await tester.pump(const Duration(milliseconds: 500));
+            // The popup entrance is an underdamped spring (stiffness 420,
+            // damping 23) that overshoots past its placed bounds mid-flight
+            // and only settles within tolerance of 1 at about 0.7 seconds.
+            // Pump past the settle point, plus one frame for the snap to
+            // exactly 1, so the assertions measure resting geometry.
+            await tester.pump(const Duration(milliseconds: 1000));
+            await tester.pump();
             final anchorRect = tester.getRect(anchor);
             final popupRect = tester.getRect(popup);
             expect(anchorRect.top - popupRect.bottom, closeTo(8, 0.1));

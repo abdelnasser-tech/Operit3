@@ -44,6 +44,8 @@ void main() {
     return core.ModelProfile(
       id: id,
       custom: false,
+      unavailable: false,
+      hiddenFromPicker: false,
       pricingOverride: null,
       contextOverride: context1M,
       capabilitiesOverride: const core.ModelCapabilityOverrides(
@@ -121,6 +123,8 @@ void main() {
       contextLabel: contextTokens == null ? null : '1M',
       free: free,
       custom: false,
+      unavailable: false,
+      hiddenFromPicker: false,
       query: query,
       filter: filter,
     );
@@ -437,6 +441,9 @@ void main() {
         requestLimitPerMinute: 0,
         maxConcurrentRequests: 1,
         models: const [],
+        modelListCustomized: false,
+        lastModelSyncAtMillis: 0,
+        lastModelSyncError: null,
       );
       final entries = <PickerModelEntry>[
         for (var index = 0; index < 439; index++)
@@ -507,6 +514,9 @@ void main() {
         requestLimitPerMinute: 0,
         maxConcurrentRequests: 1,
         models: const [],
+        modelListCustomized: false,
+        lastModelSyncAtMillis: 0,
+        lastModelSyncError: null,
       );
       const modelId = 'opencode/crouton-alpine-preview-long-name';
       await tester.pumpWidget(

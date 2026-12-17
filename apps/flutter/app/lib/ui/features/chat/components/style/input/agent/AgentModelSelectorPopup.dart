@@ -24,6 +24,7 @@ import '../../../../../../common/contributions/ToolPkgChatUiCatalog.dart';
 import '../../../../viewmodel/ChatViewModel.dart';
 import '../../../../../../../core/logging/ClientLogger.dart';
 import '../../../../../settings/model/ProviderLogo.dart';
+import '../../../../../settings/model/ModelAutoSync.dart';
 import '../../../../../settings/model/ModelFilter.dart';
 import '../../../../../settings/model/ModelParameters.dart';
 
@@ -90,6 +91,9 @@ class _AgentModelSelectorPopupState extends State<AgentModelSelectorPopup> {
     super.initState();
     _cachedData = _cachedAgentModelSelectorData(_clients, widget.currentChatId);
     _settingsFuture = _loadSettings(forceRefresh: _cachedData != null);
+    // Models-open auto sync trigger. Background, stale providers only, the
+    // picker itself never waits on it.
+    ModelAutoSyncService.instance.syncOnModelsOpen();
   }
 
   /// Loads model, context, and thinking settings for the popup.
@@ -128,6 +132,13 @@ class _AgentModelSelectorPopupState extends State<AgentModelSelectorPopup> {
   ) async {
     final viewModel = widget.viewModel;
     final chatId = widget.currentChatId;
+    if (model.unavailable) {
+      // Kept for chats and bindings that already use it, not selectable anew.
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.settingsModelUnavailableSelect)),
+      );
+      return;
+    }
     if (_isDisallowedChatModel(model.id)) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(context.l10n.uiAgentModelSelectorPopupContent)),
@@ -1676,6 +1687,11 @@ class _ModelSelectorItemState extends State<_ModelSelectorItem> {
       final activeSaved = _filterSets[provider.id]?.active;
       final summaryByKey = _summaryMapFor(provider.id);
       for (final model in provider.models) {
+        if (model.hiddenFromPicker &&
+            !(provider.id == widget.currentBinding.providerId &&
+                model.id == widget.currentBinding.modelId)) {
+          continue;
+        }
         final summary = summaryByKey[model.id];
         if (request != null) {
           if (request.savedOnly) {
@@ -2143,6 +2159,18 @@ class AgentModelProviderRow extends StatelessWidget {
   /// of expanding hundreds of rows inline.
   final ValueChanged<FlatModelRequest>? onShowFlat;
 
+  /// Models shown in the picker: hidden models stay out, except the one
+  /// currently selected, which must remain visible where it is in use.
+  List<core_proxy.ModelProfile> get _visibleModels {
+    return <core_proxy.ModelProfile>[
+      for (final model in provider.models)
+        if (!model.hiddenFromPicker ||
+            (provider.id == selectedProviderId &&
+                model.id == selectedModelId))
+          model,
+    ];
+  }
+
   /// The models covered by this provider's active saved filter, in order.
   List<core_proxy.ModelProfile> get _savedModels {
     final filter = savedFilter;
@@ -2157,7 +2185,7 @@ class AgentModelProviderRow extends StatelessWidget {
     );
     final summaryByKey = providerModelSummaryMap(summaries, provider.id);
     return <core_proxy.ModelProfile>[
-      for (final model in provider.models)
+      for (final model in _visibleModels)
         if (modelMatchesSavedFilter(
           modelId: model.id,
           displayName: modelDisplayName(
@@ -2186,7 +2214,7 @@ class AgentModelProviderRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-    final models = provider.models;
+    final models = _visibleModels;
     final hasMultipleModels = models.length > 1;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2411,15 +2439,16 @@ class AgentModelProviderRow extends StatelessWidget {
     Animation<double> expandAnimation,
   ) {
     final colorScheme = Theme.of(context).colorScheme;
-    final families = _modelFamilies(provider.models);
+    final visibleModels = _visibleModels;
+    final families = _modelFamilies(visibleModels);
     if (families.length <= 1) {
       // One giant ungrouped list is not expanded inline: it opens as a flat
       // virtualized list instead, so the picker stays smooth.
-      if (modelFamilyNeedsFlatList(provider.models.length)) {
+      if (modelFamilyNeedsFlatList(visibleModels.length)) {
         return <Widget>[
           _ShowAllRow(
             label:
-                '${provider.models.length} models - search or show all',
+                '${visibleModels.length} models - search or show all',
             onTap: () => onShowFlat?.call(
               FlatModelRequest(providerId: provider.id),
             ),
@@ -2432,17 +2461,17 @@ class AgentModelProviderRow extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              for (var i = 0; i < provider.models.length; i++)
+              for (var i = 0; i < visibleModels.length; i++)
                 _StaggeredReveal(
                   animation: expandAnimation,
                   index: i,
                   child: _ModelNameRow(
-                    model: provider.models[i],
-                    summary: _summaryFor(provider.models[i]),
+                    model: visibleModels[i],
+                    summary: _summaryFor(visibleModels[i]),
                     selected:
                         provider.id == selectedProviderId &&
-                        provider.models[i].id == selectedModelId,
-                    onTap: () => onSelectModel(provider, provider.models[i]),
+                        visibleModels[i].id == selectedModelId,
+                    onTap: () => onSelectModel(provider, visibleModels[i]),
                   ),
                 ),
             ],
@@ -2856,6 +2885,11 @@ class _ModelNameRow extends StatelessWidget {
                   ),
                 ),
               ),
+              if (model.unavailable)
+                _ModelMetaChip(
+                  label: context.l10n.settingsModelUnavailableBadge,
+                  outlined: true,
+                ),
               ..._modelMetaChips(context, summary),
               if (selected) ...<Widget>[
                 const SizedBox(width: 4),

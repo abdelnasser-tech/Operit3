@@ -950,10 +950,22 @@ impl OperitApplication {
         &self,
         providerId: String,
     ) -> impl std::future::Future<Output = Result<operit_model::ModelConfigData::ProviderModelSyncResult, String>> + 'static {
+        self.syncProviderModelsWithOptions(providerId, false)
+    }
+
+    /// Synchronizes provider models with explicit options. `showNewModels` makes
+    /// new catalog entries visible in the picker even after the provider list was
+    /// customized. Used by automatic sync, manual sync uses the default.
+    #[allow(non_snake_case)]
+    pub fn syncProviderModelsWithOptions(
+        &self,
+        providerId: String,
+        showNewModels: bool,
+    ) -> impl std::future::Future<Output = Result<operit_model::ModelConfigData::ProviderModelSyncResult, String>> + 'static {
         let runtime = self.providerRuntimeContext.clone();
         let models = self.toolPkgProviderAuthService.modelConfig();
         async move {
-            models.syncProviderModelsWithRuntime(&providerId, runtime)
+            models.syncProviderModelsWithRuntime(&providerId, runtime, showNewModels)
                 .await
                 .map_err(|error| error.to_string())
         }

@@ -158,18 +158,33 @@ class InputMenuPopupTransitionState extends State<InputMenuPopupTransition>
     if (MediaQuery.disableAnimationsOf(context)) {
       _controller.value = 1.0;
     } else {
-      unawaited(
-        _controller.animateWith(
-          SpringSimulation(
-            _openSpring,
-            0.0,
-            1.0,
-            2.2,
-            tolerance: _openTolerance,
-          ),
-        ),
-      );
+      _runOpenSpring();
     }
+  }
+
+  /// Runs the open spring and snaps to exactly 1 when it settles.
+  ///
+  /// SpringSimulation stops once it is within tolerance of the target, so
+  /// without the snap the controller rests a fraction of a percent past 1
+  /// and the popup rests a fraction of a pixel outside its placed bounds.
+  void _runOpenSpring() {
+    final future = _controller.animateWith(
+      SpringSimulation(
+        _openSpring,
+        _controller.value,
+        1.0,
+        2.2,
+        tolerance: _openTolerance,
+      ),
+    );
+    unawaited(
+      future.then((_) {
+        if (!mounted) return;
+        if ((_controller.value - 1.0).abs() <= _openTolerance.distance) {
+          _controller.value = 1.0;
+        }
+      }),
+    );
   }
 
   /// Plays the reverse spring morph before removing the overlay entry.
@@ -191,6 +206,9 @@ class InputMenuPopupTransitionState extends State<InputMenuPopupTransition>
             ),
           )
           .orCancel;
+      if (mounted && _controller.value.abs() <= _closeTolerance.distance) {
+        _controller.value = 0.0;
+      }
     } on TickerCanceled {
       // Ignored when a new popup interaction cancels dismissal.
     }
@@ -202,17 +220,7 @@ class InputMenuPopupTransitionState extends State<InputMenuPopupTransition>
     if (MediaQuery.disableAnimationsOf(context)) {
       _controller.value = 1.0;
     } else {
-      unawaited(
-        _controller.animateWith(
-          SpringSimulation(
-            _openSpring,
-            _controller.value,
-            1.0,
-            2.2,
-            tolerance: _openTolerance,
-          ),
-        ),
-      );
+      _runOpenSpring();
     }
   }
 

@@ -22,6 +22,7 @@ import 'core/host/ScrollCaptureService.dart';
 import 'core/host/TaskerService.dart';
 import 'core/runtime/RuntimeBootstrapManager.dart';
 import 'ui/features/packages/screens/GitHubOAuthLoginCallback.dart';
+import 'ui/features/settings/model/ModelAutoSync.dart';
 import 'ui/main/OperitApp.dart';
 import 'ui/window/DetachedChatWindowApp.dart';
 import 'ui/window/DesktopWidgetWindowApp.dart';
@@ -249,6 +250,14 @@ void _runMainWindow() {
       ),
     ),
   );
+  // Automatic provider model sync: arm the periodic timer and run the
+  // app-start trigger once the runtime has had a moment to bootstrap.
+  // Both respect the user settings, defaults sync stale providers only.
+  unawaited(() async {
+    await Future<void>.delayed(const Duration(seconds: 5));
+    await ModelAutoSyncService.instance.start();
+    await ModelAutoSyncService.instance.syncOnAppStart();
+  }());
 }
 
 /// Starts a detached chat window after runtime configuration is loaded.

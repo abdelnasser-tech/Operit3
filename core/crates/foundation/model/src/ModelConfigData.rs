@@ -685,8 +685,16 @@ pub struct ModelBindingAdjustment {
 #[allow(non_snake_case)]
 pub struct ProviderModelSyncResult {
     pub addedCount: i32,
+    /// Models the provider no longer lists, newly marked unavailable by this sync.
+    /// Sync never deletes a configured model, so this is not a deletion count.
     pub removedCount: i32,
     pub keptCustomCount: i32,
+    /// Existing models the provider still lists, kept with settings intact.
+    #[serde(default)]
+    pub unchangedCount: i32,
+    /// Total models marked unavailable after this sync.
+    #[serde(default)]
+    pub unavailableCount: i32,
     pub totalCount: i32,
     pub bindingAdjustments: Vec<ModelBindingAdjustment>,
 }
@@ -703,6 +711,18 @@ pub struct ModelProfile {
     /// Whether the user added this model explicitly by ID rather than syncing from the provider list.
     #[serde(default)]
     pub custom: bool,
+    /// Whether the provider stopped listing this model at the last sync. The model
+    /// stays configured so chats and function bindings that reference it keep their
+    /// identity. It is surfaced as unavailable and only selectable where already in
+    /// use. A later sync that lists it again clears this flag. Custom models are
+    /// never marked unavailable by sync.
+    #[serde(default)]
+    pub unavailable: bool,
+    /// Whether the user hid this model from the chat model picker. Sync preserves
+    /// this flag, and new models start hidden when the provider list was customized
+    /// and the show-new-models setting is off.
+    #[serde(default)]
+    pub hiddenFromPicker: bool,
     pub pricingOverride: Option<ModelPricing>,
     pub contextOverride: Option<ModelContextSpec>,
     #[serde(default)]
@@ -730,6 +750,8 @@ impl ModelProfile {
         Self {
             id,
             custom: false,
+            unavailable: false,
+            hiddenFromPicker: false,
             pricingOverride: None,
             contextOverride: None,
             capabilitiesOverride: ModelCapabilityOverrides::default(),
@@ -786,6 +808,18 @@ pub struct ProviderProfile {
     pub requestLimitPerMinute: i32,
     pub maxConcurrentRequests: i32,
     pub models: Vec<ModelProfile>,
+    /// Whether the user customized this provider model list, by hiding or showing
+    /// a model in the picker or deleting a model. New catalog entries stay hidden
+    /// after customization unless the show-new-models setting is on.
+    #[serde(default)]
+    pub modelListCustomized: bool,
+    /// When the last successful model sync finished, in Unix milliseconds.
+    /// Zero means never synced.
+    #[serde(default)]
+    pub lastModelSyncAtMillis: i64,
+    /// Why the last model sync failed, cleared by the next successful sync.
+    #[serde(default)]
+    pub lastModelSyncError: Option<String>,
 }
 
 impl ProviderProfile {
@@ -807,6 +841,9 @@ impl ProviderProfile {
             requestLimitPerMinute: 0,
             maxConcurrentRequests: 0,
             models: Vec::new(),
+            modelListCustomized: false,
+            lastModelSyncAtMillis: 0,
+            lastModelSyncError: None,
         }
     }
 }

@@ -890,6 +890,9 @@ class _AiSetupGuidePageState extends State<_AiSetupGuidePage>
           requestLimitPerMinute: provider.requestLimitPerMinute,
           maxConcurrentRequests: provider.maxConcurrentRequests,
           models: provider.models,
+          modelListCustomized: provider.modelListCustomized,
+          lastModelSyncAtMillis: provider.lastModelSyncAtMillis,
+          lastModelSyncError: provider.lastModelSyncError,
         ),
       );
       final models = await widget.clients.application

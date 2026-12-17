@@ -843,6 +843,8 @@ void main() {
           addedCount: 1,
           removedCount: 1,
           keptCustomCount: 1,
+          unchangedCount: 0,
+          unavailableCount: 0,
           totalCount: 2,
           bindingAdjustments: [],
         );
@@ -899,6 +901,8 @@ void main() {
           addedCount: 1,
           removedCount: 1,
           keptCustomCount: 0,
+          unchangedCount: 0,
+          unavailableCount: 0,
           totalCount: 1,
           bindingAdjustments: [
             core.ModelBindingAdjustment(
@@ -928,6 +932,8 @@ void main() {
           addedCount: 0,
           removedCount: 1,
           keptCustomCount: 0,
+          unchangedCount: 0,
+          unavailableCount: 0,
           totalCount: 0,
           bindingAdjustments: [
             core.ModelBindingAdjustment(
@@ -1549,6 +1555,9 @@ class _ModelSettingsBridge extends OperitRuntimeBridge {
         requestLimitPerMinute: 0,
         maxConcurrentRequests: 1,
         models: overrideModels ?? [model],
+        modelListCustomized: false,
+        lastModelSyncAtMillis: 0,
+        lastModelSyncError: null,
       );
 
   core.ResolvedModelConfig get config => core.ResolvedModelConfig(
@@ -1668,6 +1677,8 @@ class _ModelSettingsBridge extends OperitRuntimeBridge {
                         addedCount: 0,
                         removedCount: 0,
                         keptCustomCount: 0,
+                        unchangedCount: 0,
+                        unavailableCount: 0,
                         totalCount: provider.models.length,
                         bindingAdjustments: const [],
                       ))
@@ -1873,6 +1884,9 @@ class _ModelSettingsBridge extends OperitRuntimeBridge {
                   endpointOptions: [],
                   operations: [],
                   models: [],
+                  modelListCustomized: false,
+                  lastModelSyncAtMillis: 0,
+                  lastModelSyncError: null,
                 ).toJson(),
                 const core.ProviderCatalogEntry(
                   providerTypeId: 'LOCAL_GATEWAY',
@@ -1887,6 +1901,9 @@ class _ModelSettingsBridge extends OperitRuntimeBridge {
                   endpointOptions: [],
                   operations: [],
                   models: [],
+                  modelListCustomized: false,
+                  lastModelSyncAtMillis: 0,
+                  lastModelSyncError: null,
                 ).toJson(),
               ]
             : request.target == 'core/preferences.sttConfigManager'

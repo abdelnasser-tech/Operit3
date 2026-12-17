@@ -26,6 +26,7 @@ import 'ApiKeyPoolEditor.dart';
 import 'ModelConnectionTestCapabilities.dart';
 import 'ModelParameters.dart';
 import 'ProviderLogo.dart';
+import 'ModelAutoSync.dart';
 import 'ModelFilter.dart';
 
 export 'ModelFilter.dart';
@@ -58,6 +59,8 @@ class ModelSettingsPanelState extends State<ModelSettingsPanel>
   void initState() {
     super.initState();
     _future = load();
+    // Models-open auto sync trigger. Background, stale providers only.
+    ModelAutoSyncService.instance.syncOnModelsOpen();
     _settingsSubscriptions.addAll([
       clients.preferencesFunctionalConfigManager
           .functionModelBindingFlow()
@@ -180,6 +183,9 @@ class ModelSettingsPanelState extends State<ModelSettingsPanel>
           requestLimitPerMinute: result.requestLimitPerMinute,
           maxConcurrentRequests: result.maxConcurrentRequests,
           models: const <core_proxy.ModelProfile>[],
+          modelListCustomized: false,
+          lastModelSyncAtMillis: 0,
+          lastModelSyncError: null,
         ),
       );
       _reload();
@@ -275,6 +281,7 @@ class ModelSettingsPanelState extends State<ModelSettingsPanel>
                 ),
               ],
             ),
+            const _AutoSyncSettingsSection(),
             TtsProviderSection(
               clients: widget.clients,
               initiallyExpanded: false,
@@ -454,6 +461,9 @@ mixin _ModelSettingsActions<T extends StatefulWidget> on State<T> {
           requestLimitPerMinute: saveResult.requestLimitPerMinute,
           maxConcurrentRequests: saveResult.maxConcurrentRequests,
           models: provider.models,
+          modelListCustomized: provider.modelListCustomized,
+          lastModelSyncAtMillis: provider.lastModelSyncAtMillis,
+          lastModelSyncError: provider.lastModelSyncError,
         ),
       );
       _reload();
@@ -1239,6 +1249,9 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
         requestLimitPerMinute: requestLimit,
         maxConcurrentRequests: maxConcurrent,
         models: provider.models,
+        modelListCustomized: provider.modelListCustomized,
+        lastModelSyncAtMillis: provider.lastModelSyncAtMillis,
+        lastModelSyncError: provider.lastModelSyncError,
       ),
       keyId: entry.id,
     );
@@ -2552,7 +2565,8 @@ class _AvailableModelItemCard extends StatelessWidget {
                               ? colorScheme.primary
                               : colorScheme.onSurface,
                         ),
-                        maxLines: 1,
+                        maxLines: 2,
+                        softWrap: true,
                         overflow: TextOverflow.ellipsis,
                       ),
                       const SizedBox(height: 4),
@@ -2940,7 +2954,8 @@ class _ProviderCard extends StatelessWidget {
                                     displayedModel.id,
                                     listedName: displayedModel.listed?.name,
                                   ),
-                            maxLines: 1,
+                            maxLines: 2,
+                            softWrap: true,
                             overflow: TextOverflow.ellipsis,
                             style: Theme.of(context).textTheme.bodySmall!
                                 .copyWith(color: colorScheme.onSurfaceVariant),
@@ -3808,6 +3823,8 @@ class _ProviderDetailScreenState extends State<_ProviderDetailScreen>
         checked: _checkedModelIds.contains(entry.model.id),
         onToggleChecked: () => _toggleChecked(entry.model.id),
         onStartSelecting: () => _startSelecting(entry.model.id),
+        onToggleHidden: () =>
+            unawaited(_toggleModelHidden(provider, entry.model)),
         onDeleteModel: (p, m) async {
           setState(() {
             _expandedModelId = null;
@@ -3851,6 +3868,28 @@ class _ProviderDetailScreenState extends State<_ProviderDetailScreen>
     setState(() {
       _expandedModelId = _expandedModelId == modelId ? null : modelId;
     });
+  }
+
+  /// Hides or shows one model in the chat picker. Either action customizes
+  /// the provider list, so new catalog entries stay hidden after sync
+  /// unless the show-new-models setting is on.
+  Future<void> _toggleModelHidden(
+    core_proxy.ProviderProfile provider,
+    core_proxy.ModelProfile model,
+  ) async {
+    try {
+      await widget.clients.preferencesModelConfigManager
+          .setModelHiddenFromPicker(
+            providerId: provider.id,
+            modelId: model.id,
+            hidden: !model.hiddenFromPicker,
+          );
+      await _refresh();
+    } catch (error) {
+      if (mounted) {
+        _notify(_errorMessage(error), error: true);
+      }
+    }
   }
 
   core_proxy.ProviderProfile? get _provider {
@@ -4517,6 +4556,8 @@ class _ProviderDetailScreenState extends State<_ProviderDetailScreen>
                   ),
                 ),
                 const Divider(height: 1),
+                if (supportsInventory)
+                  _ProviderSyncStatusLine(provider: provider),
                 if (supportsInventory ||
                     supportsManual ||
                     provider.models.isNotEmpty)
@@ -4593,6 +4634,209 @@ Color _testRestrictedColor(bool isDark) {
 /// but a distinct state: nothing failed.
 Color _testUnverifiedColor(bool isDark) {
   return isDark ? const Color(0xFFE9BB62) : const Color(0xFF986600);
+}
+
+
+/// Small state pill on a model card, for unavailable and hidden models.
+class _ModelStateBadge extends StatelessWidget {
+  const _ModelStateBadge({required this.label, required this.color});
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        border: Border.all(color: color.withValues(alpha: 0.55)),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        label,
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(color: color),
+      ),
+    );
+  }
+}
+
+/// One line under the provider header: last synced time, syncing state,
+/// last change summary, or the last error with a retry action.
+class _ProviderSyncStatusLine extends StatelessWidget {
+  const _ProviderSyncStatusLine({required this.provider});
+
+  final core_proxy.ProviderProfile provider;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final colorScheme = Theme.of(context).colorScheme;
+    return ValueListenableBuilder<Map<String, ProviderSyncStatus>>(
+      valueListenable: ModelAutoSyncService.instance.statuses,
+      builder: (context, statuses, _) {
+        final status = statuses[provider.id];
+        final error = status?.lastError ?? provider.lastModelSyncError;
+        final String text;
+        if (status?.syncing ?? false) {
+          text = l10n.settingsModelSyncingModels;
+        } else if (error != null) {
+          text = l10n.settingsModelSyncFailed(error);
+        } else if (status?.notConfigured ?? false) {
+          text = l10n.settingsModelNotConfigured;
+        } else if (provider.lastModelSyncAtMillis > 0) {
+          final when = DateTime.fromMillisecondsSinceEpoch(
+            provider.lastModelSyncAtMillis,
+          );
+          final stamp =
+              '${when.year}-${when.month.toString().padLeft(2, '0')}-${when.day.toString().padLeft(2, '0')} '
+              '${when.hour.toString().padLeft(2, '0')}:${when.minute.toString().padLeft(2, '0')}';
+          final summary = status?.lastSummary;
+          text = summary == null
+              ? l10n.settingsModelLastSynced(stamp)
+              : '${l10n.settingsModelLastSynced(stamp)} · $summary';
+        } else {
+          text = l10n.settingsModelNeverSynced;
+        }
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 6, 8, 2),
+          child: Row(
+            children: <Widget>[
+              if (status?.syncing ?? false) ...<Widget>[
+                const SizedBox(
+                  width: 12,
+                  height: 12,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                const SizedBox(width: 8),
+              ],
+              Expanded(
+                child: Text(
+                  text,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: error != null
+                        ? colorScheme.error
+                        : colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              if (error != null && !(status?.syncing ?? false))
+                TextButton(
+                  onPressed: () => unawaited(
+                    ModelAutoSyncService.instance.retryProvider(provider),
+                  ),
+                  child: Text(l10n.settingsModelSyncRetry),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Automatic model sync settings, inside Models and AI.
+class _AutoSyncSettingsSection extends StatelessWidget {
+  const _AutoSyncSettingsSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final service = ModelAutoSyncService.instance;
+    return ValueListenableBuilder<ModelAutoSyncSettings>(
+      valueListenable: service.settings,
+      builder: (context, settings, _) {
+        void save(ModelAutoSyncSettings next) {
+          unawaited(service.saveSettings(next));
+        }
+
+        Widget hourChips({
+          required int value,
+          required void Function(int hours) onChanged,
+        }) {
+          return Wrap(
+            spacing: 6,
+            children: <Widget>[
+              for (final hours in const <int>[1, 3, 6, 12, 24])
+                ChoiceChip(
+                  label: Text(l10n.settingsModelAutoSyncHours(hours)),
+                  selected: value == hours,
+                  onSelected: settings.enabled
+                      ? (_) => onChanged(hours)
+                      : null,
+                ),
+            ],
+          );
+        }
+
+        return SatinCollapsibleSectionCard(
+          title: l10n.settingsModelAutoSyncTitle,
+          initiallyExpanded: false,
+          children: <Widget>[
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(l10n.settingsModelAutoSyncEnabled),
+              subtitle: Text(l10n.settingsModelAutoSyncSubtitle),
+              value: settings.enabled,
+              onChanged: (value) =>
+                  save(settings.copyWith(enabled: value)),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(l10n.settingsModelAutoSyncOnStart),
+              value: settings.syncOnStart,
+              onChanged: settings.enabled
+                  ? (value) => save(settings.copyWith(syncOnStart: value))
+                  : null,
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(l10n.settingsModelAutoSyncOnOpen),
+              subtitle: Text(l10n.settingsModelAutoSyncOnOpenSubtitle),
+              value: settings.syncOnOpen,
+              onChanged: settings.enabled
+                  ? (value) => save(settings.copyWith(syncOnOpen: value))
+                  : null,
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(l10n.settingsModelAutoSyncInterval),
+              subtitle: Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: hourChips(
+                  value: settings.intervalHours,
+                  onChanged: (hours) =>
+                      save(settings.copyWith(intervalHours: hours)),
+                ),
+              ),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(l10n.settingsModelAutoSyncStaleAfter),
+              subtitle: Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: hourChips(
+                  value: settings.staleAfterHours,
+                  onChanged: (hours) =>
+                      save(settings.copyWith(staleAfterHours: hours)),
+                ),
+              ),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(l10n.settingsModelAutoSyncShowNew),
+              subtitle: Text(l10n.settingsModelAutoSyncShowNewSubtitle),
+              value: settings.showNewModels,
+              onChanged: settings.enabled
+                  ? (value) => save(settings.copyWith(showNewModels: value))
+                  : null,
+            ),
+          ],
+        );
+      },
+    );
+  }
 }
 
 /// Displays the model actions, selection controls, or connection test progress.
@@ -5279,6 +5523,7 @@ class _ProviderModelItem extends StatelessWidget {
     required this.checked,
     required this.onToggleChecked,
     required this.onStartSelecting,
+    required this.onToggleHidden,
     required this.onDeleteModel,
     required this.onTestModel,
     required this.onModelSettingsSaved,
@@ -5302,6 +5547,7 @@ class _ProviderModelItem extends StatelessWidget {
   final bool checked;
   final VoidCallback onToggleChecked;
   final VoidCallback onStartSelecting;
+  final VoidCallback onToggleHidden;
   final Future<void> Function(
     core_proxy.ProviderProfile provider,
     core_proxy.ModelProfile model,
@@ -5371,6 +5617,7 @@ class _ProviderModelItem extends StatelessWidget {
             checked: checked,
             onToggleChecked: onToggleChecked,
             onStartSelecting: onStartSelecting,
+            onToggleHidden: onToggleHidden,
           ),
           AnimatedSize(
             duration: const Duration(milliseconds: 240),
@@ -5425,6 +5672,7 @@ class _ProviderModelTile extends StatelessWidget {
     required this.checked,
     required this.onToggleChecked,
     required this.onStartSelecting,
+    required this.onToggleHidden,
   });
 
   final core_proxy.ProviderProfile provider;
@@ -5444,6 +5692,7 @@ class _ProviderModelTile extends StatelessWidget {
   final bool checked;
   final VoidCallback onToggleChecked;
   final VoidCallback onStartSelecting;
+  final VoidCallback onToggleHidden;
 
   @override
   Widget build(BuildContext context) {
@@ -5499,7 +5748,8 @@ class _ProviderModelTile extends StatelessWidget {
                                 model.id,
                                 listedName: model.listed?.name,
                               ),
-                              maxLines: 1,
+                              maxLines: 2,
+                              softWrap: true,
                               overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.bodyMedium?.copyWith(
                                 fontWeight: OperitFontWeight.bold,
@@ -5510,6 +5760,25 @@ class _ProviderModelTile extends StatelessWidget {
                         ),
                       ],
                     ),
+                    if (model.unavailable || model.hiddenFromPicker) ...<Widget>[
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: <Widget>[
+                          if (model.unavailable)
+                            _ModelStateBadge(
+                              label: l10n.settingsModelUnavailableBadge,
+                              color: colorScheme.error,
+                            ),
+                          if (model.hiddenFromPicker)
+                            _ModelStateBadge(
+                              label: l10n.settingsModelHiddenBadge,
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                        ],
+                      ),
+                    ],
                     if (_hasModelCapabilities(
                           summary.capabilities,
                           contextLabel,
@@ -5537,6 +5806,35 @@ class _ProviderModelTile extends StatelessWidget {
                 ),
               if (!selecting) ...<Widget>[
                 const SizedBox(width: 6),
+                IconButton(
+                  tooltip: model.hiddenFromPicker
+                      ? l10n.settingsModelShowInPicker
+                      : l10n.settingsModelHideFromPicker,
+                  style: IconButton.styleFrom(
+                    hoverColor: colorScheme.surfaceContainerHighest.withValues(
+                      alpha: isDark ? 0.35 : 0.5,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                  ),
+                  icon: Icon(
+                    model.hiddenFromPicker
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
+                    size: 16,
+                    color: model.hiddenFromPicker
+                        ? colorScheme.primary
+                        : colorScheme.onSurfaceVariant,
+                  ),
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 28,
+                    minHeight: 28,
+                  ),
+                  onPressed: onToggleHidden,
+                ),
                 IconButton(
                   tooltip: isExpanded ? l10n.commonCollapse : l10n.commonExpand,
                   style: IconButton.styleFrom(
@@ -9133,7 +9431,8 @@ class _FunctionModelOptionTile extends StatelessWidget {
                             summary.modelId,
                             listedName: summary.listedName,
                           ),
-                          maxLines: 1,
+                          maxLines: 2,
+                          softWrap: true,
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),

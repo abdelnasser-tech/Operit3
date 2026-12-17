@@ -35,6 +35,11 @@ const Map<SettingsCategory, List<String>> settingsControlIndex =
         'Speech and recognition',
         'TTS providers',
         'STT providers',
+        'Automatic model sync',
+        'Auto sync providers',
+        'Sync on app start',
+        'Sync when models open',
+        'Show new models automatically',
       ],
       SettingsCategory.browser: <String>[
         'Homepage URL',
