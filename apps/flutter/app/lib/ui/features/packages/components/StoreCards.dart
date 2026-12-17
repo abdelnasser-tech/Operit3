@@ -87,24 +87,20 @@ class _MarketStats extends StatelessWidget {
       children: <Widget>[
         Icon(Icons.download_rounded, size: 14, color: foreground),
         const SizedBox(width: 3),
-        Flexible(
-          child: Text(
-            storeCompactCount(marketEntryDownloads(entry)),
-            style: style,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
+        Text(
+          storeCompactCount(marketEntryDownloads(entry)),
+          style: style,
+          maxLines: 1,
+          softWrap: false,
         ),
-        const SizedBox(width: 10),
+        const SizedBox(width: 8),
         Icon(Icons.favorite_rounded, size: 13, color: foreground),
         const SizedBox(width: 3),
-        Flexible(
-          child: Text(
-            storeCompactCount(marketEntryLikes(entry)),
-            style: style,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
+        Text(
+          storeCompactCount(marketEntryLikes(entry)),
+          style: style,
+          maxLines: 1,
+          softWrap: false,
         ),
       ],
     );
@@ -128,7 +124,7 @@ class _MarketAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const size = 44.0;
+    final size = StoreDensity.metrics.avatarSize;
     final avatar = MarketEntryAvatar(
       clients: clients,
       entry: entry,
@@ -237,14 +233,21 @@ class StoreMarketCard extends StatelessWidget {
   final MarketInstallStateStore installState;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      ValueListenableBuilder<StoreListDensity>(
+        valueListenable: StoreDensity.current,
+        builder: (context, _, _) => _build(context),
+      );
+
+  Widget _build(BuildContext context) {
     final theme = Theme.of(context);
+    final metrics = StoreDensity.metrics;
     final kind = StoreKind.of(entry.type);
     final publisher = marketEntryPublisher(entry);
     return StorePressable(
       onTap: () => openMarketEntryDetail(entry),
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: EdgeInsets.all(metrics.cardPadding),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
@@ -256,7 +259,7 @@ class StoreMarketCard extends StatelessWidget {
                 StoreBadge(label: kind.label, icon: kind.icon),
               ],
             ),
-            const SizedBox(height: 12),
+            SizedBox(height: metrics.cardAvatarGap),
             // Title and description are publisher-written and often
             // Chinese. Both are translated on display with the configured
             // translation model; the entry is never hidden for its
@@ -264,10 +267,11 @@ class StoreMarketCard extends StatelessWidget {
             TranslatedMarketText(
               clients: installState.clients,
               original: entry.title,
-              maxLines: 1,
+              maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.titleSmall?.copyWith(
                 fontWeight: OperitFontWeight.bold,
+                height: 1.15,
               ),
             ),
             const SizedBox(height: 2),
@@ -279,7 +283,7 @@ class StoreMarketCard extends StatelessWidget {
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 4),
             Expanded(
               child: TranslatedMarketText(
                 clients: installState.clients,
@@ -315,12 +319,13 @@ class StoreAppRow extends StatelessWidget {
     super.key,
     required this.icon,
     required this.title,
-    required this.subtitle,
+    this.subtitle = '',
     required this.action,
     required this.onTap,
     this.rank,
     this.footer,
     this.titleWidget,
+    this.subtitleWidget,
   });
 
   final Widget icon;
@@ -331,13 +336,24 @@ class StoreAppRow extends StatelessWidget {
   final int? rank;
   final Widget? footer;
 
+  /// Replaces the plain [subtitle] line, e.g. publisher plus stats on
+  /// one line so the title gets two lines without growing the row.
+  final Widget? subtitleWidget;
+
   /// Replaces the plain [title] text when the caller renders the title
   /// itself, e.g. a market row whose title is translated on display.
   final Widget? titleWidget;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      ValueListenableBuilder<StoreListDensity>(
+        valueListenable: StoreDensity.current,
+        builder: (context, _, _) => _build(context),
+      );
+
+  Widget _build(BuildContext context) {
     final theme = Theme.of(context);
+    final metrics = StoreDensity.metrics;
     final rank = this.rank;
     final footer = this.footer;
     return Material(
@@ -346,12 +362,12 @@ class StoreAppRow extends StatelessWidget {
         onTap: onTap,
         borderRadius: storeCardRadius,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+          padding: metrics.rowPadding,
           child: Row(
             children: <Widget>[
               if (rank != null) ...<Widget>[
                 SizedBox(
-                  width: 24,
+                  width: 22,
                   child: Text(
                     '$rank',
                     textAlign: TextAlign.center,
@@ -363,10 +379,10 @@ class StoreAppRow extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 4),
               ],
               icon,
-              const SizedBox(width: 12),
+              SizedBox(width: metrics.iconGap),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -375,21 +391,23 @@ class StoreAppRow extends StatelessWidget {
                     titleWidget ??
                         Text(
                           title,
-                          maxLines: 1,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.titleSmall?.copyWith(
                             fontWeight: OperitFontWeight.bold,
+                            height: 1.15,
                           ),
                         ),
                     const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
+                    subtitleWidget ??
+                        Text(
+                          subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
                     if (footer != null) ...<Widget>[
                       const SizedBox(height: 4),
                       footer,
@@ -397,7 +415,7 @@ class StoreAppRow extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(width: 12),
+              SizedBox(width: metrics.actionGap),
               Flexible(fit: FlexFit.loose, child: action),
             ],
           ),
@@ -435,17 +453,32 @@ class StoreMarketRow extends StatelessWidget {
       titleWidget: TranslatedMarketText(
         clients: installState.clients,
         original: entry.title,
-        maxLines: 1,
+        maxLines: 2,
         overflow: TextOverflow.ellipsis,
-        style: Theme.of(
-          context,
-        ).textTheme.titleSmall?.copyWith(fontWeight: OperitFontWeight.bold),
+        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+          fontWeight: OperitFontWeight.bold,
+          height: 1.15,
+        ),
       ),
-      subtitle: <String>[
-        kind.label,
-        if (publisher.isNotEmpty) publisher,
-      ].join(' · '),
-      footer: _MarketStats(entry: entry),
+      subtitleWidget: Row(
+        children: <Widget>[
+          Expanded(
+            child: Text(
+              <String>[
+                kind.label,
+                if (publisher.isNotEmpty) publisher,
+              ].join(' · '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          _MarketStats(entry: entry),
+        ],
+      ),
       action: StoreMarketGetButton(entry: entry, installState: installState),
       onTap: () => openMarketEntryDetail(entry),
     );
@@ -511,7 +544,7 @@ class StoreFeaturedBanner extends StatelessWidget {
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
+                  padding: StoreDensity.metrics.bannerPadding,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
@@ -529,7 +562,7 @@ class StoreFeaturedBanner extends StatelessWidget {
                       TranslatedMarketText(
                         clients: installState.clients,
                         original: entry.title,
-                        maxLines: 1,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.titleLarge?.copyWith(
                           color: ink,

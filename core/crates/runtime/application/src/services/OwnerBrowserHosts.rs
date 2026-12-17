@@ -82,13 +82,41 @@ impl OwnerBrowserAutomationHost {
         let Some(filename) = filename else {
             return Ok(response);
         };
-        let data = response
-            .output
-            .strip_prefix("data:image/png;base64,")
-            .ok_or_else(|| HostError::new("Browser screenshot did not return PNG data"))?;
+        // The host returns JSON carrying a data URI plus metadata;
+        // older hosts returned a bare data URI. Accept png and jpeg
+        // and verify magic bytes so a .jpg file never holds PNG data.
+        let data_uri = serde_json::from_str::<serde_json::Value>(&response.output)
+            .ok()
+            .and_then(|value| {
+                value
+                    .get("screenshot")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_string)
+            })
+            .unwrap_or_else(|| response.output.clone());
+        let (expected, data) = if let Some(data) =
+            data_uri.strip_prefix("data:image/png;base64,")
+        {
+            ("png", data)
+        } else if let Some(data) = data_uri.strip_prefix("data:image/jpeg;base64,") {
+            ("jpeg", data)
+        } else {
+            return Err(HostError::new(
+                "Browser screenshot did not return png or jpeg image data",
+            ));
+        };
         let bytes = STANDARD
             .decode(data)
             .map_err(|error| HostError::new(error.to_string()))?;
+        let magic_ok = match expected {
+            "png" => bytes.starts_with(&[0x89, 0x50, 0x4E, 0x47]),
+            _ => bytes.starts_with(&[0xFF, 0xD8, 0xFF]),
+        };
+        if !magic_ok {
+            return Err(HostError::new(format!(
+                "Browser screenshot claimed {expected} but the bytes do not match; refusing to write a mislabelled file"
+            )));
+        }
         let context =
             operit_tools::ToolExecutionManager::ToolExecutionManager::currentToolRuntimeContext();
         let directory = context

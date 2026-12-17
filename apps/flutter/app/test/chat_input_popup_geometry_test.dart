@@ -386,6 +386,7 @@ void main() {
                       id: 1,
                       text: 'Queue alignment',
                       attachments: [],
+                      mode: 'afterTask',
                     ),
                   ],
                 ),

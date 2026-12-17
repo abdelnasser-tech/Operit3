@@ -180,8 +180,13 @@ pub struct SystemPromptOptions {
     pub custom_system_prompt_template: String,
     /// AndroidHarness chat instructions, added to every chat.
     pub chat_instructions: String,
+    /// Pinned instructions, present in every system prompt so history
+    /// compaction can never summarize them away.
+    pub pinned_instructions: String,
     /// Name of the active prompt profile, blank for none.
     pub active_prompt_name: String,
+    /// Image frequency prompt line from settings, blank for none.
+    pub image_frequency_prompt: String,
 }
 
 impl Default for SystemPromptOptions {
@@ -218,7 +223,9 @@ impl Default for SystemPromptOptions {
             hook_metadata: HashMap::new(),
             custom_system_prompt_template: String::new(),
             chat_instructions: String::new(),
+            pinned_instructions: String::new(),
             active_prompt_name: String::new(),
+            image_frequency_prompt: String::new(),
         }
     }
 }
@@ -399,6 +406,16 @@ impl SystemPromptConfig {
         if !options.chat_instructions.trim().is_empty() {
             prompt.push_str("\n\nCHAT INSTRUCTIONS:\n");
             prompt.push_str(options.chat_instructions.trim());
+        }
+        if !options.image_frequency_prompt.trim().is_empty() {
+            prompt.push_str("\n\nIMAGE FREQUENCY:\n");
+            prompt.push_str(options.image_frequency_prompt.trim());
+        }
+        if !options.pinned_instructions.trim().is_empty() {
+            prompt.push_str(
+                "\n\nPINNED INSTRUCTIONS (always apply, never summarized away):\n",
+            );
+            prompt.push_str(options.pinned_instructions.trim());
         }
         if tools_enabled {
             prompt.push_str("\n\n");

@@ -15,6 +15,11 @@ use crate::tools::packTool::RuntimePackageManager::RuntimePackageManager;
 /// Future returned by runtime support async boundaries.
 pub type ToolRuntimeSupportFuture<'a, T> = Pin<Box<dyn Future<Output = T> + 'a>>;
 
+/// Send future returned by runtime support boundaries awaited inside tool
+/// executors, whose futures must be Send.
+pub type ToolRuntimeSupportSendFuture<'a, T> =
+    Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
 /// Carries the exact AI turn state required to continue after a Core route change.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[allow(non_snake_case)]
@@ -357,6 +362,15 @@ pub trait ToolRuntimeSupport: Send + Sync {
     /// Handles an approval presentation command after native plugin authentication.
     fn toolPermissionCommand(&self, _payload: serde_json::Value) -> Result<serde_json::Value, String> {
         Err("Tool permission presentation is unavailable".into())
+    }
+
+    /// Asks the user one structured question and awaits the answer.
+    ///
+    /// Payload: chatId, question, options, recommendedIndex, allowFreeText.
+    /// Result: answer, autoContinued. Auto-continue settings are owned by
+    /// the runtime implementation, never by the calling model.
+    fn askUserQuestionCommand(&self, _payload: serde_json::Value) -> ToolRuntimeSupportSendFuture<'_, Result<serde_json::Value, String>> {
+        Box::pin(async { Err("Question cards are unavailable in this runtime".into()) })
     }
 
     /// Executes one Compose DSL WebView controller command through the UI owner.

@@ -137,6 +137,11 @@ fn defaultRepetitionPenalty() -> f32 {
 }
 
 #[allow(non_snake_case)]
+fn defaultContextLength() -> f32 {
+    ModelConfigDefaults::DEFAULT_CONTEXT_LENGTH_TOKENS as f32 / 1000.0
+}
+
+#[allow(non_snake_case)]
 fn defaultMaxContextLength() -> f32 {
     ModelConfigDefaults::DEFAULT_MAX_CONTEXT_LENGTH
 }

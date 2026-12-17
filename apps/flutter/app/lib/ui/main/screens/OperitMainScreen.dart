@@ -15,7 +15,9 @@ import '../../../core/bridge/ProxyCoreRuntimeBridge.dart';
 import '../../common/contributions/ChatSidebarTabHost.dart'
     show ChatSidebarPreparation, ChatSidebarPreparationScope;
 import '../../../core/notifications/NotificationActivationService.dart';
+import '../../../data/preferences/SystemSettings.dart';
 import '../../../data/preferences/SystemSettingsStore.dart';
+import 'ScreenRouteRegistry.dart';
 import '../../../core/host/IncomingAttachmentService.dart';
 import '../../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
@@ -200,8 +202,35 @@ class _OperitMainScreenState extends State<OperitMainScreen>
           _activateConversationRoute,
         );
         unawaited(_initializeDesktopWidgets());
+        unawaited(_applyStartScreenOnce());
       }
     });
+  }
+
+  static bool _startScreenApplied = false;
+
+  /// Opens the configured start screen once per process launch.
+  /// Last used, the default, keeps the current startup behavior.
+  Future<void> _applyStartScreenOnce() async {
+    if (_startScreenApplied) return;
+    _startScreenApplied = true;
+    try {
+      final settings = await SystemSettingsStore.instance.load();
+      if (!mounted) return;
+      final screen = switch (settings.display.startScreen) {
+        StartScreen.lastUsed => null,
+        StartScreen.chat => ScreenRouteRegistry.aiChat,
+        StartScreen.browser => ScreenRouteRegistry.browser,
+        StartScreen.extensions => ScreenRouteRegistry.packageManager,
+        StartScreen.market => ScreenRouteRegistry.market,
+        StartScreen.settings => ScreenRouteRegistry.settings,
+      };
+      if (screen == null) return;
+      final entry = ScreenRouteRegistry.toEntry(screen: screen);
+      _resetToRoute(entry.routeId, entry.args, RouteEntrySource.defaultSource);
+    } catch (error, stackTrace) {
+      debugPrint('Failed to apply start screen: $error\n$stackTrace');
+    }
   }
 
   /// Supplies application content and navigation callbacks to the unified widget plugin.
@@ -1029,7 +1058,7 @@ class _OperitMainScreenState extends State<OperitMainScreen>
                               pluginSidebarEntries: pluginSidebarEntries,
                               selectedRouteId: currentRouteEntry.routeId,
                               drawerConversationState: _drawerConversationState,
-                              drawerWidth: screenSize.width * 0.75,
+                              drawerWidth: resolvePhoneDrawerWidth(screenSize.width),
                               drawerOpenState: _drawerOpenState,
                               enableNavigationAnimation: true,
                               onOpenDrawer: () {

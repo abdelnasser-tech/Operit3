@@ -1508,7 +1508,7 @@ class _ModelSettingsBridge extends OperitRuntimeBridge {
     llamaKvUnified: false,
     llamaOffloadKqv: false,
   );
-  static const contextSpec = core.ModelContextSpec(maxContextTokens: 200_000);
+  static const contextSpec = core.ModelContextSpec(maxContextTokens: 200_000, contextLengthTokens: 0, enableMaxContextMode: false);
 
   core.ModelProfile buildModel(String id, {bool custom = false}) =>
       core.ModelProfile(

@@ -38,7 +38,7 @@ function screen(ctx) {
     const [webErr, setWebErr] = ctx.useState("vb-web-err", "");
     const [dialog, setDialog] = ctx.useState("vb-dialog", null);
     const controller = ctx.createWebViewController("visible-browser-" + sessionKey);
-    const live = ctx.useRef("vb-live", { urlText: "https://gemini.google.com/app", currentUrl: "https://gemini.google.com/app", sessionKey: 0, handlerRegistered: false, unregister: null });
+    const live = ctx.useRef("vb-live", { urlText: "https://gemini.google.com/app", currentUrl: "https://gemini.google.com/app", sessionKey: 0, handlerRegistered: false, unregister: null, desktopMode: false, userAgent: null, userAgentScope: "system", clientHintsApplied: false });
     live.current.urlText = urlText;
     live.current.currentUrl = currentUrl;
     live.current.sessionKey = sessionKey;
@@ -96,6 +96,80 @@ function screen(ctx) {
             + "var el=store&&store.byRef[" + JSON.stringify(ref) + "];"
             + "return el&&el.isConnected?el:null;})()";
     };
+
+    // One UA policy with the built-in browser and visit-web:
+    // BrowserUserAgentPolicy fallback strings, kept in step by
+    // hand because this page cannot import Dart. The host derives
+    // matching client hints metadata from the exact string set
+    // here, so navigator.userAgentData agrees with the header.
+    // The old string named one specific device model; the generic
+    // model is the policy fallback everywhere else.
+    const MOBILE_USER_AGENT = "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+    const DESKTOP_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+    if (!live.current.userAgent) live.current.userAgent = MOBILE_USER_AGENT;
+
+    function uaStatus() {
+        return {
+            desktopMode: !!live.current.desktopMode,
+            desktopLayoutWidth: 1280,
+            userAgent: live.current.userAgent,
+            userAgentScope: live.current.userAgentScope,
+            clientHintsApplied: !!live.current.clientHintsApplied,
+        };
+    }
+
+    async function applyViewportMeta() {
+        const content = live.current.desktopMode
+            ? "width=1280, initial-scale=1.0"
+            : "width=device-width, initial-scale=1.0";
+        const script = "(function(){var v=document.querySelector('meta[name=\"viewport\"]');"
+            + "if(!v){v=document.createElement('meta');v.setAttribute('name','viewport');"
+            + "if(document.head)document.head.appendChild(v);}"
+            + "v.setAttribute('content'," + JSON.stringify(content) + ");})()";
+        await safe(() => controller.evaluateJavascript(script));
+    }
+
+    /** Sets the UA through the host, which also sets matching
+     * client hints. Reports state to main for browser_status and,
+     * at global scope, stores the preference for reapply when the
+     * page registers again. Global means this visible browser
+     * only, not built-in browser tabs. */
+    async function applyUserAgent(userAgent, scope, reload) {
+        if (typeof controller.setUserAgent !== "function") {
+            return { ok: false, error: "setUserAgent is not supported by this host build; update Operit 3" };
+        }
+        const r = await safe(() => controller.setUserAgent(userAgent));
+        if (r && r.__error) return { ok: false, error: r.__error };
+        let parsed = r;
+        if (typeof r === "string") {
+            try { parsed = JSON.parse(r); } catch (e) { parsed = {}; }
+        }
+        live.current.userAgent = userAgent;
+        live.current.userAgentScope = scope;
+        live.current.clientHintsApplied = !!(parsed && parsed.clientHintsApplied);
+        await applyViewportMeta();
+        const state = Object.assign({}, uaStatus());
+        if (scope === "global") {
+            state.uaPreference = {
+                desktopMode: !!live.current.desktopMode,
+                userAgent: userAgent,
+            };
+        }
+        await safe(() => ToolPkg.ipc.call("visible_browser.set_state", state));
+        const shouldReload = reload !== false;
+        if (shouldReload) {
+            const rr = await safe(() => controller.reload());
+            if (rr && rr.__error) return { ok: false, error: rr.__error };
+        }
+        return {
+            ok: true,
+            result: Object.assign(
+                { success: true, scope: scope, reloaded: shouldReload },
+                uaStatus(),
+                { clientHints: (parsed && parsed.clientHints) || null }
+            ),
+        };
+    }
 
     /** Executes one agent command on the live WebView. Errors return {ok:false}. */
     async function runCommand(cmd) {
@@ -336,16 +410,94 @@ function screen(ctx) {
                 if (typeof r === "string") { try { parsed = JSON.parse(r); } catch (e) { parsed = { raw: r }; } }
                 return { ok: true, result: parsed };
             }
+            if (action === "console_messages") {
+                if (typeof controller.getConsoleMessages !== "function") {
+                    return { ok: false, error: "console capture is not supported by this host build; update Operit 3" };
+                }
+                const r = await safe(() => controller.getConsoleMessages(cmd.level || undefined));
+                if (r && r.__error) return { ok: false, error: r.__error };
+                let parsed = r;
+                if (typeof r === "string") { try { parsed = JSON.parse(r); } catch (e) { parsed = { raw: r }; } }
+                return { ok: true, result: parsed };
+            }
+            if (action === "network_requests") {
+                if (typeof controller.getNetworkRequests !== "function") {
+                    return { ok: false, error: "network capture is not supported by this host build; update Operit 3" };
+                }
+                const r = await safe(() => controller.getNetworkRequests(cmd.includeStatic === true));
+                if (r && r.__error) return { ok: false, error: r.__error };
+                let parsed = r;
+                if (typeof r === "string") { try { parsed = JSON.parse(r); } catch (e) { parsed = { raw: r }; } }
+                return { ok: true, result: parsed };
+            }
             if (action === "screenshot") {
                 if (typeof controller.captureScreenshot !== "function") {
                     return { ok: false, error: "screenshot is not supported by this host build; update Operit 3" };
                 }
-                const r = await safe(() => controller.captureScreenshot());
+                const options = {
+                    type: cmd.type || "png",
+                    quality: typeof cmd.quality === "number" ? cmd.quality : 92,
+                    ref: cmd.ref || null,
+                    selector: cmd.selector || null,
+                    fullPage: cmd.fullPage === true,
+                };
+                const r = await safe(() => controller.captureScreenshot(options));
                 if (r && r.__error) return { ok: false, error: r.__error };
-                if (typeof r !== "string" || r.indexOf("data:image/png;base64,") !== 0) {
-                    return { ok: false, error: "screenshot did not return PNG image data" };
+                let shot = r;
+                if (typeof r === "string") {
+                    try { shot = JSON.parse(r); } catch (e) { shot = { screenshot: r }; }
                 }
-                return { ok: true, result: { screenshot: r, url: live.current.currentUrl } };
+                const dataUri = shot && typeof shot.screenshot === "string" ? shot.screenshot : "";
+                if (dataUri.indexOf("data:image/png;base64,") !== 0 &&
+                    dataUri.indexOf("data:image/jpeg;base64,") !== 0) {
+                    return { ok: false, error: "screenshot did not return image data" };
+                }
+                return { ok: true, result: { screenshot: shot, url: live.current.currentUrl } };
+            }
+            if (action === "desktop_mode") {
+                const modeAction = cmd.modeAction;
+                if (modeAction === "status") {
+                    return { ok: true, result: Object.assign({ success: true, action: "status" }, uaStatus()) };
+                }
+                if (modeAction !== "enable" && modeAction !== "disable") {
+                    return { ok: false, error: "browser_desktop_mode action must be enable, disable, or status, got: " + modeAction };
+                }
+                live.current.desktopMode = modeAction === "enable";
+                return applyUserAgent(
+                    live.current.desktopMode ? DESKTOP_USER_AGENT : MOBILE_USER_AGENT,
+                    cmd.scope === "global" ? "global" : "tab",
+                    cmd.reload
+                );
+            }
+            if (action === "set_user_agent") {
+                const modeAction = cmd.modeAction;
+                if (modeAction === "status") {
+                    return { ok: true, result: Object.assign({ success: true, action: "status" }, uaStatus()) };
+                }
+                const scope = cmd.scope === "global" ? "global" : "tab";
+                if (modeAction === "set") {
+                    return applyUserAgent(String(cmd.userAgent || ""), scope, cmd.reload);
+                }
+                if (modeAction === "preset") {
+                    if (cmd.preset === "desktop") {
+                        live.current.desktopMode = true;
+                        return applyUserAgent(DESKTOP_USER_AGENT, scope, cmd.reload);
+                    }
+                    if (cmd.preset === "mobile") {
+                        live.current.desktopMode = false;
+                        return applyUserAgent(MOBILE_USER_AGENT, scope, cmd.reload);
+                    }
+                    if (cmd.preset === "system") {
+                        live.current.desktopMode = false;
+                        return applyUserAgent(MOBILE_USER_AGENT, scope, cmd.reload);
+                    }
+                    return { ok: false, error: "browser_set_user_agent preset must be desktop, mobile, or system, got: " + cmd.preset };
+                }
+                if (modeAction === "clear") {
+                    live.current.desktopMode = false;
+                    return applyUserAgent(MOBILE_USER_AGENT, scope, cmd.reload);
+                }
+                return { ok: false, error: "browser_set_user_agent action must be set, preset, clear, or status, got: " + modeAction };
             }
             if (action === "dialog_accept" || action === "dialog_dismiss" || action === "dialog_get" || action === "dialog") {
                 // Queue-bypassing host commands: they answer while an
@@ -386,6 +538,12 @@ function screen(ctx) {
         // below (Office-plugin pattern) , registering inside initialize()
         // stacked a duplicate handler on every onLoad/recomposition.
         await safe(() => ToolPkg.ipc.call("visible_browser.registry", { kind: "register" }));
+        const stored = await safe(() => ToolPkg.ipc.call("visible_browser.get_state"));
+        const preference = stored && stored.state && stored.state.uaPreference;
+        if (preference && preference.userAgent) {
+            live.current.desktopMode = !!preference.desktopMode;
+            await applyUserAgent(String(preference.userAgent), "global", true);
+        }
         const res = await safe(() => ToolPkg.ipc.call("visible_browser.get_url"));
         if (res && res.url) {
             setUrlText(String(res.url));
@@ -449,8 +607,11 @@ function screen(ctx) {
     }
 
     // Android WebView appends "; wv" to its UA; Google sign-in rejects it
-    // (disallowed_useragent). Strip it so the sign-in flow can proceed.
-    const cleanUserAgent = "Mozilla/5.0 (Linux; Android 14; SM-S938U) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+    // (disallowed_useragent). The policy fallback mobile UA has no
+    // WebView marker, so the sign-in flow can proceed. Agent UA
+    // changes go through controller.setUserAgent, which also sets
+    // matching client hints host-side.
+    const cleanUserAgent = MOBILE_USER_AGENT;
     const webview = ctx.UI.WebView({
         key: "visible-browser-" + sessionKey,
         controller: controller,
@@ -480,7 +641,7 @@ function screen(ctx) {
         ? "Dialog waiting (" + dialog.type + "): " + dialog.message + " - answer with dialog_accept or dialog_dismiss, or tap OK or Cancel"
         : webErr ? webErr : (title ? title + "  ·  " : "") + (loading ? "Loading…" : currentUrl);
 
-    // Themed chrome, v0.2.3. Colors are real host theme tokens from
+    // Themed chrome, v0.2.6. Colors are real host theme tokens from
     // ctx.theme, never hardcoded hex, so AMOLED Red stays pure black
     // with red accents and every other theme follows too. The
     // provider footer makes a screenshot prove which package owns
@@ -512,7 +673,7 @@ function screen(ctx) {
         ]),
         ctx.UI.Box({ weight: 1, fillMaxWidth: true, background: chromeBackground, onLoad: initialize }, [webview]),
         ctx.UI.Row({ fillMaxWidth: true, padding: { start: 10, end: 10, top: 4, bottom: 6 }, background: chromeBackground }, [
-            ctx.UI.Text({ text: "Visible Browser v0.2.3 · com.operit.visible_browser · themed", fontSize: 11, weight: 1, maxLines: 1, overflow: "ellipsis", color: "primary" }),
+            ctx.UI.Text({ text: "Visible Browser v0.2.6 · com.operit.visible_browser · themed", fontSize: 11, weight: 1, maxLines: 1, overflow: "ellipsis", color: "primary" }),
         ]),
     ]);
 }

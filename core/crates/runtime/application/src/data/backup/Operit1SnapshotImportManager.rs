@@ -56,7 +56,8 @@ use operit_model::MessagePart::MessagePart;
 use operit_model::MessagePartCodec::MessagePartCodec;
 use operit_model::ModelCatalog::ModelCatalog;
 use operit_model::ModelConfigData::{
-    ApiProviderType, ModelCapabilityOverrides, ModelConfigDefaults, ModelContextSpec, ModelProfile,
+    ApiProviderType, BuiltinToolExclusivity, BuiltinToolRequestFormat, BuiltinToolType,
+    ModelBuiltinTool, ModelCapabilityOverrides, ModelConfigDefaults, ModelContextSpec, ModelProfile,
     ModelRequestOverrides, ModelSummarySettings, ProviderProfile,
 };
 use operit_model::ModelParameter::{ModelParameter, ParameterCategory};

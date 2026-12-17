@@ -106,6 +106,22 @@ class _ChatToolPermissionPanelState extends State<ChatToolPermissionPanel> {
             icon: const Icon(Icons.done_all_rounded),
           ),
         );
+        final alwaysAction = Tooltip(
+          message:
+              'Always for this workspace. Only this exact shell command '
+              'is remembered. Installs, pushes, pull requests, and '
+              'open-ended commands are never saved.',
+          child: IconButton(
+            onPressed: _submitting
+                ? null
+                : () => _respond(ChatToolPermissionResult.allowAlways),
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+            iconSize: 18,
+            color: colorScheme.onSurfaceVariant,
+            icon: const Icon(Icons.bookmark_added_outlined),
+          ),
+        );
         final allowAction = FilledButton.icon(
           onPressed: _submitting
               ? null
@@ -131,6 +147,7 @@ class _ChatToolPermissionPanelState extends State<ChatToolPermissionPanel> {
             children: [
               denyAction,
               Expanded(child: Center(child: allowAction)),
+              alwaysAction,
               sessionAction,
             ],
           );
@@ -151,6 +168,19 @@ class _ChatToolPermissionPanelState extends State<ChatToolPermissionPanel> {
               label: Text(l10n.toolApprovalDeny),
             ),
             const Spacer(),
+            TextButton.icon(
+              onPressed: _submitting
+                  ? null
+                  : () => _respond(ChatToolPermissionResult.allowAlways),
+              style: TextButton.styleFrom(
+                minimumSize: const Size(0, 36),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                visualDensity: VisualDensity.compact,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              icon: const Icon(Icons.bookmark_added_outlined, size: 18),
+              label: const Text('Always for this workspace'),
+            ),
             TextButton.icon(
               onPressed: _submitting
                   ? null

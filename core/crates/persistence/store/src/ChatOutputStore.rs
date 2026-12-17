@@ -80,6 +80,37 @@ impl ChatOutputStore {
             .writeBytes(&Self::bindingPath(chatId)?, &bytes)?;
         Ok(directory)
     }
+    /// Removes one chat's private workspace binding, and its files when asked.
+    ///
+    /// The caller decides `deleteFiles`: branches and same-timestamp chats can
+    /// share one directory, so files are only removed when no remaining chat
+    /// references the directory. A connected user workspace is never touched
+    /// here, it has no output binding. Returns the directory that was bound.
+    pub fn deletePrivateWorkspace(
+        &self,
+        chatId: &str,
+        deleteFiles: bool,
+    ) -> Result<Option<String>, String> {
+        let directory = self.directory(chatId)?;
+        RuntimeFileSyncStore::new(self.host.clone(), RUNTIME_SYNC_DIR_PATH)
+            .delete(&Self::bindingPath(chatId)?)?;
+        if deleteFiles {
+            if let Some(directory) = &directory {
+                let storage = Self::storagePath(directory)?;
+                RuntimeFileSyncStore::new(self.host.clone(), RUNTIME_SYNC_DIR_PATH)
+                    .trackChanges(&[storage.clone()], || {
+                        if self.host.exists(&storage).map_err(|e| e.to_string())? {
+                            self.host
+                                .delete(&storage, true)
+                                .map_err(|e| e.to_string())?;
+                        }
+                        Ok(())
+                    })?;
+            }
+        }
+        Ok(directory)
+    }
+
     /// Prepares a chat's bound output directory on this storage host.
     pub fn prepare(&self, chatId: &str) -> Result<Option<String>, String> {
         let directory = self.directory(chatId)?;

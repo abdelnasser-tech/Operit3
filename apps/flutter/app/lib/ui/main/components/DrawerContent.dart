@@ -1010,7 +1010,11 @@ class _DrawerContentState extends State<DrawerContent> {
     );
     return desktopHeader
         ? SizedBox(
-            height: topPadding + ThemeTopBarChrome.toolbarHeight,
+            height:
+                topPadding +
+                ThemeTopBarChrome.resolveToolbarHeight(
+                  MediaQuery.sizeOf(context),
+                ),
             child: header,
           )
         : header;

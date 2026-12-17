@@ -600,6 +600,8 @@ class _WorkspaceBrowserContentState extends State<WorkspaceBrowserContent> {
     final linkUrl = request.linkUrl;
     final imageUrl = request.imageUrl;
     showModalBottomSheet<void>(
+      // Cap sheet width in landscape and on tablets.
+      constraints: const BoxConstraints(maxWidth: 640),
       useSafeArea: true,
       context: context,
       showDragHandle: true,
@@ -821,6 +823,8 @@ class _WorkspaceBrowserContentState extends State<WorkspaceBrowserContent> {
     final l10n = AppLocalizations.of(context)!;
     final text = WorkspaceBrowserElementPicker.describeForChat(element);
     showModalBottomSheet<void>(
+      // Cap sheet width in landscape and on tablets.
+      constraints: const BoxConstraints(maxWidth: 640),
       useSafeArea: true,
       context: context,
       showDragHandle: true,
@@ -908,6 +912,8 @@ class _WorkspaceBrowserContentState extends State<WorkspaceBrowserContent> {
     String hex(Color color) =>
         '#${color.toARGB32().toRadixString(16).padLeft(8, '0')}';
     showModalBottomSheet<void>(
+      // Cap sheet width in landscape and on tablets.
+      constraints: const BoxConstraints(maxWidth: 640),
       useSafeArea: true,
       context: context,
       showDragHandle: true,
@@ -932,6 +938,8 @@ class _WorkspaceBrowserContentState extends State<WorkspaceBrowserContent> {
   void _openDevTools(WorkspaceBrowserTabState tab) {
     _syncActiveSession();
     showModalBottomSheet<void>(
+      // Cap sheet width in landscape and on tablets.
+      constraints: const BoxConstraints(maxWidth: 640),
       useSafeArea: true,
       context: context,
       showDragHandle: true,

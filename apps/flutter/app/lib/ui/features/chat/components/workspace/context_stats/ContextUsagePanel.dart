@@ -122,7 +122,7 @@ class _ContextUsagePanelState extends State<ContextUsagePanel> {
               icon: const Icon(Icons.refresh_rounded, size: 14),
               visualDensity: VisualDensity.compact,
               padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+              constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
             ),
             const SizedBox(width: 2),
             MouseRegion(
@@ -141,9 +141,11 @@ class _ContextUsagePanelState extends State<ContextUsagePanel> {
                     borderRadius: BorderRadius.circular(999),
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 180),
+                      constraints: const BoxConstraints(minHeight: 36),
+                      alignment: Alignment.center,
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2.5,
+                        horizontal: 12,
+                        vertical: 8,
                       ),
                       decoration: BoxDecoration(
                         color: widget.compacting
@@ -502,14 +504,17 @@ class _ContextUsagePanelState extends State<ContextUsagePanel> {
                         ),
                       ),
                       const SizedBox(width: 4),
-                      Text(
-                        '${item.label} ${item.value}',
+                      Flexible(
+                        child: Text(
+                          '${item.label} ${item.value}',
+                          softWrap: true,
                         style: theme.textTheme.labelSmall?.copyWith(
                           fontSize: 11,
                           color: colors.onSurface,
-                          fontFeatures: const <FontFeature>[
-                            FontFeature.tabularFigures(),
-                          ],
+                            fontFeatures: const <FontFeature>[
+                              FontFeature.tabularFigures(),
+                            ],
+                          ),
                         ),
                       ),
                     ],
@@ -625,7 +630,7 @@ class _ContextUsagePanelState extends State<ContextUsagePanel> {
                         summary.cacheHitRate,
                         summary.cachedInputTokenCount,
                       )) {
-                        (null, _) => '—',
+                        (null, _) => '--',
                         (final rate?, null) => formatCacheHitPercentage(rate),
                         (final rate?, final tokens?) =>
                           '${formatCacheHitPercentage(rate)} (${formatCompactTokenCount(tokens)})',
@@ -660,14 +665,18 @@ class _ContextUsagePanelState extends State<ContextUsagePanel> {
                         ),
                       ),
                       const SizedBox(width: 3.5),
-                      Text(
-                        '${item.label} ${formatCompactTokenCount(item.tokens)}',
+                      Flexible(
+                        child: Text(
+                          '${item.label} ${formatCompactTokenCount(item.tokens)}',
+                          softWrap: true,
                         style: theme.textTheme.labelSmall?.copyWith(
                           fontSize: 10.5,
-                          color: colors.onSurfaceVariant,
-                          fontFeatures: const <FontFeature>[
-                            FontFeature.tabularFigures(),
-                          ],
+                              color: colors.onSurfaceVariant,
+                              fontFeatures: const <FontFeature>[
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
                     ],
@@ -736,7 +745,9 @@ class _ModeOption extends StatelessWidget {
       borderRadius: BorderRadius.circular(999),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+        constraints: const BoxConstraints(minHeight: 32),
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
         decoration: BoxDecoration(
           color: selected ? colors.surfaceContainer : Colors.transparent,
           borderRadius: BorderRadius.circular(999),

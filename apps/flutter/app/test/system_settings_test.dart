@@ -29,6 +29,48 @@ void main() {
       expect(const BrowserSettings().visitWebWaitSeconds, 0);
       expect(const PromptSettings().enableSummaryByMessageCount, isTrue);
       expect(const PromptSettings().summaryMessageCountThreshold, 16);
+      expect(const PromptSettings().dialogueReviewEnabled, isTrue);
+      expect(const PromptSettings().autoCompactPercent, 85);
+      expect(const PromptSettings().autoCompactAbsoluteTokens, 0);
+      expect(const PromptSettings().overflowLearningEnabled, isTrue);
+      expect(const PromptSettings().reviewSummaryBeforeApply, isFalse);
+      expect(const PromptSettings().taskBudgetTokens, 0);
+      expect(const PromptSettings().taskBudgetCostUsd, 0);
+      expect(const PromptSettings().taskBudgetMinutes, 0);
+      expect(const PromptSettings().learnedContextLimits, isEmpty);
+    });
+
+    test('context management fields round trip and clamp', () {
+      final settings = SystemSettings.fromJson(<String, Object?>{
+        'prompt': <String, Object?>{
+          'autoCompactPercent': 80,
+          'autoCompactAbsoluteTokens': 250000,
+          'overflowLearningEnabled': false,
+          'reviewSummaryBeforeApply': true,
+          'pinnedInstructions': 'Always cite sources.',
+          'taskBudgetTokens': 100000,
+          'taskBudgetCostUsd': 1.5,
+          'taskBudgetMinutes': 30,
+          'learnedContextLimits': <String, Object?>{
+            'p1:m1': 128000,
+            'bad': 10,
+          },
+        },
+      });
+      expect(settings.prompt.autoCompactPercent, 80);
+      expect(settings.prompt.autoCompactAbsoluteTokens, 250000);
+      expect(settings.prompt.overflowLearningEnabled, isFalse);
+      expect(settings.prompt.reviewSummaryBeforeApply, isTrue);
+      expect(settings.prompt.pinnedInstructions, 'Always cite sources.');
+      expect(settings.prompt.taskBudgetTokens, 100000);
+      expect(settings.prompt.taskBudgetCostUsd, 1.5);
+      expect(settings.prompt.taskBudgetMinutes, 30);
+      expect(settings.prompt.learnedContextLimits, <String, int>{
+        'p1:m1': 128000,
+      });
+      final restored = SystemSettings.fromJson(settings.toStoredJson());
+      expect(restored.prompt.autoCompactPercent, 80);
+      expect(restored.prompt.learnedContextLimits['p1:m1'], 128000);
     });
 
     test('floors apply, ceilings and text truncation do not', () {
@@ -51,7 +93,7 @@ void main() {
       expect(settings.display.virtualDisplayBitrateKbps, 500);
       expect(settings.floating.ballSizeDp, 500);
       expect(settings.floating.timeoutMs, 1000);
-      expect(settings.prompt.summaryMessageCountThreshold, 2);
+      expect(settings.prompt.summaryMessageCountThreshold, 1);
       expect(settings.prompt.chatInstructions.length, 5000);
     });
 
@@ -326,9 +368,10 @@ void main() {
       expect(settings.thinking.rules, isEmpty);
       expect(settings.thinking.reasoningMapping, isEmpty);
       expect(settings.fallback.mode, FallbackMode.off);
-      expect(settings.fallback.retries, 0);
+      expect(settings.fallback.retries, 3);
       expect(settings.fallback.sameProviderOnly, isFalse);
       expect(settings.fallback.chain, isEmpty);
+      expect(settings.fallback.chatOverrides, isEmpty);
       expect(settings.providerNetwork.globalProxy.mode, ProxyMode.direct);
       expect(settings.providerNetwork.providers, isEmpty);
     });
@@ -356,6 +399,16 @@ void main() {
           chain: <FallbackTarget>[
             FallbackTarget(providerId: 'backup', modelId: 'model-b'),
           ],
+          chatOverrides: <String, FallbackChatOverride>{
+            'chat-off': FallbackChatOverride(mode: FallbackChatMode.off),
+            'chat-custom': FallbackChatOverride(
+              mode: FallbackChatMode.custom,
+              retries: 1,
+              chain: <FallbackTarget>[
+                FallbackTarget(providerId: 'backup', modelId: 'model-c'),
+              ],
+            ),
+          },
         ),
         providerNetwork: ProviderNetworkSettings(
           globalProxy: ProxySettings(
@@ -391,6 +444,15 @@ void main() {
       expect(restored.fallback.mode, FallbackMode.custom);
       expect(restored.fallback.retries, 2);
       expect(restored.fallback.chain.single.modelId, 'model-b');
+      expect(
+        restored.fallback.chatOverrides['chat-off']?.mode,
+        FallbackChatMode.off,
+      );
+      expect(restored.fallback.chatOverrides['chat-custom']?.retries, 1);
+      expect(
+        restored.fallback.chatOverrides['chat-custom']?.chain.single.modelId,
+        'model-c',
+      );
       expect(restored.providerNetwork.globalProxy.scheme, 'socks5h');
       expect(restored.providerNetwork.globalProxy.password, 'secret');
       expect(
@@ -458,7 +520,9 @@ void main() {
         'medium': 'low',
       });
       expect(settings.fallback.mode, FallbackMode.defaultChain);
-      expect(settings.fallback.retries, 99);
+      // Retries are 0 to 5, a stored 99 clamps to 5. The chain
+      // itself has no cap.
+      expect(settings.fallback.retries, 5);
       expect(settings.fallback.chain.length, 6);
       expect(settings.providerNetwork.globalProxy.mode, ProxyMode.direct);
       expect(settings.providerNetwork.globalProxy.scheme, 'http');

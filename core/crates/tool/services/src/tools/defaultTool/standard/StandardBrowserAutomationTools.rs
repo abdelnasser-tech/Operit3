@@ -101,6 +101,16 @@ impl AsyncToolExecutor for BrowserAutomationToolExecutor {
                     return invalid(&error);
                 }
             }
+            "browser_desktop_mode" => {
+                if let Err(error) = validateBrowserDesktopMode(tool) {
+                    return invalid(&error);
+                }
+            }
+            "browser_set_user_agent" => {
+                if let Err(error) = validateBrowserSetUserAgent(tool) {
+                    return invalid(&error);
+                }
+            }
             _ => {}
         }
 
@@ -195,6 +205,164 @@ fn validateBrowserWaitFor(tool: &AITool) -> Result<(), String> {
     Ok(())
 }
 
+/// Validates browser_desktop_mode: action enable, disable, or
+/// status, optional scope tab or global, optional reload boolean.
+/// Unknown parameters are rejected by name. Status takes no scope
+/// or reload, so a status call cannot silently change anything.
+fn validateBrowserDesktopMode(tool: &AITool) -> Result<(), String> {
+    const KNOWN: [&str; 3] = ["action", "scope", "reload"];
+    for parameter in &tool.parameters {
+        if !KNOWN.contains(&parameter.name.as_str()) {
+            return Err(format!(
+                "unknown browser_desktop_mode parameter: {}",
+                parameter.name
+            ));
+        }
+    }
+    let action = parameterValue(tool, "action");
+    if !matches!(action.trim(), "enable" | "disable" | "status") {
+        return Err(format!(
+            "action must be enable, disable, or status, got: {}",
+            action.trim()
+        ));
+    }
+    validateUserAgentScopeAndReload(tool)?;
+    if action.trim() == "status"
+        && (optionalParameterValue(tool, "scope").is_some()
+            || optionalParameterValue(tool, "reload").is_some())
+    {
+        return Err("scope and reload do not apply to action status.".to_string());
+    }
+    Ok(())
+}
+
+/// Validates browser_set_user_agent: action set with a custom
+/// userAgent string, preset with desktop, mobile, or system,
+/// clear, or status. Exactly the parameters the action needs,
+/// unknown parameters rejected by name, no silent coercion. The
+/// UA rules mirror BrowserUserAgentPolicy.validateUserAgent.
+fn validateBrowserSetUserAgent(tool: &AITool) -> Result<(), String> {
+    const KNOWN: [&str; 5] = ["action", "userAgent", "preset", "scope", "reload"];
+    for parameter in &tool.parameters {
+        if !KNOWN.contains(&parameter.name.as_str()) {
+            return Err(format!(
+                "unknown browser_set_user_agent parameter: {}",
+                parameter.name
+            ));
+        }
+    }
+    let action = parameterValue(tool, "action");
+    let action = action.trim();
+    if !matches!(action, "set" | "preset" | "clear" | "status") {
+        return Err(format!(
+            "action must be set, preset, clear, or status, got: {action}"
+        ));
+    }
+    validateUserAgentScopeAndReload(tool)?;
+    let user_agent = optionalParameterValue(tool, "userAgent");
+    let preset = optionalParameterValue(tool, "preset");
+    match action {
+        "set" => {
+            let Some(value) = user_agent else {
+                return Err("userAgent is required when action is set.".to_string());
+            };
+            validateUserAgentString(&value)?;
+            if preset.is_some() {
+                return Err("preset does not apply to action set.".to_string());
+            }
+        }
+        "preset" => {
+            let Some(value) = preset else {
+                return Err(
+                    "preset is required when action is preset: desktop, mobile, or system."
+                        .to_string(),
+                );
+            };
+            if !matches!(value.trim(), "desktop" | "mobile" | "system") {
+                return Err(format!(
+                    "preset must be desktop, mobile, or system, got: {}",
+                    value.trim()
+                ));
+            }
+            if user_agent.is_some() {
+                return Err("userAgent does not apply to action preset.".to_string());
+            }
+        }
+        "clear" | "status" => {
+            if user_agent.is_some() || preset.is_some() {
+                return Err(format!(
+                    "userAgent and preset do not apply to action {action}."
+                ));
+            }
+            if action == "status"
+                && (optionalParameterValue(tool, "scope").is_some()
+                    || optionalParameterValue(tool, "reload").is_some())
+            {
+                return Err("scope and reload do not apply to action status.".to_string());
+            }
+        }
+        _ => unreachable!(),
+    }
+    Ok(())
+}
+
+/// Shared scope and reload validation for the user agent tools.
+fn validateUserAgentScopeAndReload(tool: &AITool) -> Result<(), String> {
+    if let Some(scope) = optionalParameterValue(tool, "scope") {
+        if !matches!(scope.trim(), "tab" | "global") {
+            return Err(format!(
+                "scope must be tab or global, got: {}",
+                scope.trim()
+            ));
+        }
+    }
+    if let Some(reload) = optionalParameterValue(tool, "reload") {
+        if !matches!(reload.trim(), "true" | "false" | "1" | "0") {
+            return Err(format!(
+                "reload must be true or false, got: {}",
+                reload.trim()
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Custom UA rules, mirroring BrowserUserAgentPolicy: 5 to 512
+/// characters, one printable line, no surrounding whitespace.
+/// Short tool UAs stay legitimate; header blocks do not.
+fn validateUserAgentString(value: &str) -> Result<(), String> {
+    if value.trim().is_empty() {
+        return Err(
+            "userAgent must not be empty. Pass a full User-Agent string, a preset, or clear to restore the default."
+                .to_string(),
+        );
+    }
+    if value != value.trim() {
+        return Err(
+            "userAgent must not have leading or trailing whitespace. Pass the exact header value."
+                .to_string(),
+        );
+    }
+    let length = value.chars().count();
+    if length < 5 {
+        return Err(format!(
+            "userAgent is too short ({length} characters, minimum 5). Pass a full User-Agent string."
+        ));
+    }
+    if length > 512 {
+        return Err(format!(
+            "userAgent is too long ({length} characters, maximum 512). Pass one User-Agent string, not a header block."
+        ));
+    }
+    if value.chars().any(|ch| ch.is_control()) {
+        return Err(
+            "userAgent contains control characters. Pass one printable User-Agent line."
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
 fn browserToolEffect(tool: &AITool) -> ToolEffect {
     match tool.name.as_str() {
         "browser_dialog" if parameterValue(tool, "action") == "get" => ToolEffect::READ,
@@ -210,6 +378,12 @@ fn browserToolEffect(tool: &AITool) -> ToolEffect {
             "list" => ToolEffect::READ,
             _ => ToolEffect::WRITE,
         },
+        "browser_desktop_mode" | "browser_set_user_agent" => {
+            match parameterValue(tool, "action").trim() {
+                "status" => ToolEffect::READ,
+                _ => ToolEffect::WRITE,
+            }
+        }
         _ => ToolEffect::WRITE,
     }
 }
@@ -258,6 +432,8 @@ fn requiredParameters(toolName: &str) -> &'static [&'static str] {
         "browser_select_option" => &["ref", "values"],
         "browser_type" => &["ref", "text"],
         "browser_tabs" => &["action"],
+        "browser_desktop_mode" => &["action"],
+        "browser_set_user_agent" => &["action"],
         _ => &[],
     }
 }
@@ -506,6 +682,118 @@ mod tests {
             let result = executor.validateParameters(&tool(parameters.clone()));
             assert!(!result.valid, "{parameters:?}");
             assert!(!result.errorMessage.is_empty(), "{parameters:?}");
+        }
+    }
+
+    fn user_agent_tool(name: &str, parameters: Vec<(&str, &str)>) -> AITool {
+        AITool {
+            name: name.to_string(),
+            parameters: parameters
+                .into_iter()
+                .map(|(name, value)| ToolParameter {
+                    name: name.to_string(),
+                    value: value.to_string(),
+                })
+                .collect(),
+        }
+    }
+
+    fn user_agent_executor() -> BrowserAutomationToolExecutor {
+        BrowserAutomationToolExecutor {
+            tools: StandardBrowserAutomationTools {
+                browserAutomationHost: std::sync::Arc::new(UnusedBrowserHost),
+            },
+        }
+    }
+
+    /// Accepts every desktop mode and user agent shape the browser
+    /// package sends, with tab and global scope and reload.
+    #[test]
+    fn desktop_mode_and_user_agent_accept_full_parameter_set() {
+        let executor = user_agent_executor();
+        for (name, parameters) in [
+            ("browser_desktop_mode", vec![("action", "enable")]),
+            (
+                "browser_desktop_mode",
+                vec![("action", "disable"), ("scope", "global"), ("reload", "false")],
+            ),
+            ("browser_desktop_mode", vec![("action", "status")]),
+            (
+                "browser_set_user_agent",
+                vec![
+                    ("action", "set"),
+                    ("userAgent", "Mozilla/5.0 (X11; Linux x86_64) Chrome/131.0.0.0"),
+                ],
+            ),
+            (
+                "browser_set_user_agent",
+                vec![("action", "preset"), ("preset", "desktop"), ("scope", "tab")],
+            ),
+            (
+                "browser_set_user_agent",
+                vec![("action", "preset"), ("preset", "system"), ("scope", "global"), ("reload", "true")],
+            ),
+            ("browser_set_user_agent", vec![("action", "clear")]),
+            ("browser_set_user_agent", vec![("action", "status")]),
+        ] {
+            let result = executor.validateParameters(&user_agent_tool(name, parameters.clone()));
+            assert!(result.valid, "{name} {parameters:?}: {}", result.errorMessage);
+        }
+    }
+
+    /// Rejects unknown parameters, wrong actions, scope, reload,
+    /// preset, and absurd UA strings by name, with no coercion.
+    #[test]
+    fn desktop_mode_and_user_agent_reject_invalid_parameters() {
+        let executor = user_agent_executor();
+        let long_ua = "M".repeat(513);
+        for (name, parameters) in [
+            ("browser_desktop_mode", vec![("action", "toggle")]),
+            ("browser_desktop_mode", vec![("action", "enable"), ("scope", "window")]),
+            ("browser_desktop_mode", vec![("action", "enable"), ("reload", "yes")]),
+            ("browser_desktop_mode", vec![("action", "status"), ("scope", "tab")]),
+            ("browser_desktop_mode", vec![("action", "enable"), ("bogus", "x")]),
+            ("browser_set_user_agent", vec![("action", "set")]),
+            ("browser_set_user_agent", vec![("action", "set"), ("userAgent", "")]),
+            ("browser_set_user_agent", vec![("action", "set"), ("userAgent", "  Mozilla/5.0  ")]),
+            ("browser_set_user_agent", vec![("action", "set"), ("userAgent", "abc")]),
+            ("browser_set_user_agent", vec![("action", "set"), ("userAgent", long_ua.as_str())]),
+            (
+                "browser_set_user_agent",
+                vec![("action", "set"), ("userAgent", "Mozilla/5.0\nInjected: header")],
+            ),
+            ("browser_set_user_agent", vec![("action", "preset")]),
+            (
+                "browser_set_user_agent",
+                vec![("action", "preset"), ("preset", "tablet")],
+            ),
+            (
+                "browser_set_user_agent",
+                vec![("action", "clear"), ("userAgent", "Mozilla/5.0")],
+            ),
+            ("browser_set_user_agent", vec![("action", "status"), ("reload", "true")]),
+            ("browser_set_user_agent", vec![("action", "clear"), ("bogus", "x")]),
+        ] {
+            let result = executor.validateParameters(&user_agent_tool(name, parameters.clone()));
+            assert!(!result.valid, "{name} {parameters:?}");
+            assert!(!result.errorMessage.is_empty(), "{name} {parameters:?}");
+        }
+    }
+
+    /// Status actions are read only; changes are writes.
+    #[test]
+    fn user_agent_status_is_read_only() {
+        for name in ["browser_desktop_mode", "browser_set_user_agent"] {
+            assert_eq!(
+                browserToolEffect(&user_agent_tool(name, vec![("action", "status")])),
+                ToolEffect::READ,
+                "{name}"
+            );
+            assert_eq!(
+                browserToolEffect(&user_agent_tool(name, vec![("action", "enable")])),
+                ToolEffect::WRITE,
+                "{name}"
+            );
         }
     }
 

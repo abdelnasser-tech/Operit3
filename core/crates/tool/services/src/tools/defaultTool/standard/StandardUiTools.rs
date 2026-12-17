@@ -50,19 +50,22 @@ impl UiToolExecutor {
         if tool.name == "shower_launch" {
             let mut package_name = None;
             let mut component = None;
+            let mut agent_token = None;
             for parameter in &tool.parameters {
                 match parameter.name.as_str() {
                     "package_name" => package_name = Some(parameter.value.trim().to_string()),
                     "component" => component = Some(parameter.value.trim().to_string()),
+                    "agent_token" => agent_token = Some(parameter.value.trim().to_string()),
                     other => return Err(format!("Unexpected shower_launch parameter: {other}")),
                 }
             }
+            let agent_token = agent_token.filter(|value| !value.is_empty());
             let package_name = package_name
                 .filter(|value| !value.is_empty())
                 .ok_or("package_name is required")?;
             let component = component.filter(|value| !value.is_empty());
             let session = host
-                .shower_launch(&package_name, component.as_deref())
+                .shower_launch(&package_name, component.as_deref(), agent_token.as_deref())
                 .await
                 .map_err(|error| error.message)?;
             return Ok(ToolResultData::JsonResultData(JsonResultData {
@@ -71,29 +74,110 @@ impl UiToolExecutor {
         }
         if tool.name == "shower_close" {
             let mut session_id = None;
+            let mut agent_token = None;
             for parameter in &tool.parameters {
                 match parameter.name.as_str() {
                     "session_id" => session_id = Some(parameter.value.trim().to_string()),
+                    "agent_token" => agent_token = Some(parameter.value.trim().to_string()),
                     other => return Err(format!("Unexpected shower_close parameter: {other}")),
                 }
             }
             let session_id = session_id.filter(|value| !value.is_empty());
+            let agent_token = agent_token.filter(|value| !value.is_empty());
             let closed = host
-                .shower_close(session_id.as_deref())
+                .shower_close(session_id.as_deref(), agent_token.as_deref())
                 .await
                 .map_err(|error| error.message)?;
             return Ok(ToolResultData::JsonResultData(JsonResultData {
                 value: serde_json::json!({ "closed": closed }),
             }));
         }
-        if tool.name == "get_page_info" {
-            if tool.parameters.len() > 1 || tool.parameters.iter().any(|p| p.name != "window_id" || p.value.trim().is_empty()) {
-                return Err("get_page_info accepts only an optional nonempty window_id".into());
+        if tool.name == "shower_control" {
+            let mut parameters = Map::new();
+            for parameter in &tool.parameters {
+                match parameter.name.as_str() {
+                    "action" | "session_id" | "agent_token" => {
+                        parameters.insert(
+                            parameter.name.clone(),
+                            Value::String(parameter.value.trim().to_string()),
+                        );
+                    }
+                    "enabled" => {
+                        let enabled = parameter
+                            .value
+                            .trim()
+                            .parse::<bool>()
+                            .map_err(|_| "enabled must be boolean")?;
+                        parameters.insert("enabled".into(), Value::Bool(enabled));
+                    }
+                    other => return Err(format!("Unexpected shower_control parameter: {other}")),
+                }
             }
-            let window_id = tool.parameters.first().map(|p| p.value.as_str());
-            let page = host.get_page_info(window_id).await.map_err(|error| error.message)?;
+            let action = parameters
+                .get("action")
+                .map(text)
+                .filter(|value| !value.is_empty())
+                .ok_or("action is required")?;
+            match action.as_str() {
+                "summary" | "lease" | "release" | "handoff" | "preview" => {}
+                "create_agent" | "revoke_agent" | "update_settings" | "set_pin"
+                | "takeover" | "resume_handoff" | "decide_confirmation" | "panel_state" => {
+                    return Err(format!(
+                        "Shower control action {action} is user-only in Settings, Shower control"
+                    ));
+                }
+                other => {
+                    return Err(format!(
+                        "Unknown Shower control action: {other}. Use summary, lease, release, handoff, or preview"
+                    ));
+                }
+            }
+            if action != "summary"
+                && parameters
+                    .get("session_id")
+                    .map(text)
+                    .is_none_or(|value| value.is_empty())
+            {
+                return Err("session_id is required".into());
+            }
+            let value = host
+                .shower_control(Value::Object(parameters))
+                .await
+                .map_err(|error| error.message)?;
+            return Ok(ToolResultData::JsonResultData(JsonResultData { value }));
+        }
+        if tool.name == "get_page_info" {
+            let mut window_id = None;
+            let mut agent_token = None;
+            for parameter in &tool.parameters {
+                if parameter.value.trim().is_empty() {
+                    return Err(format!("{} must not be empty", parameter.name));
+                }
+                match parameter.name.as_str() {
+                    "window_id" => window_id = Some(parameter.value.as_str()),
+                    "agent_token" => agent_token = Some(parameter.value.as_str()),
+                    other => {
+                        return Err(format!(
+                            "get_page_info accepts only window_id and agent_token, not {other}"
+                        ));
+                    }
+                }
+            }
+            let page = host
+                .get_page_info(window_id, agent_token)
+                .await
+                .map_err(|error| error.message)?;
             let ui_elements = plugin_node(page.ui_elements);
-            let summary = ui_elements.toTreeString(None);
+            let mut summary = ui_elements.toTreeString(None);
+            if let (Some(session_id), Some(observation_id)) =
+                (&page.session_id, &page.observation_id)
+            {
+                summary.push_str(&format!(
+                    "\nShower session {session_id}. Pass observation_id {observation_id} \
+                     with the next input operation on this session; stale receipts \
+                     are rejected and never sent to the main screen."
+                ));
+            }
             let data = UIPageResultData {
                 window_id: page.window_id,
                 summary,
@@ -117,13 +201,29 @@ impl UiToolExecutor {
             );
         }
         let mut operation = tool.name.as_str();
-        let allowed = match operation {
-            "focus_window" => &["window_id", "close_windows"][..],
-            "tap" | "long_press" => &["x", "y"][..],
-            "swipe" => &["start_x", "start_y", "end_x", "end_y", "duration"][..],
-            "set_input_text" => &["text", "resource_id"][..],
-            "press_key" => &["key_code"][..],
-            "click_element" => &[],
+        const AUTH: &[&str] = &[
+            "agent_token",
+            "observation_id",
+            "confirmation_id",
+            "risk",
+            "risk_label",
+        ];
+        let allowed: Vec<&str> = match operation {
+            "focus_window" => ["window_id", "close_windows"]
+                .into_iter()
+                .chain(AUTH.iter().copied())
+                .collect(),
+            "tap" | "long_press" => ["x", "y"].into_iter().chain(AUTH.iter().copied()).collect(),
+            "swipe" => ["start_x", "start_y", "end_x", "end_y", "duration"]
+                .into_iter()
+                .chain(AUTH.iter().copied())
+                .collect(),
+            "set_input_text" => ["text", "resource_id"]
+                .into_iter()
+                .chain(AUTH.iter().copied())
+                .collect(),
+            "press_key" => ["key_code"].into_iter().chain(AUTH.iter().copied()).collect(),
+            "click_element" => Vec::new(),
             _ => return Err(format!("Unknown UI operation: {operation}")),
         };
         if operation != "click_element" {
@@ -134,8 +234,18 @@ impl UiToolExecutor {
             }
         }
         if operation == "click_element" {
+            let mut auth = Map::new();
+            for key in AUTH {
+                if let Some(value) = parameters.remove(*key) {
+                    auth.insert((*key).into(), value);
+                }
+            }
             let criteria = click_criteria(&parameters)?;
-            let page = host.get_page_info(None).await.map_err(|error| error.message)?;
+            let agent_token = auth.get("agent_token").map(text);
+            let page = host
+                .get_page_info(None, agent_token.as_deref())
+                .await
+                .map_err(|error| error.message)?;
             let mut matches = Vec::new();
             collect_matches(&page.ui_elements, &criteria, &mut matches)?;
             let index = criteria
@@ -149,6 +259,29 @@ impl UiToolExecutor {
             let (x, y) = click_position(node)?;
             parameters =
                 Map::from_iter([("x".into(), Value::from(x)), ("y".into(), Value::from(y))]);
+            // The element label feeds high-risk keyword matching. Typed text
+            // is never used as a label.
+            if !auth.contains_key("risk_label") {
+                if let Some(label) = node
+                    .text
+                    .clone()
+                    .filter(|value| !value.trim().is_empty())
+                    .or_else(|| node.content_desc.clone())
+                {
+                    auth.insert("risk_label".into(), Value::String(label));
+                }
+            }
+            // A fresh observation from this read replaces a stale receipt
+            // only when the caller did not pin one explicitly.
+            if !auth.contains_key("observation_id") {
+                if let Some(observation_id) = &page.observation_id {
+                    auth.insert(
+                        "observation_id".into(),
+                        Value::String(observation_id.clone()),
+                    );
+                }
+            }
+            parameters.extend(auth);
             operation = "tap";
         }
         for key in match operation {
@@ -458,7 +591,7 @@ mod tests {
             }])
         }
         /// Supplies a real nested canonical snapshot to the common executor.
-        async fn get_page_info(&self, window_id: Option<&str>) -> HostResult<UiPage> {
+        async fn get_page_info(&self, window_id: Option<&str>, _agent_token: Option<&str>) -> HostResult<UiPage> {
             if window_id.is_some_and(|id| id != "editor:1") {
                 return Err(operit_host_api::HostError::new("Window no longer exists"));
             }
@@ -484,6 +617,8 @@ mod tests {
                 ui_elements: root,
                 scope: UiScope::Desktop,
                 truncated: false,
+                session_id: None,
+                observation_id: None,
             })
         }
         /// Reports a supported, authorized Shower host with no sessions.
@@ -494,6 +629,7 @@ mod tests {
                 overlay_permission: true,
                 sdk_int: Some(35),
                 sessions: Vec::new(),
+                control: None,
                 detail: "ready".into(),
             })
         }
@@ -502,6 +638,7 @@ mod tests {
             &self,
             package_name: &str,
             component: Option<&str>,
+            _agent_token: Option<&str>,
         ) -> HostResult<operit_host_api::UiAutomation::ShowerSession> {
             Ok(operit_host_api::UiAutomation::ShowerSession {
                 session_id: "shower:1".into(),
@@ -510,11 +647,22 @@ mod tests {
                 component: component.map(str::to_owned),
                 display_id: Some(7),
                 state: "running".into(),
+                lease: None,
+                handoff: false,
+                preview: false,
             })
         }
         /// Closes one named session, or two when closing all.
-        async fn shower_close(&self, session_id: Option<&str>) -> HostResult<u32> {
+        async fn shower_close(
+            &self,
+            session_id: Option<&str>,
+            _agent_token: Option<&str>,
+        ) -> HostResult<u32> {
             Ok(if session_id.is_some() { 1 } else { 2 })
+        }
+        /// Echoes the control action the native owner would have run.
+        async fn shower_control(&self, parameters: Value) -> HostResult<Value> {
+            Ok(serde_json::json!({ "action": parameters["action"] }))
         }
         /// Records input without touching the user's desktop.
         async fn perform_action(&self, action: &UiAction) -> HostResult<()> {
@@ -637,6 +785,59 @@ mod tests {
             executor.execute(&call("shower_close", &[])).await.unwrap()
         else { panic!("close result") };
         assert_eq!(closed.value["closed"], 2);
+        // Control plane: agent actions dispatch, user actions are rejected
+        // by name, unknown actions and missing session IDs fail closed.
+        let ToolResultData::JsonResultData(summary) = executor
+            .execute(&call("shower_control", &[("action", "summary")]))
+            .await
+            .unwrap()
+        else { panic!("summary result") };
+        assert_eq!(summary.value["action"], "summary");
+        assert!(executor
+            .execute(&call(
+                "shower_control",
+                &[("action", "lease"), ("session_id", "shower:1"), ("agent_token", "shw_x")],
+            ))
+            .await
+            .is_ok());
+        assert!(executor
+            .execute(&call("shower_control", &[("action", "lease")]))
+            .await
+            .is_err());
+        let takeover = executor
+            .execute(&call(
+                "shower_control",
+                &[("action", "takeover"), ("session_id", "shower:1")],
+            ))
+            .await;
+        assert!(takeover
+            .err()
+            .is_some_and(|error| error.contains("user-only")));
+        assert!(executor
+            .execute(&call("shower_control", &[("action", "explode")]))
+            .await
+            .is_err());
+        assert!(executor
+            .execute(&call(
+                "shower_control",
+                &[("action", "summary"), ("pin", "1234")],
+            ))
+            .await
+            .is_err());
+        // Auth parameters are accepted on input and forwarded to the host.
+        executor
+            .execute(&call(
+                "tap",
+                &[
+                    ("x", "1"),
+                    ("y", "2"),
+                    ("agent_token", "shw_x"),
+                    ("observation_id", "obs:1"),
+                    ("risk", "payment"),
+                ],
+            ))
+            .await
+            .unwrap();
     }
 
     /// Exercises exact selection, partial matching, indexes and negative monitor coordinates.
@@ -660,11 +861,11 @@ mod tests {
         let actions = host.actions.lock().unwrap();
         assert_eq!(
             actions[0],
-            ("tap".into(), serde_json::json!({"x":20.0,"y":30.0}))
+            ("tap".into(), serde_json::json!({"x":20.0,"y":30.0,"risk_label":"Save"}))
         );
         assert_eq!(
             actions[1],
-            ("tap".into(), serde_json::json!({"x":-10.0,"y":50.0}))
+            ("tap".into(), serde_json::json!({"x":-10.0,"y":50.0,"risk_label":"Save copy"}))
         );
     }
 

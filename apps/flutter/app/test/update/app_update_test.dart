@@ -60,6 +60,7 @@ class Backend extends AppUpdateBackend {
   bool selectingSource = false;
   void Function()? reportSelectingSource;
   int downloads = 0, installs = 0;
+  bool lastSilentInstall = false;
   bool failInstall = false;
   bool failCancel = false;
   AppUpdateInstallState state = AppUpdateInstallState.installerOpened;
@@ -141,8 +142,9 @@ class Backend extends AppUpdateBackend {
   }
 
   @override
-  Future<AppUpdateInstallResult> install(String path) async {
+  Future<AppUpdateInstallResult> install(String path, {bool silentInstall = false}) async {
     installs++;
+    lastSilentInstall = silentInstall;
     if (failInstall) throw StateError('installation rejected');
     return AppUpdateInstallResult(state, details: '系统安装器已打开');
   }
@@ -277,8 +279,24 @@ void main() {
       expect(backend.installs, 0);
       await controller.confirmInstall();
       expect(backend.installs, 1);
+      expect(backend.lastSilentInstall, isFalse);
       controller.dispose();
       await network.close();
+    },
+  );
+  test(
+    'silent install is off by default and auto-installs only when enabled',
+    () async {
+      final backend = Backend();
+      final controller = AppUpdateController(backend: backend);
+      expect(controller.silentInstall, isFalse);
+      controller.silentInstall = true;
+      await controller.check();
+      await controller.start();
+      expect(backend.downloads, 1);
+      expect(backend.installs, 1);
+      expect(backend.lastSilentInstall, isTrue);
+      controller.dispose();
     },
   );
   test(

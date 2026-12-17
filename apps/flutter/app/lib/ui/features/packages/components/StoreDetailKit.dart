@@ -30,7 +30,13 @@ class StoreDetailScaffold extends StatelessWidget {
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      ValueListenableBuilder<StoreListDensity>(
+        valueListenable: StoreDensity.current,
+        builder: (context, _, _) => _build(context),
+      );
+
+  Widget _build(BuildContext context) {
     return Material(
       type: MaterialType.transparency,
       child: LayoutBuilder(
@@ -43,7 +49,7 @@ class StoreDetailScaffold extends StatelessWidget {
                   constraints.maxWidth,
                   maxWidth: storeDetailMaxWidth,
                   gutter: gutter,
-                  top: 12,
+                  top: 8,
                 ),
                 sliver: SliverToBoxAdapter(child: header),
               ),
@@ -136,7 +142,7 @@ class StoreDetailHeader extends StatelessWidget {
             ),
         ],
         if (badges.isNotEmpty) ...<Widget>[
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Wrap(spacing: 6, runSpacing: 6, children: badges),
         ],
       ],
@@ -153,7 +159,7 @@ class StoreDetailHeader extends StatelessWidget {
             children: actions,
           ),
         if (footer != null) ...<Widget>[
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           DefaultTextStyle.merge(
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
@@ -188,14 +194,14 @@ class StoreDetailHeader extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 avatar,
-                const SizedBox(width: 20),
+                SizedBox(width: StoreDensity.metrics.detailGap + 4),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
                       identity,
                       if (hasActions) ...<Widget>[
-                        const SizedBox(height: 16),
+                        SizedBox(height: StoreDensity.metrics.detailGap),
                         actionBlock,
                       ],
                     ],
@@ -211,12 +217,12 @@ class StoreDetailHeader extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   avatar,
-                  const SizedBox(width: 16),
+                  SizedBox(width: StoreDensity.metrics.detailGap),
                   Expanded(child: identity),
                 ],
               ),
               if (hasActions) ...<Widget>[
-                const SizedBox(height: 16),
+                SizedBox(height: StoreDensity.metrics.detailGap),
                 actionBlock,
               ],
             ],
@@ -248,13 +254,13 @@ class StoreStatsStrip extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final divider = colorScheme.outlineVariant.withValues(alpha: 0.5);
     return Padding(
-      padding: const EdgeInsets.only(top: 20),
+      padding: EdgeInsets.only(top: StoreDensity.metrics.detailGap + 2),
       child: DecoratedBox(
         decoration: BoxDecoration(
           border: Border.symmetric(horizontal: BorderSide(color: divider)),
         ),
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
+          padding: const EdgeInsets.symmetric(vertical: 10),
           child: LayoutBuilder(
             builder: (context, constraints) {
               final fits = stats.length * _cellWidth <= constraints.maxWidth;
@@ -368,7 +374,7 @@ class StoreDetailSection extends StatelessWidget {
     final count = this.count;
     final trailing = this.trailing;
     return Padding(
-      padding: const EdgeInsets.only(top: 24),
+      padding: EdgeInsets.only(top: StoreDensity.metrics.sectionTop),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[

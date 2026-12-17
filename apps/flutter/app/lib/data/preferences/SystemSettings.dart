@@ -68,6 +68,13 @@ enum RootExecutionMode { auto, libsu, exec }
 
 enum ScreenshotFormat { jpg, png }
 
+/// Screen shown when the app starts. Last used keeps the current
+/// behavior of reopening where the user left off.
+enum StartScreen { lastUsed, chat, browser, extensions, market, settings }
+
+/// How often replies include pictures, matching AndroidHarness levels.
+enum ImageFrequency { none, lessOften, defaultLevel, moreOften, always }
+
 T _enum<T extends Enum>(List<T> values, Object? name, T fallback) {
   for (final value in values) {
     if (value.name == name) return value;
@@ -94,6 +101,26 @@ String _string(Object? value, String fallback) =>
 int _intMin(Object? value, int fallback, int min) {
   final parsed = value is num ? value.round() : fallback;
   return parsed < min ? min : parsed;
+}
+
+double _doubleMin(Object? value, double fallback, double min) {
+  final parsed = value is num ? value.toDouble() : fallback;
+  if (!parsed.isFinite) return fallback;
+  return parsed < min ? min : parsed;
+}
+
+/// Learned context limits keyed providerId:modelId. Malformed
+/// entries are dropped, never guessed.
+Map<String, int> _learnedContextLimits(Object? value) {
+  if (value is! Map) return const <String, int>{};
+  return <String, int>{
+    for (final entry in value.entries)
+      if (entry.key is String &&
+          (entry.key as String).trim().isNotEmpty &&
+          entry.value is num &&
+          (entry.value as num) >= 1000)
+        (entry.key as String).trim(): (entry.value as num).round(),
+  };
 }
 
 Map<String, Object?> _map(Object? value) =>
@@ -151,6 +178,7 @@ class BrowserSettings {
     this.userAgentMode = BrowserUserAgentMode.system,
     this.customUserAgent = '',
     this.desktopModeDefault = true,
+    this.reloadOnUserAgentChange = true,
     this.zoomEnabled = true,
     this.downloadAskWhereToSave = false,
     this.downloadDirectory = '',
@@ -183,6 +211,7 @@ class BrowserSettings {
       ),
       customUserAgent: _string(json['customUserAgent'], ''),
       desktopModeDefault: _bool(json['desktopModeDefault'], true),
+      reloadOnUserAgentChange: _bool(json['reloadOnUserAgentChange'], true),
       zoomEnabled: _bool(json['zoomEnabled'], true),
       downloadAskWhereToSave: _bool(json['downloadAskWhereToSave'], false),
       downloadDirectory: _string(json['downloadDirectory'], ''),
@@ -201,6 +230,11 @@ class BrowserSettings {
   final BrowserUserAgentMode userAgentMode;
   final String customUserAgent;
   final bool desktopModeDefault;
+
+  /// Reload the tab after desktop mode or user agent changes, so
+  /// the page the user is looking at matches the new identity.
+  /// Agent tools can override per call with their reload parameter.
+  final bool reloadOnUserAgentChange;
   final bool zoomEnabled;
   final bool downloadAskWhereToSave;
   final String downloadDirectory;
@@ -239,6 +273,7 @@ class BrowserSettings {
     BrowserUserAgentMode? userAgentMode,
     String? customUserAgent,
     bool? desktopModeDefault,
+    bool? reloadOnUserAgentChange,
     bool? zoomEnabled,
     bool? downloadAskWhereToSave,
     String? downloadDirectory,
@@ -256,6 +291,8 @@ class BrowserSettings {
       userAgentMode: userAgentMode ?? this.userAgentMode,
       customUserAgent: customUserAgent ?? this.customUserAgent,
       desktopModeDefault: desktopModeDefault ?? this.desktopModeDefault,
+      reloadOnUserAgentChange:
+          reloadOnUserAgentChange ?? this.reloadOnUserAgentChange,
       zoomEnabled: zoomEnabled ?? this.zoomEnabled,
       downloadAskWhereToSave:
           downloadAskWhereToSave ?? this.downloadAskWhereToSave,
@@ -277,6 +314,7 @@ class BrowserSettings {
     'userAgentMode': userAgentMode.name,
     'customUserAgent': customUserAgent,
     'desktopModeDefault': desktopModeDefault,
+    'reloadOnUserAgentChange': reloadOnUserAgentChange,
     'zoomEnabled': zoomEnabled,
     'downloadAskWhereToSave': downloadAskWhereToSave,
     'downloadDirectory': downloadDirectory,
@@ -308,6 +346,9 @@ class DisplaySettings {
     this.virtualDisplayBitrateKbps = 3000,
     this.toolCollapseMode = ToolCollapseMode.all,
     this.statusIndicatorStyle = StatusIndicatorStyle.topBar,
+    this.keepThinkingCollapsed = true,
+    this.tipsWhileAgentWorks = false,
+    this.startScreen = StartScreen.lastUsed,
   });
 
   factory DisplaySettings.fromJson(Object? value) {
@@ -364,6 +405,13 @@ class DisplaySettings {
         json['statusIndicatorStyle'],
         StatusIndicatorStyle.topBar,
       ),
+      keepThinkingCollapsed: _bool(json['keepThinkingCollapsed'], true),
+      tipsWhileAgentWorks: _bool(json['tipsWhileAgentWorks'], false),
+      startScreen: _enum(
+        StartScreen.values,
+        json['startScreen'],
+        StartScreen.lastUsed,
+      ),
     );
   }
 
@@ -387,6 +435,16 @@ class DisplaySettings {
   final ToolCollapseMode toolCollapseMode;
   final StatusIndicatorStyle statusIndicatorStyle;
 
+  /// Thinking details stay collapsed until tapped. Default on,
+  /// matching AndroidHarness. The activity animation stays visible.
+  final bool keepThinkingCollapsed;
+
+  /// Show a short feature tip while a task runs. Default off.
+  final bool tipsWhileAgentWorks;
+
+  /// Screen shown at startup. Default last used.
+  final StartScreen startScreen;
+
   DisplaySettings copyWith({
     bool? showFpsCounter,
     bool? enableReplyNotification,
@@ -407,6 +465,9 @@ class DisplaySettings {
     int? virtualDisplayBitrateKbps,
     ToolCollapseMode? toolCollapseMode,
     StatusIndicatorStyle? statusIndicatorStyle,
+    bool? keepThinkingCollapsed,
+    bool? tipsWhileAgentWorks,
+    StartScreen? startScreen,
   }) {
     return DisplaySettings(
       showFpsCounter: showFpsCounter ?? this.showFpsCounter,
@@ -451,6 +512,10 @@ class DisplaySettings {
           ),
       toolCollapseMode: toolCollapseMode ?? this.toolCollapseMode,
       statusIndicatorStyle: statusIndicatorStyle ?? this.statusIndicatorStyle,
+      keepThinkingCollapsed:
+          keepThinkingCollapsed ?? this.keepThinkingCollapsed,
+      tipsWhileAgentWorks: tipsWhileAgentWorks ?? this.tipsWhileAgentWorks,
+      startScreen: startScreen ?? this.startScreen,
     );
   }
 
@@ -474,6 +539,9 @@ class DisplaySettings {
     'virtualDisplayBitrateKbps': virtualDisplayBitrateKbps,
     'toolCollapseMode': toolCollapseMode.name,
     'statusIndicatorStyle': statusIndicatorStyle.name,
+    'keepThinkingCollapsed': keepThinkingCollapsed,
+    'tipsWhileAgentWorks': tipsWhileAgentWorks,
+    'startScreen': startScreen.name,
   };
 }
 
@@ -987,6 +1055,49 @@ class DeviceSettings {
 }
 
 /// Custom system prompt, chat instructions, and context summary rules.
+
+/// Per-chat override of the global chat instructions.
+/// Mode keep appends [text] after the global instructions, replace
+/// uses [text] instead of them, off sends no chat instructions in
+/// that chat. Chats without an entry keep the global instructions.
+class ChatInstructionOverride {
+  const ChatInstructionOverride({this.mode = 'keep', this.text = ''});
+
+  static const List<String> modes = <String>['keep', 'replace', 'off'];
+
+  factory ChatInstructionOverride.fromJson(Object? value) {
+    final json = _map(value);
+    final mode = _string(json['mode'], 'keep');
+    return ChatInstructionOverride(
+      mode: modes.contains(mode) ? mode : 'keep',
+      text: _string(json['text'], ''),
+    );
+  }
+
+  final String mode;
+  final String text;
+
+  ChatInstructionOverride copyWith({String? mode, String? text}) =>
+      ChatInstructionOverride(
+        mode: modes.contains(mode) ? mode! : this.mode,
+        text: text ?? this.text,
+      );
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'mode': mode,
+    'text': text,
+  };
+}
+
+Map<String, ChatInstructionOverride> _chatInstructionOverrides(Object? value) {
+  final json = _map(value);
+  return <String, ChatInstructionOverride>{
+    for (final entry in json.entries)
+      if (entry.key.trim().isNotEmpty)
+        entry.key: ChatInstructionOverride.fromJson(entry.value),
+  };
+}
+
 class PromptSettings {
   const PromptSettings({
     this.customSystemPromptTemplate = '',
@@ -996,10 +1107,22 @@ class PromptSettings {
     this.enableSummaryByMessageCount = true,
     this.summaryMessageCountThreshold = 16,
     this.customSummaryRules = '',
-    this.dialogueReviewEnabled = false,
+    this.dialogueReviewEnabled = true,
     this.dialogueReviewTitle = '',
     this.maxImageHistoryUserTurns = 2,
     this.maxMediaHistoryUserTurns = 1,
+    this.autoCompactPercent = 85,
+    this.autoCompactAbsoluteTokens = 0,
+    this.overflowLearningEnabled = true,
+    this.reviewSummaryBeforeApply = false,
+    this.pinnedInstructions = '',
+    this.taskBudgetTokens = 0,
+    this.taskBudgetCostUsd = 0,
+    this.taskBudgetMinutes = 0,
+    this.learnedContextLimits = const <String, int>{},
+    this.imageFrequency = ImageFrequency.defaultLevel,
+    this.chatInstructionOverrides =
+        const <String, ChatInstructionOverride>{},
   });
 
   factory PromptSettings.fromJson(Object? value) {
@@ -1019,13 +1142,36 @@ class PromptSettings {
       summaryMessageCountThreshold: _intMin(
         json['summaryMessageCountThreshold'],
         16,
-        2,
+        1,
       ),
       customSummaryRules: _string(json['customSummaryRules'], ''),
-      dialogueReviewEnabled: _bool(json['dialogueReviewEnabled'], false),
+      dialogueReviewEnabled: _bool(json['dialogueReviewEnabled'], true),
       dialogueReviewTitle: _string(json['dialogueReviewTitle'], ''),
       maxImageHistoryUserTurns: _intMin(json['maxImageHistoryUserTurns'], 2, 0),
       maxMediaHistoryUserTurns: _intMin(json['maxMediaHistoryUserTurns'], 1, 0),
+      autoCompactPercent: _int(json['autoCompactPercent'], 85, 1, 100),
+      autoCompactAbsoluteTokens: _intMin(
+        json['autoCompactAbsoluteTokens'],
+        0,
+        0,
+      ),
+      overflowLearningEnabled: _bool(json['overflowLearningEnabled'], true),
+      reviewSummaryBeforeApply: _bool(json['reviewSummaryBeforeApply'], false),
+      pinnedInstructions: _string(json['pinnedInstructions'], ''),
+      taskBudgetTokens: _intMin(json['taskBudgetTokens'], 0, 0),
+      taskBudgetCostUsd: _doubleMin(json['taskBudgetCostUsd'], 0, 0),
+      taskBudgetMinutes: _intMin(json['taskBudgetMinutes'], 0, 0),
+      learnedContextLimits: _learnedContextLimits(
+        json['learnedContextLimits'],
+      ),
+      imageFrequency: _enum(
+        ImageFrequency.values,
+        json['imageFrequency'],
+        ImageFrequency.defaultLevel,
+      ),
+      chatInstructionOverrides: _chatInstructionOverrides(
+        json['chatInstructionOverrides'],
+      ),
     );
   }
 
@@ -1046,6 +1192,40 @@ class PromptSettings {
   final int maxImageHistoryUserTurns;
   final int maxMediaHistoryUserTurns;
 
+  /// Auto-compact percent threshold. The earlier of this and the
+  /// model summary ratio wins. Default 85.
+  final int autoCompactPercent;
+
+  /// Auto-compact absolute token threshold, 0 is off. Presets match
+  /// AndroidHarness: 250000, 350000, 1000000.
+  final int autoCompactAbsoluteTokens;
+
+  /// Learn a lower context window from provider rejections.
+  final bool overflowLearningEnabled;
+
+  /// Hold generated summaries for edit and approval before applying.
+  final bool reviewSummaryBeforeApply;
+
+  /// Instructions in every system prompt, immune to compaction.
+  final String pinnedInstructions;
+
+  /// Per-task budgets, 0 is off for each.
+  final int taskBudgetTokens;
+  final double taskBudgetCostUsd;
+  final int taskBudgetMinutes;
+
+  /// Learned context limits by providerId:modelId, written by
+  /// overflow learning. Reset clears every entry.
+  final Map<String, int> learnedContextLimits;
+
+  /// How often replies include pictures. Default lets the
+  /// assistant decide, matching AndroidHarness.
+  final ImageFrequency imageFrequency;
+
+  /// Per-chat keep, replace, or off overrides of [chatInstructions],
+  /// keyed by chat id.
+  final Map<String, ChatInstructionOverride> chatInstructionOverrides;
+
   PromptSettings copyWith({
     String? customSystemPromptTemplate,
     String? chatInstructions,
@@ -1058,6 +1238,17 @@ class PromptSettings {
     String? dialogueReviewTitle,
     int? maxImageHistoryUserTurns,
     int? maxMediaHistoryUserTurns,
+    int? autoCompactPercent,
+    int? autoCompactAbsoluteTokens,
+    bool? overflowLearningEnabled,
+    bool? reviewSummaryBeforeApply,
+    String? pinnedInstructions,
+    int? taskBudgetTokens,
+    double? taskBudgetCostUsd,
+    int? taskBudgetMinutes,
+    Map<String, int>? learnedContextLimits,
+    ImageFrequency? imageFrequency,
+    Map<String, ChatInstructionOverride>? chatInstructionOverrides,
   }) {
     return PromptSettings(
       customSystemPromptTemplate:
@@ -1070,8 +1261,8 @@ class PromptSettings {
           enableSummaryByMessageCount ?? this.enableSummaryByMessageCount,
       summaryMessageCountThreshold:
           (summaryMessageCountThreshold ?? this.summaryMessageCountThreshold) <
-              2
-          ? 2
+              1
+          ? 1
           : (summaryMessageCountThreshold ?? this.summaryMessageCountThreshold),
       customSummaryRules: customSummaryRules ?? this.customSummaryRules,
       dialogueReviewEnabled:
@@ -1085,6 +1276,31 @@ class PromptSettings {
           (maxMediaHistoryUserTurns ?? this.maxMediaHistoryUserTurns) < 0
           ? 0
           : (maxMediaHistoryUserTurns ?? this.maxMediaHistoryUserTurns),
+      autoCompactPercent: (autoCompactPercent ?? this.autoCompactPercent)
+          .clamp(1, 100),
+      autoCompactAbsoluteTokens:
+          (autoCompactAbsoluteTokens ?? this.autoCompactAbsoluteTokens) < 0
+          ? 0
+          : (autoCompactAbsoluteTokens ?? this.autoCompactAbsoluteTokens),
+      overflowLearningEnabled:
+          overflowLearningEnabled ?? this.overflowLearningEnabled,
+      reviewSummaryBeforeApply:
+          reviewSummaryBeforeApply ?? this.reviewSummaryBeforeApply,
+      pinnedInstructions: pinnedInstructions ?? this.pinnedInstructions,
+      taskBudgetTokens: (taskBudgetTokens ?? this.taskBudgetTokens) < 0
+          ? 0
+          : (taskBudgetTokens ?? this.taskBudgetTokens),
+      taskBudgetCostUsd: (taskBudgetCostUsd ?? this.taskBudgetCostUsd) < 0
+          ? 0
+          : (taskBudgetCostUsd ?? this.taskBudgetCostUsd),
+      taskBudgetMinutes: (taskBudgetMinutes ?? this.taskBudgetMinutes) < 0
+          ? 0
+          : (taskBudgetMinutes ?? this.taskBudgetMinutes),
+      learnedContextLimits:
+          learnedContextLimits ?? this.learnedContextLimits,
+      imageFrequency: imageFrequency ?? this.imageFrequency,
+      chatInstructionOverrides:
+          chatInstructionOverrides ?? this.chatInstructionOverrides,
     );
   }
 
@@ -1100,6 +1316,20 @@ class PromptSettings {
     'dialogueReviewTitle': dialogueReviewTitle,
     'maxImageHistoryUserTurns': maxImageHistoryUserTurns,
     'maxMediaHistoryUserTurns': maxMediaHistoryUserTurns,
+    'autoCompactPercent': autoCompactPercent,
+    'autoCompactAbsoluteTokens': autoCompactAbsoluteTokens,
+    'overflowLearningEnabled': overflowLearningEnabled,
+    'reviewSummaryBeforeApply': reviewSummaryBeforeApply,
+    'pinnedInstructions': pinnedInstructions,
+    'taskBudgetTokens': taskBudgetTokens,
+    'taskBudgetCostUsd': taskBudgetCostUsd,
+    'taskBudgetMinutes': taskBudgetMinutes,
+    'learnedContextLimits': learnedContextLimits,
+    'imageFrequency': imageFrequency.name,
+    'chatInstructionOverrides': <String, Object?>{
+      for (final entry in chatInstructionOverrides.entries)
+        entry.key: entry.value.toJson(),
+    },
   };
 }
 
@@ -1290,29 +1520,109 @@ class FallbackTarget {
   };
 }
 
-/// Provider fallback chain. A failed send retries the same target
-/// [retries] times, then moves to the next target, but only
-/// while no output has reached the chat. Custom chain length is
-/// unlimited. Default mode uses other configured models,
-/// same provider first.
-class FallbackSettings {
-  const FallbackSettings({
-    this.mode = FallbackMode.off,
-    this.retries = 0,
+/// How one chat overrides the global fallback settings.
+enum FallbackChatMode { defaultMode, custom, off }
+
+String fallbackChatModeStoredName(FallbackChatMode mode) => switch (mode) {
+  FallbackChatMode.defaultMode => 'default',
+  FallbackChatMode.custom => 'custom',
+  FallbackChatMode.off => 'off',
+};
+
+FallbackChatMode fallbackChatModeFromStoredName(Object? name) => switch (name) {
+  'custom' => FallbackChatMode.custom,
+  'off' => FallbackChatMode.off,
+  _ => FallbackChatMode.defaultMode,
+};
+
+List<FallbackTarget> _fallbackChainFromJson(Object? value) => <FallbackTarget>[
+  for (final entry in (value as List? ?? const <Object?>[]))
+    if (entry is Map) FallbackTarget.fromJson(entry),
+];
+
+int _fallbackRetries(Object? value) => _int(value, 3, 0, 5);
+
+/// One chat's fallback override. Default uses the global settings,
+/// Custom uses this chain, Off disables fallback in that chat.
+class FallbackChatOverride {
+  const FallbackChatOverride({
+    this.mode = FallbackChatMode.defaultMode,
+    this.retries = 3,
     this.sameProviderOnly = false,
     this.chain = const <FallbackTarget>[],
   });
 
+  factory FallbackChatOverride.fromJson(Object? value) {
+    final json = _map(value);
+    return FallbackChatOverride(
+      mode: fallbackChatModeFromStoredName(json['mode']),
+      retries: _fallbackRetries(json['retries']),
+      sameProviderOnly: _bool(json['sameProviderOnly'], false),
+      chain: _fallbackChainFromJson(json['chain']),
+    );
+  }
+
+  final FallbackChatMode mode;
+  final int retries;
+  final bool sameProviderOnly;
+  final List<FallbackTarget> chain;
+
+  FallbackChatOverride copyWith({
+    FallbackChatMode? mode,
+    int? retries,
+    bool? sameProviderOnly,
+    List<FallbackTarget>? chain,
+  }) {
+    return FallbackChatOverride(
+      mode: mode ?? this.mode,
+      retries: (retries ?? this.retries).clamp(0, 5),
+      sameProviderOnly: sameProviderOnly ?? this.sameProviderOnly,
+      chain: chain ?? this.chain,
+    );
+  }
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'mode': fallbackChatModeStoredName(mode),
+    'retries': retries,
+    'sameProviderOnly': sameProviderOnly,
+    'chain': chain.map((target) => target.toJson()).toList(),
+  };
+}
+
+/// Provider fallback chain. A failed send retries the same target
+/// [retries] times (0 to 5, default 3), then moves to the next
+/// target, but only while no output has reached the chat. Quota
+/// and authentication errors switch immediately. Custom chain
+/// length is unlimited, at least the 4 backup models
+/// AndroidHarness allows. Default mode uses other configured
+/// models, same provider first. Mode defaults to off.
+class FallbackSettings {
+  const FallbackSettings({
+    this.mode = FallbackMode.off,
+    this.retries = 3,
+    this.sameProviderOnly = false,
+    this.chain = const <FallbackTarget>[],
+    this.chatOverrides = const <String, FallbackChatOverride>{},
+  });
+
   factory FallbackSettings.fromJson(Object? value) {
     final json = _map(value);
+    final overrides = <String, FallbackChatOverride>{};
+    final stored = json['chatOverrides'];
+    if (stored is Map) {
+      for (final entry in stored.entries) {
+        final chatId = entry.key.toString().trim();
+        if (chatId.isNotEmpty && entry.value is Map) {
+          overrides[chatId] = FallbackChatOverride.fromJson(entry.value);
+        }
+      }
+    }
     return FallbackSettings(
       mode: fallbackModeFromStoredName(json['mode']),
-      retries: _intMin(json['retries'], 0, 0),
+      retries: _fallbackRetries(json['retries']),
       sameProviderOnly: _bool(json['sameProviderOnly'], false),
-      chain: <FallbackTarget>[
-        for (final entry in (json['chain'] as List? ?? const <Object?>[]))
-          if (entry is Map) FallbackTarget.fromJson(entry),
-      ].toList(),
+      chain: _fallbackChainFromJson(json['chain']),
+      chatOverrides: overrides,
     );
   }
 
@@ -1320,18 +1630,21 @@ class FallbackSettings {
   final int retries;
   final bool sameProviderOnly;
   final List<FallbackTarget> chain;
+  final Map<String, FallbackChatOverride> chatOverrides;
 
   FallbackSettings copyWith({
     FallbackMode? mode,
     int? retries,
     bool? sameProviderOnly,
     List<FallbackTarget>? chain,
+    Map<String, FallbackChatOverride>? chatOverrides,
   }) {
     return FallbackSettings(
       mode: mode ?? this.mode,
-      retries: (retries ?? this.retries) < 0 ? 0 : (retries ?? this.retries),
+      retries: (retries ?? this.retries).clamp(0, 5),
       sameProviderOnly: sameProviderOnly ?? this.sameProviderOnly,
       chain: chain ?? this.chain,
+      chatOverrides: chatOverrides ?? this.chatOverrides,
     );
   }
 
@@ -1340,6 +1653,9 @@ class FallbackSettings {
     'retries': retries,
     'sameProviderOnly': sameProviderOnly,
     'chain': chain.map((target) => target.toJson()).toList(),
+    'chatOverrides': chatOverrides.map(
+      (chatId, override) => MapEntry(chatId, override.toJson()),
+    ),
   };
 }
 

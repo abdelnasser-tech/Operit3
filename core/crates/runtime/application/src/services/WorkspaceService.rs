@@ -8,7 +8,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::ui::features::chat::webview::workspace::process::GitIgnoreFilter::GitIgnoreFilter;
 use operit_host_api::HostManager::HostManager;
-use operit_model::Workspace::Workspace;
+use operit_model::Workspace::{
+    ChatWorkspaceGrant, Workspace, WorkspaceFolder, WorkspaceKind,
+};
 use operit_store::dao::ChatDao::ChatDao;
 use operit_store::db::AppDatabase::AppDatabase;
 use operit_store::repository::WorkspacePreferenceStore::WorkspacePreferenceStore;
@@ -355,6 +357,174 @@ impl WorkspaceService {
                 .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
         });
         Ok(browserEntries)
+    }
+
+    /// Chat history manager sharing this service storage owners.
+    fn chatHistoryManager(
+        &self,
+    ) -> Result<operit_store::repository::ChatHistoryManager::ChatHistoryManager, String> {
+        operit_store::repository::ChatHistoryManager::ChatHistoryManager::getInstanceWithStorage(
+            self.runtimeStorageHost.clone(),
+            self.runtimeSqliteHost.clone(),
+            RuntimeStorePaths::default(),
+        )
+        .map_err(|error| error.to_string())
+    }
+
+    /// Every workspace granted to one chat, primary first in effect:
+    /// exactly one grant is primary and new files go there.
+    #[allow(non_snake_case)]
+    pub fn chatWorkspaceGrants(
+        &self,
+        chatId: String,
+    ) -> Result<Vec<ChatWorkspaceGrant>, String> {
+        self.chatHistoryManager()?
+            .workspaceGrantsForChat(&chatId)
+            .map_err(|error| error.to_string())
+    }
+
+    /// Replaces the workspaces granted to one chat with per-workspace
+    /// read-only or edit access and one primary. Returns normalized
+    /// grants. Empty disconnects every workspace, files untouched.
+    #[allow(non_snake_case)]
+    pub fn setChatWorkspaceGrants(
+        &self,
+        chatId: String,
+        grants: Vec<ChatWorkspaceGrant>,
+    ) -> Result<Vec<ChatWorkspaceGrant>, String> {
+        self.chatHistoryManager()?
+            .setWorkspaceGrantsForChat(chatId, grants)
+            .map_err(|error| error.to_string())
+    }
+
+    /// Remembered exact shell commands, optionally for one workspace.
+    #[allow(non_snake_case)]
+    pub fn rememberedShellPermissions(
+        &self,
+        workspaceId: Option<String>,
+    ) -> Result<Vec<operit_store::WorkspaceGrantStore::RememberedShellPermission>, String> {
+        operit_store::WorkspaceGrantStore::WorkspaceGrantStore::new(
+            self.runtimeStorageHost.clone(),
+        )
+        .rememberedPermissions(workspaceId.as_deref())
+        .map_err(|error| error.to_string())
+    }
+
+    /// Revokes one remembered exact command. Revoking asks again when
+    /// approval is required; it cannot stop an action already approved.
+    #[allow(non_snake_case)]
+    pub fn revokeRememberedShellPermission(
+        &self,
+        workspaceId: String,
+        command: String,
+    ) -> Result<bool, String> {
+        operit_store::WorkspaceGrantStore::WorkspaceGrantStore::new(
+            self.runtimeStorageHost.clone(),
+        )
+        .revoke(&workspaceId, &command)
+        .map_err(|error| error.to_string())
+    }
+
+    /// Registers a workspace from an add-sheet source: device folder,
+    /// shared folder surviving uninstall, system picker folder, app
+    /// workspace, or SSH target. SSH records the grant model and source
+    /// only; its transport is a separate item and no shell is claimed.
+    /// The source never contains credentials.
+    #[allow(non_snake_case)]
+    pub fn createWorkspaceFromSource(
+        &self,
+        name: String,
+        kind: String,
+        path: String,
+        source: Option<String>,
+    ) -> Result<Workspace, String> {
+        let name = name.trim().to_string();
+        if name.is_empty() {
+            return Err("Workspace name is required".to_string());
+        }
+        let kind = WorkspaceKind::fromName(kind.trim());
+        let path = path.trim().to_string();
+        if path.is_empty() && kind != WorkspaceKind::SshRemote {
+            return Err("Workspace folder path is required".to_string());
+        }
+        let folderPath = if path.is_empty() {
+            // SSH grant placeholder until transport lands; the source
+            // carries user, host, and remote path without credentials.
+            format!("/operitapp/workspaces/{name}")
+        } else {
+            path
+        };
+        self.chatHistoryManager()?
+            .createWorkspaceWithKind(
+                name.clone(),
+                vec![WorkspaceFolder { name, path: folderPath }],
+                kind,
+                source.map(|value| value.trim().to_string()).filter(|value| !value.is_empty()),
+            )
+            .map_err(|error| error.to_string())
+    }
+
+    /// Imports a GitHub repository by cloning it into a new app
+    /// workspace. Only plain https github.com owner and repo URLs are
+    /// accepted, credentials in the URL are refused, and the clone runs
+    /// through the terminal tool so the Linux git toolchain is used.
+    /// Depth 0 clones full history. The workspace is registered only
+    /// after the clone succeeds, so a failed import leaves no record.
+    #[allow(non_snake_case)]
+    pub async fn importGitHubWorkspace(
+        &self,
+        repositoryUrl: String,
+        name: Option<String>,
+        depth: i32,
+    ) -> Result<Workspace, String> {
+        let (owner, repo) = parseGitHubRepositoryUrl(&repositoryUrl)?;
+        let name = name
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| repo.clone());
+        if self
+            .listWorkspaces()?
+            .iter()
+            .any(|workspace| workspace.name.eq_ignore_ascii_case(&name))
+        {
+            return Err(format!("Workspace already exists: {name}"));
+        }
+        let workspacePath = VfsPath::workspacePath(&name)?;
+        if self.fileExists(&workspacePath).await?.exists {
+            return Err(format!("Workspace folder already exists: {name}"));
+        }
+        let cloneUrl = format!("https://github.com/{owner}/{repo}.git");
+        let depthArg = if depth > 0 {
+            format!(" --depth {depth}")
+        } else {
+            String::new()
+        };
+        // Owner, repo, and name are validated to shell-safe characters
+        // by parseGitHubRepositoryUrl and workspacePath.
+        let command = format!("git clone{depthArg} {cloneUrl} {name}");
+        let parent = VfsPath::workspaceCollectionPath().to_string();
+        let result = Box::pin(self.toolHandler.clone().executeTool(AITool {
+            name: "super_admin:terminal".to_string(),
+            parameters: vec![
+                ToolParameter { name: "command".to_string(), value: command },
+                ToolParameter { name: "cwd".to_string(), value: parent },
+            ],
+        }))
+        .await;
+        if !result.success {
+            return Err(format!(
+                "GitHub clone failed: {}",
+                result.error.unwrap_or_else(|| "terminal tool failed".to_string())
+            ));
+        }
+        self.chatHistoryManager()?
+            .createWorkspaceWithKind(
+                name.clone(),
+                vec![WorkspaceFolder { name, path: workspacePath }],
+                WorkspaceKind::GitHubImport,
+                Some(format!("https://github.com/{owner}/{repo}")),
+            )
+            .map_err(|error| error.to_string())
     }
 
     /// Lists every persisted workspace independently from chat history.
@@ -1034,4 +1204,59 @@ mod file_mutation_tests {
         }
     }
 
+}
+
+/// Parses a plain https://github.com/owner/repo URL. Credentials,
+/// query strings, and non-GitHub hosts are refused so the stored
+/// source and the clone command never carry secrets or shell syntax.
+fn parseGitHubRepositoryUrl(url: &str) -> Result<(String, String), String> {
+    let url = url.trim().trim_end_matches('/');
+    let rest = url
+        .strip_prefix("https://github.com/")
+        .ok_or_else(|| "Only https://github.com/owner/repo URLs can be imported".to_string())?;
+    if rest.contains(['@', '?', '#', ' ', ';', '|', '&', '$', '`', '\\']) {
+        return Err("Repository URL must not contain credentials or shell syntax".to_string());
+    }
+    let mut parts = rest.split('/');
+    let owner = parts.next().unwrap_or_default();
+    let repo = parts.next().unwrap_or_default().trim_end_matches(".git");
+    if parts.next().is_some() || owner.is_empty() || repo.is_empty() {
+        return Err("Repository URL must be https://github.com/owner/repo".to_string());
+    }
+    let safe = |value: &str| {
+        value
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'))
+            && !value.starts_with('.')
+    };
+    if !safe(owner) || !safe(repo) {
+        return Err("Repository owner and name contain unsupported characters".to_string());
+    }
+    Ok((owner.to_string(), repo.to_string()))
+}
+
+#[cfg(test)]
+mod github_import_tests {
+    use super::parseGitHubRepositoryUrl;
+
+    #[test]
+    fn parsesPlainGitHubUrlsAndRefusesCredentials() {
+        assert_eq!(
+            parseGitHubRepositoryUrl("https://github.com/AAswordman/Operit").unwrap(),
+            ("AAswordman".to_string(), "Operit".to_string())
+        );
+        assert_eq!(
+            parseGitHubRepositoryUrl("https://github.com/Sanuu7/AndroidHarness.git/").unwrap().1,
+            "AndroidHarness"
+        );
+        for url in [
+            "https://token@github.com/a/b",
+            "git@github.com:a/b.git",
+            "https://gitlab.com/a/b",
+            "https://github.com/a/b/tree/main",
+            "https://github.com/a/b;rm -rf x",
+        ] {
+            assert!(parseGitHubRepositoryUrl(url).is_err(), "{url}");
+        }
+    }
 }

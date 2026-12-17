@@ -139,7 +139,7 @@ class _ClaudeSettingsBridge extends OperitRuntimeBridge {
     llamaKvUnified: false,
     llamaOffloadKqv: false,
   );
-  static const contextSpec = core.ModelContextSpec(maxContextTokens: 200_000);
+  static const contextSpec = core.ModelContextSpec(maxContextTokens: 200_000, contextLengthTokens: 0, enableMaxContextMode: false);
 
   core.ModelProfile get model => core.ModelProfile(
     id: binding.modelId,

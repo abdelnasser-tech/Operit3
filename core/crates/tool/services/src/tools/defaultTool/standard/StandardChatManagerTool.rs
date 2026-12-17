@@ -1316,6 +1316,7 @@ fn parseTurnOptions(tool: &AITool) -> Result<ChatTurnOptions, String> {
         outputObserver: None,
         deferSequenceCompletion: false,
         deferSummary: false,
+        overflowRetryAttempted: false,
     })
 }
 

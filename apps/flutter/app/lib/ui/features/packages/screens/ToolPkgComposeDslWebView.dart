@@ -19,6 +19,9 @@ import 'package:webview_all/webview_all.dart';
 
 import '../../../../core/bridge/ProxyCoreRuntimeBridge.dart';
 import '../../../../core/browser/BrowserAgentActivity.dart';
+import '../../../../core/browser/BrowserUserAgentPolicy.dart';
+import '../../../../core/host/browser/BrowserScreenshot.dart';
+import '../../../../core/host/browser/RuntimeBrowserCaptureLog.dart';
 import '../../../../core/host/browser/RuntimeBrowserDialogs.dart';
 import '../../chat/components/workspace/browser/chrome/WorkspaceBrowserJavaScriptDialogs.dart';
 import '../../../../core/logging/ClientLogger.dart';
@@ -193,6 +196,7 @@ class ComposeDslWebViewHostRegistry {
     required Future<void> Function(String html, String? baseUrl) loadHtml,
     required ComposeDslWebViewStateSnapshot state,
     required RuntimeBrowserDialogs dialogs,
+    required RuntimeBrowserCaptureLog captureLog,
   }) {
     if (executionContextKey.trim().isEmpty || controllerKey.trim().isEmpty) {
       return;
@@ -214,6 +218,7 @@ class ComposeDslWebViewHostRegistry {
       loadHtml: loadHtml,
       state: state,
       dialogs: dialogs,
+      captureLog: captureLog,
       javascriptInterfaceActionIds: registeredInterfaces.map(
         (name, methods) => MapEntry(name, Map<String, String>.of(methods)),
       ),
@@ -510,6 +515,22 @@ class ComposeDslWebViewHostRegistry {
           return _bridgeSuccess(decoded);
         case 'getState':
           return _bridgeSuccess(binding.state.toPayload());
+        case 'getConsoleMessages':
+          // Native console capture, newest first. Level is a
+          // severity threshold including everything above it.
+          return _bridgeSuccess(
+            binding.captureLog.consoleMessages(
+              level: _string(commandPayload['level']).trim().ifNotEmpty,
+            ),
+          );
+        case 'getNetworkRequests':
+          // Native network capture, newest first. Static assets
+          // only when includeStatic is true. No headers recorded.
+          return _bridgeSuccess(
+            binding.captureLog.networkRequests(
+              includeStatic: _bool(commandPayload['includeStatic']),
+            ),
+          );
         case 'getDialog':
           return _bridgeSuccess(
             jsonDecode(binding.dialogs.dialog(action: 'get')),
@@ -530,20 +551,73 @@ class ComposeDslWebViewHostRegistry {
             jsonDecode(binding.dialogs.dialog(action: 'dismiss')),
           );
         case 'captureScreenshot':
-          // Same platform capture the workspace browser uses: the
-          // Android host draws the live WebView to a PNG bitmap and
-          // fails loudly for a zero-size or unattached view, other
-          // hosts throw UnsupportedError. Either way the caller gets
-          // an error, never a blank image.
-          final bytes = await controller.platform.captureScreenshot();
-          if (bytes.isEmpty) {
-            return _bridgeError(
-              'webview screenshot was empty; the page may still be '
-              'loading or the browser is not visible',
+          // Same screenshot orchestration the workspace browser
+          // uses: geometry resolved before capture, element and
+          // full-page captures scroll and stitch with scroll
+          // restored, jpeg encodes real JPEG bytes. The result is a
+          // JSON string with a data URI plus dimensions, actual
+          // type, and flags. Errors stay loud, never a blank or
+          // mislabelled image.
+          final qualityRaw = commandPayload['quality'];
+          final quality = qualityRaw is num
+              ? qualityRaw.round()
+              : int.tryParse(_string(qualityRaw).trim()) ??
+                    browserScreenshotDefaultJpegQuality;
+          final shot = await captureBrowserScreenshot(
+            evaluate: (script) =>
+                controller.runJavaScriptReturningResult(script),
+            captureViewport: () => controller.platform.captureScreenshot(),
+            type: _string(commandPayload['type']).trim().isEmpty
+                ? 'png'
+                : _string(commandPayload['type']).trim(),
+            quality: quality,
+            ref: _string(commandPayload['ref']).trim().isEmpty
+                ? null
+                : _string(commandPayload['ref']).trim(),
+            selector: _string(commandPayload['selector']).trim().isEmpty
+                ? null
+                : _string(commandPayload['selector']).trim(),
+            fullPage: _bool(commandPayload['fullPage']),
+          );
+          return _bridgeSuccess(jsonEncode(shot.toJson()));
+        case 'setUserAgent':
+          // One UA policy with the built-in browser: validate the
+          // exact string, set it, then set client hints metadata
+          // derived from it so navigator.userAgentData agrees.
+          // Null resets to the WebView default and default hints.
+          final rawUserAgent = commandPayload['userAgent'];
+          if (rawUserAgent == null) {
+            await controller.setUserAgent(null);
+            final hintsReset = await controller.setUserAgentMetadata(null);
+            return _bridgeSuccess(
+              jsonEncode(<String, Object?>{
+                'userAgent': null,
+                'clientHintsApplied': hintsReset,
+              }),
             );
           }
+          final userAgent = rawUserAgent.toString();
+          final userAgentError =
+              BrowserUserAgentPolicy.validateUserAgent(userAgent);
+          if (userAgentError != null) {
+            return _bridgeError(userAgentError);
+          }
+          await controller.setUserAgent(userAgent);
+          var clientHintsApplied = false;
+          try {
+            clientHintsApplied = await controller.setUserAgentMetadata(
+              BrowserUserAgentPolicy.clientHintsMetadata(userAgent),
+            );
+          } catch (_) {
+            clientHintsApplied = false;
+          }
           return _bridgeSuccess(
-            'data:image/png;base64,${base64Encode(bytes)}',
+            jsonEncode(<String, Object?>{
+              'userAgent': userAgent,
+              'clientHintsApplied': clientHintsApplied,
+              'clientHints':
+                  BrowserUserAgentPolicy.clientHintsMetadata(userAgent),
+            }),
           );
         case 'addJavascriptInterface':
           final result = _registerJavascriptInterfaceCommand(
@@ -694,6 +768,9 @@ class _ComposeDslWebViewState extends State<ComposeDslWebView> {
   /// and the agent dialogAccept and dialogDismiss commands race to
   /// resolve the same pending dialog, first answer wins.
   final RuntimeBrowserDialogs _dialogs = RuntimeBrowserDialogs();
+
+  /// Native console and network capture for this page.
+  final RuntimeBrowserCaptureLog _captureLog = RuntimeBrowserCaptureLog();
   ScrollHoldController? _scrollHold;
   Drag? _outerDrag;
 
@@ -756,6 +833,14 @@ class _ComposeDslWebViewState extends State<ComposeDslWebView> {
     if (supportsPageHooks) {
       _controller.setOnConsoleMessage(_handleConsoleMessage);
     }
+    // Native network capture registers before the first load so
+    // the initial document is recorded. Platforms without engine
+    // capture accept the registration and never report.
+    unawaited(
+      _controller.platform.setOnNetworkCapture(
+        _captureLog.addNativeNetworkEvent,
+      ),
+    );
     if (_supportsJavaScriptDialogCallbacks) {
       // Real JsDialog routing. The old callbacks swallowed alert,
       // auto-accepted confirm, and answered prompt with its default,
@@ -932,6 +1017,9 @@ class _ComposeDslWebViewState extends State<ComposeDslWebView> {
   /// Unbinds this page before its browser surface unmounts.
   @override
   void dispose() {
+    unawaited(
+      _controller.platform.setOnNetworkCapture(null).catchError((_) {}),
+    );
     _dialogs.close();
     _finishOuterScroll(cancel: true);
     _emitLifecycle('disposed', forceEmit: true);
@@ -1048,6 +1136,7 @@ class _ComposeDslWebViewState extends State<ComposeDslWebView> {
       },
       onPageStarted: (url) {
         _currentUrl = _originalUrlFor(url);
+        _captureLog.pageStarted(_currentUrl ?? url);
         _loading = true;
         _progress = 0;
         _updateStateSnapshot(forceEmit: true);
@@ -1494,6 +1583,7 @@ class _ComposeDslWebViewState extends State<ComposeDslWebView> {
       loadHtml: _loadHtml,
       state: _stateSnapshot(),
       dialogs: _dialogs,
+      captureLog: _captureLog,
     );
     if (publishInitial) _emitControllerSnapshot(descriptor, _stateSnapshot());
   }
@@ -1775,10 +1865,11 @@ class _ComposeDslWebViewState extends State<ComposeDslWebView> {
   }
 
   void _handleConsoleMessage(JavaScriptConsoleMessage message) {
+    _captureLog.addConsoleMessage(message);
     _emit(_callbackIds.onConsoleMessage, <String, Object?>{
       'message': message.message,
-      'sourceId': null,
-      'lineNumber': null,
+      'sourceId': message.sourceId,
+      'lineNumber': message.lineNumber,
       'level': message.level.name,
     });
   }
@@ -1936,6 +2027,7 @@ class _ComposeDslWebViewControllerBinding {
     required this.loadHtml,
     required this.state,
     required this.dialogs,
+    required this.captureLog,
     required this.javascriptInterfaceActionIds,
   });
 
@@ -1951,6 +2043,11 @@ class _ComposeDslWebViewControllerBinding {
   /// Page dialogs for this WebView, shared with the owning widget so
   /// the user dialog and the agent dialog commands resolve one wait.
   final RuntimeBrowserDialogs dialogs;
+
+  /// Native console and network capture for this WebView, shared
+  /// with the owning widget so agent commands read what the engine
+  /// actually reported.
+  final RuntimeBrowserCaptureLog captureLog;
   final Map<String, Map<String, String>> javascriptInterfaceActionIds;
 }
 

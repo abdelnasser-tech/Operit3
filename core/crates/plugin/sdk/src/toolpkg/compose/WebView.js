@@ -110,11 +110,39 @@ var OperitComposeWebView = function () {
     });
     /// Dismisses the pending confirm or prompt dialog.
     method('dialogDismiss', function () { return invokeDirect('dialogDismiss', {}); });
-    /// Captures the viewport as a PNG data URI after earlier commands
-    /// finish, so the shot shows the page those commands produced.
+    /// Returns native console capture JSON after earlier commands
+    /// finish. Level is a severity threshold including above.
+    method('getConsoleMessages', function (level) {
+      return invoke('getConsoleMessages', function () {
+        return level == null ? {} : {level: String(level)};
+      });
+    });
+    /// Returns native network capture JSON after earlier commands
+    /// finish. Static assets only when includeStatic is true.
+    method('getNetworkRequests', function (includeStatic) {
+      return invoke('getNetworkRequests', function () {
+        return {includeStatic: includeStatic === true};
+      });
+    });
+    /// Captures the WebView after earlier commands finish, so the
+    /// shot shows the page those commands produced. Options select
+    /// png or jpeg encoding with quality, an element by ref or
+    /// selector, or the full page by scroll and stitch. Resolves a
+    /// JSON string with a data URI plus dimensions and flags.
     /// Rejects with the host error when the view cannot be captured.
-    method('captureScreenshot', function () {
-      return invoke('captureScreenshot', function () { return {}; });
+    method('captureScreenshot', function (options) {
+      var payload = options && typeof options === 'object'
+        ? OperitComposeHost.copy(options) : {};
+      return invoke('captureScreenshot', function () { return payload; });
+    });
+    /// Sets the User-Agent header and matching client hints
+    /// metadata derived host-side from the exact string. Pass null
+    /// to reset to the WebView default. Resolves a JSON string
+    /// with userAgent and clientHintsApplied.
+    method('setUserAgent', function (userAgent) {
+      return invoke('setUserAgent', function () {
+        return { userAgent: userAgent == null ? null : String(userAgent) };
+      });
     });
     /// Requests the mounted WebView's current state.
     method('getState', legacy ? readSnapshot : function () { return invoke('getState', function () { return {}; }); });

@@ -1,4 +1,5 @@
 import { config, join, memoryPath, type Binding, type CodingSettings } from "./config";
+import { generateRepoMap, hostDeps, refreshIndex, summarizeIndex } from "./repomap";
 
 export interface CodingContext {
     content: string;
@@ -88,11 +89,46 @@ export async function composeContext(request: { binding: Binding }): Promise<Cod
             }
         }
     }
+    if (settings.repoMapEnabled && request.binding.workspace !== null) {
+        sections.push(await repoMapSection(request.binding.workspace, settings));
+    }
     return {
-        content: sections.join("\n\n"),
+        content: sections.filter((section) => section !== "").join("\n\n"),
         position: settings.promptPosition,
         includeCurrentTime: settings.includeCurrentTime,
     };
+}
+
+/**
+ * Workspace code index section. The index refreshes incrementally on every
+ * prompt compose, so edits since the last request are reflected. Symbols
+ * are regex-extracted declarations, not an AST, and the section says so.
+ * A failure never blocks the prompt, it is reported in one line instead.
+ */
+async function repoMapSection(workspace: string, settings: CodingSettings): Promise<string> {
+    try {
+        const { index } = await refreshIndex(hostDeps(), workspace, settings);
+        const summary = summarizeIndex(index);
+        if (summary.files === 0) return "";
+        const maxChars = settings.repoMapMaxTokens > 0 ? settings.repoMapMaxTokens * 4 : 0;
+        const map = generateRepoMap(index, maxChars);
+        const notes = [
+            `Workspace code index (repo map) for ${workspace}: ${summary.files} files, ${summary.symbols} symbols, updated ${new Date(summary.updatedAt).toISOString()}.`,
+            "Symbols are regex-extracted declarations, not a full AST. Verify a definition by reading the file before relying on it.",
+            "Use the search_symbol tool for definitions, references, and approximate callers and callees instead of searching the whole tree.",
+        ];
+        if (summary.truncatedByLimit) {
+            notes.push(`Only the first ${summary.files} of ${summary.totalFilesSeen} indexable files are indexed, the repo map max files setting in Coding Suite controls this.`);
+        }
+        if (summary.skippedLargeFiles > 0) {
+            notes.push(`${summary.skippedLargeFiles} files were skipped for exceeding the repo map max file characters setting.`);
+        }
+        return notes.join("\n") + "\n\n" + map;
+    } catch (error) {
+        return "Workspace code index (repo map) could not be built for " + workspace + ": "
+            + (error instanceof Error ? error.message : String(error))
+            + ". Use grep_code and file reads for code navigation in this workspace.";
+    }
 }
 
 /** Adds fresh coding instructions to the same system prompt used by character cards. */

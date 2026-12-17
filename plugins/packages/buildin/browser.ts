@@ -1,6 +1,6 @@
 /* METADATA
 {
-    "api_version": "2.0.0",
+    "api_version": "2.0.1",
     "name": "browser",
     "display_name": {
         "zh": "Browser Automation",
@@ -41,9 +41,9 @@
         {
             "name": "console_messages",
             "display": {"label": {"zh": "Read console messages", "en": "Read console messages"}, "icon": "web", "targetParameter": "level"},
-            "description": { "zh": "Read console messages.", "en": "Read console messages." },
+            "description": { "zh": "Read native console capture for the current tab, newest first, cap 500. Captured by the engine from the first document, including early messages before page scripts run, with source and line when reported. The console clears on page start and a marker entry in the results shows the clear.", "en": "Read native console capture for the current tab, newest first, cap 500. Captured by the engine from the first document, including early messages before page scripts run, with source and line when reported. The console clears on page start and a marker entry in the results shows the clear." },
             "parameters": [
-                { "name": "level", "description": { "zh": "Optional log level: error/warning/info/debug. Defaults to info.", "en": "Optional log level: error/warning/info/debug. Defaults to info." }, "type": "string", "required": false },
+                { "name": "level", "description": { "zh": "Optional severity threshold: debug, info, warning, or error. Returns that level and everything above it, so warning returns warnings and errors. Omit for all levels.", "en": "Optional severity threshold: debug, info, warning, or error. Returns that level and everything above it, so warning returns warnings and errors. Omit for all levels." }, "type": "string", "required": false },
                 { "name": "filename", "description": { "zh": "Optional output file name.", "en": "Optional output file name." }, "type": "string", "required": false }
             ]
         },
@@ -123,9 +123,9 @@
         {
             "name": "network_requests",
             "display": {"label": {"zh": "Read network requests", "en": "Read network requests"}, "icon": "web"},
-            "description": { "zh": "Read network requests for the current page.", "en": "Read network requests for the current page." },
+            "description": { "zh": "Read native network capture for the current tab, newest first, cap 500: document, subresource, fetch, and XHR loads with method, URL, main-frame and static flags, HTTP error status, failure reason, and duration. Fetch and XHR entries merge with page-side status and timing. Headers are never recorded, so Cookie and Authorization values never appear. Query strings stay in the returned URLs.", "en": "Read native network capture for the current tab, newest first, cap 500: document, subresource, fetch, and XHR loads with method, URL, main-frame and static flags, HTTP error status, failure reason, and duration. Fetch and XHR entries merge with page-side status and timing. Headers are never recorded, so Cookie and Authorization values never appear. Query strings stay in the returned URLs." },
             "parameters": [
-                { "name": "includeStatic", "description": { "zh": "Optional include static resource requests. Defaults to false.", "en": "Optional include static resource requests. Defaults to false." }, "type": "boolean", "required": false },
+                { "name": "includeStatic", "description": { "zh": "Include static asset requests (css, js, images, fonts, media). Defaults to false.", "en": "Include static asset requests (css, js, images, fonts, media). Defaults to false." }, "type": "boolean", "required": false },
                 { "name": "filename", "description": { "zh": "Optional output file name.", "en": "Optional output file name." }, "type": "string", "required": false }
             ]
         },
@@ -178,13 +178,15 @@
         {
             "name": "take_screenshot",
             "display": {"label": {"zh": "Take screenshot", "en": "Take screenshot"}, "icon": "web"},
-            "description": {"zh": "Capture the current page viewport as PNG, including on Android where the live WebView is drawn to a bitmap. Element and full-page capture are not supported on the Android host and fail loudly.", "en": "Capture the current page viewport as PNG, including on Android where the live WebView is drawn to a bitmap. Element and full-page capture are not supported on the Android host and fail loudly."},
+            "description": {"zh": "Capture the current page viewport, an element by ref or selector, or the full page by scrolling and stitching, as PNG or real JPEG. Full-page and element captures resolve geometry before capturing, restore scroll afterwards, hide fixed and sticky chrome after the first strip so headers do not repeat, and fail loudly naming the limit over 32768 px per side or 16777216 px area. A stale ref fails loudly. Returns file_path, image_link, dimensions, actual type, and fullPage or element flags.", "en": "Capture the current page viewport, an element by ref or selector, or the full page by scrolling and stitching, as PNG or real JPEG. Full-page and element captures resolve geometry before capturing, restore scroll afterwards, hide fixed and sticky chrome after the first strip so headers do not repeat, and fail loudly naming the limit over 32768 px per side or 16777216 px area. A stale ref fails loudly. Returns file_path, image_link, dimensions, actual type, and fullPage or element flags."},
             "parameters": [
-                {"name": "type", "description": {"zh": "Image format: png or jpeg.", "en": "Image format: png or jpeg."}, "type": "string", "required": false},
-                {"name": "filename", "description": {"zh": "Optional output file name.", "en": "Optional output file name."}, "type": "string", "required": false},
-                {"name": "ref", "description": {"zh": "Optional element reference.", "en": "Optional element reference."}, "type": "string", "required": false},
-                {"name": "element", "description": {"zh": "Optional element description.", "en": "Optional element description."}, "type": "string", "required": false},
-                {"name": "fullPage", "description": {"zh": "Capture the full page.", "en": "Capture the full page."}, "type": "boolean", "required": false}
+                {"name": "type", "description": {"zh": "Image format: png (default) or jpeg. JPEG returns real JPEG bytes.", "en": "Image format: png (default) or jpeg. JPEG returns real JPEG bytes."}, "type": "string", "required": false},
+                {"name": "quality", "description": {"zh": "JPEG quality 1 to 100, default 92. Ignored for png.", "en": "JPEG quality 1 to 100, default 92. Ignored for png."}, "type": "number", "required": false},
+                {"name": "filename", "description": {"zh": "Optional output file name. Extension should match type: .png or .jpg.", "en": "Optional output file name. Extension should match type: .png or .jpg."}, "type": "string", "required": false},
+                {"name": "ref", "description": {"zh": "Optional snapshot element reference to capture. Stale refs fail loudly.", "en": "Optional snapshot element reference to capture. Stale refs fail loudly."}, "type": "string", "required": false},
+                {"name": "selector", "description": {"zh": "Optional CSS selector of the element to capture, searched in the top page and same-origin iframes.", "en": "Optional CSS selector of the element to capture, searched in the top page and same-origin iframes."}, "type": "string", "required": false},
+                {"name": "element", "description": {"zh": "Optional element description for diagnostics.", "en": "Optional element description for diagnostics."}, "type": "string", "required": false},
+                {"name": "fullPage", "description": {"zh": "Capture the complete scrollable page instead of the viewport. Cannot combine with ref or selector.", "en": "Capture the complete scrollable page instead of the viewport. Cannot combine with ref or selector."}, "type": "boolean", "required": false}
             ]
         },
         {
@@ -244,8 +246,30 @@
         {
             "name": "status",
             "display": {"label": {"zh": "Page status", "en": "Page status"}, "icon": "web"},
-            "description": { "zh": "Read the current page URL and title without a full snapshot.", "en": "Read the current page URL and title without a full snapshot." },
+            "description": { "zh": "Read the current page URL and title, desktop mode, effective user agent, its scope, and client hints state, without a full snapshot.", "en": "Read the current page URL and title, desktop mode, effective user agent, its scope, and client hints state, without a full snapshot." },
             "parameters": []
+        },
+        {
+            "name": "desktop_mode",
+            "display": {"label": {"zh": "Desktop mode", "en": "Desktop mode"}, "icon": "web", "targetParameter": "action"},
+            "description": { "zh": "Enable, disable, or report desktop mode. Desktop mode is a desktop user agent derived from the WebView default, matching client hints metadata so navigator.userAgentData agrees, and a 1280 CSS pixel layout width. Layout height stays device height. Tab scope changes the current tab only; global scope also writes the new-tab default and applies to every open tab. Reload defaults to the reload on user agent change Browser setting.", "en": "Enable, disable, or report desktop mode. Desktop mode is a desktop user agent derived from the WebView default, matching client hints metadata so navigator.userAgentData agrees, and a 1280 CSS pixel layout width. Layout height stays device height. Tab scope changes the current tab only; global scope also writes the new-tab default and applies to every open tab. Reload defaults to the reload on user agent change Browser setting." },
+            "parameters": [
+                { "name": "action", "description": { "zh": "enable, disable, or status.", "en": "enable, disable, or status." }, "type": "string", "required": true },
+                { "name": "scope", "description": { "zh": "Optional tab or global, default tab. Not valid with status.", "en": "Optional tab or global, default tab. Not valid with status." }, "type": "string", "required": false },
+                { "name": "reload", "description": { "zh": "Optional reload affected tabs after the change. Defaults to the Browser setting.", "en": "Optional reload affected tabs after the change. Defaults to the Browser setting." }, "type": "boolean", "required": false }
+            ]
+        },
+        {
+            "name": "set_user_agent",
+            "display": {"label": {"zh": "Set user agent", "en": "Set user agent"}, "icon": "web", "targetParameter": "action"},
+            "description": { "zh": "Set a custom user agent, apply a desktop, mobile, or system preset, clear to the default, or report current state. Client hints metadata is derived from the exact UA string so navigator.userAgentData agrees with the header. Tab scope sets a per-tab override; global scope writes the Browser settings UA mode, clears per-tab overrides, and applies to every open tab. Clear at global scope returns the mode to system and keeps the stored custom string. Reload defaults to the reload on user agent change Browser setting.", "en": "Set a custom user agent, apply a desktop, mobile, or system preset, clear to the default, or report current state. Client hints metadata is derived from the exact UA string so navigator.userAgentData agrees with the header. Tab scope sets a per-tab override; global scope writes the Browser settings UA mode, clears per-tab overrides, and applies to every open tab. Clear at global scope returns the mode to system and keeps the stored custom string. Reload defaults to the reload on user agent change Browser setting." },
+            "parameters": [
+                { "name": "action", "description": { "zh": "set, preset, clear, or status.", "en": "set, preset, clear, or status." }, "type": "string", "required": true },
+                { "name": "userAgent", "description": { "zh": "Exact User-Agent header value for action set, 5 to 512 characters, one printable line, no surrounding whitespace.", "en": "Exact User-Agent header value for action set, 5 to 512 characters, one printable line, no surrounding whitespace." }, "type": "string", "required": false },
+                { "name": "preset", "description": { "zh": "Preset for action preset: desktop, mobile, or system.", "en": "Preset for action preset: desktop, mobile, or system." }, "type": "string", "required": false },
+                { "name": "scope", "description": { "zh": "Optional tab or global, default tab. Not valid with status.", "en": "Optional tab or global, default tab. Not valid with status." }, "type": "string", "required": false },
+                { "name": "reload", "description": { "zh": "Optional reload affected tabs after the change. Defaults to the Browser setting.", "en": "Optional reload affected tabs after the change. Defaults to the Browser setting." }, "type": "boolean", "required": false }
+            ]
         },
         {
             "name": "scroll",
@@ -340,9 +364,11 @@ interface SnapshotPayload extends FilenamePayload {
 }
 
 interface ScreenshotPayload extends FilenamePayload {
-    type?: "png" | "jpeg";
+    type?: "png" | "jpeg" | "jpg";
+    quality?: number;
     element?: string;
     ref?: string;
+    selector?: string;
     fullPage?: boolean;
 }
 
@@ -491,6 +517,20 @@ interface ActPayload {
     includeSnapshot?: boolean;
 }
 
+interface DesktopModePayload {
+    action: string;
+    scope?: string;
+    reload?: boolean;
+}
+
+interface SetUserAgentPayload {
+    action: string;
+    userAgent?: string;
+    preset?: string;
+    scope?: string;
+    reload?: boolean;
+}
+
 interface StoragePayload {
     action: string;
     key?: string;
@@ -532,7 +572,9 @@ const TOOL_NAMES = [
     "find",
     "act",
     "downloads",
-    "storage"
+    "storage",
+    "desktop_mode",
+    "set_user_agent"
 ];
 
 function normalizeOptionalString(value?: string): string | undefined {
@@ -767,21 +809,84 @@ async function snapshot(params: SnapshotPayload = {}) {
     return maybePersistLargeBrowserResponse(result, "snapshot");
 }
 
-/** Captures the current page or a referenced element through the browser host. */
+/** True when base64 data starts with PNG magic bytes. */
+function base64IsPng(base64: string): boolean {
+    return base64.startsWith("iVBORw0KGgo");
+}
+
+/** True when base64 data starts with JPEG magic bytes. */
+function base64IsJpeg(base64: string): boolean {
+    return base64.startsWith("/9j/");
+}
+
+/**
+ * Captures the viewport, an element, or the full page through the
+ * browser host. The host returns JSON with a data URI plus
+ * dimensions, actual type, and flags; a bare data URI from an older
+ * host still parses. Bytes are checked against the claimed type by
+ * magic prefix so a jpeg file never contains PNG bytes.
+ */
 async function take_screenshot(params: ScreenshotPayload = {}) {
     const { filename, ...options } = params;
+    const type = String(options.type || "png").toLowerCase();
+    if (type !== "png" && type !== "jpeg" && type !== "jpg") {
+        throw new Error("Browser screenshot type must be png or jpeg: " + type);
+    }
+    if (options.quality !== undefined &&
+        (!Number.isFinite(options.quality) || options.quality < 1 || options.quality > 100)) {
+        throw new Error("Browser screenshot quality must be 1 to 100: " + options.quality);
+    }
+    if (options.fullPage && (options.ref || options.selector)) {
+        throw new Error("Browser screenshot cannot combine fullPage with ref or selector; pick one target");
+    }
     const result = browserResultText(await Tools.Net.browserTakeScreenshot(options));
-    const match = /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/=]+)$/.exec(result);
+    let dataUri = result;
+    let meta: Record<string, unknown> = {};
+    try {
+        const parsed = JSON.parse(result);
+        if (parsed && typeof parsed === "object" && typeof parsed.screenshot === "string") {
+            dataUri = parsed.screenshot;
+            meta = parsed;
+        }
+    } catch (_) {
+        // Older hosts return a bare data URI.
+    }
+    const match = /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/=]+)$/.exec(dataUri);
     if (!match) {
         throw new Error("Browser screenshot did not return image data");
     }
-    const path = normalizeOptionalString(filename) || buildLargeOutputFilename("screenshot", match[1] === "jpeg" ? "jpg" : "png");
+    const actualType = match[1];
+    const magicOk = actualType === "jpeg" ? base64IsJpeg(match[2]) : base64IsPng(match[2]);
+    if (!magicOk) {
+        throw new Error(
+            "Browser screenshot claimed " + actualType +
+            " but the bytes do not match; refusing to write a mislabelled file"
+        );
+    }
+    const wantedType = type === "jpg" ? "jpeg" : type;
+    if (actualType !== wantedType) {
+        throw new Error(
+            "Browser screenshot requested " + wantedType + " but host returned " + actualType
+        );
+    }
+    const path = normalizeOptionalString(filename) || buildLargeOutputFilename("screenshot", actualType === "jpeg" ? "jpg" : "png");
     if (!normalizeOptionalString(filename)) {
         await Tools.Files.mkdir(OPERIT_CLEAN_ON_EXIT_DIR, true);
     }
     await Tools.Files.writeBinary(path, match[2]);
     const image = await Tools.Media.registerFromPath({ type: "image", path });
-    return { file_path: path, image_link: image.link };
+    return {
+        file_path: path,
+        image_link: image.link,
+        type: actualType,
+        width: typeof meta.width === "number" ? meta.width : null,
+        height: typeof meta.height === "number" ? meta.height : null,
+        fullPage: meta.fullPage === true,
+        element: meta.element === true,
+        scrolled: meta.scrolled === true,
+        stickyHidden: typeof meta.stickyHidden === "number" ? meta.stickyHidden : 0,
+        strips: typeof meta.strips === "number" ? meta.strips : 1
+    };
 }
 
 async function type(params: TypePayload) {
@@ -817,6 +922,160 @@ async function stop() {
 async function status() {
     const result = await Tools.Net.browserStatus({});
     return maybePersistLargeBrowserResponse(result, "status");
+}
+
+/** Rejects unknown parameters by name before the host sees them. */
+function rejectUnknownParams(
+    tool: string,
+    params: Record<string, unknown>,
+    known: string[]
+) {
+    for (const key of Object.keys(params)) {
+        if (!known.includes(key)) {
+            throw new Error("unknown " + tool + " parameter: " + key);
+        }
+    }
+}
+
+function validateScopeAndReload(
+    tool: string,
+    params: { scope?: string; reload?: boolean }
+) {
+    if (
+        params.scope !== undefined &&
+        params.scope !== "tab" &&
+        params.scope !== "global"
+    ) {
+        throw new Error(tool + " scope must be tab or global, got: " + params.scope);
+    }
+    if (params.reload !== undefined && typeof params.reload !== "boolean") {
+        throw new Error(tool + " reload must be true or false");
+    }
+}
+
+/**
+ * Desktop mode with matching client hints and a 1280 CSS pixel
+ * layout width. The host derives the desktop UA from the WebView
+ * default, so the Chrome version stays current.
+ */
+async function desktop_mode(params: DesktopModePayload) {
+    rejectUnknownParams("desktop_mode", params as Record<string, unknown>, [
+        "action",
+        "scope",
+        "reload"
+    ]);
+    if (!["enable", "disable", "status"].includes(params.action)) {
+        throw new Error(
+            "desktop_mode action must be enable, disable, or status, got: " +
+                params.action
+        );
+    }
+    validateScopeAndReload("desktop_mode", params);
+    if (
+        params.action === "status" &&
+        (params.scope !== undefined || params.reload !== undefined)
+    ) {
+        throw new Error("desktop_mode scope and reload do not apply to action status");
+    }
+    const result = await Tools.Net.browserDesktopMode({
+        action: params.action,
+        scope: params.scope,
+        reload: params.reload
+    });
+    return maybePersistLargeBrowserResponse(result, "desktop_mode");
+}
+
+/**
+ * Custom UA, preset, clear, or status. Client hints metadata is
+ * derived host-side from the exact UA string. Validation here
+ * mirrors the Rust validator and the host policy, so a bad call
+ * fails by name at every layer instead of being coerced.
+ */
+async function set_user_agent(params: SetUserAgentPayload) {
+    rejectUnknownParams("set_user_agent", params as Record<string, unknown>, [
+        "action",
+        "userAgent",
+        "preset",
+        "scope",
+        "reload"
+    ]);
+    if (!["set", "preset", "clear", "status"].includes(params.action)) {
+        throw new Error(
+            "set_user_agent action must be set, preset, clear, or status, got: " +
+                params.action
+        );
+    }
+    validateScopeAndReload("set_user_agent", params);
+    if (params.action === "set") {
+        if (params.userAgent === undefined) {
+            throw new Error("set_user_agent userAgent is required when action is set");
+        }
+        const value = params.userAgent;
+        if (value.trim().length === 0) {
+            throw new Error("set_user_agent userAgent must not be empty");
+        }
+        if (value !== value.trim()) {
+            throw new Error(
+                "set_user_agent userAgent must not have leading or trailing whitespace"
+            );
+        }
+        if (value.length < 5 || value.length > 512) {
+            throw new Error(
+                "set_user_agent userAgent must be 5 to 512 characters, got " +
+                    value.length
+            );
+        }
+        for (let i = 0; i < value.length; i++) {
+            const code = value.charCodeAt(i);
+            if (code < 0x20 || code === 0x7f) {
+                throw new Error(
+                    "set_user_agent userAgent contains control characters"
+                );
+            }
+        }
+        if (params.preset !== undefined) {
+            throw new Error("set_user_agent preset does not apply to action set");
+        }
+    } else if (params.action === "preset") {
+        if (
+            params.preset !== "desktop" &&
+            params.preset !== "mobile" &&
+            params.preset !== "system"
+        ) {
+            throw new Error(
+                "set_user_agent preset must be desktop, mobile, or system, got: " +
+                    params.preset
+            );
+        }
+        if (params.userAgent !== undefined) {
+            throw new Error(
+                "set_user_agent userAgent does not apply to action preset"
+            );
+        }
+    } else {
+        if (params.userAgent !== undefined || params.preset !== undefined) {
+            throw new Error(
+                "set_user_agent userAgent and preset do not apply to action " +
+                    params.action
+            );
+        }
+        if (
+            params.action === "status" &&
+            (params.scope !== undefined || params.reload !== undefined)
+        ) {
+            throw new Error(
+                "set_user_agent scope and reload do not apply to action status"
+            );
+        }
+    }
+    const result = await Tools.Net.browserSetUserAgent({
+        action: params.action,
+        userAgent: params.userAgent,
+        preset: params.preset,
+        scope: params.scope,
+        reload: params.reload
+    });
+    return maybePersistLargeBrowserResponse(result, "set_user_agent");
 }
 
 async function scroll(params: ScrollPayload = {}) {
@@ -1167,4 +1426,6 @@ exports.find = find;
 exports.act = act;
 exports.downloads = downloads;
 exports.storage = storage;
+exports.desktop_mode = desktop_mode;
+exports.set_user_agent = set_user_agent;
 exports.main = browserMain;

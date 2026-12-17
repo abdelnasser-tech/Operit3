@@ -1084,6 +1084,122 @@ async fn exercise_model_query_targets(app: &mut OperitApplication, provider: &st
     );
 }
 
+
+/// Agent settings gate: direct changes journal before and after, Undo
+/// restores exactly, the access mode cannot be set by command, and an
+/// agent chat caller is refused when access is off.
+#[tokio::test]
+async fn agent_settings_gate_journals_undoes_and_refuses_when_off() {
+    std::thread::Builder::new()
+        .name("cli-settings-gate-regression".into())
+        .stack_size(32 * 1024 * 1024)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(Box::pin(exercise_settings_gate()));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+async fn exercise_settings_gate() {
+    let (mut app, _root, storage) = settings_fixture_app().await;
+
+    // Default mode is ask-first, narrower than Harness Allowed.
+    let access = execute(&mut app, &["prefs", "access"]).await.unwrap();
+    assert_eq!(access["mode"], "ask");
+    assert!(access["sensitiveCategories"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|entry| entry.as_str().unwrap().contains("API keys")));
+
+    // The mode itself cannot be widened by command.
+    let refused = execute(&mut app, &["prefs", "access", "allowed"])
+        .await
+        .unwrap_err();
+    assert!(refused.contains("can only be changed in Settings"));
+
+    // Direct change journals before and after and carries the card data.
+    let changed = execute(&mut app, &["prefs", "stream", "off"])
+        .await
+        .unwrap();
+    assert_eq!(changed["settingsChange"]["setting"], "Stream output");
+    assert_eq!(changed["settingsChange"]["before"], "on");
+    assert_eq!(changed["settingsChange"]["after"], "off");
+    let change_id = changed["settingsChange"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let shown = execute(&mut app, &["prefs", "show"]).await.unwrap();
+    assert_eq!(shown["streamOutputEnabled"], false);
+
+    // Undo restores the exact before value and marks the journal entry.
+    let undone = execute(&mut app, &["prefs", "undo", &change_id])
+        .await
+        .unwrap();
+    assert_eq!(undone["undone"], true);
+    assert_eq!(undone["change"]["status"], "undone");
+    let shown = execute(&mut app, &["prefs", "show"]).await.unwrap();
+    assert_eq!(shown["streamOutputEnabled"], true);
+
+    // Sensitive approval change journals masked, with Undo available.
+    let approval = execute(&mut app, &["approval", "read-only"])
+        .await
+        .unwrap();
+    assert_eq!(approval["settingsChange"]["sensitive"], true);
+    assert_eq!(approval["settingsChange"]["undoAvailable"], true);
+
+    // Agent caller in a chat is refused outright when access is off, and
+    // the setting does not change.
+    PreferenceStorageManager::withStorage(storage.clone())
+        .setPreference(
+            "extra_settings.preferences.json",
+            "agent_settings_access_v1",
+            json!({"mode": "off"}),
+        )
+        .unwrap();
+    let context = operit_tools::ToolExecutionManager::ToolRuntimeContext {
+        callerName: None,
+        callerChatId: Some("gate-test-chat".into()),
+        callerParticipantId: None,
+        workspacePath: None,
+        workspaceFolders: Vec::new(),
+        extensionOwner: "host.chat.model".into(),
+        executionData: serde_json::Map::new(),
+    };
+    let args = vec![
+        "--json".to_string(),
+        "prefs".to_string(),
+        "stream".to_string(),
+        "off".to_string(),
+    ];
+    let denied = operit_tools::ToolExecutionManager::ToolExecutionManager::scopeToolRuntimeContext(
+        context,
+        crate::run_core_command(&mut app, &args),
+    )
+    .await
+    .unwrap_err();
+    assert!(denied.contains("Agent settings access is off"));
+    let shown = execute(&mut app, &["prefs", "show"]).await.unwrap();
+    assert_eq!(shown["streamOutputEnabled"], true);
+
+    // Journal lists applied, undone, and denied entries.
+    let changes = execute(&mut app, &["prefs", "changes"]).await.unwrap();
+    let statuses: Vec<&str> = changes["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|entry| entry["status"].as_str())
+        .collect();
+    assert!(statuses.contains(&"undone"));
+    assert!(statuses.contains(&"applied"));
+    assert!(statuses.contains(&"denied"));
+}
+
 /// Invokes the shared command router and requires an explicit machine-readable result.
 async fn execute(app: &mut OperitApplication, args: &[&str]) -> Result<Value, String> {
     let args = std::iter::once("--json")

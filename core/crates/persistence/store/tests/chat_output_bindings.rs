@@ -262,3 +262,38 @@ fn output_bindings_survive_branches_promotion_deletion_and_workspace_changes() {
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+/// Private workspace deletion removes the binding always, files only when
+/// the caller proved no remaining chat shares the directory.
+#[test]
+fn delete_private_workspace_binding_and_files() {
+    let root = std::env::temp_dir().join(format!("operit-private-ws-{}", uuid::Uuid::new_v4()));
+    let host = Arc::new(NativeRuntimeStorageHost::new(
+        root.join("runtime"),
+        root.join("workspaces"),
+    ));
+    let outputs = ChatOutputStore::new(host.clone());
+    let directory = outputs.bind("chat-a", 1793740800123, None).unwrap();
+    outputs.prepare("chat-a").unwrap();
+    let storage = ChatOutputStore::storagePath(&directory).unwrap();
+    host.writeBytes(&format!("{storage}/keep.txt"), b"shared").unwrap();
+
+    // Shared directory: binding goes, files stay for the other chat.
+    let removed = outputs.deletePrivateWorkspace("chat-a", false).unwrap();
+    assert_eq!(removed.as_deref(), Some(directory.as_str()));
+    assert!(outputs.directory("chat-a").unwrap().is_none());
+    assert_eq!(
+        host.readBytes(&format!("{storage}/keep.txt")).unwrap(),
+        b"shared"
+    );
+
+    // Unshared directory: files go with the binding.
+    outputs.bind("chat-b", 1793740800123, Some(&directory)).unwrap();
+    outputs.deletePrivateWorkspace("chat-b", true).unwrap();
+    assert!(outputs.directory("chat-b").unwrap().is_none());
+    assert!(!host.exists(&storage).unwrap());
+
+    // Deleting again is a no-op, not an error.
+    assert!(outputs.deletePrivateWorkspace("chat-b", true).unwrap().is_none());
+    std::fs::remove_dir_all(root).unwrap();
+}

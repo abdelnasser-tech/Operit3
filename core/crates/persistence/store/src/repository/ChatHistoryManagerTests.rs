@@ -136,6 +136,8 @@ fn workspaceMetadataFixture(name: &str) -> (ChatHistoryManager, Arc<AppDatabase>
         }],
         createdAt: 1,
         updatedAt: 1,
+        kind: Default::default(),
+        source: None,
     };
     let mut chat = ChatEntity::new(CHAT_ID.to_string(), "Workspace chat".to_string(), 1);
     chat.workspaceId = Some(workspace.id.clone());

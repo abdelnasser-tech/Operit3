@@ -7,6 +7,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:operit2/core/host/browser/RuntimeBrowserExternalNavigation.dart';
 import 'package:operit2/core/browser/BrowserSessions.dart';
+import 'package:operit2/core/browser/BrowserUserAgentPolicy.dart';
+import 'package:operit2/data/preferences/SystemSettingsStore.dart';
 import 'package:operit2/core/host/RuntimeHostInteractionSubscriber.dart';
 import 'package:operit2/core/logging/ClientLogger.dart';
 import 'package:operit2/core/proxy/generated/CoreProxyModels.g.dart';
@@ -76,12 +78,10 @@ class WorkspaceBrowserViewStore extends ChangeNotifier {
   static const double _minZoomFactor = 0.05;
   static const double _maxZoomFactor = 5.0;
   static const double _zoomStep = 0.1;
-  static const String _mobileUserAgent =
-      'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 '
-      '(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36';
-  static const String _desktopUserAgent =
-      'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 '
-      '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+  // No hardcoded UA strings here. BrowserUserAgentPolicy is the
+  // one policy; these Chrome 124 copies disagreed with the owner
+  // and the visible browser. The owner derives the real UA from
+  // the WebView default and applies matching client hints.
   static const String _encodedStreamTransport = 'encodedStream';
   static const String _logTag = 'WorkspaceBrowserSurface';
 
@@ -383,14 +383,26 @@ class WorkspaceBrowserViewStore extends ChangeNotifier {
   }
 
   /// Changes the user agent used by the real owner WebView.
+  /// Desktop derives from the tab effective UA when it is a
+  /// mobile UA, keeping the same Chrome version; otherwise the
+  /// policy fallback applies and the owner still derives client
+  /// hints from the exact string. Reload follows the
+  /// reloadOnUserAgentChange setting.
   Future<void> setDesktopMode(bool enabled) async {
     final tab = _requireCurrentTab();
     tab.update(desktopMode: enabled);
+    final current = tab.effectiveUserAgent;
     await _sessions.updateSession(
       sessionId: tab.id,
-      userAgent: enabled ? _desktopUserAgent : _mobileUserAgent,
+      userAgent: enabled
+          ? BrowserUserAgentPolicy.desktopUserAgent(current)
+          : current != null && current.contains(' Mobile')
+          ? BrowserUserAgentPolicy.mobileUserAgent(current)
+          : BrowserUserAgentPolicy.fallbackMobileUserAgent,
     );
-    await _sessions.reload(tab.id);
+    if (SystemSettingsStore.current.value.browser.reloadOnUserAgentChange) {
+      await _sessions.reload(tab.id);
+    }
   }
 
   /// Increases the owner WebView zoom factor.

@@ -887,6 +887,8 @@ class _DeviceSurfaceViewerState extends State<_DeviceSurfaceViewer>
       'Cmd+V': [227, 25],
     };
     await showModalBottomSheet<void>(
+      // Cap sheet width in landscape and on tablets.
+      constraints: const BoxConstraints(maxWidth: 640),
       useSafeArea: true,
       context: context,
       isScrollControlled: true,

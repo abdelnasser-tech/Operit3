@@ -112,7 +112,11 @@ class CollapsedDrawerContent extends StatelessWidget {
             padding: EdgeInsets.zero,
             children: <Widget>[
               SizedBox(
-                height: topPadding + ThemeTopBarChrome.toolbarHeight,
+                                height:
+                    topPadding +
+                    ThemeTopBarChrome.resolveToolbarHeight(
+                      MediaQuery.sizeOf(context),
+                    ),
                 child: Padding(
                   padding: EdgeInsets.only(top: topPadding),
                   child: Center(
@@ -275,31 +279,32 @@ class SidebarInfoCard extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, constraints) => Row(
           children: [
-            Expanded(
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: AppUpdateBadge(
-                  child: Text(
-                    brandName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      color: appearance.titleColor,
-                      fontWeight: OperitFontWeight.bold,
-                      letterSpacing: 0,
-                    ),
+            // Brand takes its intrinsic width first so the trailing
+            // workspace tabs are not squeezed into truncation.
+            Flexible(
+              fit: FlexFit.loose,
+              child: AppUpdateBadge(
+                child: Text(
+                  brandName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    color: appearance.titleColor,
+                    fontWeight: OperitFontWeight.bold,
+                    letterSpacing: 0,
                   ),
                 ),
               ),
             ),
-            if (trailing != null)
-              ConstrainedBox(
-                // Reserve brand space even with several plugin tabs.
-                constraints: BoxConstraints(
-                  maxWidth: constraints.maxWidth * 2 / 3,
+            if (trailing != null) ...<Widget>[
+              const SizedBox(width: 8),
+              Expanded(
+                child: Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: trailing!,
                 ),
-                child: trailing!,
               ),
+            ],
           ],
         ),
       ),

@@ -49,6 +49,9 @@ class AppUpdateController extends ChangeNotifier {
   bool changingDownloadOptions = false;
   final Set<String> _promptedVersions = <String>{};
   bool checkOnStartup = true;
+  /// Explicit opt-in, off by default: install a verified update without
+  /// a tap through Shizuku or root, system installer fallback otherwise.
+  bool silentInstall = false;
   bool _prefsLoaded = false;
   bool _disposed = false;
   bool _startupCheckAttempted = false;
@@ -142,6 +145,7 @@ class AppUpdateController extends ChangeNotifier {
       final data = jsonDecode(await file.readAsString());
       if (data is Map) {
         checkOnStartup = data['checkOnStartup'] != false;
+        silentInstall = data['silentInstall'] == true;
         final dismissed = data['dismissedVersions'];
         if (dismissed is List) {
           _promptedVersions.addAll(dismissed.whereType<String>());
@@ -155,6 +159,7 @@ class AppUpdateController extends ChangeNotifier {
       final file = await _prefsFile();
       await file.writeAsString(jsonEncode(<String, Object?>{
         'checkOnStartup': checkOnStartup,
+        'silentInstall': silentInstall,
         'dismissedVersions': _promptedVersions.toList(),
       }));
     } catch (_) {}
@@ -162,6 +167,12 @@ class AppUpdateController extends ChangeNotifier {
 
   Future<void> setCheckOnStartup(bool value) async {
     checkOnStartup = value;
+    _emit();
+    await _saveUpdatePrefs();
+  }
+
+  Future<void> setSilentInstall(bool value) async {
+    silentInstall = value;
     _emit();
     await _saveUpdatePrefs();
   }
@@ -529,16 +540,24 @@ class AppUpdateController extends ChangeNotifier {
     _stopPreparation();
     phase = AppUpdatePhase.ready;
     _emit();
+    // Auto-install only under the explicit silent-install opt-in. The
+    // package was SHA-256 verified during download, and Android verifies
+    // package, signer, version, and hash again before installing.
+    await loadUpdatePrefs();
+    if (silentInstall && packageReceipt != null) {
+      await confirmInstall();
+    }
   }
 
-  /// Installs only after an explicit confirmation, including the native restart handoff.
+  /// Installs after explicit confirmation, or automatically when the
+  /// user enabled silent install. Includes the native restart handoff.
   Future<void> confirmInstall() async {
     if (packageReceipt == null || busy) return;
     phase = AppUpdatePhase.preparing;
     error = null;
     _emit();
     try {
-      final result = await _backend.install(packageReceipt!);
+      final result = await _backend.install(packageReceipt!, silentInstall: silentInstall);
       restartRequired = result.state == AppUpdateInstallState.restartRequired;
       installMessage = result.details;
       phase = result.state == AppUpdateInstallState.permissionRequired

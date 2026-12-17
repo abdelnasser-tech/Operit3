@@ -1243,6 +1243,8 @@ Future<void> showChatModelParametersSheet({
   required String chatId,
 }) async {
   await showModalBottomSheet<_ChatParametersLoad>(
+    // Cap sheet width in landscape and on tablets.
+    constraints: const BoxConstraints(maxWidth: 640),
     context: context,
     isScrollControlled: true,
     // Without this the sheet runs under the system navigation bar and

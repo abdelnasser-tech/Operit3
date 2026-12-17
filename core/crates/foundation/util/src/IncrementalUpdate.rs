@@ -72,6 +72,18 @@ fn githubHash(value: &str) -> Result<&str, String> {
         .ok_or_else(|| "Release asset has no valid GitHub SHA-256 digest".into())
 }
 
+/// Returns the release-metadata SHA-256 for the full package, normalized
+/// to bare lowercase hex, for install-time re-verification by the host.
+/// None means the digest only exists inside the update manifest, which
+/// the download path already verified before retaining the package.
+pub fn releasePackageSha256(release: &ReleaseInfo) -> Option<String> {
+    release
+        .packageSha256
+        .as_deref()
+        .and_then(|digest| githubHash(digest).ok())
+        .map(str::to_string)
+}
+
 /// Hashes bounded file ranges and notices cancellation during local work.
 pub fn hashSource(
     source: &dyn FileSource,
@@ -834,6 +846,14 @@ pub struct UpdatePlan {
     base: Option<Box<dyn FileSource>>,
 }
 impl UpdatePlan {
+    /// Release-metadata SHA-256 of the final package, for install-time
+    /// re-verification. Manifest and GitHub digest were required to agree
+    /// during planning when both exist.
+    pub fn expectedPackageSha256(&self) -> Option<String> {
+        releasePackageSha256(&self.release)
+            .or_else(|| self.manifest.as_ref().map(|manifest| manifest.sha256.clone()))
+    }
+
     /// Applies the user's explicit full-package choice without inventing a missing asset.
     pub fn chooseFull(&mut self) {
         self.mode = if self.fullAvailable {
@@ -1204,19 +1224,26 @@ where
             message: "Downloading full update package".into(),
         });
         let progress = events.clone();
+        // A full package is never downloaded or installed without a
+        // release-metadata SHA-256 to verify it against. GitHub asset
+        // digests and the signed update manifest are the two sources;
+        // when both exist they were already required to agree.
         let expectedHash = release
             .packageSha256
             .as_deref()
             .map(githubHash)
             .transpose()?
-            .or_else(|| manifest.as_ref().map(|manifest| manifest.sha256.as_str()));
+            .or_else(|| manifest.as_ref().map(|manifest| manifest.sha256.as_str()))
+            .ok_or(
+                "Update refused: the release metadata has no SHA-256 digest for the full package, so it cannot be verified before install",
+            )?;
         downloadUpdatePackageFromSource(
             &release.downloadUrl,
             &destination,
             &release.assetName,
             context,
             control.clone(),
-            expectedHash,
+            Some(expectedHash),
             source.as_deref(),
             move |event| progress(event),
         )
@@ -1227,13 +1254,13 @@ where
         let preparation = PreparationProgress::new(events.clone());
         let (hash, size) = hashSourceWithProgress(&source, &control,
             &|done, total| preparation.report(UpdatePreparationPhase::VerifyingPackage, done, total))?;
-        if let Some(digest) = &release.packageSha256 {
-            if hash != githubHash(digest)? {
-                return Err("Full package SHA-256 mismatch".into());
-            }
+        if hash != expectedHash {
+            return Err(format!(
+                "Update refused: full package SHA-256 mismatch, expected {expectedHash}, downloaded file hashes to {hash}"
+            ));
         }
         if let Some(manifest) = &manifest {
-            if hash != manifest.sha256 || size != manifest.size {
+            if size != manifest.size {
                 return Err("Full package disagrees with manifest".into());
             }
         }

@@ -546,6 +546,15 @@ pub const EXTERNAL_HTTP_API_PREFERENCES: RuntimeStoragePathDefinition =
         RuntimeStorageOwnership::CoreNode,
     );
 pub const EXTERNAL_HTTP_API_PREFERENCES_PATH: &str = EXTERNAL_HTTP_API_PREFERENCES.path;
+/// Owns the external MCP relay config, token hashes, device secret, and
+/// audit log on this device only. A relay token grants remote shell, so
+/// this file must never sync to a device space.
+pub const MCP_RELAY_PREFERENCES: RuntimeStoragePathDefinition =
+    RuntimeStoragePathDefinition::exact(
+        "runtime/config/preferences/mcp_relay.preferences.json",
+        RuntimeStorageOwnership::CoreNode,
+    );
+pub const MCP_RELAY_PREFERENCES_PATH: &str = MCP_RELAY_PREFERENCES.path;
 pub const RUNTIME_STATE_DIR_PATH: &str = "runtime/state";
 pub const CURRENT_CHAT_ID_PREFERENCES_PATH: &str = "runtime/state/current_chat_id.preferences.json";
 pub const RUNTIME_DATABASE_DIR_PATH: &str = "runtime/data/database";
@@ -613,6 +622,7 @@ pub const RUNTIME_STORAGE_PATH_DEFINITIONS: &[RuntimeStoragePathDefinition] = &[
     RUNTIME_APPLICATION_ZOOM,
     APP_LANGUAGE_PREFERENCES,
     EXTERNAL_HTTP_API_PREFERENCES,
+    MCP_RELAY_PREFERENCES,
     RUNTIME_MODEL_CONNECTION_TESTS,
     // Model weights, native runtimes and installation inventories belong to this node.
     RuntimeStoragePathDefinition::tree(RUNTIME_LOCAL_MODELS_DIR_PATH, RuntimeStorageOwnership::CoreNode),

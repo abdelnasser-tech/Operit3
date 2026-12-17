@@ -6,7 +6,7 @@ import 'package:operit_ui/operit_ui.dart' show OperitFontWeight;
 import 'package:operit2/l10n/AppLocalization.dart';
 
 /// Delivery choices for a draft submitted while the current turn is still busy.
-enum ChatComposerSendAction { queue, guide, sendNow }
+enum ChatComposerSendAction { queue, guide, hold, sendNow }
 
 /// Keeps one-tap queueing on the primary action and exposes explicit alternatives.
 class ChatComposerSendActionMenu extends StatelessWidget {
@@ -47,6 +47,14 @@ class ChatComposerSendActionMenu extends StatelessWidget {
           title: l10n.chatGuideCurrentTurn,
           description: l10n.chatGuideCurrentTurnDescription,
           color: colorScheme.primary,
+        ),
+        _SendActionMenuItem(
+          value: ChatComposerSendAction.hold,
+          itemKey: ValueKey<String>('chat.send-option.hold'),
+          icon: Icons.pause_circle_outline,
+          title: 'Hold in queue',
+          description: 'Queue it and send only when you tap send on it',
+          color: Color(0xFF9E9E9E),
         ),
         _SendActionMenuItem(
           value: ChatComposerSendAction.sendNow,

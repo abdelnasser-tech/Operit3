@@ -6,6 +6,9 @@ import 'package:flutter/services.dart';
 
 import '../../../../core/host/AppToastController.dart';
 import '../../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
+import 'AgentTipsBar.dart';
+import 'ChatQuestionPanel.dart';
+import 'CodeConversation.dart';
 import 'ChatToolPermissionPanel.dart';
 import '../../../../data/preferences/UserPreferencesManager.dart';
 import 'package:operit2/l10n/AppLocalization.dart';
@@ -86,6 +89,7 @@ class ChatScreenContent extends StatelessWidget {
     required this.onSendMessage,
     required this.onQueueMessage,
     this.onGuideMessage,
+    this.onHoldMessage,
     this.onInterruptAndSendMessage,
     required this.onCancelMessage,
     required this.pendingQueueMessages,
@@ -97,6 +101,11 @@ class ChatScreenContent extends StatelessWidget {
     required this.onEditPendingQueueMessage,
     required this.onSendPendingQueueMessage,
     this.onGuidePendingQueueMessage,
+    this.onMovePendingQueueMessage,
+    this.onCyclePendingQueueMessageMode,
+    this.questionRequests =
+        const <core_proxy.RuntimeHostInteractionQuestionRequest>[],
+    this.onQuestionAnswer,
     required this.attachments,
     required this.onAttachImage,
     required this.onTakePhoto,
@@ -174,6 +183,7 @@ class ChatScreenContent extends StatelessWidget {
   final VoidCallback onSendMessage;
   final VoidCallback onQueueMessage;
   final VoidCallback? onGuideMessage;
+  final VoidCallback? onHoldMessage;
   final VoidCallback? onInterruptAndSendMessage;
   final VoidCallback onCancelMessage;
   final List<PendingQueueMessageItem> pendingQueueMessages;
@@ -191,6 +201,11 @@ class ChatScreenContent extends StatelessWidget {
   final ValueChanged<int> onEditPendingQueueMessage;
   final ValueChanged<int> onSendPendingQueueMessage;
   final ValueChanged<int>? onGuidePendingQueueMessage;
+  final void Function(int messageId, int newIndex)? onMovePendingQueueMessage;
+  final ValueChanged<int>? onCyclePendingQueueMessageMode;
+  final List<core_proxy.RuntimeHostInteractionQuestionRequest> questionRequests;
+  final Future<void> Function(String chatId, String requestId, String answer)?
+  onQuestionAnswer;
   final List<AttachmentInfo> attachments;
   final VoidCallback onAttachImage;
   final VoidCallback? onTakePhoto;
@@ -315,6 +330,34 @@ class ChatScreenContent extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (!isPreparingChatSwitch &&
+                    questionRequests.isNotEmpty &&
+                    onQuestionAnswer != null)
+                  Align(
+                    alignment: Alignment.bottomCenter,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth:
+                            themePreferenceSnapshot.bubbleWideLayoutEnabled
+                            ? chatWideContentMaxWidth
+                            : chatContentMaxWidth,
+                      ),
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: themePreferenceSnapshot.chatInputFloating
+                              ? 8
+                              : 0,
+                        ),
+                        child: ChatQuestionPanel(
+                          request: questionRequests.first,
+                          onAnswer: onQuestionAnswer!,
+                        ),
+                      ),
+                    ),
+                  ),
+                if (!isPreparingChatSwitch)
+                  CodeConversationStrip(messages: messages, working: loading),
+                if (!isPreparingChatSwitch) AgentTipsBar(working: loading),
                 if (!isPreparingChatSwitch && toolPermissionRequests.isNotEmpty)
                   Align(
                     alignment: Alignment.bottomCenter,
@@ -423,6 +466,7 @@ class ChatScreenContent extends StatelessWidget {
         onSendMessage: sendMessage,
         onQueueMessage: onQueueMessage,
         onGuideMessage: onGuideMessage,
+        onHoldMessage: onHoldMessage,
         onInterruptAndSendMessage: onInterruptAndSendMessage,
         onCancelMessage: onCancelMessage,
         pendingQueueMessages: pendingQueueMessages,
@@ -432,6 +476,8 @@ class ChatScreenContent extends StatelessWidget {
         onEditPendingQueueMessage: onEditPendingQueueMessage,
         onSendPendingQueueMessage: onSendPendingQueueMessage,
         onGuidePendingQueueMessage: onGuidePendingQueueMessage,
+        onMovePendingQueueMessage: onMovePendingQueueMessage,
+        onCyclePendingQueueMessageMode: onCyclePendingQueueMessageMode,
         attachments: attachments,
         onAttachImage: onAttachImage,
         onTakePhoto: onTakePhoto,
@@ -464,6 +510,7 @@ class ChatScreenContent extends StatelessWidget {
         onSendMessage: sendMessage,
         onQueueMessage: onQueueMessage,
         onGuideMessage: onGuideMessage,
+        onHoldMessage: onHoldMessage,
         onInterruptAndSendMessage: onInterruptAndSendMessage,
         onCancelMessage: onCancelMessage,
         pendingQueueMessages: pendingQueueMessages,
@@ -473,6 +520,8 @@ class ChatScreenContent extends StatelessWidget {
         onEditPendingQueueMessage: onEditPendingQueueMessage,
         onSendPendingQueueMessage: onSendPendingQueueMessage,
         onGuidePendingQueueMessage: onGuidePendingQueueMessage,
+        onMovePendingQueueMessage: onMovePendingQueueMessage,
+        onCyclePendingQueueMessageMode: onCyclePendingQueueMessageMode,
         attachments: attachments,
         onAttachImage: onAttachImage,
         onTakePhoto: onTakePhoto,

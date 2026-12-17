@@ -82,7 +82,7 @@ struct ToolResultContinuation {
 /// Describes the next action without retaining a previous round's execution future.
 enum ResponseRoundAction {
     Complete,
-    ExecuteTools(Vec<ToolInvocation>),
+    ExecuteTools(Vec<ToolInvocation>, bool),
     Continue(ToolResultContinuation),
 }
 
@@ -220,6 +220,36 @@ fn provider_error_callback(
             callbacks.onNonFatalError(error);
         }
     }))
+}
+
+/// Emits the visible chat note for one fallback switch. The note is a
+/// status part typed provider_fallback, so the partial-output guard in
+/// the fallback loop can tell it apart from model content. A model
+/// change is never silent: the user sees which model failed, which
+/// backup is answering, and why, while the chat's selected model stays
+/// exactly as chosen.
+fn emitFallbackSwitchNote(
+    stream: &SharedAiResponseStream,
+    from: &str,
+    to: &str,
+    reason: &str,
+) {
+    let note = format!(
+        "Provider fallback: {from} failed ({reason}), continuing this reply with {to}. Your selected model is unchanged."
+    );
+    AppLogger::w(TAG, &format!("provider fallback switch {from} -> {to}: {reason}"));
+    let part = MessagePart::status(
+        format!("fallback-{}", uuid::Uuid::new_v4().simple()),
+        0,
+        note,
+        BTreeMap::from([
+            ("type".into(), "provider_fallback".into()),
+            ("from".into(), from.to_string()),
+            ("to".into(), to.to_string()),
+            ("reason".into(), reason.to_string()),
+        ]),
+    );
+    stream.emit(AiResponseEvent::Part(part));
 }
 
 /// Monotonic per-send cancellation gate, including work not yet registered or started.
@@ -448,6 +478,8 @@ pub struct MessageExecutionContext {
     pub workspacePath: Option<String>,
     pub workspaceFolders: Vec<String>,
     pub proxySenderName: Option<String>,
+    /// Wall clock start of this execution, for task time budgets.
+    pub startedAtMs: i64,
     pub eventChannel: MutableSharedStreamMirror<TextStreamEventMirror>,
     preparedRequest: Option<PreparedRequestWindow>,
 }
@@ -473,6 +505,7 @@ impl MessageExecutionContext {
             workspacePath,
             workspaceFolders,
             proxySenderName,
+            startedAtMs: currentTimeMillis(),
             eventChannel,
             preparedRequest: None,
         }
@@ -901,7 +934,12 @@ impl SystemPromptComposer for RuntimeSystemPromptComposer {
                     custom_system_prompt_template: prompt_settings
                         .custom_system_prompt_template
                         .clone(),
-                    chat_instructions: prompt_settings.chat_instructions.clone(),
+                    chat_instructions: prompt_settings
+                        .chat_instructions_for(request.chat_id.as_deref()),
+                    image_frequency_prompt: prompt_settings
+                        .image_frequency_prompt()
+                        .to_string(),
+                    pinned_instructions: prompt_settings.pinned_instructions.clone(),
                     active_prompt_name: prompt_settings.active_prompt_name.clone(),
                     ..SystemPromptOptions::default()
                 },
@@ -1894,9 +1932,13 @@ impl EnhancedAIService {
     fn fallbackPlan(
         &self,
         runtime: &SendMessageRuntime,
+        chat_id: Option<&str>,
     ) -> (Vec<crate::system_settings::FallbackTarget>, usize) {
         use crate::system_settings::FallbackMode;
-        let settings = self.systemSettings().fallback;
+        // Per-chat override first: Custom replaces the global chain for
+        // this chat, Off disables fallback here, Default or no entry
+        // keeps the global settings.
+        let settings = self.systemSettings().fallback.effective_for_chat(chat_id);
         let binding = &runtime.chatConfiguration.profile.modelBinding;
         let targets = match settings.mode {
             FallbackMode::Off => return (Vec::new(), 0),
@@ -2000,13 +2042,20 @@ impl EnhancedAIService {
     /// Runs one send through the fallback plan. A failed attempt is
     /// retried on the same target, then on each fallback target in order,
     /// but only while no output has reached the response stream and the
-    /// send was not cancelled. Once any content is emitted the error is
-    /// final, because replaying the turn on another model would duplicate
-    /// or contradict text the user already saw. Every attempt after the
-    /// first gets a fresh runtime and execution context, so a context the
-    /// failed attempt invalidated is never reused. The terminal failure
-    /// and input processing error state are left to the caller, which
-    /// only sees the final attempt's result.
+    /// send was not cancelled. Once any model content is emitted the
+    /// error is final, because replaying the turn on another model would
+    /// duplicate or contradict text the user already saw. Quota and
+    /// authentication errors skip the remaining retries on the target
+    /// and switch immediately, ordinary rate limits retry first. Every
+    /// switch to a different target emits a visible status note in the
+    /// chat and a log line with the reason class and request shape
+    /// digest, so a model change is never silent. The chat's selected
+    /// model is never rewritten, only this send uses the backup. Every
+    /// attempt after the first gets a fresh runtime and execution
+    /// context, so a context the failed attempt invalidated is never
+    /// reused. The terminal failure and input processing error state
+    /// are left to the caller, which only sees the final attempt's
+    /// result.
     async fn executeSendWithFallback(
         &mut self,
         options: SendMessageOptions,
@@ -2016,15 +2065,39 @@ impl EnhancedAIService {
         toolRuntimeContext: ToolRuntimeContext,
         executionGeneration: u64,
     ) -> Result<(), AiServiceError> {
+        use crate::chat::llmprovider::FallbackPolicy::{
+            classify_fallback_error, request_shape_digest, FallbackErrorClass,
+        };
         let baseConfiguration = runtime.chatConfiguration.clone();
-        let (targets, retries) = self.fallbackPlan(&runtime);
+        let primaryLabel = format!(
+            "{}:{}",
+            baseConfiguration.profile.modelBinding.providerId,
+            baseConfiguration.profile.modelBinding.modelId
+        );
+        let (targets, retries) = self.fallbackPlan(&runtime, options.chatId.as_deref());
         let attempts = crate::system_settings::fallback_attempt_targets(&targets, retries);
         let totalAttempts = attempts.len();
         let mut primaryRuntime = Some(runtime);
         let mut primaryContext = Some(execContext);
         let mut primaryToolContext = Some(toolRuntimeContext);
+        // Model output that forbids replay. Fallback switch notes are
+        // status parts we emitted ourselves, they must not block the
+        // rest of the chain.
+        let hasModelOutput = |stream: &SharedAiResponseStream| {
+            stream.current_parts().iter().any(|part| {
+                !part.content.is_empty()
+                    && part.attributes.get("type").map(String::as_str)
+                        != Some("provider_fallback")
+            })
+        };
+        let targetLabel = |target: &Option<crate::system_settings::FallbackTarget>| match target {
+            Some(target) => format!("{}:{}", target.provider_id, target.model_id),
+            None => primaryLabel.clone(),
+        };
 
-        for (index, target) in attempts.into_iter().enumerate() {
+        let mut index = 0;
+        while index < totalAttempts {
+            let target = &attempts[index];
             let isLastAttempt = index + 1 == totalAttempts;
             let prepared = if index == 0 {
                 Ok((
@@ -2048,7 +2121,7 @@ impl EnhancedAIService {
                     Err(error) => {
                         if isLastAttempt
                             || matches!(error, AiServiceError::RequestCancelled)
-                            || producerStream.current_parts().iter().any(|part| !part.content.is_empty())
+                            || hasModelOutput(&producerStream)
                         {
                             return Err(error);
                         }
@@ -2059,6 +2132,21 @@ impl EnhancedAIService {
                                 index + 1
                             ),
                         );
+                        // A target that cannot even start will not start
+                        // on retry either. Skip to the next distinct
+                        // target, with the same visible note as a switch.
+                        let from = targetLabel(target);
+                        while index < totalAttempts && &attempts[index] == target {
+                            index += 1;
+                        }
+                        if index < totalAttempts {
+                            emitFallbackSwitchNote(
+                                &producerStream,
+                                &from,
+                                &targetLabel(&attempts[index]),
+                                "target could not start",
+                            );
+                        }
                         continue;
                     }
                 };
@@ -2089,20 +2177,48 @@ impl EnhancedAIService {
                             .as_ref()
                             .is_some_and(MessageCancellationToken::isCancelled)
                         || self.shared_state().execution_generation != executionGeneration;
-                    if wasCancelled
-                        || isLastAttempt
-                        || producerStream.current_parts().iter().any(|part| !part.content.is_empty())
-                    {
+                    if wasCancelled || isLastAttempt || hasModelOutput(&producerStream) {
                         return Err(error);
                     }
+                    let class = classify_fallback_error(&error);
+                    let digest = request_shape_digest(&error)
+                        .map(|digest| format!(" digest=[{digest}]"))
+                        .unwrap_or_default();
                     AppLogger::w(
                         TAG,
                         &format!(
-                            "provider attempt {} of {} failed before output, trying next fallback target: {error}",
+                            "provider attempt {} of {} on {} failed before output, class={}{}: {error}",
                             index + 1,
-                            totalAttempts
+                            totalAttempts,
+                            targetLabel(target),
+                            class.label(),
+                            digest
                         ),
                     );
+                    let from = targetLabel(target);
+                    // Quota and auth errors switch now. Everything else
+                    // uses the remaining retries on this target first.
+                    if class == FallbackErrorClass::ImmediateSwitch {
+                        while index < totalAttempts && &attempts[index] == target {
+                            index += 1;
+                        }
+                    } else {
+                        index += 1;
+                    }
+                    if index < totalAttempts && &attempts[index] != target {
+                        let reason = match class {
+                            FallbackErrorClass::ImmediateSwitch => {
+                                "quota or authentication error"
+                            }
+                            FallbackErrorClass::RetryFirst => "retries exhausted",
+                        };
+                        emitFallbackSwitchNote(
+                            &producerStream,
+                            &from,
+                            &targetLabel(&attempts[index]),
+                            reason,
+                        );
+                    }
                 }
             }
         }
@@ -2182,6 +2298,9 @@ impl EnhancedAIService {
             shared.beginTurn(&runtime.modelConfig, providerModel);
             context
         };
+        if !options.isSubTask {
+            operit_tools::tools::LoopGuard::note_user_turn(options.chatId.as_deref());
+        }
         let schedulingContext = execContext.clone();
         operit_util::AppLogger::AppLogger::v_with_level(
             "CoreSend",
@@ -3019,6 +3138,62 @@ impl EnhancedAIService {
             }
         }
 
+        // Task budgets pause at the round boundary, before the next
+        // model request. Defaults are all off. The pause is a visible
+        // status part, and the turn ends cleanly so the user can
+        // continue with a new message.
+        {
+            let prompt = self.systemSettings().prompt;
+            let budgets = crate::chat::ContextManagement::TaskBudgets {
+                token_limit: prompt.task_budget_tokens,
+                cost_limit_usd: prompt.task_budget_cost_usd,
+                minute_limit: prompt.task_budget_minutes,
+            };
+            if budgets.any_enabled() {
+                let snapshot = self.turnTokenUsage().snapshot();
+                let pricing = runtime.modelConfig.pricing.as_ref();
+                // Cost budget is denominated in USD. Pricing in
+                // another currency never pauses the task on a
+                // converted guess.
+                let estimated = pricing
+                    .filter(|pricing| {
+                        pricing.currency
+                            == operit_model::ModelConfigData::PricingCurrency::USD
+                    })
+                    .and_then(|pricing| {
+                    crate::chat::ContextManagement::estimate_cost_usd(
+                        snapshot.inputTokens,
+                        snapshot.cachedInputTokens,
+                        snapshot.outputTokens,
+                        Some(pricing.inputPricePerMillion),
+                        pricing.cachedInputPricePerMillion,
+                        Some(pricing.outputPricePerMillion),
+                    )
+                });
+                let elapsed_ms = currentTimeMillis().saturating_sub(context.startedAtMs);
+                if let Some(pause) = crate::chat::ContextManagement::budget_pause(
+                    &budgets,
+                    snapshot.inputTokens + snapshot.outputTokens,
+                    estimated,
+                    elapsed_ms,
+                ) {
+                    let note = pause.note();
+                    AppLogger::w(TAG, &format!("chat.task_budget_pause {note}"));
+                    collector.emit(AiResponseEvent::Part(MessagePart::status(
+                        format!("task-budget-{}", uuid::Uuid::new_v4().simple()),
+                        0,
+                        note,
+                        BTreeMap::from([("type".into(), "task_budget".into())]),
+                    )));
+                    self.invalidateExecutionContext(
+                        context,
+                        "processToolResults.taskBudget".to_string(),
+                    );
+                    return Ok(false);
+                }
+            }
+        }
+
         AppLogger::v_with_level(
             TAG,
             &format!(
@@ -3203,12 +3378,13 @@ impl EnhancedAIService {
             let continuation = match self.completeResponseRound(collector, context, disableWarning)? {
                 ResponseRoundAction::Complete => return Ok(()),
                 ResponseRoundAction::Continue(continuation) => continuation,
-                ResponseRoundAction::ExecuteTools(invocations) => {
+                ResponseRoundAction::ExecuteTools(invocations, hasPlanText) => {
                     if runtime.textOnly { return Err(AiServiceError::RequestFailed("Text-only replies cannot execute tools".into())); }
                     let Some(continuation) = self
                         .handleToolInvocation(
                             collector,
                             invocations,
+                            hasPlanText,
                             context,
                             isSubTask,
                             participantName.clone(),
@@ -3271,7 +3447,7 @@ impl EnhancedAIService {
         let hasBody = parts.iter().any(|part| matches!(part.kind, MessagePartKind::Markdown | MessagePartKind::Status) && !part.content.trim().is_empty());
         let hasThinking = parts.iter().any(|part| part.kind == MessagePartKind::Thinking && !part.content.trim().is_empty());
         if !parts.is_empty() { context.conversationHistory.push(PromptTurn::from_parts(PromptTurnKind::ASSISTANT, parts)); }
-        if !invocations.is_empty() { return Ok(ResponseRoundAction::ExecuteTools(invocations)); }
+        if !invocations.is_empty() { return Ok(ResponseRoundAction::ExecuteTools(invocations, hasBody)); }
         if !hasBody && !disableWarning {
             let warning = if hasThinking { ENHANCED_PURE_THINKING_ONLY_WARNING } else { ENHANCED_EMPTY_RESPONSE_WARNING };
             let part = MessagePart::status(format!("warning-{}", uuid::Uuid::new_v4().simple()), 0, warning.into(), BTreeMap::from([("type".into(), "warning".into())]));
@@ -3286,6 +3462,7 @@ impl EnhancedAIService {
         &mut self,
         collector: &SharedAiResponseStream,
         mut toolInvocations: Vec<operit_tools::ToolExecutionManager::ToolInvocation>,
+        hasPlanText: bool,
         context: &mut MessageExecutionContext,
         isSubTask: bool,
         participantName: Option<String>,
@@ -3303,6 +3480,15 @@ impl EnhancedAIService {
                 "Tool dispatch requires at least one invocation".to_string(),
             ));
         }
+
+        // Loop guard: model identity for strictness profiles and
+        // visible plan text for the reflect gate.
+        operit_tools::tools::LoopGuard::note_assistant_round(
+            chatId.as_deref(),
+            &runtime.modelConfig.providerId,
+            &runtime.modelConfig.modelId,
+            hasPlanText,
+        );
 
         let recognitionIntent = if (runtime.hasImageRecognition && !runtime.chatModelHasDirectImage)
             || (runtime.hasAudioRecognition && !runtime.chatModelHasDirectAudio)
@@ -3412,6 +3598,32 @@ impl EnhancedAIService {
                     context.executionId, context.roundManager.roundIndex, targetNodeId
                 ),
             );
+            return Ok(None);
+        }
+
+        // Loop guard pause and ask: stop the turn with the summary
+        // card. The user replying is what resumes, never the model.
+        if let Some(summary) =
+            operit_tools::tools::LoopGuard::pause_summary(chatId.as_deref())
+        {
+            let mut card = summary;
+            if operit_tools::tools::LoopGuard::auto_escalate_enabled() {
+                let (targets, _) = self.fallbackPlan(runtime, chatId.as_deref());
+                if let Some(target) = targets.first() {
+                    card.push_str(&format!(
+                        " Auto-escalate offer: switch to {}:{} and reply to continue on that model. Nothing was switched automatically.",
+                        target.provider_id, target.model_id
+                    ));
+                }
+            }
+            let part = MessagePart::status(
+                format!("loop-guard-{}", uuid::Uuid::new_v4().simple()),
+                0,
+                card,
+                BTreeMap::from([("type".into(), "loop_guard_pause".into())]),
+            );
+            collector.emit(AiResponseEvent::Part(part));
+            self.finalizeAssistantResponse(&context.roundManager.getDisplayContent());
             return Ok(None);
         }
 

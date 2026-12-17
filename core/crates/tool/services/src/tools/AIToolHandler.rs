@@ -28,7 +28,9 @@ use operit_tools::tools::mcp::MCPToolExecutor::MCPToolExecutor;
 use operit_tools::tools::packTool::RuntimePackageManager::RuntimePackageManager;
 use operit_tools::tools::AIToolHook::{AIToolHook, AIToolHookDecision};
 use operit_tools::tools::PackageToolExecutor::PackageToolExecutor;
-use operit_tools::tools::ToolPermissionSystem::{AiPermissionMode, ToolPermission, ToolPermissionSystem};
+use operit_tools::tools::ToolPermissionSystem::{
+    AiPermissionMode, ApprovalOutcome, ToolPermission, ToolPermissionSystem,
+};
 use operit_tools::tools::ToolRegistration::registerAllTools;
 use operit_tools::tools::ToolResultDataClasses::{stringResultData, ToolResultData};
 use operit_tools::ConversationMarkupManager::ToolResult;
@@ -229,6 +231,14 @@ impl AIToolHandler {
     /// Creates an isolated tool handler with explicit runtime dependencies.
     pub fn new(context: HostManager, runtimeDependencies: ToolRuntimeDependencies) -> Self {
         let toolPermissionSystem = ToolPermissionSystem::withStorage(context.runtimeStorageHost.clone().expect("Tool permissions require runtime storage"));
+        // Built-in loop guard, first hook so repetition is refused
+        // before permission prompts or package hooks run. Settings
+        // live in extra_settings loop_guard_v1, on by default.
+        let loopGuardHook: Arc<dyn AIToolHook> = Arc::new(
+            operit_tools::tools::LoopGuard::LoopGuardHook::new(
+                context.runtimeStorageHost.clone().expect("Loop guard requires runtime storage"),
+            ),
+        );
         Self {
             inner: Arc::new(Mutex::new(AIToolHandlerState {
                 packageExecutions: Default::default(),
@@ -237,7 +247,7 @@ impl AIToolHandler {
                 defaultToolsRegistration: Default::default(),
                 context,
                 runtimeDependencies,
-                hooks: Vec::new(),
+                hooks: vec![loopGuardHook],
                 toolPermissionSystem,
                 packageManager: None,
             })),
@@ -885,15 +895,9 @@ impl AIToolHandler {
             (true, Ok(())) => None,
         };
         let policyOverrideApproved = if let Some(reason) = policyOverrideReason.as_deref() {
-            let approved = permissionSystem
-                .checkSandboxEscapeApprovalAsync(tool, chatId.clone())
-                .await
-                .map_err(|error| ToolResult {
-                    toolName: tool.name.clone(),
-                    success: false,
-                    result: stringResultData(""),
-                    error: Some(error.to_string()),
-                })?;
+            let approved = self
+                .requestToolApproval(tool, chatId.clone(), true)
+                .await?;
             if !approved {
                 let error = "User denied the tool execution.".to_string();
                 self.notifyToolPermissionChecked(tool, false, Some(&error));
@@ -915,15 +919,9 @@ impl AIToolHandler {
             && matches!(accessSpec.boundary, ToolBoundary::None)
             && !policyOverrideApproved
         {
-            let approved = permissionSystem
-                .checkSandboxEscapeApprovalAsync(tool, chatId.clone())
-                .await
-                .map_err(|error| ToolResult {
-                    toolName: tool.name.clone(),
-                    success: false,
-                    result: stringResultData(""),
-                    error: Some(error.to_string()),
-                })?;
+            let approved = self
+                .requestToolApproval(tool, chatId.clone(), true)
+                .await?;
             if !approved {
                 let error = "User denied the tool execution.".to_string();
                 self.notifyToolPermissionChecked(tool, false, Some(&error));
@@ -942,6 +940,115 @@ impl AIToolHandler {
         }
 
         Ok(accessSpec)
+    }
+
+
+    /// Exact shell command carried by a tool call, when it has one.
+    fn shellCommandOf(tool: &AITool) -> Option<String> {
+        tool.parameters
+            .iter()
+            .find(|parameter| matches!(parameter.name.as_str(), "command" | "cmd" | "script"))
+            .map(|parameter| parameter.value.trim().to_string())
+            .filter(|command| !command.is_empty())
+    }
+
+    /// Primary workspace id for the current turn, resolved from the
+    /// workspace folders in context against the workspace records.
+    /// Remembered permissions are scoped to this workspace only.
+    fn primaryWorkspaceId(&self) -> Option<String> {
+        let context = self.getContext();
+        let storage = context.runtimeStorageHost.clone()?;
+        let runtimeContext = ToolExecutionManager::currentToolRuntimeContext()?;
+        let primaryPath = runtimeContext
+            .workspacePath
+            .clone()
+            .filter(|path| !path.trim().is_empty())
+            .or_else(|| runtimeContext.workspaceFolders.first().cloned())?;
+        let workspaces =
+            operit_store::repository::WorkspacePreferenceStore::WorkspacePreferenceStore::withStorage(
+                storage,
+            )
+            .getAll()
+            .ok()?;
+        workspaces
+            .into_iter()
+            .find(|workspace| {
+                workspace
+                    .folders
+                    .iter()
+                    .any(|folder| folder.path == primaryPath)
+            })
+            .map(|workspace| workspace.id)
+    }
+
+    /// Requests approval, honoring remembered exact shell commands for
+    /// the current workspace when allowed. Confirm-everything callers
+    /// pass honorRemembered false. Full access mode never reaches this
+    /// helper, so it bypasses prompts including remembered checks, as
+    /// stated in settings. An Always answer persists the exact command
+    /// unless it is an install, push, pull request, or open-ended,
+    /// which degrade to the session approval already recorded.
+    async fn requestToolApproval(
+        &self,
+        tool: &AITool,
+        chatId: Option<String>,
+        honorRemembered: bool,
+    ) -> Result<bool, ToolResult> {
+        let command = Self::shellCommandOf(tool);
+        let workspaceId = self.primaryWorkspaceId();
+        if honorRemembered {
+            if let (Some(command), Some(workspaceId)) = (&command, &workspaceId) {
+                if let Some(storage) = self.getContext().runtimeStorageHost.clone() {
+                    let store =
+                        operit_store::WorkspaceGrantStore::WorkspaceGrantStore::new(storage);
+                    if store.isRemembered(workspaceId, command) {
+                        self.notifyToolPermissionChecked(
+                            tool,
+                            true,
+                            Some("Remembered exact command for this workspace."),
+                        );
+                        return Ok(true);
+                    }
+                }
+            }
+        }
+        let outcome = self
+            .getToolPermissionSystem()
+            .checkSandboxEscapeApprovalAsync(tool, chatId)
+            .await
+            .map_err(|error| ToolResult {
+                toolName: tool.name.clone(),
+                success: false,
+                result: stringResultData(""),
+                error: Some(error.to_string()),
+            })?;
+        if outcome == ApprovalOutcome::ApprovedAlways {
+            if let (Some(command), Some(workspaceId)) = (&command, &workspaceId) {
+                if let Some(storage) = self.getContext().runtimeStorageHost.clone() {
+                    let store =
+                        operit_store::WorkspaceGrantStore::WorkspaceGrantStore::new(storage);
+                    match store.remember(
+                        workspaceId,
+                        command,
+                        operit_host_api::TimeUtils::currentTimeMillis(),
+                    ) {
+                        Ok(_) => self.notifyToolPermissionChecked(
+                            tool,
+                            true,
+                            Some("Remembered this exact command for this workspace."),
+                        ),
+                        Err(reason) => self.notifyToolPermissionChecked(
+                            tool,
+                            true,
+                            Some(&format!(
+                                "{reason}. Approved for this session only."
+                            )),
+                        ),
+                    }
+                }
+            }
+        }
+        Ok(outcome.isApproved())
     }
 
     /// Enforces one per-tool override, bypassing the global mode entirely.
@@ -989,15 +1096,9 @@ impl AIToolHandler {
                         error: Some(error),
                     });
                 }
-                let approved = permissionSystem
-                    .checkSandboxEscapeApprovalAsync(tool, chatId)
-                    .await
-                    .map_err(|error| ToolResult {
-                        toolName: tool.name.clone(),
-                        success: false,
-                        result: stringResultData(""),
-                        error: Some(error.to_string()),
-                    })?;
+                // Per-tool Ask is confirm-everything for this tool: saved
+                // remembered permissions are ignored here.
+                let approved = self.requestToolApproval(tool, chatId, false).await?;
                 if !approved {
                     let error = "User denied the tool execution.".to_string();
                     self.notifyToolPermissionChecked(tool, false, Some(&error));
@@ -1031,15 +1132,7 @@ impl AIToolHandler {
                         error: Some(error),
                     }),
                     Err(WorkspaceBoundaryError::RequiresApproval(reason)) => {
-                        let approved = permissionSystem
-                            .checkSandboxEscapeApprovalAsync(tool, chatId)
-                            .await
-                            .map_err(|error| ToolResult {
-                                toolName: tool.name.clone(),
-                                success: false,
-                                result: stringResultData(""),
-                                error: Some(error.to_string()),
-                            })?;
+                        let approved = self.requestToolApproval(tool, chatId, true).await?;
                         if !approved {
                             let error = "User denied the tool execution.".to_string();
                             self.notifyToolPermissionChecked(tool, false, Some(&error));
@@ -1156,10 +1249,71 @@ impl AIToolHandler {
         let address = operit_vfs::VfsPath::resolveAddress(runtimeContext.workspacePath.as_deref(), path)
             .map_err(WorkspaceBoundaryError::InvalidRequest)?;
         let Some(path) = operit_vfs::VfsPath::localPath(&address, localNode.as_deref()) else { return Ok(()); };
+        // Folders of workspaces this chat holds read-only stay mounted
+        // for reads but never satisfy the write boundary. A folder also
+        // granted with edit access through another workspace stays
+        // writable, so read-only paths are subtracted from edit paths.
+        let mut readOnlyFolders: Vec<(String, String)> = Vec::new();
+        if let (Some(storage), Some(chatId)) = (
+            host.runtimeStorageHost.clone(),
+            runtimeContext.callerChatId.clone(),
+        ) {
+            let grants = operit_store::WorkspaceGrantStore::WorkspaceGrantStore::new(
+                storage.clone(),
+            )
+            .grantsForChat(&chatId)
+            .unwrap_or_default();
+            if grants.iter().any(|grant| {
+                grant.access == operit_model::Workspace::WorkspaceAccess::ReadOnly
+            }) {
+                if let Ok(workspaces) =
+                    operit_store::repository::WorkspacePreferenceStore::WorkspacePreferenceStore::withStorage(
+                        storage,
+                    )
+                    .getAll()
+                {
+                    let editPaths: Vec<&str> = grants
+                        .iter()
+                        .filter(|grant| {
+                            grant.access == operit_model::Workspace::WorkspaceAccess::Edit
+                        })
+                        .filter_map(|grant| {
+                            workspaces.iter().find(|w| w.id == grant.workspaceId)
+                        })
+                        .flat_map(|workspace| workspace.folders.iter().map(|f| f.path.as_str()))
+                        .collect();
+                    for grant in grants.iter().filter(|grant| {
+                        grant.access == operit_model::Workspace::WorkspaceAccess::ReadOnly
+                    }) {
+                        if let Some(workspace) =
+                            workspaces.iter().find(|w| w.id == grant.workspaceId)
+                        {
+                            for folder in &workspace.folders {
+                                if !editPaths.contains(&folder.path.as_str()) {
+                                    readOnlyFolders
+                                        .push((workspace.name.clone(), folder.path.clone()));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         for folder in &workspaceFolders {
+            if readOnlyFolders.iter().any(|(_, path)| path == folder) {
+                continue;
+            }
             let Some(folder) = operit_vfs::VfsPath::localPath(folder, localNode.as_deref()) else { continue; };
             if filesystem.isWithin(folder, &path).map_err(WorkspaceBoundaryError::InvalidRequest)? {
                 return Ok(());
+            }
+        }
+        for (workspaceName, folder) in &readOnlyFolders {
+            let Some(folder) = operit_vfs::VfsPath::localPath(folder, localNode.as_deref()) else { continue; };
+            if filesystem.isWithin(folder, &path).map_err(WorkspaceBoundaryError::InvalidRequest)? {
+                return Err(WorkspaceBoundaryError::RequiresApproval(format!(
+                    "Workspace {workspaceName} is read-only for this chat. Writing {path} needs approval."
+                )));
             }
         }
         return Err(WorkspaceBoundaryError::RequiresApproval(format!(
@@ -1286,7 +1440,11 @@ impl AIToolHandler {
             if isAiInvocation && request.name != "package_wait" {
                 let interception = self.checkToolInterception(tool()).await?;
                 if let AIToolHookDecision::Block(_) = interception {
-                    return Ok(vec![Self::toolInterceptionResult(tool(), interception)]);
+                    let result = Self::toolInterceptionResult(tool(), interception);
+                    // Blocked calls still complete the lifecycle, so
+                    // capture hooks see loop guard and gate events.
+                    self.notifyToolExecutionResult(tool(), &result);
+                    return Ok(vec![result]);
                 }
             }
             if !self.getToolExecutorOrActivate(&request.name).await? {

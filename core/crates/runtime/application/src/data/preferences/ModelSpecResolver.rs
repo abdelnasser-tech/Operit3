@@ -168,12 +168,9 @@ impl ModelSpecResolver {
     /// Sets addition-time defaults from the context window and known tool capabilities.
     pub(crate) fn initializeNewModel(&self, model: &mut ModelProfile) {
         let inherited = self.inherited(model);
-        let contextKiloTokens = inherited.effectiveContext().kilo_tokens();
-        model.summary.summaryTokenThreshold = if contextKiloTokens > 300.0 {
-            ((30_000.0 / contextKiloTokens).floor() / 100.0) as f32
-        } else {
-            ModelConfigDefaults::DEFAULT_SUMMARY_TOKEN_THRESHOLD
-        };
+        // Operit 1 default, flat for every window size.
+        model.summary.summaryTokenThreshold =
+            ModelConfigDefaults::DEFAULT_SUMMARY_TOKEN_THRESHOLD;
         if self.recognizesModels && inherited.catalog.is_none() {
             let toolCall = match &inherited.capabilities {
                 Some(capabilities) => capabilities.toolCall,
@@ -357,8 +354,7 @@ impl ModelSpecResolver {
         context: ModelContextSpec,
     ) -> Option<ModelContextSpec> {
         let inheritedContext = inherited.effectiveContext();
-        (context.kilo_tokens().round() != inheritedContext.kilo_tokens().round())
-            .then_some(context)
+        (context != inheritedContext).then_some(context)
     }
 
     /// Keeps, of submitted request settings, the values that differ from what the model inherits.

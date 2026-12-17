@@ -14,5 +14,6 @@ export 'src/platform_web_visit_host.dart';
 
 export 'src/local_resource.dart';
 export 'src/webview_download.dart';
+export 'src/webview_network_capture.dart';
 
 export 'src/native_webview_zoom.dart';

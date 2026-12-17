@@ -292,11 +292,32 @@ Android requires Android 11 or newer, authorized Shizuku or Root, and the
 overlay permission for the hosted window. Other hosts report
 `supported: false` from `shower_status` and fail launch and close with an
 explicit unsupported error. The same operations are exposed to plugins as
-`Tools.UI.showerStatus`, `Tools.UI.showerLaunch` and `Tools.UI.showerClose`,
-and as `shower_status`, `shower_launch` and `shower_close` in the
-`Automatic_ui_base` package. The standalone Operit 1 Shower app and its
-WebSocket client are not ported; the in-app service is the supported
-surface.
+`Tools.UI.showerStatus`, `Tools.UI.showerLaunch`, `Tools.UI.showerClose`
+and `Tools.UI.showerControl`, and as `shower_status`, `shower_launch`,
+`shower_close` and `shower_control` in the `Automatic_ui_base` package.
+The standalone Operit 1 Shower app and its WebSocket client are not
+ported; the in-app service is the supported surface.
+
+The control plane lives in Settings, Shower control. Per-agent tokens
+have lifetime options including a short one-time onboarding code for a
+single lease; only token hashes are stored and raw tokens are shown
+once. Permission tiers are look_only, steady, easy, and full, with
+per-app blocked and read-only lists globally and per agent. Sessions
+carry an exclusive lease with an idle deadline extended per authorized
+operation; user take-over revokes it instantly. `get_page_info` on a
+session returns an observation receipt; input passes `observation_id`
+and stale receipts are rejected, never sent to the main screen. A
+selected session that ends fails the operation instead of falling back.
+Payment and high-risk actions wait for user confirmation in Settings,
+with a PIN when one is set, and approvals are single use.
+`shower_control` actions are summary, lease, release, handoff (open the
+app on the main screen for passwords or codes; agent input blocks until
+the user resumes), and preview (dock or restore the read-only preview).
+Creating agents, take-over, resume, and confirmation decisions are
+user-only. Every operation lands in the audit log without tokens, PINs,
+or typed text. Token requirement defaults off so existing flows keep
+working; blocked, read-only, lease, handoff, and confirmation rules
+still apply to legacy calls.
 
 ## Browser page control tools
 

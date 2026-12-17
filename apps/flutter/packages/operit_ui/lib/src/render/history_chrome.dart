@@ -445,6 +445,9 @@ class ThemeConversationRow extends StatelessWidget {
         ? appearance.itemColor.withValues(alpha: 0.07)
         : Colors.transparent;
     final rowHeight = workspaceStyle ? 30.0 : 34.0;
+    // Wide layouts (tablet, phone landscape) wrap titles to two lines
+    // instead of truncating; portrait rows keep the single-line height.
+    final wideLayout = MediaQuery.sizeOf(context).width >= 600;
     final surface = SizedBox.expand(
       // Swipe wrappers may loosen constraints around their foreground.
       child: ThemeSidebarButtonSurface(
@@ -470,7 +473,7 @@ class ThemeConversationRow extends StatelessWidget {
                 Expanded(
                   child: Text(
                     title,
-                    maxLines: 1,
+                    maxLines: wideLayout ? 2 : 1,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       fontSize: workspaceStyle ? 12.0 : 13.0,
@@ -520,7 +523,9 @@ class ThemeConversationRow extends StatelessWidget {
         end: 12,
       ),
       child: SizedBox(
-        height: rowHeight,
+        // Two title lines need the extra height; single-line portrait
+        // rows keep their exact previous height.
+        height: wideLayout ? rowHeight + 16 : rowHeight,
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[

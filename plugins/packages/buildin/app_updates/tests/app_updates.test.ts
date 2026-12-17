@@ -56,14 +56,16 @@ test("parseRelease reads tag, name, date, and assets; pickApkAsset prefers arm64
     body: "notes",
     assets: [
       { name: "app-universal.apk", browser_download_url: "https://x/u.apk", size: 100 },
-      { name: "app-arm64-v8a.apk", browser_download_url: "https://x/a.apk", size: 200 },
+      { name: "app-arm64-v8a.apk", browser_download_url: "https://x/a.apk", size: 200, digest: `sha256:${"b".repeat(64)}` },
       { name: "checksums.txt", browser_download_url: "https://x/c.txt", size: 10 },
     ],
   }));
   assert.equal(release.tag, "v1.0.0");
   assert.equal(release.assets.length, 3);
   assert.equal(pickApkAsset(release.assets)?.name, "app-arm64-v8a.apk");
-  assert.equal(pickApkAsset([{ name: "notes.txt", downloadUrl: "https://x", size: 1 }]), null);
+  assert.equal(pickApkAsset(release.assets)?.sha256, "b".repeat(64));
+  assert.equal(release.assets[0].sha256, "");
+  assert.equal(pickApkAsset([{ name: "notes.txt", downloadUrl: "https://x", size: 1, sha256: "" }]), null);
   assert.throws(() => parseRelease("{}"), /tag_name/);
 });
 
@@ -141,7 +143,13 @@ test("download and install round-trip records the installed tag", async () => {
   assert.equal(again.path, downloaded.path);
   const installed = await installDownloadedApk(config, deps, runtime);
   assert.equal(installed.installed, true);
+  assert.match(installed.message, /versionCode is now 2070/);
   assert.deepEqual(runtime.installed, [downloaded.path]);
+  assert.deepEqual(runtime.installOptions, [{
+    selfUpdate: true,
+    silentInstall: false,
+    expectedSha256: "a".repeat(64),
+  }]);
   const { loadAppUpdateConfig } = await import("../src/config.js");
   const savedConfig = await loadAppUpdateConfig(deps);
   assert.equal(savedConfig.installedTag, "v2.0.0-preview.51");
@@ -159,4 +167,36 @@ test("config normalization rejects bad repos and keeps large intervals", () => {
   const normalized = normalizeAppUpdateConfig({ checkIntervalHours: 9999, autoInstall: "yes" });
   assert.equal(normalized.checkIntervalHours, 9999);
   assert.equal(normalized.autoInstall, false);
+});
+
+test("download is refused when the release asset has no SHA-256 digest", async () => {
+  const dir = tempDir();
+  const deps = makeFileDeps(dir);
+  const runtime = new FakeUpdateRuntime();
+  runtime.releaseBody = JSON.stringify({
+    tag_name: "v2.0.0-preview.51",
+    assets: [{ name: "operit3.apk", browser_download_url: "https://example.com/o.apk", size: 10 }],
+  });
+  const config = { ...defaultAppUpdateConfig(), installedTag: "v2.0.0-preview.50", downloadDir: path.join(dir, "dl") };
+  await checkForUpdate(config, deps, runtime);
+  await assert.rejects(() => downloadLatestApk(config, deps, runtime), /no GitHub SHA-256 digest/);
+});
+
+test("installer_opened does not record the installed tag, silent follows auto-install", async () => {
+  const dir = tempDir();
+  const deps = makeFileDeps(dir);
+  const runtime = new FakeUpdateRuntime();
+  runtime.installState = "installer_opened";
+  const config = { ...defaultAppUpdateConfig(), installedTag: "v2.0.0-preview.50", downloadDir: path.join(dir, "dl"), autoInstall: true };
+  await checkForUpdate(config, deps, runtime);
+  await downloadLatestApk(config, deps, runtime);
+  const result = await installDownloadedApk(config, deps, runtime);
+  assert.equal(result.installed, false);
+  assert.match(result.message, /nothing is recorded as installed yet/);
+  assert.equal(runtime.installOptions[0].silentInstall, true);
+  const { loadAppUpdateConfig } = await import("../src/config.js");
+  const savedConfig = await loadAppUpdateConfig(deps);
+  assert.notEqual(savedConfig.installedTag, "v2.0.0-preview.51");
+  const status = await loadUpdateStatus(deps);
+  assert.notEqual(status.downloadedPath, "");
 });

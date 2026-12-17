@@ -72,6 +72,8 @@ pub struct ModelsDevProviderModel {
 pub fn contextSpec(tokens: u64) -> ModelContextSpec {
     ModelContextSpec {
         maxContextTokens: ModelContextSpec::normalize_tokens(tokens as f64),
+        contextLengthTokens: 0,
+        enableMaxContextMode: false,
     }
 }
 

@@ -101,11 +101,7 @@ fn operit1ModelImportResult(
         modelId,
         importedModelCount,
         chatBindingUpdated: true,
-        skippedFields: vec![
-            "contextLength".to_string(),
-            "summaryCustomRules".to_string(),
-            "enableGoogleSearch".to_string(),
-        ],
+        skippedFields: vec!["summaryCustomRules".to_string()],
     }
 }
 
@@ -376,8 +372,12 @@ struct Operit1ModelConfig {
     customParameters: String,
     #[serde(default = "defaultCustomHeaders")]
     customHeaders: String,
+    #[serde(default = "defaultContextLength")]
+    contextLength: f32,
     #[serde(default = "defaultMaxContextLength")]
     maxContextLength: f32,
+    #[serde(default)]
+    enableMaxContextMode: bool,
     #[serde(default = "defaultSummaryTokenThreshold")]
     summaryTokenThreshold: f32,
     #[serde(default = "defaultEnableSummary")]
@@ -411,6 +411,12 @@ struct Operit1ModelConfig {
     #[serde(default)]
     enableDirectVideoProcessing: bool,
     #[serde(default)]
+    enableGoogleSearch: bool,
+    #[serde(default)]
+    enableDeepSeekWebSearch: bool,
+    #[serde(default)]
+    enableCodexWebSearch: bool,
+    #[serde(default = "defaultTrue")]
     enableToolCall: bool,
     #[serde(default)]
     enableClaude1hPromptCache: bool,
@@ -483,6 +489,7 @@ impl Operit1ApiKeyInfo {
             usageCount: self.usageCount,
             lastUsed: self.lastUsed,
             errorCount: self.errorCount,
+            weight: 1,
         }
     }
 }
@@ -567,7 +574,35 @@ fn buildModelProfile(modelId: &str, config: &Operit1ModelConfig) -> Result<Model
     let mut model = ModelProfile::new(modelId.to_string());
     model.contextOverride = Some(ModelContextSpec {
         maxContextTokens: ModelContextSpec::from_kilo_tokens(f64::from(config.maxContextLength)),
+        contextLengthTokens: ModelContextSpec::from_kilo_tokens(f64::from(config.contextLength)),
+        enableMaxContextMode: config.enableMaxContextMode,
     });
+    if config.enableGoogleSearch || config.enableDeepSeekWebSearch || config.enableCodexWebSearch {
+        let (displayName, requestFormat) = if config.enableGoogleSearch {
+            (
+                "Google Search grounding",
+                BuiltinToolRequestFormat::GeminiGoogleSearch,
+            )
+        } else if config.enableDeepSeekWebSearch {
+            (
+                "DeepSeek web search",
+                BuiltinToolRequestFormat::OpenAiWebSearch,
+            )
+        } else {
+            (
+                "Codex web search",
+                BuiltinToolRequestFormat::OpenAiWebSearch,
+            )
+        };
+        let mut tool = ModelBuiltinTool::disabled(
+            BuiltinToolType::WebSearch,
+            displayName.to_string(),
+            requestFormat,
+            BuiltinToolExclusivity::CanMixWithExternalTools,
+        );
+        tool.enabled = true;
+        model.builtinToolsOverride = Some(vec![tool]);
+    }
     // Operit1 stored these as the user's settings, so they stay the user's here.
     model.capabilitiesOverride = ModelCapabilityOverrides {
         directImage: Some(config.enableDirectImageProcessing),

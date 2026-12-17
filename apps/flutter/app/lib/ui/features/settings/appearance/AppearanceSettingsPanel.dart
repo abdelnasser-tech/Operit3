@@ -41,6 +41,7 @@ import '../../../theme/OperitThemeAssets.dart';
 import '../../../theme/ThemeVideoAssetLoader.dart';
 import '../components/SettingsControlStyles.dart' show SettingsInfoBadge;
 import '../components/SettingsSatinControls.dart';
+import '../../packages/components/StoreDensity.dart';
 import 'BubbleImageAdjustEditor.dart';
 import 'ChatAppearancePreview.dart';
 import 'ChromeThemeSettingsCard.dart';
@@ -1077,6 +1078,39 @@ class _AppearanceThemeEditorState extends State<_AppearanceThemeEditor>
                   ),
                 ],
               ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Container(
+            decoration: BoxDecoration(
+              color: satin.trackFill,
+              borderRadius: BorderRadius.circular(11),
+              border: Border.all(color: satin.trackBorder, width: 0.85),
+            ),
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+            child: Row(
+              children: <Widget>[
+                Icon(
+                  Icons.view_list_outlined,
+                  size: 13.5,
+                  color: scheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Market list density',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontSize: 11.5,
+                      fontWeight: OperitFontWeight.medium,
+                      color: scheme.onSurface.withValues(alpha: 0.88),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const StoreDensitySelector(),
+              ],
             ),
           ),
           const SizedBox(height: 10),

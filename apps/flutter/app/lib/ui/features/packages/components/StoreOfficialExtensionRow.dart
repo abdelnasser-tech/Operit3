@@ -50,30 +50,49 @@ class StoreOfficialExtensionRow extends StatelessWidget {
         seed: '${candidate.kind}:${candidate.id}',
         label: candidate.displayName,
         kind: kind,
-        size: 44,
+        size: StoreDensity.metrics.avatarSize,
       ),
       title: candidate.displayName,
       titleWidget: TranslatedMarketText(
         clients: controller.clients,
         original: candidate.displayName,
-        maxLines: 1,
+        maxLines: 2,
         overflow: TextOverflow.ellipsis,
-        style: Theme.of(
-          context,
-        ).textTheme.titleSmall?.copyWith(fontWeight: OperitFontWeight.bold),
+        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+          fontWeight: OperitFontWeight.bold,
+          height: 1.15,
+        ),
       ),
-      subtitle: kind.label,
-      footer: candidate.description.trim().isEmpty
-          ? null
-          : TranslatedMarketText(
-              clients: controller.clients,
-              original: candidate.description.trim(),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+      subtitleWidget: Row(
+        children: <Widget>[
+          Text(
+            kind.label,
+            maxLines: 1,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+          if (candidate.description.trim().isNotEmpty) ...<Widget>[
+            Text(
+              ' · ',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
             ),
+            Expanded(
+              child: TranslatedMarketText(
+                clients: controller.clients,
+                original: candidate.description.trim(),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
       action: StoreGetButton(
         label: context.l10n.uiStoreCardsLabel,
         busy: controller.isBusy(

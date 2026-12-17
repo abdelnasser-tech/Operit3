@@ -4,9 +4,10 @@ import 'package:operit2/l10n/AppLocalization.dart';
 import '../../../../../../../core/proxy/generated/CoreProxyModels.g.dart'
     as core_proxy;
 import '../../../../viewmodel/ChatViewModel.dart';
+import '../../../CodeConversation.dart';
 
 /// Identifies whether a slash command is handled by the desktop host or a ToolPkg plugin.
-enum SlashCommandKind { builtin, plugin }
+enum SlashCommandKind { builtin, plugin, custom }
 
 /// Enumerates the basic built-in desktop slash commands.
 enum BuiltinSlashCommandId {
@@ -32,6 +33,7 @@ class SlashCommandOption {
     required this.kind,
     this.builtinId,
     this.containerPackageName,
+    this.customCommand,
   });
 
   final String name;
@@ -43,6 +45,9 @@ class SlashCommandOption {
   final SlashCommandKind kind;
   final BuiltinSlashCommandId? builtinId;
   final String? containerPackageName;
+
+  /// The user-defined command, when kind is custom.
+  final CustomSlashCommand? customCommand;
 }
 
 class _ScoredSlashCommandOption {
@@ -169,7 +174,28 @@ Future<List<SlashCommandOption>> loadSlashCommandOptions(
     plugins.add(_pluginCommandOption(command));
   }
 
-  return <SlashCommandOption>[...builtins, ...plugins];
+  // Custom commands never shadow built-in or plugin commands.
+  final takenNames = <String>{
+    ...builtinNames,
+    ...plugins.map((item) => item.name.toLowerCase()),
+  };
+  final settings = await CodeConversationSettings.load(viewModel.clients);
+  final customs = <SlashCommandOption>[
+    for (final command in settings.customSlashCommands)
+      if (!takenNames.contains(command.name.toLowerCase()))
+        SlashCommandOption(
+          name: command.name,
+          title: '/${command.name}',
+          description: command.description,
+          usage: '/${command.name} [arguments]',
+          argumentHint: '[arguments]',
+          acceptsArguments: true,
+          kind: SlashCommandKind.custom,
+          customCommand: command,
+        ),
+  ];
+
+  return <SlashCommandOption>[...builtins, ...plugins, ...customs];
 }
 
 /// Filters and ranks slash command options for the typed prefix query.

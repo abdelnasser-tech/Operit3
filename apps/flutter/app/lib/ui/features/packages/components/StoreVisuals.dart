@@ -13,6 +13,9 @@ import '../../../theme/OperitGlassSurface.dart';
 import '../../../theme/OperitTheme.dart';
 import '../../settings/components/SettingsControlStyles.dart';
 import 'ExtensionMotion.dart';
+import 'StoreDensity.dart';
+
+export 'StoreDensity.dart';
 
 /// Label and icon shared by catalog kinds and marketplace entry types.
 class StoreKind {
@@ -139,19 +142,22 @@ String storeSourceLabel(String source) => switch (source) {
   _ => throw StateError('Unknown extension source: $source'),
 };
 
-/// Formats counters the way store listings show them.
+/// Formats counters the way store listings show them: 999, 6.7k, 67k,
+/// 1.2M. Short enough that a stats line never truncates the count.
 String storeCompactCount(int value) {
-  if (value >= 100000000) {
-    return AppLocalizationContext.current.uiStoreVisualsMessage6(
-      ((value / 100000000).toStringAsFixed(1)).toString(),
-    );
+  final sign = value < 0 ? '-' : '';
+  var scaled = value.abs().toDouble();
+  const units = <String>['', 'k', 'M', 'B', 'T'];
+  var unit = 0;
+  while (scaled >= 999.95 && unit < units.length - 1) {
+    scaled /= 1000;
+    unit += 1;
   }
-  if (value >= 10000) {
-    return AppLocalizationContext.current.uiStoreVisualsMessage7(
-      ((value / 10000).toStringAsFixed(1)).toString(),
-    );
-  }
-  return '$value';
+  if (unit == 0) return '$value';
+  final text = scaled >= 100
+      ? scaled.round().toString()
+      : scaled.toStringAsFixed(1).replaceFirst(RegExp(r'\.0$'), '');
+  return '$sign$text${units[unit]}';
 }
 
 int marketEntryDownloads(core_proxy.MarketEntrySummary entry) {
@@ -310,7 +316,12 @@ class StoreGetButton extends StatelessWidget {
   final bool large;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ValueListenableBuilder<StoreListDensity>(
+    valueListenable: StoreDensity.current,
+    builder: (context, _, _) => _build(context),
+  );
+
+  Widget _build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final motion = ExtensionMotion.of(context);
@@ -377,11 +388,27 @@ class StoreGetButton extends StatelessWidget {
       );
     }
     final enabled = onPressed != null && !busy && !done;
-    return AnimatedContainer(
+    final density = StoreDensity.current.value;
+    final pillHeight = large
+        ? 38.0
+        : switch (density) {
+            StoreListDensity.compact => 30.0,
+            StoreListDensity.comfortable => 32.0,
+            StoreListDensity.spacious => 36.0,
+          };
+    final pill = AnimatedContainer(
       duration: motion.standard,
       curve: ExtensionMotion.enter,
-      height: large ? 38 : 32,
-      constraints: BoxConstraints(minWidth: large ? 104 : 68),
+      height: pillHeight,
+      constraints: BoxConstraints(
+        minWidth: large
+            ? 104
+            : switch (density) {
+                StoreListDensity.compact => 54.0,
+                StoreListDensity.comfortable => 58.0,
+                StoreListDensity.spacious => 64.0,
+              },
+      ),
       decoration: ShapeDecoration(
         color: onPressed == null && !busy && !done
             ? background.withValues(alpha: 0.5)
@@ -394,7 +421,15 @@ class StoreGetButton extends StatelessWidget {
           customBorder: const StadiumBorder(),
           onTap: enabled ? onPressed : null,
           child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: large ? 18 : 14),
+            padding: EdgeInsets.symmetric(
+              horizontal: large
+                  ? 18
+                  : switch (density) {
+                      StoreListDensity.compact => 12.0,
+                      StoreListDensity.comfortable => 13.0,
+                      StoreListDensity.spacious => 15.0,
+                    },
+            ),
             child: DefaultTextStyle.merge(
               style: textTheme.labelLarge?.copyWith(
                 color: foreground,
@@ -426,6 +461,15 @@ class StoreGetButton extends StatelessWidget {
         ),
       ),
     );
+    if (large) return pill;
+    // The pill stays sized to its label; the tap area around it reaches
+    // the 44dp touch target without inflating the row visually.
+    return Align(
+      alignment: Alignment.center,
+      widthFactor: 1,
+      heightFactor: 44 / pillHeight,
+      child: pill,
+    );
   }
 }
 
@@ -447,14 +491,19 @@ class StoreSectionHeader extends StatelessWidget {
   final Widget? trailing;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ValueListenableBuilder<StoreListDensity>(
+    valueListenable: StoreDensity.current,
+    builder: (context, _, _) => _build(context),
+  );
+
+  Widget _build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final subtitle = this.subtitle;
     final icon = this.icon;
     final count = this.count;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: EdgeInsets.only(bottom: StoreDensity.metrics.sectionHeaderBottom),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: <Widget>[
@@ -537,7 +586,12 @@ class StoreFilterChip extends StatelessWidget {
   final IconData? icon;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ValueListenableBuilder<StoreListDensity>(
+    valueListenable: StoreDensity.current,
+    builder: (context, _, _) => _build(context),
+  );
+
+  Widget _build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final motion = ExtensionMotion.of(context);
@@ -552,7 +606,7 @@ class StoreFilterChip extends StatelessWidget {
       child: AnimatedContainer(
         duration: motion.standard,
         curve: ExtensionMotion.enter,
-        height: 32,
+        height: StoreDensity.metrics.chipHeight,
         decoration: BoxDecoration(
           color: selected
               ? colorScheme.secondaryContainer
@@ -570,7 +624,9 @@ class StoreFilterChip extends StatelessWidget {
             borderRadius: radius,
             onTap: onSelected,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+              padding: EdgeInsets.symmetric(
+                horizontal: StoreDensity.metrics.chipPaddingH,
+              ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[

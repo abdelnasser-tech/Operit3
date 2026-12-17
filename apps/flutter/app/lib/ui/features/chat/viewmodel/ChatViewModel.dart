@@ -25,7 +25,8 @@ const String _pastedImageAttachmentPrefix = 'pasted_image:';
 enum ChatToolPermissionResult {
   allow('allow'),
   deny('deny'),
-  allowSession('allow_session');
+  allowSession('allow_session'),
+  allowAlways('allow_always');
 
   const ChatToolPermissionResult(this.wireName);
 
@@ -187,6 +188,19 @@ class ChatViewModel {
     );
   }
 
+  /// Answers a structured question through the owning chat route.
+  Future<void> respondChatQuestion({
+    required String chatId,
+    required String requestId,
+    required String answer,
+  }) {
+    return _chat.respondChatQuestion(
+      chatId: chatId,
+      requestId: requestId,
+      answer: answer,
+    );
+  }
+
   Future<void> sendUserMessage(
     String text, {
     ChatUiMessage? replyToMessage,
@@ -281,11 +295,39 @@ class ChatViewModel {
     required String chatId,
     required String messageText,
     List<AttachmentInfo> attachments = const <AttachmentInfo>[],
+    String mode = 'afterTask',
   }) {
     return _chat.enqueuePendingQueueMessage(
       chatId: chatId,
       messageText: messageText,
       attachments: attachments,
+      mode: mode,
+    );
+  }
+
+  /// Moves a queued message to a new position in its chat queue.
+  Future<void> movePendingQueueMessage({
+    required String chatId,
+    required int messageId,
+    required int newIndex,
+  }) {
+    return _chat.movePendingQueueMessage(
+      chatId: chatId,
+      messageId: messageId,
+      newIndex: newIndex,
+    );
+  }
+
+  /// Changes the steering mode of a queued message.
+  Future<void> setPendingQueueMessageMode({
+    required String chatId,
+    required int messageId,
+    required String mode,
+  }) {
+    return _chat.setPendingQueueMessageMode(
+      chatId: chatId,
+      messageId: messageId,
+      mode: mode,
     );
   }
 

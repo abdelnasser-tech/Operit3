@@ -32,7 +32,10 @@ use operit_model::OperitChatArchive::{
     OperitArchivedChat, OperitArchivedMessage, OperitArchivedMessageVariant, OperitChatArchive,
     ARCHIVE_TYPE, CURRENT_FORMAT_VERSION,
 };
-use operit_model::Workspace::{Workspace, WorkspaceFolder};
+use operit_model::Workspace::{
+    normalizeChatWorkspaceGrants, ChatWorkspaceGrant, Workspace, WorkspaceAccess, WorkspaceFolder,
+    WorkspaceKind,
+};
 use serde::{Deserialize, Serialize};
 
 const LOCATOR_PREVIEW_CHAR_COUNT: i32 = 48;
@@ -1474,16 +1477,68 @@ impl ChatHistoryManager {
         }
     }
 
+    /// Whether chat sync settings ask for the private workspace to die with
+    /// its chat. Stored in extra_settings chat_sync_v1, default off: outputs
+    /// have historically survived chat deletion, so removal is explicit
+    /// opt-in. Any storage failure keeps the files.
+    fn deletePrivateWorkspaceWithChat(&self) -> bool {
+        let store = crate::PreferencesDataStore::PreferencesDataStore::newWithStorage(
+            self.storageHost.clone(),
+            operit_util::RuntimeStorageLayout::EXTRA_SETTINGS_PREFERENCES_PATH,
+        );
+        store
+            .data()
+            .ok()
+            .and_then(|data| {
+                data.get(&stringPreferencesKey("chat_sync_v1"))
+                    .and_then(|value| value.get("deletePrivateWorkspaceWithChat"))
+                    .and_then(|value| value.as_bool())
+            })
+            .unwrap_or(false)
+    }
+
     /// Deletes a chat when deletion policy allows it.
     pub fn deleteChatHistory(&self, chatId: String) -> ChatHistoryManagerResult<bool> {
         // Freeze child bindings before removing the row from which they inherit.
         for child in self.chatDao.getAllChatsDirectly()?.iter().filter(|chat| chat.parentChatId.as_deref() == Some(&chatId)) {
             self.ensureOutputDirectory(&child.id)?;
         }
+        // Per-chat private workspace lifecycle: when the user opted in, the
+        // private workspace is deleted with the chat. Files go only when no
+        // remaining chat shares the directory, branches included. A connected
+        // user workspace is never deleted here.
+        let privateWorkspace = if self.deletePrivateWorkspaceWithChat() {
+            let outputs = crate::ChatOutputStore::ChatOutputStore::new(self.storageHost.clone());
+            let directory = outputs.directory(&chatId).ok().flatten();
+            let shared = directory.as_ref().is_some_and(|directory| {
+                self.chatDao
+                    .getAllChatsDirectly()
+                    .map(|chats| {
+                        chats.iter().any(|chat| {
+                            chat.id != chatId
+                                && outputs.directory(&chat.id).ok().flatten().as_ref()
+                                    == Some(directory)
+                        })
+                    })
+                    .unwrap_or(true)
+            });
+            Some((outputs, !shared))
+        } else {
+            None
+        };
         if !self.syncStore.deleteChat(&chatId)? {
             return Ok(false);
         }
+        if let Some((outputs, deleteFiles)) = privateWorkspace {
+            // Best effort after the chat is gone: a failure leaves files for
+            // the unbound workspace cleanup, never resurrects the chat.
+            let _ = outputs.deletePrivateWorkspace(&chatId, deleteFiles);
+        }
         self.deleteBinding(&chatId)?;
+        // Grants die with the chat. Connected workspaces and their files
+        // are never deleted here, only this chat access to them.
+        let _ = crate::WorkspaceGrantStore::WorkspaceGrantStore::new(self.storageHost.clone())
+            .clearGrantsForChat(&chatId);
         if self.currentChatIdFlow()?.as_deref() == Some(chatId.as_str()) {
             self.clearCurrentChatId()?;
         }
@@ -1622,6 +1677,105 @@ impl ChatHistoryManager {
         Ok(self.workspaceStore.getById(&workspaceId)?)
     }
 
+    /// Every workspace granted to one chat with access and primary flags.
+    ///
+    /// Stored grants merge with the chat row primary workspace, so chats
+    /// bound before grants existed read back as one primary edit grant.
+    /// Grants naming a deleted workspace are dropped from the result.
+    pub fn workspaceGrantsForChat(
+        &self,
+        chatId: &str,
+    ) -> ChatHistoryManagerResult<Vec<ChatWorkspaceGrant>> {
+        let chat = self.chatDao.getChatById(chatId)?.ok_or_else(|| {
+            ChatHistoryManagerError::IllegalArgument(format!("Chat does not exist: {chatId}"))
+        })?;
+        let mut grants = crate::WorkspaceGrantStore::WorkspaceGrantStore::new(
+            self.storageHost.clone(),
+        )
+        .grantsForChat(chatId)?;
+        if let Some(primaryId) = chat.workspaceId.as_ref() {
+            if let Some(existing) = grants
+                .iter_mut()
+                .find(|grant| &grant.workspaceId == primaryId)
+            {
+                existing.primary = true;
+                existing.access = WorkspaceAccess::Edit;
+            } else {
+                grants.insert(
+                    0,
+                    ChatWorkspaceGrant {
+                        workspaceId: primaryId.clone(),
+                        access: WorkspaceAccess::Edit,
+                        primary: true,
+                    },
+                );
+            }
+        }
+        let mut existing = Vec::new();
+        for grant in normalizeChatWorkspaceGrants(grants) {
+            if self.workspaceStore.getById(&grant.workspaceId)?.is_some() {
+                existing.push(grant);
+            }
+        }
+        Ok(normalizeChatWorkspaceGrants(existing))
+    }
+
+    /// Replaces the workspaces granted to one chat. The primary grant
+    /// becomes the chat row workspace, so new files and every existing
+    /// reader keep following the primary. An empty list disconnects the
+    /// chat from every workspace without deleting any files.
+    pub fn setWorkspaceGrantsForChat(
+        &self,
+        chatId: String,
+        grants: Vec<ChatWorkspaceGrant>,
+    ) -> ChatHistoryManagerResult<Vec<ChatWorkspaceGrant>> {
+        self.chatDao.getChatById(&chatId)?.ok_or_else(|| {
+            ChatHistoryManagerError::IllegalArgument(format!("Chat does not exist: {chatId}"))
+        })?;
+        let normalized = normalizeChatWorkspaceGrants(grants);
+        for grant in &normalized {
+            if self.workspaceStore.getById(&grant.workspaceId)?.is_none() {
+                return Err(ChatHistoryManagerError::IllegalArgument(format!(
+                    "workspace does not exist: {}",
+                    grant.workspaceId
+                )));
+            }
+        }
+        let primaryId = normalized
+            .iter()
+            .find(|grant| grant.primary)
+            .map(|grant| grant.workspaceId.clone());
+        crate::WorkspaceGrantStore::WorkspaceGrantStore::new(self.storageHost.clone())
+            .setGrantsForChat(&chatId, normalized.clone())?;
+        self.updateChatWorkspaceId(chatId, primaryId)?;
+        Ok(normalized)
+    }
+
+    /// Creates a workspace recording how it was added and its origin.
+    /// The source never contains credentials; callers strip them first.
+    pub fn createWorkspaceWithKind(
+        &self,
+        name: String,
+        folders: Vec<WorkspaceFolder>,
+        kind: WorkspaceKind,
+        source: Option<String>,
+    ) -> ChatHistoryManagerResult<Workspace> {
+        let timestamp = currentTimeMillis();
+        let workspace = Workspace {
+            id: Uuid::new_v4().to_string(),
+            name,
+            folders,
+            createdAt: timestamp,
+            updatedAt: timestamp,
+            kind,
+            source,
+        };
+        workspace
+            .validate()
+            .map_err(ChatHistoryManagerError::IllegalArgument)?;
+        Ok(self.workspaceStore.upsert(workspace)?)
+    }
+
     /// Creates a named workspace with the supplied folders.
     pub fn createWorkspace(
         &self,
@@ -1635,6 +1789,8 @@ impl ChatHistoryManager {
             folders,
             createdAt: timestamp,
             updatedAt: timestamp,
+            kind: Default::default(),
+            source: None,
         };
         workspace
             .validate()

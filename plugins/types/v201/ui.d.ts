@@ -114,6 +114,18 @@ export namespace UI {
      * Session state reported by the native owner.
      */
     state: string;
+    /**
+     * Exclusive lease holder and idle deadline, when leased.
+     */
+    lease?: unknown;
+    /**
+     * True while handed to the user on the main screen for secrets.
+     */
+    handoff: boolean;
+    /**
+     * True while docked as a read-only preview.
+     */
+    preview: boolean;
   }
 
   /**
@@ -140,6 +152,10 @@ export namespace UI {
      * Live Shower sessions.
      */
     sessions: ShowerSession[];
+    /**
+     * Control plane summary: token requirement, agents, app lists.
+     */
+    control?: unknown;
     /**
      * Plain detail, including why launch would fail.
      */
@@ -232,11 +248,15 @@ export namespace UI {
   /**
    * Closes one Shower session, or every Shower session when the ID is omitted.
    */
-  function showerClose(session_id?: string): Promise<unknown>;
+  function showerClose(session_id?: string, agent_token?: string): Promise<unknown>;
+  /**
+   * Runs one agent Shower control action: summary, lease, release, handoff, or preview.
+   */
+  function showerControl(action: string, session_id?: string, enabled?: boolean, agent_token?: string): Promise<unknown>;
   /**
    * Launches an app on a new Shower virtual display and returns its session.
    */
-  function showerLaunch(package_name: string, component?: string): Promise<ShowerSession>;
+  function showerLaunch(package_name: string, component?: string, agent_token?: string): Promise<ShowerSession>;
   /**
    * Reports Shower virtual display capability and sessions without starting the native service.
    */

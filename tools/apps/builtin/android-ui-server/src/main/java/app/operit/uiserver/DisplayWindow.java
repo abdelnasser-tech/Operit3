@@ -309,6 +309,13 @@ final class DisplayWindow implements SurfaceHolder.Callback {
         launched = true;
     }
 
+    /** Docks the live window as a read-only preview without pausing its display. */
+    void preview() {
+        requireOpen();
+        chrome.dismissActions();
+        minimize();
+    }
+
     /** Restores a minimized window and raises it without recreating its virtual display. */
     void raise() {
         requireOpen();

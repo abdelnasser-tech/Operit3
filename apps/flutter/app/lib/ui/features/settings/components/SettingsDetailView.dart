@@ -20,6 +20,14 @@ import '../tools/ToolPermissionSettingsPanel.dart';
 import '../tools/ToolSettingsPanel.dart';
 import '../workspace/WorkspaceSettingsPanel.dart';
 import '../system/BackgroundTriggersSettingsPanel.dart';
+import '../system/SelfImprovementSettingsPanel.dart';
+import '../system/LoopGuardSettingsPanel.dart';
+import '../system/ShowerControlSettingsPanel.dart';
+import '../system/SteeringQueueSettingsPanel.dart';
+import '../system/ChatAgentBehaviorSettingsPanel.dart';
+import '../system/AgentSettingsAccessSettingsPanel.dart';
+import '../system/CodingSuiteSettingsPanel.dart';
+import '../system/ChatSyncSettingsPanel.dart';
 import '../system/ChatHistorySettingsPanel.dart';
 import '../system/SystemSettingsPanels.dart';
 
@@ -67,6 +75,19 @@ class SettingsDetailView extends StatelessWidget {
         SettingsCategory.scheduler => const SchedulerSettingsPanel(),
         SettingsCategory.backgroundTriggers =>
           const BackgroundTriggersSettingsPanel(),
+        SettingsCategory.selfImprovement =>
+          const SelfImprovementSettingsPanel(),
+        SettingsCategory.loopGuard => const LoopGuardSettingsPanel(),
+        SettingsCategory.showerControl =>
+          const ShowerControlSettingsPanel(),
+        SettingsCategory.steeringQueue =>
+          const SteeringQueueSettingsPanel(),
+        SettingsCategory.chatAgentBehavior =>
+          const ChatAgentBehaviorSettingsPanel(),
+        SettingsCategory.codingSuite => const CodingSuiteSettingsPanel(),
+        SettingsCategory.agentSettingsAccess =>
+          const AgentSettingsAccessSettingsPanel(),
+        SettingsCategory.chatSync => const ChatSyncSettingsPanel(),
         SettingsCategory.device => const DeviceSettingsPanel(),
         SettingsCategory.prompt => const PromptSettingsPanel(),
         SettingsCategory.chatHistory => const ChatHistorySettingsPanel(),

@@ -13,6 +13,7 @@ mod model_options;
 mod package;
 mod plugin;
 mod prefs;
+mod settings_gate;
 mod skill;
 mod storage;
 mod stt;
@@ -71,6 +72,33 @@ async fn run_core_owned_command(
         }
     }
 
+    // Agent settings access gate: classify, capture before values, ask on
+    // a chat card when required, journal applied changes for Undo. Gate
+    // commands themselves (access, changes, undo) are handled here so the
+    // agent cannot widen its own access mode by command.
+    if root == BuiltinRoot::Prefs {
+        if let Some(result) = settings_gate::run_gate_command(application, args, output) {
+            return result;
+        }
+    }
+    let gated_change = settings_gate::prepare(application, root, args).await?;
+    let result = dispatch_core_owned_command(application, registry, root, args, output).await;
+    if result.is_ok() {
+        if let Some(change) = &gated_change {
+            settings_gate::record_applied(application, change, output);
+        }
+    }
+    result
+}
+
+/// Dispatches one core-owned command after the settings gate has run.
+async fn dispatch_core_owned_command(
+    application: &mut OperitApplication,
+    registry: &ReadyCommandRegistry,
+    root: BuiltinRoot,
+    args: &[String],
+    output: &mut CoreCommandOutput,
+) -> Result<(), String> {
     match root {
         BuiltinRoot::Terminal => terminal::run_terminal_command(application, args, output).await,
         BuiltinRoot::Theme => theme::run_theme_command(application, args, output),
@@ -142,7 +170,7 @@ fn print_core_usage(
         "operit2 local-models <paths|catalog|show|installed|installed-show|install|verify|delete|engine-delete|file-engines|file-import|test|unload>",
         "operit2 stt <provider-list|provider-model-list|config|transcribe|transcribe-config>",
         "operit2 tts <provider-list|voices|voice-add|voice-custom|config|synthesize>",
-        "operit2 prefs <show|stream|media-history|mcp-timeout|pre-hook-timeout|tools|preference-description|feature|tool-visible|language|input>",
+        "operit2 prefs <show|stream|media-history|mcp-timeout|pre-hook-timeout|tools|preference-description|feature|tool-visible|language|input|access|changes|undo>",
         "operit2 terminal <info|support|profiles|save|add|update|default|delete|distributions|install|installs|cancel|sessions|open|input|screen|close>",
         "operit2 theme <list|show|active|create|update|rename|delete|apply|appearance|appearance-save|appearance-patch|custom>",
         "operit2 approval <status|read-only|workspace-write|full>",

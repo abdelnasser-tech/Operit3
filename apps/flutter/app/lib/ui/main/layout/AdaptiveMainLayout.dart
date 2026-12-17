@@ -57,7 +57,8 @@ class _AdaptiveMainLayoutState extends State<AdaptiveMainLayout> {
 
   @override
   Widget build(BuildContext context) {
-    final width = MediaQuery.sizeOf(context).width;
+    final size = MediaQuery.sizeOf(context);
+    final width = size.width;
     final content = KeyedSubtree(key: _contentKey, child: widget.content);
     if (useTabletLayoutForWidth(width)) {
       return TabletLayout(
@@ -69,7 +70,9 @@ class _AdaptiveMainLayoutState extends State<AdaptiveMainLayout> {
         selectedRouteId: widget.selectedRouteId,
         drawerConversationState: widget.drawerConversationState,
         isTabletSidebarExpanded: widget.isTabletSidebarExpanded,
-        collapsedTabletSidebarWidth: 56,
+        collapsedTabletSidebarWidth: isCompactLandscapeSize(size)
+            ? navigationCompactRailWidth
+            : navigationRailWidth,
         onNavigationEntrySelected: widget.onNavigationEntrySelected,
         onConversationActivated: widget.onConversationActivated,
       );
@@ -81,7 +84,7 @@ class _AdaptiveMainLayoutState extends State<AdaptiveMainLayout> {
       pluginSidebarEntries: widget.pluginSidebarEntries,
       selectedRouteId: widget.selectedRouteId,
       drawerConversationState: widget.drawerConversationState,
-      drawerWidth: width * 0.75,
+      drawerWidth: resolvePhoneDrawerWidth(width),
       drawerOpenState: widget.drawerOpenState,
       enableNavigationAnimation: widget.enableNavigationAnimation,
       onOpenDrawer: widget.onOpenDrawer,

@@ -69,6 +69,13 @@ pub struct UiPage {
     pub ui_elements: UiNode,
     pub scope: UiScope,
     pub truncated: bool,
+    /// Shower session this snapshot belongs to, when it is a virtual display.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+    /// Observation receipt to pass with the next input on this session.
+    /// Stale receipts are rejected by the control plane and never sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observation_id: Option<String>,
 }
 
 /// Describes one validated input action without string-based platform dispatch.
@@ -85,14 +92,59 @@ pub enum UiAction {
         window_id: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         close_windows: Option<bool>,
+        /// Per-agent Shower token, when the target is a Shower session.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent_token: Option<String>,
+        /// Observation receipt from the latest get_page_info on the session.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        observation_id: Option<String>,
+        /// Approved high-risk confirmation ID, single use.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        confirmation_id: Option<String>,
+        /// Explicit risk class: payment or high forces user confirmation.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        risk: Option<String>,
+        /// Human label matched against high-risk keywords, never typed text.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        risk_label: Option<String>,
     },
     Tap {
         x: f64,
         y: f64,
+        /// Per-agent Shower token, when the target is a Shower session.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent_token: Option<String>,
+        /// Observation receipt from the latest get_page_info on the session.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        observation_id: Option<String>,
+        /// Approved high-risk confirmation ID, single use.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        confirmation_id: Option<String>,
+        /// Explicit risk class: payment or high forces user confirmation.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        risk: Option<String>,
+        /// Human label matched against high-risk keywords, never typed text.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        risk_label: Option<String>,
     },
     LongPress {
         x: f64,
         y: f64,
+        /// Per-agent Shower token, when the target is a Shower session.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent_token: Option<String>,
+        /// Observation receipt from the latest get_page_info on the session.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        observation_id: Option<String>,
+        /// Approved high-risk confirmation ID, single use.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        confirmation_id: Option<String>,
+        /// Explicit risk class: payment or high forces user confirmation.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        risk: Option<String>,
+        /// Human label matched against high-risk keywords, never typed text.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        risk_label: Option<String>,
     },
     Swipe {
         start_x: f64,
@@ -100,14 +152,59 @@ pub enum UiAction {
         end_x: f64,
         end_y: f64,
         duration: u64,
+        /// Per-agent Shower token, when the target is a Shower session.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent_token: Option<String>,
+        /// Observation receipt from the latest get_page_info on the session.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        observation_id: Option<String>,
+        /// Approved high-risk confirmation ID, single use.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        confirmation_id: Option<String>,
+        /// Explicit risk class: payment or high forces user confirmation.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        risk: Option<String>,
+        /// Human label matched against high-risk keywords, never typed text.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        risk_label: Option<String>,
     },
     SetInputText {
         text: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         resource_id: Option<String>,
+        /// Per-agent Shower token, when the target is a Shower session.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent_token: Option<String>,
+        /// Observation receipt from the latest get_page_info on the session.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        observation_id: Option<String>,
+        /// Approved high-risk confirmation ID, single use.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        confirmation_id: Option<String>,
+        /// Explicit risk class: payment or high forces user confirmation.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        risk: Option<String>,
+        /// Human label matched against high-risk keywords, never typed text.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        risk_label: Option<String>,
     },
     PressKey {
         key_code: String,
+        /// Per-agent Shower token, when the target is a Shower session.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent_token: Option<String>,
+        /// Observation receipt from the latest get_page_info on the session.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        observation_id: Option<String>,
+        /// Approved high-risk confirmation ID, single use.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        confirmation_id: Option<String>,
+        /// Explicit risk class: payment or high forces user confirmation.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        risk: Option<String>,
+        /// Human label matched against high-risk keywords, never typed text.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        risk_label: Option<String>,
     },
 }
 
@@ -123,6 +220,15 @@ pub struct ShowerSession {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display_id: Option<i64>,
     pub state: String,
+    /// Exclusive lease holder and idle deadline, when leased.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lease: Option<serde_json::Value>,
+    /// True while handed to the user on the main screen for secrets.
+    #[serde(default)]
+    pub handoff: bool,
+    /// True while docked as a read-only preview.
+    #[serde(default)]
+    pub preview: bool,
 }
 
 /// Honest Shower capability report: supported and authorized are separate,
@@ -136,6 +242,9 @@ pub struct ShowerStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sdk_int: Option<u32>,
     pub sessions: Vec<ShowerSession>,
+    /// Control plane summary: token requirement, agents, app lists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub control: Option<serde_json::Value>,
     pub detail: String,
 }
 
@@ -169,7 +278,7 @@ pub trait UiAutomationHost: Send + Sync {
         self.list_windows().await
     }
     /// Reads the complete native subtree of the selected or active window.
-    async fn get_page_info(&self, window_id: Option<&str>) -> HostResult<UiPage>;
+    async fn get_page_info(&self, window_id: Option<&str>, agent_token: Option<&str>) -> HostResult<UiPage>;
     /// Captures the selected window, or the desktop when selection is cleared, as PNG bytes.
     async fn capture_screenshot(&self) -> HostResult<Vec<u8>>;
     /// Executes one validated input operation using the platform provider.
@@ -202,16 +311,22 @@ pub trait UiAutomationHost: Send + Sync {
             overlay_permission: false,
             sdk_int: None,
             sessions: Vec::new(),
+            control: None,
             detail: "This host does not provide Shower virtual displays".into(),
         })
     }
     /// Launches an application on a new Shower virtual display.
-    async fn shower_launch(&self, _package_name: &str, _component: Option<&str>) -> HostResult<ShowerSession> {
+    async fn shower_launch(&self, _package_name: &str, _component: Option<&str>, _agent_token: Option<&str>) -> HostResult<ShowerSession> {
         Err(crate::HostError::new("This host does not provide Shower virtual displays"))
     }
     /// Closes one Shower session, or every Shower session when no ID is given.
     /// Returns how many sessions were closed.
-    async fn shower_close(&self, _session_id: Option<&str>) -> HostResult<u32> {
+    async fn shower_close(&self, _session_id: Option<&str>, _agent_token: Option<&str>) -> HostResult<u32> {
+        Err(crate::HostError::new("This host does not provide Shower virtual displays"))
+    }
+    /// Runs one agent-facing Shower control action: summary, lease, release,
+    /// handoff, or preview. User actions never travel this path.
+    async fn shower_control(&self, _parameters: serde_json::Value) -> HostResult<serde_json::Value> {
         Err(crate::HostError::new("This host does not provide Shower virtual displays"))
     }
 }
@@ -404,17 +519,23 @@ impl UiAutomationHost for OwnerUiAutomationHost {
             .map_err(|error| crate::HostError::new(format!("Invalid Shower status: {error}")))
     }
     /// Launches an application on an owner-hosted Shower virtual display.
-    async fn shower_launch(&self, package_name: &str, component: Option<&str>) -> HostResult<ShowerSession> {
+    async fn shower_launch(&self, package_name: &str, component: Option<&str>, agent_token: Option<&str>) -> HostResult<ShowerSession> {
         serde_json::from_value((self.invoke)("shower_launch", serde_json::json!({
-            "package_name": package_name, "component": component,
+            "package_name": package_name, "component": component, "agent_token": agent_token,
         })).await?)
             .map_err(|error| crate::HostError::new(format!("Invalid Shower session: {error}")))
     }
     /// Closes one or all owner-hosted Shower sessions.
-    async fn shower_close(&self, session_id: Option<&str>) -> HostResult<u32> {
-        let value = (self.invoke)("shower_close", serde_json::json!({ "session_id": session_id })).await?;
+    async fn shower_close(&self, session_id: Option<&str>, agent_token: Option<&str>) -> HostResult<u32> {
+        let value = (self.invoke)("shower_close", serde_json::json!({
+            "session_id": session_id, "agent_token": agent_token,
+        })).await?;
         value["closed"].as_u64().map(|closed| closed as u32)
             .ok_or_else(|| crate::HostError::new("Shower close returned no closed count"))
+    }
+    /// Forwards one agent-facing Shower control action to the owner.
+    async fn shower_control(&self, parameters: serde_json::Value) -> HostResult<serde_json::Value> {
+        (self.invoke)("shower_control", parameters).await
     }
     /// Decodes attached displays exposed by the application owner.
     async fn list_displays(&self) -> HostResult<Vec<UiDisplay>> {
@@ -428,11 +549,14 @@ impl UiAutomationHost for OwnerUiAutomationHost {
             .map_err(|error| crate::HostError::new(format!("Invalid UI window list: {error}")))
     }
     /// Decodes the canonical snapshot returned by the owner.
-    async fn get_page_info(&self, window_id: Option<&str>) -> HostResult<UiPage> {
-        let parameters = match window_id {
-            Some(id) => serde_json::json!({"window_id": id}),
-            None => serde_json::json!({}),
-        };
+    async fn get_page_info(&self, window_id: Option<&str>, agent_token: Option<&str>) -> HostResult<UiPage> {
+        let mut parameters = serde_json::json!({});
+        if let Some(id) = window_id {
+            parameters["window_id"] = serde_json::Value::String(id.to_string());
+        }
+        if let Some(token) = agent_token {
+            parameters["agent_token"] = serde_json::Value::String(token.to_string());
+        }
         serde_json::from_value((self.invoke)("get_page_info", parameters).await?)
             .map_err(|error| crate::HostError::new(format!("Invalid UI snapshot: {error}")))
     }

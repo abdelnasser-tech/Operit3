@@ -21,7 +21,8 @@ impl JsonIntrinsics {
         }
         let mut nodes = 0;
         let mut depth = 0;
-        let value = self.read_plain(scope, value, &mut Vec::new(), &mut nodes, 0, &mut depth)?;
+        let value =
+            self.read_plain(scope, value, &mut Vec::new(), &mut nodes, 0, &mut depth, "(root)")?;
         if !value.is_object() {
             return Err(type_error(scope, "Tool parameters must be a JSON object"));
         }
@@ -94,6 +95,10 @@ impl JsonIntrinsics {
     }
 
     /// Validates every own descriptor and snapshots its data under a shared budget.
+    /// An explicit undefined object field means the field is absent, the same
+    /// state the SDK optional types model, so it is dropped like JSON
+    /// serialization drops it. Every other non-JSON value is rejected with
+    /// the field path and received type so the caller can fix the exact field.
     fn read_plain<'s>(
         &self,
         scope: &mut v8::PinScope<'s, '_>,
@@ -102,6 +107,7 @@ impl JsonIntrinsics {
         nodes: &mut usize,
         depth: usize,
         max_depth: &mut usize,
+        path: &str,
     ) -> HostResult<JsonValue> {
         check_budget(scope, nodes, depth)?;
         *max_depth = (*max_depth).max(depth);
@@ -115,10 +121,13 @@ impl JsonIntrinsics {
             return Ok(JsonValue::String(value.to_rust_string_lossy(scope)));
         }
         if value.is_number() {
+            if !value.number_value(scope).is_some_and(f64::is_finite) {
+                return Err(non_json_error(scope, path, value));
+            }
             return number(scope, value, true);
         }
         if !value.is_object() {
-            return Err(type_error(scope, "Tool request contains a non-JSON value"));
+            return Err(non_json_error(scope, path, value));
         }
         if let Some((owned, owned_depth)) = self.take_owned(scope, value, nodes, depth)? {
             *max_depth = (*max_depth).max(owned_depth);
@@ -130,14 +139,17 @@ impl JsonIntrinsics {
             let prototype = object.get_prototype(scope).ok_or_else(engine_error)?;
             let plain = v8::Local::new(scope, &self.plain_prototype);
             if !prototype.is_null() && !prototype.strict_equals(plain) {
-                return Err(type_error(scope, "Tool request contains a non-JSON value"));
+                return Err(non_json_error(scope, path, value));
             }
         }
         if ancestors
             .iter()
             .any(|ancestor| ancestor.strict_equals(value))
         {
-            return Err(type_error(scope, "Tool request contains a cyclic value"));
+            return Err(type_error(
+                scope,
+                &format!("Tool request field \"{path}\" contains a cyclic value"),
+            ));
         }
         let keys = object
             .get_own_property_names(
@@ -158,7 +170,7 @@ impl JsonIntrinsics {
         if array && keys.length() as usize != length + 1 {
             return Err(type_error(
                 scope,
-                "Tool request contains non-JSON array properties",
+                &format!("Tool request field \"{path}\" contains non-JSON array properties"),
             ));
         }
         if keys.length() as usize
@@ -181,18 +193,37 @@ impl JsonIntrinsics {
         for index in 0..keys.length() {
             let key = keys.get_index(scope, index).ok_or_else(engine_error)?;
             if !key.is_string() {
-                return Err(type_error(scope, "Tool request contains a non-JSON key"));
+                return Err(type_error(
+                    scope,
+                    &format!(
+                        "Tool request field \"{path}\" contains a non-JSON key ({}). Expected string keys.",
+                        describe_value(key)
+                    ),
+                ));
             }
             let name = key.to_rust_string_lossy(scope);
             if array && name == "length" {
                 continue;
             }
+            let child_path = if array {
+                format!("{path}[{name}]")
+            } else if path == "(root)" {
+                name.clone()
+            } else {
+                format!("{path}.{name}")
+            };
             let key = v8::Local::<v8::Name>::try_from(key).map_err(|_| engine_error())?;
             let descriptor = object
                 .get_own_property_descriptor(scope, key)
                 .ok_or_else(engine_error)?;
-            let descriptor = v8::Local::<v8::Object>::try_from(descriptor)
-                .map_err(|_| type_error(scope, "Tool request contains a non-JSON property"))?;
+            let descriptor = v8::Local::<v8::Object>::try_from(descriptor).map_err(|_| {
+                type_error(
+                    scope,
+                    &format!(
+                        "Tool request field \"{child_path}\" is a non-JSON property (accessor or non-enumerable). Expected a plain data property."
+                    ),
+                )
+            })?;
             let value_key = text(scope, "value")?;
             let enumerable_key = text(scope, "enumerable")?;
             if descriptor.has_own_property(scope, value_key.into()) != Some(true)
@@ -203,13 +234,19 @@ impl JsonIntrinsics {
             {
                 return Err(type_error(
                     scope,
-                    "Tool request contains a non-JSON property",
+                    &format!(
+                        "Tool request field \"{child_path}\" is a non-JSON property (accessor or non-enumerable). Expected a plain data property."
+                    ),
                 ));
             }
             let value = descriptor
                 .get(scope, value_key.into())
                 .ok_or_else(engine_error)?;
-            let value = self.read_plain(scope, value, ancestors, nodes, depth + 1, max_depth)?;
+            if !array && value.is_undefined() {
+                continue;
+            }
+            let value =
+                self.read_plain(scope, value, ancestors, nodes, depth + 1, max_depth, &child_path)?;
             if array {
                 let index = name
                     .parse::<usize>()
@@ -218,7 +255,9 @@ impl JsonIntrinsics {
                     .ok_or_else(|| {
                         type_error(
                             scope,
-                            "Tool request contains a non-JSON array hole or property",
+                            &format!(
+                                "Tool request field \"{child_path}\" is a non-JSON array hole or property"
+                            ),
                         )
                     })?;
                 elements[index] = value;
@@ -233,6 +272,46 @@ impl JsonIntrinsics {
             JsonValue::Object(fields)
         })
     }
+}
+
+/// Names a received value by type only, never by content, for error messages.
+fn describe_value(value: v8::Local<'_, v8::Value>) -> &'static str {
+    if value.is_undefined() {
+        "undefined"
+    } else if value.is_null() {
+        "null"
+    } else if value.is_string() {
+        "string"
+    } else if value.is_boolean() {
+        "boolean"
+    } else if value.is_number() {
+        "non-finite number"
+    } else if value.is_function() {
+        "function"
+    } else if value.is_symbol() {
+        "symbol"
+    } else if value.is_big_int() {
+        "bigint"
+    } else if value.is_array() {
+        "array"
+    } else {
+        "non-plain object (class instance, Date, Map, or similar)"
+    }
+}
+
+/// Builds the rejection a caller can act on: field path, received type, expected shape.
+fn non_json_error(
+    scope: &mut v8::PinScope<'_, '_>,
+    path: &str,
+    value: v8::Local<'_, v8::Value>,
+) -> HostError {
+    type_error(
+        scope,
+        &format!(
+            "Tool request field \"{path}\" contains a non-JSON value ({}). Expected a JSON value: string, finite number, boolean, null, array, or plain object. Omit optional fields instead of passing a placeholder.",
+            describe_value(value)
+        ),
+    )
 }
 
 #[cfg(test)]

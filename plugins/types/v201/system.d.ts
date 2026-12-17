@@ -440,8 +440,11 @@ export namespace System {
   /**
    * Install an application
    * @param path - Path to the APK file
+   * @param selfUpdate - True only for this app's own update package; the host then verifies package name, signer certificate, not-older versionCode, and expectedSha256 before installing, and refuses on any mismatch
+   * @param silentInstall - With selfUpdate, install without a prompt when Shizuku or root is granted; falls back to the system installer otherwise
+   * @param expectedSha256 - Release-metadata SHA-256 of the APK, required for selfUpdate installs
    */
-  function installApp(path: string): Promise<AppOperationData>;
+  function installApp(path: string, selfUpdate?: boolean, silentInstall?: boolean, expectedSha256?: string): Promise<AppOperationData>;
   /**
    * List installed apps
    * @param includeSystem - Whether to include system apps

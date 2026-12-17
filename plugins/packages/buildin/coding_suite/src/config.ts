@@ -47,6 +47,14 @@ export interface CodingSettings {
     memorySummaryMaxWords: number;
     memoryExtractionWindowChars: number;
     memoryHistoryLimit: number;
+    repoMapEnabled: boolean;
+    repoMapMaxTokens: number;
+    repoMapMaxFiles: number;
+    repoMapMaxSymbolsPerFile: number;
+    repoMapMaxFileChars: number;
+    repoMapIncludeHidden: boolean;
+    repoMapIgnoreDirs: string;
+    repoMapExtraExtensions: string;
 }
 
 export const DEFAULT_SETTINGS: CodingSettings = {
@@ -73,6 +81,17 @@ export const DEFAULT_SETTINGS: CodingSettings = {
     memorySummaryMaxWords: 250,
     memoryExtractionWindowChars: 24000,
     memoryHistoryLimit: 12,
+    repoMapEnabled: true,
+    repoMapMaxTokens: 2500,
+    repoMapMaxFiles: 500,
+    repoMapMaxSymbolsPerFile: 40,
+    repoMapMaxFileChars: 200000,
+    repoMapIncludeHidden: false,
+    repoMapIgnoreDirs: [
+        ".git", "node_modules", "dist", "tests-dist", "build", "target",
+        ".dart_tool", ".gradle", "vendor", "__pycache__", ".idea", ".vscode",
+    ].join("\n"),
+    repoMapExtraExtensions: "",
 };
 
 /** Numeric ranges enforced on save and clamped on read. 0 means unlimited where noted. */
@@ -86,6 +105,10 @@ export const SETTING_RANGES = {
     memorySummaryMaxWords: [1, Number.MAX_SAFE_INTEGER],
     memoryExtractionWindowChars: [1, Number.MAX_SAFE_INTEGER],
     memoryHistoryLimit: [1, Number.MAX_SAFE_INTEGER],
+    repoMapMaxTokens: [0, Number.MAX_SAFE_INTEGER],
+    repoMapMaxFiles: [0, Number.MAX_SAFE_INTEGER],
+    repoMapMaxSymbolsPerFile: [1, Number.MAX_SAFE_INTEGER],
+    repoMapMaxFileChars: [0, Number.MAX_SAFE_INTEGER],
 } as const;
 
 function clampNumber(value: unknown, fallback: number, range: readonly [number, number]): number {
@@ -155,6 +178,14 @@ export function normalizeSettings(raw: Partial<CodingSettings> | null | undefine
         memorySummaryMaxWords: clampNumber(source.memorySummaryMaxWords, DEFAULT_SETTINGS.memorySummaryMaxWords, SETTING_RANGES.memorySummaryMaxWords),
         memoryExtractionWindowChars: clampNumber(source.memoryExtractionWindowChars, DEFAULT_SETTINGS.memoryExtractionWindowChars, SETTING_RANGES.memoryExtractionWindowChars),
         memoryHistoryLimit: clampNumber(source.memoryHistoryLimit, DEFAULT_SETTINGS.memoryHistoryLimit, SETTING_RANGES.memoryHistoryLimit),
+        repoMapEnabled: boolOr(source.repoMapEnabled, DEFAULT_SETTINGS.repoMapEnabled),
+        repoMapMaxTokens: clampNumber(source.repoMapMaxTokens, DEFAULT_SETTINGS.repoMapMaxTokens, SETTING_RANGES.repoMapMaxTokens),
+        repoMapMaxFiles: clampNumber(source.repoMapMaxFiles, DEFAULT_SETTINGS.repoMapMaxFiles, SETTING_RANGES.repoMapMaxFiles),
+        repoMapMaxSymbolsPerFile: clampNumber(source.repoMapMaxSymbolsPerFile, DEFAULT_SETTINGS.repoMapMaxSymbolsPerFile, SETTING_RANGES.repoMapMaxSymbolsPerFile),
+        repoMapMaxFileChars: clampNumber(source.repoMapMaxFileChars, DEFAULT_SETTINGS.repoMapMaxFileChars, SETTING_RANGES.repoMapMaxFileChars),
+        repoMapIncludeHidden: boolOr(source.repoMapIncludeHidden, DEFAULT_SETTINGS.repoMapIncludeHidden),
+        repoMapIgnoreDirs: stringOr(source.repoMapIgnoreDirs, DEFAULT_SETTINGS.repoMapIgnoreDirs),
+        repoMapExtraExtensions: stringOr(source.repoMapExtraExtensions, DEFAULT_SETTINGS.repoMapExtraExtensions),
     };
 }
 
@@ -168,11 +199,11 @@ export function validateSettings(input: unknown): CodingSettings {
         throw new Error("Invalid coding settings: expected an object");
     }
     const source = input as Record<string, unknown>;
-    const stringFields = ["prompt", "agentsMdPath", "checkCommand", "fileScopeAllowlist", "fileScopeDenylist", "memoryPathLeaf"] as const;
+    const stringFields = ["prompt", "agentsMdPath", "checkCommand", "fileScopeAllowlist", "fileScopeDenylist", "memoryPathLeaf", "repoMapIgnoreDirs", "repoMapExtraExtensions"] as const;
     for (const field of stringFields) {
         if (typeof source[field] !== "string") throw new Error(`Invalid coding settings: ${field} must be text`);
     }
-    const boolFields = ["memoryEnabled", "includeCurrentTime", "agentsMdEnabled", "verificationEnabled", "diffReviewEnabled", "memoryAutoLoad"] as const;
+    const boolFields = ["memoryEnabled", "includeCurrentTime", "agentsMdEnabled", "verificationEnabled", "diffReviewEnabled", "memoryAutoLoad", "repoMapEnabled", "repoMapIncludeHidden"] as const;
     for (const field of boolFields) {
         if (typeof source[field] !== "boolean") throw new Error(`Invalid coding settings: ${field} must be on or off`);
     }

@@ -668,6 +668,8 @@ pub async fn run_model_command(
                 maxContextTokens: ModelContextSpec::from_kilo_tokens(f64::from(
                     maxContextKiloTokens,
                 )),
+                contextLengthTokens: 0,
+                enableMaxContextMode: false,
             };
             let model = command
                 .modelManager()

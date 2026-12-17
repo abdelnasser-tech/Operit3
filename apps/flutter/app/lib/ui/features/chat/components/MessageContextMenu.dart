@@ -426,6 +426,8 @@ class _MessageContextMenuState extends State<MessageContextMenu> {
     switch (selection.builtInAction!) {
       case _MessageMenuAction.copy:
         await showModalBottomSheet<void>(
+          // Cap sheet width in landscape and on tablets.
+          constraints: const BoxConstraints(maxWidth: 640),
           context: context,
           isScrollControlled: true,
           useSafeArea: true,

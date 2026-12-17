@@ -9,6 +9,7 @@ pub struct ToolResultMap {
     pub shower_status: JsonResultData,
     pub shower_launch: JsonResultData,
     pub shower_close: JsonResultData,
+    pub shower_control: JsonResultData,
     pub focus_window: UIActionResultData,
     pub get_page_info: UIPageResultData,
     pub tap: UIActionResultData,
@@ -92,6 +93,8 @@ pub struct ToolResultMap {
     pub browser_stop: String,
     pub browser_scroll: String,
     pub browser_status: String,
+    pub browser_desktop_mode: String,
+    pub browser_set_user_agent: String,
     pub browser_extract: String,
     pub browser_downloads: String,
     pub browser_network_requests: String,
@@ -109,6 +112,10 @@ pub struct ToolResultMap {
     pub manage_cookies: HttpResponseData,
     #[display(action = "wait", icon = "time", target = "duration_ms")]
     pub sleep: SleepResultData,
+    #[display(action = "ask", icon = "help", target = "question")]
+    pub ask_user: String,
+    #[display(action = "update", icon = "checklist", target = "items")]
+    pub update_todo_list: String,
     pub get_system_setting: SystemSettingData,
     pub modify_system_setting: SystemSettingData,
     #[display(action = "notify", icon = "notification", target = "message")]

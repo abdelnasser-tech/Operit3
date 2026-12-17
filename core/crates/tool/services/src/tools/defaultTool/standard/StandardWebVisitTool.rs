@@ -38,8 +38,13 @@ fn visitCache() -> &'static Mutex<VisitCache> {
     VISIT_CACHE.get_or_init(|| Mutex::new(VisitCache::new()))
 }
 
-const USER_AGENT_DESKTOP: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.0.0 Safari/537.36";
-const USER_AGENT_ANDROID: &str = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36";
+// One UA policy with the browser tabs and the visible browser:
+// these are the BrowserUserAgentPolicy fallback strings, kept in
+// step by hand because Rust cannot import Dart. The visit host
+// derives matching client hints metadata from the exact string.
+// Chrome 108 and 120 here disagreed with every other surface.
+const USER_AGENT_DESKTOP: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const USER_AGENT_ANDROID: &str = "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
 const MAX_INLINE_VISIT_CONTENT_CHARS: usize = 12_000;
 const MAX_INLINE_VISIT_CONTENT_PREVIEW_CHARS: usize = 8_000;
 
@@ -265,8 +270,13 @@ impl StandardWebVisitTool {
             Ok(headers) => headers,
             Err(error) => return toolError(tool, String::new(), error),
         };
-        let userAgent =
-            resolveUserAgent(userAgentPresetParam.as_deref(), userAgentParam.as_deref());
+        let userAgent = match resolveUserAgent(
+            userAgentPresetParam.as_deref(),
+            userAgentParam.as_deref(),
+        ) {
+            Ok(userAgent) => userAgent,
+            Err(error) => return toolError(tool, String::new(), error),
+        };
 
         match self.visitWebPage(&targetUrl, &headers, &userAgent, includeImageLinks).await {
             Ok(resultData) => {
@@ -341,16 +351,35 @@ fn parseHeaders(headersJson: Option<&str>) -> Result<HashMap<String, String>, St
 }
 
 #[allow(non_snake_case)]
-fn resolveUserAgent(preset: Option<&str>, overrideValue: Option<&str>) -> String {
-    if let Some(value) = overrideValue
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    {
-        return value.to_string();
+fn resolveUserAgent(
+    preset: Option<&str>,
+    overrideValue: Option<&str>,
+) -> Result<String, String> {
+    if let Some(value) = overrideValue.filter(|value| !value.trim().is_empty()) {
+        // Exact string, validated like browser_set_user_agent. No
+        // silent trimming of a header value.
+        if value != value.trim() {
+            return Err(
+                "user_agent must not have leading or trailing whitespace. Pass the exact header value."
+                    .to_string(),
+            );
+        }
+        let length = value.chars().count();
+        if !(5..=512).contains(&length) || value.chars().any(|ch| ch.is_control()) {
+            return Err(format!(
+                "user_agent must be one printable line of 5 to 512 characters, got {length}."
+            ));
+        }
+        return Ok(value.to_string());
     }
     match preset.map(|value| value.trim().to_lowercase()).as_deref() {
-        Some("android") | Some("mobile_android") | Some("mobile") => USER_AGENT_ANDROID.to_string(),
-        _ => USER_AGENT_DESKTOP.to_string(),
+        None | Some("") | Some("desktop") => Ok(USER_AGENT_DESKTOP.to_string()),
+        Some("android") | Some("mobile_android") | Some("mobile") => {
+            Ok(USER_AGENT_ANDROID.to_string())
+        }
+        Some(other) => Err(format!(
+            "user_agent_preset must be desktop or android, got: {other}"
+        )),
     }
 }
 

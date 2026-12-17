@@ -35,6 +35,14 @@ impl CoreCommandOutput {
         self.jsonStdoutDocument = Some(value);
     }
 
+    /// Merges one field into the JSON stdout document when it is an object,
+    /// so gate metadata survives --json mode.
+    pub fn merge_json_stdout_field(&mut self, key: &str, value: serde_json::Value) {
+        if let Some(serde_json::Value::Object(map)) = &mut self.jsonStdoutDocument {
+            map.insert(key.to_string(), value);
+        }
+    }
+
     /// Appends one command result line.
     pub fn push_stdout_line(&mut self, line: impl AsRef<str>) {
         let line = line.as_ref();

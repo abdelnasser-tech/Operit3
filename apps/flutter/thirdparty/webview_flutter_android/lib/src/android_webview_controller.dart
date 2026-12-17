@@ -290,9 +290,8 @@ class AndroidWebViewController extends PlatformWebViewController {
         android_webview.WebChromeClient webChromeClient,
         android_webview.ConsoleMessage consoleMessage,
       ) async {
-        final void Function(JavaScriptConsoleMessage)? callback =
-            weakReference.target?._onConsoleLogCallback;
-        if (callback != null) {
+        final AndroidWebViewController? target = weakReference.target;
+        if (target != null) {
           JavaScriptLogLevel logLevel;
           switch (consoleMessage.level) {
             // Android maps `console.debug` to `MessageLevel.TIP`, it seems
@@ -309,10 +308,12 @@ class AndroidWebViewController extends PlatformWebViewController {
               logLevel = JavaScriptLogLevel.log;
           }
 
-          callback(
+          target._deliverConsoleMessage(
             JavaScriptConsoleMessage(
               level: logLevel,
               message: consoleMessage.message,
+              sourceId: consoleMessage.sourceId,
+              lineNumber: consoleMessage.lineNumber,
             ),
           );
         }
@@ -439,6 +440,77 @@ class AndroidWebViewController extends PlatformWebViewController {
 
   void Function(JavaScriptConsoleMessage consoleMessage)? _onConsoleLogCallback;
 
+  /// Console messages that arrived before a listener registered.
+  /// Native onConsoleMessage fires from the first document, which
+  /// can precede host configuration, so early messages are buffered
+  /// (capped) and replayed on registration instead of dropped.
+  final List<JavaScriptConsoleMessage> _earlyConsoleMessages =
+      <JavaScriptConsoleMessage>[];
+
+  void _deliverConsoleMessage(JavaScriptConsoleMessage message) {
+    final callback = _onConsoleLogCallback;
+    if (callback != null) {
+      callback(message);
+      return;
+    }
+    _earlyConsoleMessages.add(message);
+    if (_earlyConsoleMessages.length > 500) {
+      _earlyConsoleMessages.removeRange(
+        0,
+        _earlyConsoleMessages.length - 500,
+      );
+    }
+  }
+
+  /// Native network capture listeners by native view identifier.
+  static final Map<int, void Function(WebViewNetworkCaptureEvent)>
+  _networkCaptureListeners =
+      <int, void Function(WebViewNetworkCaptureEvent)>{};
+  static bool _networkCaptureChannelReady = false;
+
+  static void _ensureNetworkCaptureChannel() {
+    if (_networkCaptureChannelReady) return;
+    _networkCaptureChannelReady = true;
+    const MethodChannel('operit/webview_network_capture')
+        .setMethodCallHandler((call) async {
+          if (call.method != 'event') return null;
+          final args = call.arguments;
+          if (args is! Map) return null;
+          final identifier = args['identifier'];
+          final rawEvent = args['event'];
+          if (identifier is! num || rawEvent is! Map) return null;
+          final listener = _networkCaptureListeners[identifier.toInt()];
+          if (listener == null) return null;
+          listener(_networkCaptureEventFromMap(rawEvent));
+          return null;
+        });
+  }
+
+  static WebViewNetworkCaptureEvent _networkCaptureEventFromMap(
+    Map<dynamic, dynamic> event,
+  ) {
+    int? asInt(Object? value) => value is num ? value.toInt() : null;
+    return WebViewNetworkCaptureEvent(
+      kind: switch (event['kind']) {
+        'httpError' => WebViewNetworkCaptureKind.httpError,
+        'error' => WebViewNetworkCaptureKind.error,
+        'loadResource' => WebViewNetworkCaptureKind.loadResource,
+        _ => WebViewNetworkCaptureKind.request,
+      },
+      url: '${event['url'] ?? ''}',
+      requestId: asInt(event['requestId']),
+      method: event['method'] as String?,
+      isMainFrame: event['isMainFrame'] as bool?,
+      isStatic: event['isStatic'] as bool?,
+      isRedirect: event['isRedirect'] as bool?,
+      statusCode: asInt(event['statusCode']),
+      reasonPhrase: event['reasonPhrase'] as String?,
+      errorCode: asInt(event['errorCode']),
+      description: event['description'] as String?,
+      timestampMillis: asInt(event['timestampMillis']),
+    );
+  }
+
   Future<void> Function(JavaScriptAlertDialogRequest request)?
   _onJavaScriptAlert;
   Future<bool> Function(JavaScriptConfirmDialogRequest request)?
@@ -503,17 +575,78 @@ class AndroidWebViewController extends PlatformWebViewController {
     'operit/webview_user_scripts',
   ).invokeMethod<void>('removeAll', {'viewIdentifier': webViewIdentifier});
 
-  /// Captures the live Android WebView viewport as PNG bytes.
-  /// The native side draws the WebView into a bitmap; a zero-size or
-  /// unattached view fails loudly instead of returning a blank image.
+  /// Applies client hints metadata through
+  /// WebSettingsCompat.setUserAgentMetadata on the native side.
+  /// Returns false when the installed WebView does not support
+  /// the USER_AGENT_METADATA feature, so the caller can report
+  /// hints as unsupported instead of claiming agreement.
   @override
-  Future<Uint8List> captureScreenshot() async {
+  Future<bool> setUserAgentMetadata(Map<String, Object?>? metadata) async {
+    final applied = await const MethodChannel('operit/webview_user_scripts')
+        .invokeMethod<bool>('setUserAgentMetadata', {
+          'viewIdentifier': webViewIdentifier,
+          'metadata': metadata,
+        });
+    return applied ?? false;
+  }
+
+  /// Captures the live Android WebView viewport as encoded bytes.
+  /// The native side draws the WebView into a bitmap, crops to
+  /// [clip] in device pixels when given, and encodes [format] for
+  /// real: jpeg requests return JPEG bytes at [quality], verified
+  /// by magic bytes here. A zero-size or unattached view fails
+  /// loudly instead of returning a blank image.
+  @override
+  Future<Uint8List> captureScreenshot({
+    String format = 'png',
+    int quality = 92,
+    Rect? clip,
+  }) async {
+    final normalized = format.toLowerCase() == 'jpg'
+        ? 'jpeg'
+        : format.toLowerCase();
+    if (normalized != 'png' && normalized != 'jpeg') {
+      throw ArgumentError(
+        'WebView screenshot format must be png or jpeg: $format',
+      );
+    }
+    if (quality < 1 || quality > 100) {
+      throw ArgumentError(
+        'WebView screenshot quality must be 1 to 100: $quality',
+      );
+    }
     final bytes = await const MethodChannel('operit/webview_user_scripts')
         .invokeMethod<Uint8List>('captureScreenshot', {
           'viewIdentifier': webViewIdentifier,
+          'format': normalized,
+          'quality': quality,
+          if (clip != null) ...{
+            'clipX': clip.left.round(),
+            'clipY': clip.top.round(),
+            'clipWidth': clip.width.round(),
+            'clipHeight': clip.height.round(),
+          },
         });
     if (bytes == null || bytes.isEmpty) {
       throw StateError('Android WebView screenshot returned no image data');
+    }
+    final isPng =
+        bytes.length > 4 &&
+        bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4E &&
+        bytes[3] == 0x47;
+    final isJpeg =
+        bytes.length > 3 &&
+        bytes[0] == 0xFF &&
+        bytes[1] == 0xD8 &&
+        bytes[2] == 0xFF;
+    if ((normalized == 'png' && !isPng) ||
+        (normalized == 'jpeg' && !isJpeg)) {
+      throw StateError(
+        'Android WebView screenshot returned bytes that are not '
+        '$normalized; refusing to mislabel them',
+      );
     }
     return bytes;
   }
@@ -878,10 +1011,43 @@ class AndroidWebViewController extends PlatformWebViewController {
     void Function(JavaScriptConsoleMessage consoleMessage) onConsoleMessage,
   ) async {
     _onConsoleLogCallback = onConsoleMessage;
+    if (_earlyConsoleMessages.isNotEmpty) {
+      final early = List<JavaScriptConsoleMessage>.of(
+        _earlyConsoleMessages,
+      );
+      _earlyConsoleMessages.clear();
+      for (final message in early) {
+        onConsoleMessage(message);
+      }
+    }
 
     return _webChromeClient.setSynchronousReturnValueForOnConsoleMessage(
       _onConsoleLogCallback != null,
     );
+  }
+
+  /// Registers native network capture through
+  /// shouldInterceptRequest, onReceivedHttpError, onReceivedError,
+  /// and onLoadResource in the Android WebViewClient. The native
+  /// side records method, URL, main-frame and static flags, HTTP
+  /// error status, and failure reason. Headers are never sent.
+  @override
+  Future<void> setOnNetworkCapture(
+    void Function(WebViewNetworkCaptureEvent)? callback,
+  ) async {
+    await super.setOnNetworkCapture(callback);
+    _ensureNetworkCaptureChannel();
+    final identifier = webViewIdentifier;
+    if (callback == null) {
+      _networkCaptureListeners.remove(identifier);
+    } else {
+      _networkCaptureListeners[identifier] = callback;
+    }
+    await const MethodChannel('operit/webview_network_capture')
+        .invokeMethod<void>('configure', <String, Object?>{
+          'identifier': identifier,
+          'enabled': callback != null,
+        });
   }
 
   @override

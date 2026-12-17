@@ -233,12 +233,17 @@ class _DecentralizedFiberTopologyPanelState
                 children: <Widget>[
                   Flexible(
                     flex: 3,
-                    child: Text(
-                      context.l10n.uiDecentralizedFiberTopologyPanelChild,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        fontWeight: OperitFontWeight.bold,
+                    child: Tooltip(
+                      message:
+                          context.l10n.uiDecentralizedFiberTopologyPanelChild,
+                      child: Text(
+                        context.l10n.uiDecentralizedFiberTopologyPanelChild,
+                        maxLines: 2,
+                        softWrap: true,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          fontWeight: OperitFontWeight.bold,
+                        ),
                       ),
                     ),
                   ),
@@ -269,9 +274,11 @@ class _DecentralizedFiberTopologyPanelState
                   onTap: widget.onDisplayModeCycle,
                   borderRadius: BorderRadius.circular(999),
                   child: Container(
+                    constraints: const BoxConstraints(minHeight: 36),
+                    alignment: Alignment.center,
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
+                      horizontal: 10,
+                      vertical: 8,
                     ),
                     decoration: BoxDecoration(
                       color: colors.onSurface.withValues(alpha: 0.06),
@@ -303,7 +310,7 @@ class _DecentralizedFiberTopologyPanelState
               icon: const Icon(Icons.add_rounded, size: 16),
               color: colors.onSurfaceVariant,
               padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+              constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
               visualDensity: VisualDensity.compact,
             ),
           ],

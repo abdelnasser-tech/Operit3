@@ -76,6 +76,7 @@ void main() {
       chatId: 'chat-a',
       messageText: 'look at this',
       attachments: <core_proxy.AttachmentInfo>[attachment],
+      mode: 'afterTask',
     );
     final call = bridge.callsNamed('enqueuePendingQueueMessage').single;
     final args = call.args as Map<String, Object?>;
@@ -91,6 +92,7 @@ void main() {
       id: 4,
       text: 'look at this',
       attachments: <core_proxy.AttachmentInfo>[attachment],
+      mode: 'afterTask',
     );
     final viewModel = ChatViewModel(bridge: bridge);
     final item = await viewModel.takeNextPendingQueueMessageIfReady('chat-a');
@@ -106,6 +108,7 @@ void main() {
       id: 4,
       text: 'look at this',
       attachments: <core_proxy.AttachmentInfo>[attachment],
+      mode: 'afterTask',
     );
     await viewModel.restorePendingQueueMessage(chatId: 'chat-a', message: item);
     final args =

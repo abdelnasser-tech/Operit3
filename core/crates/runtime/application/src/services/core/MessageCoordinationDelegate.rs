@@ -81,7 +81,11 @@ impl SummarySendPolicy {
             && turnOptions.persistTurn;
         Self {
             tokenUsageThreshold: if settings.enableSummary && turnOptions.persistTurn {
-                settings.tokenThresholdRatio()
+                // Earlier of the model ratio and the global
+                // auto-compact percent wins, both are user settings.
+                settings
+                    .tokenThresholdRatio()
+                    .min(promptSettings.auto_compact_percent.clamp(1, 100) as f64 / 100.0)
             } else {
                 f64::MAX
             },
@@ -492,7 +496,7 @@ impl MessageCoordinationDelegate {
                 &configuration.profile.modelBinding.modelId,
             )
             .map_err(|error| error.to_string())?;
-        let maxTokens = chatContextSettings.context.maxContextTokens;
+        let maxTokens = chatContextSettings.context.effective_tokens();
         let mut variantMessage = self
             .messageProcessingDelegate
             .regenerateAiMessageVariant(RegenerateAiMessageVariantRequest {
@@ -866,8 +870,15 @@ impl MessageCoordinationDelegate {
             .modelConfigManager
             .getResolvedModelConfig(&providerId, &modelId)
             .map_err(|error| error.to_string())?;
-        let maxTokens = settings.context.maxContextTokens;
         let promptSettings = enhancedAiService.systemSettings().prompt;
+        let learned = promptSettings
+            .learned_context_limits
+            .get(&format!("{providerId}:{modelId}"))
+            .copied();
+        let maxTokens = operit_providers::chat::ContextManagement::effective_window_tokens(
+            i64::from(settings.context.effective_tokens()),
+            learned,
+        ) as i32;
         let policy = SummarySendPolicy::new(
             &settings.summary, &promptSettings, turnOptions, checkBeforeSend, isBackgroundSend,
         );
@@ -893,8 +904,16 @@ impl MessageCoordinationDelegate {
                 &promptSettings,
                 messageCount,
             );
+            let absoluteDue = operit_providers::chat::ContextManagement::auto_compact_due(
+                chat.currentWindowSize,
+                i64::from(maxTokens),
+                promptSettings.auto_compact_percent,
+                promptSettings.auto_compact_absolute_tokens,
+                settings.summary.enableSummary,
+            );
             if !messages.is_empty()
                 && (countDue
+                    || absoluteDue
                     || AIMessageManager::shouldGenerateSummary(
                         chat.currentWindowSize,
                         maxTokens,
@@ -978,10 +997,34 @@ impl MessageCoordinationDelegate {
             let settings = self.messageProcessingDelegate.modelConfigManager.getResolvedModelConfig(
                 &participant.modelBinding.providerId, &participant.modelBinding.modelId,
             ).map_err(|error| error.to_string())?;
+            let learned = promptSettings
+                .learned_context_limits
+                .get(&format!(
+                    "{}:{}",
+                    participant.modelBinding.providerId, participant.modelBinding.modelId
+                ))
+                .copied();
+            let effectiveWindow =
+                operit_providers::chat::ContextManagement::effective_window_tokens(
+                    i64::from(settings.context.maxContextTokens),
+                    learned,
+                ) as i32;
+            let effectiveRatio = settings
+                .summary
+                .tokenThresholdRatio()
+                .min(promptSettings.auto_compact_percent.clamp(1, 100) as f64 / 100.0);
+            let absoluteDue = operit_providers::chat::ContextManagement::auto_compact_due(
+                window,
+                i64::from(effectiveWindow),
+                promptSettings.auto_compact_percent,
+                promptSettings.auto_compact_absolute_tokens,
+                settings.summary.enableSummary,
+            );
             if countDue
+                || absoluteDue
                 || AIMessageManager::shouldGenerateSummary(
-                    window, settings.context.maxContextTokens,
-                    settings.summary.tokenThresholdRatio(), settings.summary.enableSummary,
+                    window, effectiveWindow,
+                    effectiveRatio, settings.summary.enableSummary,
                 )
             {
                 return self.launchSummary(service, messages, ConversationSummaryRequest {
@@ -991,8 +1034,8 @@ impl MessageCoordinationDelegate {
                     autoContinue: false,
                     trigger: Some(SummaryTriggerContext {
                         current_tokens: window,
-                        max_tokens: settings.context.maxContextTokens,
-                        token_usage_threshold: settings.summary.tokenThresholdRatio(),
+                        max_tokens: effectiveWindow,
+                        token_usage_threshold: effectiveRatio,
                         trigger_point: SummaryTriggerPoint::AfterReply,
                         message_count: Some(messageCount),
                         message_count_threshold: Some(
@@ -1210,6 +1253,28 @@ impl MessageCoordinationDelegate {
                 .await
                 .map_err(|error| error.to_string())?
                 .ok_or_else(|| "No valid conversation summary was generated".to_string())?;
+        // Review before apply: hold the generated summary in
+        // preferences for edit and approval in the context popup.
+        // Continuation summaries are exempt, the turn is waiting on
+        // compaction to resume and must not stall on review.
+        if !request.autoContinue
+            && enhancedAiService
+                .systemSettings()
+                .prompt
+                .review_summary_before_apply
+        {
+            self.storePendingSummary(
+                &request.chatId,
+                &summary.displayText(),
+                beforeTimestamp,
+                afterTimestamp,
+            )?;
+            self.messageProcessingDelegate.showToast(
+                "Summary ready for review. Open context usage to edit and apply it."
+                    .to_string(),
+            );
+            return Ok(());
+        }
         if self.chatHistoryDelegate.addSummaryMessage(
             summary,
             beforeTimestamp,
@@ -1241,6 +1306,102 @@ impl MessageCoordinationDelegate {
         Ok(())
     }
 
+    /// Preference store for pending summaries awaiting review.
+    fn pendingSummaryPreferences(
+        &self,
+    ) -> crate::data::preferences::PreferenceStorageManager::PreferenceStorageManager {
+        crate::data::preferences::PreferenceStorageManager::PreferenceStorageManager::withStorage(
+            self.messageProcessingDelegate
+                .modelConfigManager
+                .storageHost(),
+        )
+    }
+
+    /// Stores one generated summary for edit and approval.
+    fn storePendingSummary(
+        &self,
+        chatId: &str,
+        text: &str,
+        beforeTimestamp: Option<i64>,
+        afterTimestamp: Option<i64>,
+    ) -> Result<(), String> {
+        let preferences = self.pendingSummaryPreferences();
+        let mut pending = preferences
+            .getPreference("extra_settings.preferences.json", "pending_summary_v1")
+            .map_err(|error| error.to_string())?
+            .and_then(|value| value.as_object().cloned())
+            .unwrap_or_default();
+        pending.insert(
+            chatId.to_string(),
+            serde_json::json!({
+                "text": text,
+                "approved": false,
+                "beforeTimestamp": beforeTimestamp,
+                "afterTimestamp": afterTimestamp,
+            }),
+        );
+        preferences
+            .setPreference(
+                "extra_settings.preferences.json",
+                "pending_summary_v1",
+                serde_json::Value::Object(pending),
+            )
+            .map_err(|error| error.to_string())
+    }
+
+    /// Applies an approved pending summary, edited text included.
+    /// Returns true when a pending summary was applied.
+    fn applyApprovedPendingSummary(&mut self, chatId: &str) -> Result<bool, String> {
+        let preferences = self.pendingSummaryPreferences();
+        let mut pending = preferences
+            .getPreference("extra_settings.preferences.json", "pending_summary_v1")
+            .map_err(|error| error.to_string())?
+            .and_then(|value| value.as_object().cloned())
+            .unwrap_or_default();
+        let Some(entry) = pending.get(chatId).cloned() else {
+            return Ok(false);
+        };
+        if entry.get("approved").and_then(serde_json::Value::as_bool) != Some(true) {
+            return Ok(false);
+        }
+        let text = entry
+            .get("text")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        pending.remove(chatId);
+        preferences
+            .setPreference(
+                "extra_settings.preferences.json",
+                "pending_summary_v1",
+                serde_json::Value::Object(pending),
+            )
+            .map_err(|error| error.to_string())?;
+        if text.is_empty() {
+            return Ok(true);
+        }
+        let summary = ChatMessage {
+            sender: "summary".to_string(),
+            parts: vec![operit_model::MessagePart::MessagePart::markdown(
+                "part-0".to_string(),
+                0,
+                text,
+            )],
+            timestamp: ChatMessageTimestampAllocator::next(),
+            roleName: "system".to_string(),
+            ..ChatMessage::new("summary".to_string())
+        };
+        self.chatHistoryDelegate.addSummaryMessage(
+            summary,
+            entry.get("beforeTimestamp").and_then(serde_json::Value::as_i64),
+            entry.get("afterTimestamp").and_then(serde_json::Value::as_i64),
+            chatId.to_string(),
+            None,
+        )?;
+        Ok(true)
+    }
+
     /// Starts a user-requested summary for one explicit chat and waits for its host-owned task.
     #[allow(non_snake_case)]
     pub async fn manuallySummarizeConversationForChat(
@@ -1248,6 +1409,16 @@ impl MessageCoordinationDelegate {
         enhancedAiService: &mut EnhancedAIService,
         chatId: String,
     ) -> bool {
+        // An approved pending summary applies instead of generating
+        // a new one. This is the Apply button in the context popup.
+        match self.applyApprovedPendingSummary(&chatId) {
+            Ok(true) => return true,
+            Ok(false) => {}
+            Err(error) => {
+                Self::reportSummaryFailure(&mut self.messageProcessingDelegate, &error);
+                return false;
+            }
+        }
         if self
             .messageProcessingDelegate
             .summaryTaskForChat(&chatId)

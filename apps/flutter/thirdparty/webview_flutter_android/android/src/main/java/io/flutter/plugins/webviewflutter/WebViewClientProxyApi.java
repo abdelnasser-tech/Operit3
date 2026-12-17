@@ -37,6 +37,10 @@ public class WebViewClientProxyApi extends PigeonApiWebViewClient {
 
     @Override
     public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+      // Native network capture sees document, subresource, fetch,
+      // and XHR loads. Recording never blocks this IO thread and
+      // never reads request headers.
+      api.getPigeonRegistrar().networkCapture.recordRequest(view, request);
       return api.getPigeonRegistrar().localResources.intercept(view, request);
     }
 
@@ -61,6 +65,7 @@ public class WebViewClientProxyApi extends PigeonApiWebViewClient {
         @NonNull WebView view,
         @NonNull WebResourceRequest request,
         @NonNull WebResourceResponse response) {
+      api.getPigeonRegistrar().networkCapture.recordHttpError(view, request, response);
       api.getPigeonRegistrar()
           .runOnMainThread(
               () -> api.onReceivedHttpError(this, view, request, response, reply -> null));
@@ -71,6 +76,7 @@ public class WebViewClientProxyApi extends PigeonApiWebViewClient {
         @NonNull WebView view,
         @NonNull WebResourceRequest request,
         @NonNull WebResourceError error) {
+      api.getPigeonRegistrar().networkCapture.recordError(view, request, error);
       api.getPigeonRegistrar()
           .runOnMainThread(
               () -> api.onReceivedRequestError(this, view, request, error, reply -> null));
@@ -118,6 +124,7 @@ public class WebViewClientProxyApi extends PigeonApiWebViewClient {
 
     @Override
     public void onLoadResource(@NonNull android.webkit.WebView view, @NonNull String url) {
+      api.getPigeonRegistrar().networkCapture.recordLoadResource(view, url);
       api.getPigeonRegistrar()
           .runOnMainThread(() -> api.onLoadResource(this, view, url, reply -> null));
     }

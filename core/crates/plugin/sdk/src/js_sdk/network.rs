@@ -299,14 +299,19 @@ pub enum NetHostBrowserTakeScreenshotOptionsType {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 /// Configures screenshot encoding, target, page coverage, and file output.
 pub struct NetHostBrowserTakeScreenshotOptions {
-    /// Selects PNG or JPEG image encoding.
+    /// Selects PNG or JPEG image encoding. JPEG returns real JPEG bytes.
     pub r#type: Option<NetHostBrowserTakeScreenshotOptionsType>,
+    /// JPEG quality from 1 to 100. Defaults to 92.
+    pub quality: Option<f64>,
     /// Writes the screenshot to this file when provided.
     pub filename: Option<String>,
     /// Describes the target element for diagnostics.
     pub element: Option<String>,
     /// Restricts the screenshot to an element selected by snapshot reference.
     pub r#ref: Option<String>,
+    /// Restricts the screenshot to an element matching this CSS selector,
+    /// searched in the top page and same-origin iframes.
+    pub selector: Option<String>,
     /// Captures the complete scrollable page instead of the visible viewport.
     #[serde(rename = "fullPage")]
     pub full_page: Option<bool>,
@@ -353,6 +358,84 @@ pub struct NetHostBrowserWaitForOptions {
     pub network_idle: Option<bool>,
     /// Bounds condition waits in seconds; hosts clamp to their range.
     pub timeout: Option<f64>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+/// Selects a desktop mode action for the browser session.
+pub enum NetHostBrowserDesktopModeOptionsAction {
+    #[serde(rename = "enable")]
+    Enable,
+    #[serde(rename = "disable")]
+    Disable,
+    #[serde(rename = "status")]
+    Status,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+/// Selects whether a user agent change applies to one tab or globally.
+pub enum NetHostBrowserUserAgentScope {
+    #[serde(rename = "tab")]
+    Tab,
+    #[serde(rename = "global")]
+    Global,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+/// Configures desktop mode for the browser session. Desktop mode is
+/// a desktop user agent, matching client hints metadata, and a 1280
+/// CSS pixel layout width. Tab scope changes the current tab only;
+/// global scope also writes the new-tab default and applies to
+/// every open tab.
+pub struct NetHostBrowserDesktopModeOptions {
+    /// Enables, disables, or reports desktop mode.
+    pub action: NetHostBrowserDesktopModeOptionsAction,
+    /// Applies to the current tab or globally. Defaults to tab.
+    pub scope: Option<NetHostBrowserUserAgentScope>,
+    /// Reloads affected tabs after the change. Defaults to the
+    /// reload on user agent change Browser setting.
+    pub reload: Option<bool>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+/// Selects a user agent action for the browser session.
+pub enum NetHostBrowserSetUserAgentOptionsAction {
+    #[serde(rename = "set")]
+    Set,
+    #[serde(rename = "preset")]
+    Preset,
+    #[serde(rename = "clear")]
+    Clear,
+    #[serde(rename = "status")]
+    Status,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+/// Selects a built-in user agent preset.
+pub enum NetHostBrowserSetUserAgentOptionsPreset {
+    #[serde(rename = "desktop")]
+    Desktop,
+    #[serde(rename = "mobile")]
+    Mobile,
+    #[serde(rename = "system")]
+    System,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+/// Configures the user agent for the browser session. Exactly one
+/// of a custom string, a preset, or clear. Client hints metadata
+/// is derived from the exact UA string so navigator.userAgentData
+/// agrees with the header. Tab scope sets a per-tab override;
+/// global scope writes the Browser settings UA mode and clears
+/// per-tab overrides.
+pub struct NetHostBrowserSetUserAgentOptions {
+    /// Sets a custom UA, applies a preset, clears to default, or
+    /// reports current state.
+    pub action: NetHostBrowserSetUserAgentOptionsAction,
+    /// Exact User-Agent header value for action set, 5 to 512
+    /// characters, one printable line, no surrounding whitespace.
+    #[serde(rename = "userAgent")]
+    pub user_agent: Option<String>,
+    /// Preset for action preset: desktop, mobile, or system.
+    pub preset: Option<NetHostBrowserSetUserAgentOptionsPreset>,
+    /// Applies to the current tab or globally. Defaults to tab.
+    pub scope: Option<NetHostBrowserUserAgentScope>,
+    /// Reloads affected tabs after the change. Defaults to the
+    /// reload on user agent change Browser setting.
+    pub reload: Option<bool>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 /// Scrolls the active browser page by a pixel offset.
@@ -658,6 +741,20 @@ pub trait NetHost: Send + Sync {
     fn browserStatus(
         &self,
         options: Option<BTreeMap<String, super::JsNever>>,
+    ) -> JsFuture<String>;
+    ///
+    ///Enable, disable, or report desktop mode with matching client hints.
+    ///
+    fn browserDesktopMode(
+        &self,
+        options: NetHostBrowserDesktopModeOptions,
+    ) -> JsFuture<String>;
+    ///
+    ///Set, preset, clear, or report the user agent with matching client hints.
+    ///
+    fn browserSetUserAgent(
+        &self,
+        options: NetHostBrowserSetUserAgentOptions,
     ) -> JsFuture<String>;
     ///
     ///Extract readable text and links from the current browser page.

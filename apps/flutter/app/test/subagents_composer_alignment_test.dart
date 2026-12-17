@@ -116,6 +116,7 @@ void main() {
                                             id: 1,
                                             text: 'Queue message',
                                             attachments: [],
+                                            mode: 'afterTask',
                                           ),
                                         ],
                                         expanded: fixtureKey == expandedKey,

@@ -61,6 +61,8 @@ import '../voice_input/ChatVoiceInputSession.dart';
 import '../voice_input/CoreChatVoiceInput.dart';
 import '../viewmodel/ChatSelectionTransition.dart';
 import '../viewmodel/ChatViewModel.dart';
+import '../../settings/system/SteeringQueueSettingsPanel.dart'
+    show SteeringMode, SteeringQueueSettings;
 
 const String _packageAttachmentPrefix = 'package_attach:';
 const String _workspaceMentionAttachmentPrefix = 'workspace_mention:';
@@ -259,6 +261,7 @@ class _ChatContentData {
     required this.pendingQueueMessages,
     required this.isPendingQueueExpanded,
     required this.toolPermissionRequests,
+    required this.questionRequests,
     required this.attachments,
   });
 
@@ -283,6 +286,7 @@ class _ChatContentData {
   final bool isPendingQueueExpanded;
   final List<core_proxy.RuntimeHostInteractionToolPermissionRequest>
   toolPermissionRequests;
+  final List<core_proxy.RuntimeHostInteractionQuestionRequest> questionRequests;
   final List<AttachmentInfo> attachments;
 }
 
@@ -389,6 +393,12 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
   List<core_proxy.RuntimeHostInteractionToolPermissionRequest>
   _toolPermissionRequests =
       const <core_proxy.RuntimeHostInteractionToolPermissionRequest>[];
+  List<core_proxy.RuntimeHostInteractionQuestionRequest> _questionRequests =
+      const <core_proxy.RuntimeHostInteractionQuestionRequest>[];
+
+  /// Queue item ids currently being guided as steer-mode messages, so a
+  /// snapshot refresh cannot guide the same item twice.
+  final Set<int> _steerGuidingQueueIds = <int>{};
   final MentionSuggestionController _mentionSuggestionController =
       MentionSuggestionController();
   bool _showMentionSuggestionPanel = false;
@@ -927,6 +937,32 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
         return;
       case SlashCommandKind.plugin:
         await _executePluginSlashCommand(option, args);
+        return;
+      case SlashCommandKind.custom:
+        final expanded = option.customCommand!.expand(args);
+        if (expanded.isEmpty) {
+          _showLocalToast('Custom command /${option.name} expanded to nothing.');
+          return;
+        }
+        // Send the expanded template as the user message. A template
+        // starting with a slash is sent literally, never re-dispatched.
+        _messageController.value = TextEditingValue(
+          text: expanded,
+          selection: TextSelection.collapsed(offset: expanded.length),
+        );
+        final chatId = _currentChatId;
+        if (chatId == null || chatId.trim().isEmpty) {
+          _showLocalToast(context.l10n.chatPleaseCreateNewChat);
+          return;
+        }
+        if (_isQueueBlocked) {
+          _enqueueDraftToPendingQueue();
+          return;
+        }
+        _clearMentionSuggestionState();
+        _messageController.clear();
+        _inputFocusNode.unfocus();
+        _startSendMessageText(expanded, chatId);
         return;
     }
   }
@@ -1531,7 +1567,28 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
   /// Requests a Rust-owned automatic dequeue after the active chat becomes ready.
   void _syncPendingQueueAfterSnapshot() {
     final contentData = _chatContentDataNotifier.value;
-    if (!_isQueueBlocked && contentData.pendingQueueMessages.isNotEmpty) {
+    if (_isQueueBlocked) {
+      // Steer-mode items guide the running turn at its next step. Guide
+      // one at a time; the next snapshot guides the following item.
+      for (final item in contentData.pendingQueueMessages) {
+        if (SteeringMode.normalize(item.mode) == SteeringMode.steer &&
+            item.attachments.isEmpty &&
+            !_steerGuidingQueueIds.contains(item.id)) {
+          _steerGuidingQueueIds.add(item.id);
+          unawaited(
+            _guidePendingQueueMessageInRuntime(item.id).whenComplete(
+              () => _steerGuidingQueueIds.remove(item.id),
+            ),
+          );
+          break;
+        }
+      }
+      return;
+    }
+    final hasAutoSendable = contentData.pendingQueueMessages.any(
+      (item) => SteeringMode.normalize(item.mode) != SteeringMode.hold,
+    );
+    if (hasAutoSendable) {
       _schedulePendingQueueAutoDequeue();
     }
   }
@@ -1574,12 +1631,17 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
   }
 
   /// Enqueues the current draft in the Rust-owned queue for the active chat.
-  void _enqueueDraftToPendingQueue() {
-    unawaited(_enqueueDraftToPendingQueueInRuntime());
+  void _enqueueDraftToPendingQueue([String mode = SteeringMode.afterTask]) {
+    unawaited(_enqueueDraftToPendingQueueInRuntime(mode));
+  }
+
+  /// Queues the current draft as held: it never auto-sends.
+  void _holdDraftInPendingQueue() {
+    _enqueueDraftToPendingQueue(SteeringMode.hold);
   }
 
   /// Commits the current draft to the Rust-owned queue without losing a changed draft.
-  Future<void> _enqueueDraftToPendingQueueInRuntime() async {
+  Future<void> _enqueueDraftToPendingQueueInRuntime(String mode) async {
     final draftText = _messageController.text.trim();
     final chatId = _currentChatId;
     if (_pendingQueueEnqueueInFlight || draftText.isEmpty || chatId == null) {
@@ -1592,6 +1654,7 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
         chatId: chatId,
         messageText: draftText,
         attachments: submittedAttachments,
+        mode: mode,
       );
       _clearSubmittedDraft(chatId, draftText);
       if (!mounted || _currentChatId != chatId) {
@@ -1881,6 +1944,67 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
         stackTrace: stackTrace,
       );
     }
+  }
+
+  /// Moves one queued message to a new position in the queue.
+  void _movePendingQueueMessage(int id, int newIndex) {
+    final chatId = _currentChatId;
+    if (chatId == null) return;
+    unawaited(
+      _viewModel
+          .movePendingQueueMessage(
+            chatId: chatId,
+            messageId: id,
+            newIndex: newIndex,
+          )
+          .catchError((Object error, StackTrace stackTrace) {
+            ClientLogger.e(
+              'Failed to move pending chat message',
+              tag: 'AIChatScreen',
+              error: error,
+              stackTrace: stackTrace,
+            );
+          }),
+    );
+  }
+
+  /// Cycles one queued message through afterTask, steer, and hold.
+  void _cyclePendingQueueMessageMode(int id) {
+    final chatId = _currentChatId;
+    if (chatId == null) return;
+    final item = _chatContentDataNotifier.value.pendingQueueMessages
+        .where((item) => item.id == id)
+        .firstOrNull;
+    if (item == null) return;
+    unawaited(
+      _viewModel
+          .setPendingQueueMessageMode(
+            chatId: chatId,
+            messageId: id,
+            mode: SteeringMode.next(item.mode),
+          )
+          .catchError((Object error, StackTrace stackTrace) {
+            ClientLogger.e(
+              'Failed to change pending chat message mode',
+              tag: 'AIChatScreen',
+              error: error,
+              stackTrace: stackTrace,
+            );
+          }),
+    );
+  }
+
+  /// Answers one structured question card.
+  Future<void> _answerChatQuestion(
+    String chatId,
+    String requestId,
+    String answer,
+  ) {
+    return _viewModel.respondChatQuestion(
+      chatId: chatId,
+      requestId: requestId,
+      answer: answer,
+    );
   }
 
   void _showLocalToast(String message) {
@@ -2526,6 +2650,7 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
     _hasNewerDisplayHistory = state.hasNewerDisplayHistory;
     _isLoadingDisplayWindow = state.isLoadingDisplayWindow;
     _toolPermissionRequests = state.toolPermissionRequests;
+    _questionRequests = state.questionRequests;
     if (_pendingChatSwitchTargetId == state.currentChatId) {
       _pendingChatSwitchTargetId = null;
       _isPreparingChatSwitch = false;
@@ -2663,9 +2788,30 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
     if (wasQueueBlocked &&
         text.isNotEmpty &&
         busyMode == _BusyDraftSendMode.queue) {
-      _clearMentionSuggestionState();
-      _enqueueDraftToPendingQueue();
-      return;
+      // Plain send during a running turn follows the Steering and Queue
+      // default mode. The send-options menu choices bypass this.
+      final settings = await SteeringQueueSettings.load(
+        _viewModel.clients,
+      );
+      if (!mounted || _currentChatId == null) return;
+      switch (settings.defaultMode) {
+        case SteeringMode.steer:
+          if (_attachments.isEmpty && _replyToMessage == null) {
+            unawaited(_sendMessageWithHooks(_BusyDraftSendMode.guide));
+            return;
+          }
+          _clearMentionSuggestionState();
+          _enqueueDraftToPendingQueue(SteeringMode.steer);
+          return;
+        case SteeringMode.hold:
+          _clearMentionSuggestionState();
+          _enqueueDraftToPendingQueue(SteeringMode.hold);
+          return;
+        default:
+          _clearMentionSuggestionState();
+          _enqueueDraftToPendingQueue();
+          return;
+      }
     }
     if (wasQueueBlocked && text.isEmpty) {
       return;
@@ -3647,6 +3793,7 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
           onSendMessage: _sendMessage,
           onQueueMessage: _enqueueDraftToPendingQueue,
           onGuideMessage: _guideMessage,
+          onHoldMessage: _holdDraftInPendingQueue,
           onInterruptAndSendMessage: _interruptAndSendMessage,
           onCancelMessage: _cancelMessage,
           pendingQueueMessages: data.pendingQueueMessages,
@@ -3658,6 +3805,10 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
           onEditPendingQueueMessage: _editPendingQueueMessage,
           onSendPendingQueueMessage: _sendPendingQueueMessage,
           onGuidePendingQueueMessage: _guidePendingQueueMessage,
+          onMovePendingQueueMessage: _movePendingQueueMessage,
+          onCyclePendingQueueMessageMode: _cyclePendingQueueMessageMode,
+          questionRequests: data.questionRequests,
+          onQuestionAnswer: _answerChatQuestion,
           attachments: data.attachments,
           onAttachImage: () => _runAttachmentAction(_handleAttachImage),
           onTakePhoto:
@@ -3837,6 +3988,10 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
           List<
             core_proxy.RuntimeHostInteractionToolPermissionRequest
           >.unmodifiable(_toolPermissionRequests),
+      questionRequests:
+          List<core_proxy.RuntimeHostInteractionQuestionRequest>.unmodifiable(
+            _questionRequests,
+          ),
       attachments: List<AttachmentInfo>.unmodifiable(_attachments),
     );
   }

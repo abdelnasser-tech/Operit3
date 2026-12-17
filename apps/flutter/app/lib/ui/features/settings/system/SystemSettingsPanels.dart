@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../../data/preferences/SystemSettings.dart';
+import '../../../../core/browser/BrowserUserAgentPolicy.dart';
 import '../../../../core/host/FloatingModeLauncher.dart';
 import '../../../../core/notifications/ScheduledAutomationService.dart';
 import '../../../../data/preferences/SystemSettingsStore.dart';
@@ -443,21 +444,31 @@ class BrowserSettingsPanel extends StatelessWidget {
                 if (browser.userAgentMode == BrowserUserAgentMode.custom)
                   _TextField(
                     title: 'Custom user agent',
-                    help: 'Exact User-Agent header value. No length limit.',
+                    help:
+                        'Exact User-Agent header value, 5 to 512 characters, one printable line. Client hints are derived from it so navigator.userAgentData agrees.',
                     value: browser.customUserAgent,
                     validator: (value) => value.isEmpty
                         ? 'Enter a user agent, or choose System above.'
-                        : null,
+                        : BrowserUserAgentPolicy.validateUserAgent(value),
                     onSaved: (value) =>
                         update(browser.copyWith(customUserAgent: value)),
                   ),
                 _Switch(
                   title: 'Desktop mode for new tabs',
                   help:
-                      'New tabs start in desktop mode. Each tab can still switch in the browser menu.',
+                      'New tabs start in desktop mode: desktop user agent, matching client hints, and a 1280 CSS pixel layout width. Each tab can still switch in the browser menu.',
                   value: browser.desktopModeDefault,
                   onChanged: (value) =>
                       update(browser.copyWith(desktopModeDefault: value)),
+                ),
+                _Switch(
+                  title: 'Reload on user agent change',
+                  help:
+                      'Reload the tab when desktop mode or the user agent changes, so the visible page matches the new identity. Agent tools can override this per call.',
+                  value: browser.reloadOnUserAgentChange,
+                  onChanged: (value) => update(
+                    browser.copyWith(reloadOnUserAgentChange: value),
+                  ),
                 ),
                 _Switch(
                   title: 'Pinch zoom',
@@ -1776,14 +1787,11 @@ class PromptSettingsPanel extends StatelessWidget {
       builder: (context, settings) {
         final prompt = settings.prompt;
         final thinking = settings.thinking;
-        final fallback = settings.fallback;
         final network = settings.providerNetwork;
         void update(PromptSettings next) =>
             unawaited(_save(context, settings.copyWith(prompt: next)));
         void updateThinking(ThinkingSettings next) =>
             unawaited(_save(context, settings.copyWith(thinking: next)));
-        void updateFallback(FallbackSettings next) =>
-            unawaited(_save(context, settings.copyWith(fallback: next)));
         void updateNetwork(ProviderNetworkSettings next) =>
             unawaited(_save(context, settings.copyWith(providerNetwork: next)));
         return Column(
@@ -1842,9 +1850,9 @@ class PromptSettingsPanel extends StatelessWidget {
                 _NumberField(
                   title: 'Message count threshold',
                   help:
-                      'Messages before summarizing, 2 or more, no upper limit. Default 16.',
+                      'Messages before summarizing, 1 or more, no upper limit. Default 16. Operit 1 showed 1 to 20 but accepted more.',
                   value: prompt.summaryMessageCountThreshold,
-                  min: 2,
+                  min: 1,
                   onSaved: (value) => update(
                     prompt.copyWith(summaryMessageCountThreshold: value),
                   ),
@@ -1859,7 +1867,8 @@ class PromptSettingsPanel extends StatelessWidget {
                 ),
                 _Switch(
                   title: 'Dialogue review',
-                  help: 'Review the dialogue section during summarization.',
+                  help:
+                      'Review the dialogue section during summarization. Operit 1 default on.',
                   value: prompt.dialogueReviewEnabled,
                   onChanged: (value) =>
                       update(prompt.copyWith(dialogueReviewEnabled: value)),
@@ -1892,6 +1901,149 @@ class PromptSettingsPanel extends StatelessWidget {
               ],
             ),
 
+            _Card(
+              title: 'Context management',
+              children: <Widget>[
+                _Choice<int>(
+                  title: 'Auto-compact threshold',
+                  help:
+                      'Compact at this percent of the context window. The earlier of this and the model summary ratio wins. Default 85 percent, AndroidHarness uses 80.',
+                  value: prompt.autoCompactPercent,
+                  options: const <(int, String)>[
+                    (75, '75%'),
+                    (80, '80%'),
+                    (85, '85%'),
+                    (90, '90%'),
+                  ],
+                  onChanged: (value) =>
+                      update(prompt.copyWith(autoCompactPercent: value)),
+                ),
+                _NumberField(
+                  title: 'Auto-compact percent, custom',
+                  help: 'Any percent from 1 to 100. Default 85.',
+                  value: prompt.autoCompactPercent,
+                  min: 1,
+                  onSaved: (value) => update(
+                    prompt.copyWith(
+                      autoCompactPercent: value > 100 ? 100 : value,
+                    ),
+                  ),
+                ),
+                _Choice<int>(
+                  title: 'Auto-compact absolute threshold',
+                  help:
+                      'Compact at this many tokens regardless of window size, whichever threshold comes first. Default off.',
+                  value: prompt.autoCompactAbsoluteTokens,
+                  options: const <(int, String)>[
+                    (0, 'Off'),
+                    (250000, '250K'),
+                    (350000, '350K'),
+                    (1000000, '1M'),
+                  ],
+                  onChanged: (value) => update(
+                    prompt.copyWith(autoCompactAbsoluteTokens: value),
+                  ),
+                ),
+                _NumberField(
+                  title: 'Auto-compact absolute tokens, custom',
+                  help: '0 is off. No upper limit. Default 0.',
+                  value: prompt.autoCompactAbsoluteTokens,
+                  min: 0,
+                  onSaved: (value) => update(
+                    prompt.copyWith(autoCompactAbsoluteTokens: value),
+                  ),
+                ),
+                _Switch(
+                  title: 'Overflow learning',
+                  help:
+                      'When a provider rejects a request for context length, learn the real limit, compact, and retry once. Default on.',
+                  value: prompt.overflowLearningEnabled,
+                  onChanged: (value) =>
+                      update(prompt.copyWith(overflowLearningEnabled: value)),
+                ),
+                Text(
+                  prompt.learnedContextLimits.isEmpty
+                      ? 'No learned context limits yet.'
+                      : 'Learned limits: ${prompt.learnedContextLimits.entries.map((entry) => '${entry.key} ${entry.value}').join(', ')}',
+                ),
+                if (prompt.learnedContextLimits.isNotEmpty)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      onPressed: () => update(
+                        prompt.copyWith(
+                          learnedContextLimits: const <String, int>{},
+                        ),
+                      ),
+                      child: const Text('Reset learned limits'),
+                    ),
+                  ),
+                _Switch(
+                  title: 'Review summary before applying',
+                  help:
+                      'Hold each generated summary in context usage for editing and approval instead of applying it immediately. Default off.',
+                  value: prompt.reviewSummaryBeforeApply,
+                  onChanged: (value) =>
+                      update(prompt.copyWith(reviewSummaryBeforeApply: value)),
+                ),
+              ],
+            ),
+            _Card(
+              title: 'Pinned instructions',
+              children: <Widget>[
+                _TextField(
+                  title: 'Pinned instructions',
+                  help:
+                      'Present in every system prompt, so compaction can never summarize them away. No length limit.',
+                  value: prompt.pinnedInstructions,
+                  maxLines: 5,
+                  onSaved: (value) =>
+                      update(prompt.copyWith(pinnedInstructions: value)),
+                ),
+              ],
+            ),
+            _Card(
+              title: 'Task budgets',
+              children: <Widget>[
+                const Text(
+                  'Pause a task at the next round boundary when a budget is reached. 0 is off for each budget, all off by default.',
+                ),
+                _NumberField(
+                  title: 'Token budget per task',
+                  help: 'Input plus output tokens. 0 is off.',
+                  value: prompt.taskBudgetTokens,
+                  min: 0,
+                  onSaved: (value) =>
+                      update(prompt.copyWith(taskBudgetTokens: value)),
+                ),
+                _TextField(
+                  title: 'Cost budget per task, USD',
+                  help:
+                      'Estimated from model pricing where known. Models without USD pricing never pause on cost. 0 is off.',
+                  value: prompt.taskBudgetCostUsd.toString(),
+                  validator: (raw) {
+                    final parsed = double.tryParse(raw.trim());
+                    if (parsed == null || parsed < 0) {
+                      return 'Enter 0 or more.';
+                    }
+                    return null;
+                  },
+                  onSaved: (value) => update(
+                    prompt.copyWith(
+                      taskBudgetCostUsd: double.parse(value.trim()),
+                    ),
+                  ),
+                ),
+                _NumberField(
+                  title: 'Time budget per task, minutes',
+                  help: 'Wall clock minutes. 0 is off.',
+                  value: prompt.taskBudgetMinutes,
+                  min: 0,
+                  onSaved: (value) =>
+                      update(prompt.copyWith(taskBudgetMinutes: value)),
+                ),
+              ],
+            ),
             _Card(
               title: 'Thinking',
               children: <Widget>[
@@ -2068,101 +2220,9 @@ class PromptSettingsPanel extends StatelessWidget {
             _Card(
               title: 'Provider fallback',
               children: <Widget>[
-                _Choice<FallbackMode>(
-                  title: 'Fallback mode',
-                  help:
-                      'Off surfaces the first error. Default tries other configured models, same provider first. Custom tries your ordered chain below. Fallback only happens before any output reaches the chat.',
-                  value: fallback.mode,
-                  options: const <(FallbackMode, String)>[
-                    (FallbackMode.off, 'Off'),
-                    (FallbackMode.defaultChain, 'Default'),
-                    (FallbackMode.custom, 'Custom'),
-                  ],
-                  onChanged: (mode) =>
-                      updateFallback(fallback.copyWith(mode: mode)),
-                ),
-                _NumberField(
-                  title: 'Retries per target',
-                  help:
-                      'Repeat the same target before moving to the next, 0 or more, no upper limit. Applies in Default and Custom modes.',
-                  value: fallback.retries,
-                  min: 0,
-                  onSaved: (value) =>
-                      updateFallback(fallback.copyWith(retries: value)),
-                ),
-                _Switch(
-                  title: 'Same provider only',
-                  help:
-                      'Only fall back to models on the same provider profile.',
-                  value: fallback.sameProviderOnly,
-                  onChanged: (value) => updateFallback(
-                    fallback.copyWith(sameProviderOnly: value),
-                  ),
-                ),
                 const Text(
-                  'Custom chain, unlimited targets, tried in order. '
-                  'Provider id is the provider profile id, model id is '
-                  'the model on that provider.',
-                ),
-                for (var i = 0; i < fallback.chain.length; i++) ...<Widget>[
-                  _RowHeader(
-                    title: 'Target ${i + 1}',
-                    onRemove: () => updateFallback(
-                      fallback.copyWith(
-                        chain: <FallbackTarget>[...fallback.chain]..removeAt(i),
-                      ),
-                    ),
-                    onMoveUp: i == 0
-                        ? null
-                        : () {
-                            final chain = <FallbackTarget>[...fallback.chain];
-                            final target = chain.removeAt(i);
-                            chain.insert(i - 1, target);
-                            updateFallback(fallback.copyWith(chain: chain));
-                          },
-                    onMoveDown: i == fallback.chain.length - 1
-                        ? null
-                        : () {
-                            final chain = <FallbackTarget>[...fallback.chain];
-                            final target = chain.removeAt(i);
-                            chain.insert(i + 1, target);
-                            updateFallback(fallback.copyWith(chain: chain));
-                          },
-                  ),
-                  _TextField(
-                    key: ValueKey<String>('fallback-provider-$i'),
-                    title: 'Provider id',
-                    help: 'Provider profile id for this target.',
-                    value: fallback.chain[i].providerId,
-                    onSaved: (value) {
-                      final chain = <FallbackTarget>[...fallback.chain];
-                      chain[i] = chain[i].copyWith(providerId: value);
-                      updateFallback(fallback.copyWith(chain: chain));
-                    },
-                  ),
-                  _TextField(
-                    key: ValueKey<String>('fallback-model-$i'),
-                    title: 'Model id',
-                    help: 'Model id on that provider.',
-                    value: fallback.chain[i].modelId,
-                    onSaved: (value) {
-                      final chain = <FallbackTarget>[...fallback.chain];
-                      chain[i] = chain[i].copyWith(modelId: value);
-                      updateFallback(fallback.copyWith(chain: chain));
-                    },
-                  ),
-                ],
-                _ListControls(
-                  canAdd: true,
-                  addLabel: 'Add fallback target',
-                  onAdd: () => updateFallback(
-                    fallback.copyWith(
-                      chain: <FallbackTarget>[
-                        ...fallback.chain,
-                        const FallbackTarget(),
-                      ],
-                    ),
-                  ),
+                  'Fallback mode, retries, backup chain, and per-chat '
+                  'overrides live in Models and AI, Provider fallback.',
                 ),
               ],
             ),

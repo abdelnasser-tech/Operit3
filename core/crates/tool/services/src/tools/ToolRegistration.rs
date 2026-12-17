@@ -158,7 +158,7 @@ fn registerPublicTools(handler: &mut AIToolHandler, context: &HostManager) {
         ToolRegistrationVisibility::PUBLIC);
     for name in [BuiltinToolName::ListWindows, BuiltinToolName::FocusWindow, BuiltinToolName::GetPageInfo, BuiltinToolName::Tap, BuiltinToolName::LongPress,
         BuiltinToolName::ClickElement, BuiltinToolName::SetInputText, BuiltinToolName::PressKey, BuiltinToolName::Swipe,
-        BuiltinToolName::ShowerStatus, BuiltinToolName::ShowerLaunch, BuiltinToolName::ShowerClose] {
+        BuiltinToolName::ShowerStatus, BuiltinToolName::ShowerLaunch, BuiltinToolName::ShowerClose, BuiltinToolName::ShowerControl] {
         handler.registerBuiltinTool(name, RegisteredToolExecutor::Asynchronous(Box::new(
             crate::tools::defaultTool::standard::StandardUiTools::UiToolExecutor { host: context.uiAutomationHost.clone() }
         )),  ToolRegistrationVisibility::PUBLIC);
@@ -859,13 +859,242 @@ fn registerBluetoothTool(
     );
 }
 
+
+/// Parses ask_user options from a JSON array string or newline list.
+fn askUserOptions(tool: &AITool) -> Vec<String> {
+    let Some(raw) = tool
+        .parameters
+        .iter()
+        .find(|parameter| parameter.name == "options")
+        .map(|parameter| parameter.value.trim().to_string())
+        .filter(|value| !value.is_empty())
+    else {
+        return Vec::new();
+    };
+    if let Ok(values) = serde_json::from_str::<Vec<String>>(&raw) {
+        return values
+            .into_iter()
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .take(8)
+            .collect();
+    }
+    raw.lines()
+        .map(|line| line.trim().trim_start_matches("- ").trim().to_string())
+        .filter(|value| !value.is_empty())
+        .take(8)
+        .collect()
+}
+
+/// Registers ask_user: one structured question card in the calling chat.
+///
+/// The tool blocks the turn until the user answers, auto-continue picks the
+/// recommended option when the user enabled it, or the deadline fails the
+/// call without inventing an answer.
 #[allow(non_snake_case)]
+fn registerAskUserTool(handler: &mut AIToolHandler) {
+    let runtimeSupport = handler.runtimeSupport();
+    handler.registerBuiltinTool(
+        BuiltinToolName::AskUser,
+        RegisteredToolExecutor::Asynchronous(Box::new(AsyncFnToolExecutor {
+            effect: ToolEffect::READ,
+            validate: Arc::new(|tool| {
+                let question = tool
+                    .parameters
+                    .iter()
+                    .find(|parameter| parameter.name == "question")
+                    .map(|parameter| parameter.value.trim());
+                match question {
+                    Some(question) if !question.is_empty() => ToolValidationResult {
+                        valid: true,
+                        errorMessage: String::new(),
+                    },
+                    _ => ToolValidationResult {
+                        valid: false,
+                        errorMessage: "Missing required parameter: question".to_string(),
+                    },
+                }
+            }),
+            invoke: Arc::new(move |tool, invocationContext| {
+                let runtimeSupport = runtimeSupport.clone();
+                Box::pin(async move {
+                    let Some(chatId) = invocationContext
+                        .turnSnapshot()
+                        .and_then(|turn| turn.callerChatId.clone())
+                    else {
+                        return toolErrorResult(
+                            &tool,
+                            "ask_user needs an active chat turn".to_string(),
+                        );
+                    };
+                    let question = requiredParameterValue(&tool, "question");
+                    let options = askUserOptions(&tool);
+                    let recommendedIndex = tool
+                        .parameters
+                        .iter()
+                        .find(|parameter| parameter.name == "recommended_index")
+                        .and_then(|parameter| parameter.value.trim().parse::<i64>().ok());
+                    let allowFreeText = tool
+                        .parameters
+                        .iter()
+                        .find(|parameter| parameter.name == "allow_free_text")
+                        .map(|parameter| {
+                            !matches!(
+                                parameter.value.trim().to_ascii_lowercase().as_str(),
+                                "false" | "0" | "no"
+                            )
+                        })
+                        .unwrap_or(true);
+                    let payload = serde_json::json!({
+                        "chatId": chatId,
+                        "question": question,
+                        "options": options,
+                        "recommendedIndex": recommendedIndex,
+                        "allowFreeText": allowFreeText,
+                    });
+                    match runtimeSupport.askUserQuestionCommand(payload).await {
+                        Ok(result) => ToolResult {
+                            toolName: tool.name.clone(),
+                            success: true,
+                            result: stringResultData(result.to_string()),
+                            error: None,
+                        },
+                        Err(error) => toolErrorResult(&tool, error),
+                    }
+                })
+            }),
+        })),
+        ToolRegistrationVisibility::INTERNAL,
+    );
+}
+
+#[allow(non_snake_case)]
+/// Registers update_todo_list: publishes the agent task list shown above
+/// the composer. Display only, hiding the list never changes behavior.
+/// The full list is replaced on every call and echoed back as JSON so
+/// the transcript itself carries the latest state.
+#[allow(non_snake_case)]
+fn registerUpdateTodoListTool(handler: &mut AIToolHandler) {
+    handler.registerBuiltinTool(
+        BuiltinToolName::UpdateTodoList,
+        RegisteredToolExecutor::Asynchronous(Box::new(AsyncFnToolExecutor {
+            effect: ToolEffect::READ,
+            validate: Arc::new(|tool| {
+                let items = tool
+                    .parameters
+                    .iter()
+                    .find(|parameter| parameter.name == "items")
+                    .map(|parameter| parameter.value.trim());
+                match items {
+                    Some(items) if !items.is_empty() => ToolValidationResult {
+                        valid: true,
+                        errorMessage: String::new(),
+                    },
+                    _ => ToolValidationResult {
+                        valid: false,
+                        errorMessage: "Missing required parameter: items".to_string(),
+                    },
+                }
+            }),
+            invoke: Arc::new(move |tool, _invocationContext| {
+                Box::pin(async move {
+                    let raw = requiredParameterValue(&tool, "items");
+                    match normalizeTodoItems(&raw) {
+                        Ok(items) => ToolResult {
+                            toolName: tool.name.clone(),
+                            success: true,
+                            result: stringResultData(
+                                serde_json::json!({ "items": items }).to_string(),
+                            ),
+                            error: None,
+                        },
+                        Err(error) => toolErrorResult(&tool, error),
+                    }
+                })
+            }),
+        })),
+        ToolRegistrationVisibility::INTERNAL,
+    );
+}
+
+/// Normalizes a to-do payload into text and state objects. Accepts a
+/// JSON array of objects or strings, or one item per line with an
+/// optional [x], [~], or [ ] marker. No item cap.
+fn normalizeTodoItems(raw: &str) -> Result<Vec<serde_json::Value>, String> {
+    let text = raw.trim();
+    if let Ok(serde_json::Value::Array(entries)) =
+        serde_json::from_str::<serde_json::Value>(text)
+    {
+        let mut items = Vec::new();
+        for entry in entries {
+            let (label, state) = match &entry {
+                serde_json::Value::Object(map) => {
+                    let label = map
+                        .get("text")
+                        .or_else(|| map.get("title"))
+                        .and_then(|value| value.as_str())
+                        .unwrap_or("")
+                        .trim()
+                        .to_string();
+                    let state = map
+                        .get("state")
+                        .or_else(|| map.get("status"))
+                        .and_then(|value| value.as_str())
+                        .unwrap_or("pending");
+                    (label, normalizeTodoState(state))
+                }
+                serde_json::Value::String(label) => {
+                    (label.trim().to_string(), "pending")
+                }
+                _ => continue,
+            };
+            if !label.is_empty() {
+                items.push(serde_json::json!({ "text": label, "state": state }));
+            }
+        }
+        return Ok(items);
+    }
+    let mut items = Vec::new();
+    for line in text.lines() {
+        let mut label = line.trim().trim_start_matches("- ").trim_start_matches("* ").trim();
+        let mut state = "pending";
+        if let Some(rest) = label.strip_prefix("[x] ").or_else(|| label.strip_prefix("[X] ")) {
+            state = "done";
+            label = rest.trim();
+        } else if let Some(rest) = label.strip_prefix("[~] ").or_else(|| label.strip_prefix("[>] ")) {
+            state = "in_progress";
+            label = rest.trim();
+        } else if let Some(rest) = label.strip_prefix("[ ] ") {
+            label = rest.trim();
+        }
+        if !label.is_empty() {
+            items.push(serde_json::json!({ "text": label, "state": state }));
+        }
+    }
+    if items.is_empty() {
+        return Err(
+            "update_todo_list items must be a JSON array or one item per line".to_string(),
+        );
+    }
+    Ok(items)
+}
+
+fn normalizeTodoState(raw: &str) -> &'static str {
+    match raw.trim().to_ascii_lowercase().replace('-', "_").as_str() {
+        "done" | "completed" | "complete" => "done",
+        "in_progress" | "inprogress" | "active" | "doing" => "in_progress",
+        _ => "pending",
+    }
+}
+
 fn registerInternalTools(handler: &mut AIToolHandler, context: &HostManager) {
     handler.registerBuiltinTool(
         BuiltinToolName::Sleep,
         RegisteredToolExecutor::Shared(Arc::new(SleepToolExecutor)),
         ToolRegistrationVisibility::INTERNAL,
     );
+    registerAskUserTool(handler);
+    registerUpdateTodoListTool(handler);
     handler.registerBuiltinTool(BuiltinToolName::PackageProxy, crate::ToolExecutionManager::RegisteredToolExecutor::Alias,
         ToolRegistrationVisibility::INTERNAL);
     handler.registerBuiltinTool(
@@ -1212,6 +1441,8 @@ fn registerBrowserAutomationTools(
         BuiltinToolName::BrowserStop,
         BuiltinToolName::BrowserScroll,
         BuiltinToolName::BrowserStatus,
+        BuiltinToolName::BrowserDesktopMode,
+        BuiltinToolName::BrowserSetUserAgent,
         BuiltinToolName::BrowserExtract,
         BuiltinToolName::BrowserDownloads,
         BuiltinToolName::BrowserNetworkRequests,

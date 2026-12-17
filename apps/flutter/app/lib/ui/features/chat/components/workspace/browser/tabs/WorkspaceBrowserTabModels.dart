@@ -57,6 +57,16 @@ class WorkspaceBrowserTabState extends ChangeNotifier {
   // Browser settings desktop mode default for new tabs.
   bool desktopMode =
       SystemSettingsStore.current.value.browser.desktopModeDefault;
+
+  /// The UA string last applied to this tab's WebView, the scope
+  /// that produced it (tab, global, desktop, system), and whether
+  /// matching client hints metadata was applied. Null until the
+  /// owner first applies a user agent. Reported by the agent
+  /// browser_status, browser_desktop_mode, and
+  /// browser_set_user_agent tools.
+  String? effectiveUserAgent;
+  String? userAgentScope;
+  bool clientHintsApplied = false;
   double zoomFactor = 0.4;
   int progress = 0;
   bool _disposed = false;

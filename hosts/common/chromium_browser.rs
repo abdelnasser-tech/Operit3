@@ -76,6 +76,7 @@ impl ChromiumBrowserAutomationHost {
                 child,
                 tabs: vec![tab],
                 active_index: 0,
+                global_user_agent: None,
             }),
             Err(error) => {
                 cleanup_browser(&mut child, &profile_dir);
@@ -154,6 +155,18 @@ impl ChromiumBrowserAutomationHost {
                 let state = guard
                     .as_mut()
                     .ok_or_else(|| HostError::new("No active browser session"))?;
+                if let Some((desktop_mode, user_agent)) =
+                    state.global_user_agent.clone()
+                {
+                    let index = state.active_index;
+                    state.apply_user_agent_to_tab(
+                        index,
+                        desktop_mode,
+                        Some(user_agent),
+                        "global",
+                        false,
+                    )?;
+                }
                 if let Some(url) = url {
                     state.navigate(&url)?;
                 }
@@ -235,6 +248,12 @@ impl ChromiumBrowserAutomationHost {
                 state.status()
             }),
             "browser_status" => self.with_existing_state(|state| state.status()),
+            "browser_desktop_mode" => self.with_existing_state(|state| {
+                state.desktop_mode_tool(&params)
+            }),
+            "browser_set_user_agent" => self.with_existing_state(|state| {
+                state.set_user_agent_tool(&params)
+            }),
             "browser_extract" => self.with_existing_state(|state| {
                 state.extract(params.optional_i64("maxChars")?.unwrap_or(20000))
             }),
@@ -364,6 +383,12 @@ struct BrowserState {
     child: Child,
     tabs: Vec<TabState>,
     active_index: usize,
+    /// Global-scope user agent preference for this browser session:
+    /// desktop flag plus exact UA string, applied to every open
+    /// tab and to tabs created later in the session. The desktop
+    /// host has no Browser settings store, so global scope lasts
+    /// for the session and the tool result says so.
+    global_user_agent: Option<(bool, String)>,
 }
 
 impl Drop for BrowserState {
@@ -470,6 +495,14 @@ impl BrowserState {
             .map_err(|error| HostError::new(format!("Invalid browser status JSON: {error}")))?;
         value["activeTabIndex"] = json!(active_index);
         value["tabCount"] = json!(tab_count);
+        let tab = self.active_tab_mut()?;
+        value["desktopMode"] = json!(tab.desktop_mode);
+        value["desktopLayoutWidth"] = json!(1280);
+        value["userAgent"] = json!(tab.user_agent);
+        value["userAgentScope"] = json!(tab.user_agent_scope);
+        value["clientHints"] = json!({
+            "applied": tab.client_hints_applied,
+        });
         Ok(value.to_string())
     }
 
@@ -845,6 +878,214 @@ impl BrowserState {
         Ok(())
     }
 
+    /// Agent browser_desktop_mode tool on the Chromium host.
+    /// Desktop mode is a desktop UA derived from the tab current
+    /// UA, matching CDP user agent metadata, and a 1280 CSS pixel
+    /// layout width through device metrics override. Height stays
+    /// the current viewport height.
+    fn desktop_mode_tool(&mut self, params: &BrowserToolParams) -> HostResult<String> {
+        let action = params.required_trimmed("action")?;
+        if action == "status" {
+            return self.user_agent_status_json("status");
+        }
+        if action != "enable" && action != "disable" {
+            return Err(HostError::new(format!(
+                "action must be enable, disable, or status, got: {action}"
+            )));
+        }
+        let enabled = action == "enable";
+        let global = user_agent_global_scope(params)?;
+        let reload = params.optional_bool("reload")?.unwrap_or(true);
+        let user_agent = if enabled {
+            let tab = self.active_tab_mut()?;
+            let current = evaluate_string(&mut tab.session, "navigator.userAgent")?;
+            desktop_user_agent_from(&current)
+        } else {
+            FALLBACK_MOBILE_USER_AGENT.to_string()
+        };
+        self.apply_user_agent(enabled, Some(user_agent), global, reload)?;
+        self.user_agent_result_json(&action, global, reload)
+    }
+
+    /// Agent browser_set_user_agent tool on the Chromium host.
+    /// Custom string, desktop, mobile, or system preset, clear to
+    /// the Chromium default, or status. Client hints metadata is
+    /// derived from the exact UA string.
+    fn set_user_agent_tool(&mut self, params: &BrowserToolParams) -> HostResult<String> {
+        let action = params.required_trimmed("action")?;
+        if action == "status" {
+            return self.user_agent_status_json("status");
+        }
+        let global = user_agent_global_scope(params)?;
+        let reload = params.optional_bool("reload")?.unwrap_or(true);
+        match action.as_str() {
+            "set" => {
+                let user_agent = params.required_raw("userAgent")?;
+                validate_user_agent_string(&user_agent)?;
+                let desktop = !user_agent.contains(" Mobile");
+                self.apply_user_agent(desktop, Some(user_agent), global, reload)?;
+            }
+            "preset" => {
+                let preset = params.required_trimmed("preset")?;
+                match preset.as_str() {
+                    "desktop" => {
+                        let tab = self.active_tab_mut()?;
+                        let current =
+                            evaluate_string(&mut tab.session, "navigator.userAgent")?;
+                        let user_agent = desktop_user_agent_from(&current);
+                        self.apply_user_agent(true, Some(user_agent), global, reload)?;
+                    }
+                    "mobile" => {
+                        self.apply_user_agent(
+                            false,
+                            Some(FALLBACK_MOBILE_USER_AGENT.to_string()),
+                            global,
+                            reload,
+                        )?;
+                    }
+                    "system" => {
+                        self.apply_user_agent(false, None, global, reload)?;
+                    }
+                    other => {
+                        return Err(HostError::new(format!(
+                            "preset must be desktop, mobile, or system, got: {other}"
+                        )));
+                    }
+                }
+            }
+            "clear" => {
+                self.apply_user_agent(false, None, global, reload)?;
+            }
+            other => {
+                return Err(HostError::new(format!(
+                    "action must be set, preset, clear, or status, got: {other}"
+                )));
+            }
+        }
+        self.user_agent_result_json(&action, global, reload)
+    }
+
+    /// Applies a UA override plus matching metadata to the active
+    /// tab, or to every tab at global scope. None clears the
+    /// override back to the Chromium default.
+    fn apply_user_agent(
+        &mut self,
+        desktop_mode: bool,
+        user_agent: Option<String>,
+        global: bool,
+        reload: bool,
+    ) -> HostResult<()> {
+        if global {
+            self.global_user_agent = user_agent
+                .clone()
+                .map(|value| (desktop_mode, value));
+            let indexes: Vec<usize> = (0..self.tabs.len()).collect();
+            for index in indexes {
+                self.apply_user_agent_to_tab(
+                    index,
+                    desktop_mode,
+                    user_agent.clone(),
+                    "global",
+                    reload,
+                )?;
+            }
+        } else {
+            let index = self.active_index;
+            self.apply_user_agent_to_tab(index, desktop_mode, user_agent, "tab", reload)?;
+        }
+        Ok(())
+    }
+
+    fn apply_user_agent_to_tab(
+        &mut self,
+        index: usize,
+        desktop_mode: bool,
+        user_agent: Option<String>,
+        scope: &str,
+        reload: bool,
+    ) -> HostResult<()> {
+        let tab = self
+            .tabs
+            .get_mut(index)
+            .ok_or_else(|| HostError::new("No active browser tab"))?;
+        let mut override_params = json!({
+            "userAgent": user_agent.clone().unwrap_or_default(),
+        });
+        let mut hints_applied = false;
+        if let Some(value) = user_agent.as_deref() {
+            override_params["userAgentMetadata"] = client_hints_metadata(value);
+            hints_applied = true;
+        }
+        tab.session
+            .command("Emulation.setUserAgentOverride", override_params)?;
+        if desktop_mode {
+            tab.session.command(
+                "Emulation.setDeviceMetricsOverride",
+                json!({
+                    "width": 1280,
+                    "height": 720,
+                    "deviceScaleFactor": 1,
+                    "mobile": false
+                }),
+            )?;
+        } else {
+            tab.session
+                .command("Emulation.clearDeviceMetricsOverride", json!({}))?;
+        }
+        tab.desktop_mode = desktop_mode;
+        tab.user_agent = user_agent;
+        tab.user_agent_scope = scope.to_string();
+        tab.client_hints_applied = hints_applied;
+        if reload {
+            tab.session.command("Page.reload", json!({}))?;
+            wait_for_document_ready(&mut tab.session)?;
+        }
+        tab.collect_events()?;
+        Ok(())
+    }
+
+    fn user_agent_status_json(&mut self, action: &str) -> HostResult<String> {
+        let tab = self.active_tab_mut()?;
+        Ok(json!({
+            "success": true,
+            "action": action,
+            "desktopMode": tab.desktop_mode,
+            "desktopLayoutWidth": 1280,
+            "userAgent": tab.user_agent,
+            "userAgentScope": tab.user_agent_scope,
+            "clientHints": { "applied": tab.client_hints_applied },
+        })
+        .to_string())
+    }
+
+    fn user_agent_result_json(
+        &mut self,
+        action: &str,
+        global: bool,
+        reload: bool,
+    ) -> HostResult<String> {
+        let tabs_affected = if global { self.tabs.len() } else { 1 };
+        let tab = self.active_tab_mut()?;
+        Ok(json!({
+            "success": true,
+            "action": action,
+            "scope": if global { "global" } else { "tab" },
+            "reloaded": reload,
+            "tabsAffected": tabs_affected,
+            "desktopMode": tab.desktop_mode,
+            "desktopLayoutWidth": 1280,
+            "userAgent": tab.user_agent,
+            "userAgentScope": tab.user_agent_scope,
+            "clientHints": { "applied": tab.client_hints_applied },
+            "globalScopeNote": if global {
+                "Global scope lasts for this Chromium browser session and applies to tabs created later in it. The desktop host has no Browser settings store."
+            } else {
+                ""
+            },
+        })
+        .to_string())
+    }
+
     fn take_screenshot(
         &mut self,
         image_type: String,
@@ -1092,6 +1333,10 @@ struct TabState {
     network_requests: Vec<Value>,
     file_chooser: Option<BrowserFileChooser>,
     dialog: Option<Value>,
+    desktop_mode: bool,
+    user_agent: Option<String>,
+    user_agent_scope: String,
+    client_hints_applied: bool,
 }
 
 impl TabState {
@@ -1188,6 +1433,10 @@ fn create_automation_tab(port: u16) -> HostResult<TabState> {
         network_requests: Vec::new(),
         file_chooser: None,
         dialog: None,
+        desktop_mode: false,
+        user_agent: None,
+        user_agent_scope: "system".to_string(),
+        client_hints_applied: false,
     })
 }
 
@@ -2431,4 +2680,183 @@ mod browser_file_chooser_tests {
             assert_eq!(chooser.invalidated_by(&event), invalidated, "{event}");
         }
     }
+}
+
+
+/// BrowserUserAgentPolicy fallback strings, kept in step by hand.
+/// One UA policy across Android tabs, the visible browser,
+/// visit-web, and this Chromium host.
+const FALLBACK_MOBILE_USER_AGENT: &str = "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+const FALLBACK_DESKTOP_USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+fn user_agent_global_scope(params: &BrowserToolParams) -> HostResult<bool> {
+    match params.optional_trimmed("scope")?.as_deref() {
+        None | Some("tab") => Ok(false),
+        Some("global") => Ok(true),
+        Some(other) => Err(HostError::new(format!(
+            "scope must be tab or global, got: {other}"
+        ))),
+    }
+}
+
+/// Custom UA rules mirroring BrowserUserAgentPolicy.
+fn validate_user_agent_string(value: &str) -> HostResult<()> {
+    if value.trim().is_empty() {
+        return Err(HostError::new(
+            "userAgent must not be empty. Pass a full User-Agent string, a preset, or clear to restore the default.",
+        ));
+    }
+    if value != value.trim() {
+        return Err(HostError::new(
+            "userAgent must not have leading or trailing whitespace. Pass the exact header value.",
+        ));
+    }
+    let length = value.chars().count();
+    if !(5..=512).contains(&length) {
+        return Err(HostError::new(format!(
+            "userAgent must be 5 to 512 characters, got {length}."
+        )));
+    }
+    if value.chars().any(|ch| ch.is_control()) {
+        return Err(HostError::new(
+            "userAgent contains control characters. Pass one printable User-Agent line.",
+        ));
+    }
+    Ok(())
+}
+
+/// Desktop UA derived from the current UA: same Chrome version,
+/// platform segment replaced, Mobile token removed.
+fn desktop_user_agent_from(current: &str) -> String {
+    let cleaned = current
+        .replace("; wv)", ")")
+        .replace("; wv;", ";")
+        .replace("Version/4.0 ", "");
+    let Some(open) = cleaned.find('(') else {
+        return FALLBACK_DESKTOP_USER_AGENT.to_string();
+    };
+    let Some(close_offset) = cleaned[open..].find(')') else {
+        return FALLBACK_DESKTOP_USER_AGENT.to_string();
+    };
+    let close = open + close_offset;
+    let mut desktop = String::new();
+    desktop.push_str(&cleaned[..open]);
+    desktop.push_str("(X11; Linux x86_64)");
+    desktop.push_str(&cleaned[close + 1..]);
+    desktop.replace(" Mobile Safari/", " Safari/")
+}
+
+/// CDP userAgentMetadata derived from the exact UA string, so
+/// navigator.userAgentData agrees with the header. Mirrors
+/// BrowserUserAgentPolicy.clientHintsMetadata.
+fn client_hints_metadata(user_agent: &str) -> Value {
+    let chrome = parse_chrome_version(user_agent);
+    let (brands, full_version_list, full_version) = match chrome {
+        Some((major, full)) => (
+            json!([
+                { "brand": "Chromium", "version": major },
+                { "brand": "Google Chrome", "version": major },
+            ]),
+            json!([
+                { "brand": "Chromium", "version": full },
+                { "brand": "Google Chrome", "version": full },
+            ]),
+            full,
+        ),
+        None => (json!([]), json!([]), String::new()),
+    };
+    let (platform, platform_version, model) = parse_platform(user_agent);
+    let (architecture, bitness) = if platform == "Android" || platform == "iOS" {
+        ("", "")
+    } else if user_agent.contains("x86_64")
+        || user_agent.contains("Win64")
+        || user_agent.contains("WOW64")
+    {
+        ("x86", "64")
+    } else if user_agent.contains("aarch64") || user_agent.contains("arm64") {
+        ("arm", "64")
+    } else if user_agent.contains("i686") || user_agent.contains("i386") {
+        ("x86", "32")
+    } else {
+        ("", "")
+    };
+    json!({
+        "brands": brands,
+        "fullVersionList": full_version_list,
+        "fullVersion": full_version,
+        "platform": platform,
+        "platformVersion": platform_version,
+        "architecture": architecture,
+        "model": model,
+        "mobile": user_agent.contains(" Mobile")
+            || user_agent.contains("iPhone")
+            || user_agent.contains("iPod"),
+        "bitness": bitness,
+        "wow64": user_agent.contains("WOW64"),
+    })
+}
+
+fn parse_chrome_version(user_agent: &str) -> Option<(String, String)> {
+    let start = user_agent.find("Chrome/")? + "Chrome/".len();
+    let rest = &user_agent[start..];
+    let version: String = rest
+        .chars()
+        .take_while(|ch| ch.is_ascii_digit() || *ch == '.')
+        .collect();
+    let major = version.split('.').next()?.to_string();
+    if major.is_empty() {
+        return None;
+    }
+    let parts: Vec<&str> = version.split('.').collect();
+    let full = if parts.len() >= 4 {
+        parts[..4].join(".")
+    } else {
+        format!("{major}.0.0.0")
+    };
+    Some((major, full))
+}
+
+fn parse_platform(user_agent: &str) -> (&'static str, String, String) {
+    if let Some(start) = user_agent.find("Android ") {
+        let rest = &user_agent[start + "Android ".len()..];
+        let version: String = rest
+            .chars()
+            .take_while(|ch| ch.is_ascii_digit() || *ch == '.')
+            .collect();
+        let platform_version = if version.contains('.') {
+            format!("{version}.0")
+        } else if version.is_empty() {
+            String::new()
+        } else {
+            format!("{version}.0.0")
+        };
+        let model = rest
+            .split(';')
+            .nth(1)
+            .map(|part| part.trim().trim_end_matches(')').trim().to_string())
+            .filter(|value| value != "wv")
+            .unwrap_or_default();
+        return ("Android", platform_version, model);
+    }
+    if let Some(start) = user_agent.find("Windows NT ") {
+        let rest = &user_agent[start + "Windows NT ".len()..];
+        let version: String = rest
+            .chars()
+            .take_while(|ch| ch.is_ascii_digit() || *ch == '.')
+            .collect();
+        return ("Windows", format!("{version}.0"), String::new());
+    }
+    if user_agent.contains("CrOS") {
+        return ("Chrome OS", String::new(), String::new());
+    }
+    if user_agent.contains("Mac OS X") {
+        return ("macOS", String::new(), String::new());
+    }
+    if user_agent.contains("iPhone") || user_agent.contains("iPad") {
+        return ("iOS", String::new(), String::new());
+    }
+    if user_agent.contains("Linux") {
+        return ("Linux", String::new(), String::new());
+    }
+    ("Unknown", String::new(), String::new())
 }

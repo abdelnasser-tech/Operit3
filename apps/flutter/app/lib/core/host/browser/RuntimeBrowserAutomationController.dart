@@ -9,6 +9,8 @@ import 'package:webview_all/webview_all.dart';
 import 'package:webview_all_windows/webview_all_windows.dart';
 
 import '../../browser/BrowserSnapshotScript.dart';
+import '../../browser/BrowserClickVerification.dart';
+import 'RuntimeBrowserCaptureLog.dart';
 import 'RuntimeBrowserFileUpload.dart';
 import 'RuntimeBrowserDialogs.dart';
 import 'RuntimeBrowserSurfaceStream.dart';
@@ -37,8 +39,7 @@ class RuntimeBrowserAutomationController {
   );
   StreamSubscription<String>? _surfaceSubscription;
   int _surfaceGeneration = 0;
-  final List<Map<String, Object?>> _consoleMessages = <Map<String, Object?>>[];
-  final List<Map<String, Object?>> _networkRequests = <Map<String, Object?>>[];
+  final RuntimeBrowserCaptureLog _captureLog = RuntimeBrowserCaptureLog();
   Size? _surfaceSize;
   double _surfaceScaleFactor = 1;
   final Map<int, WindowsBrowserSurfacePointerButton> _pressedPointerButtons =
@@ -452,31 +453,128 @@ JSON.stringify((function() {
     }
   }
 
-  /// Clicks the exact target and captures any file chooser it opens.
-  /// Double, right, middle, and modified clicks dispatch the full
-  /// pointer and mouse sequence; plain left click keeps el.click().
-  Future<void> click(
+  /// Clicks the exact target with verification discipline and
+  /// captures any file chooser it opens.
+  ///
+  /// Before dispatch: the element must resolve, be enabled and
+  /// non-empty, its geometry must sample stable (every 32 ms, up
+  /// to 3,000 ms, the Operit 1 cadence), and a hit test at the tap
+  /// point in the element document, which covers same-origin
+  /// iframes, must land on the target. A covering element fails
+  /// as obscured and names the cover; nothing is dispatched.
+  ///
+  /// Dispatch is synthetic: plain left click keeps el.click(),
+  /// double, right, middle, and modified clicks dispatch the full
+  /// pointer and mouse sequence. There is no native trusted tap
+  /// path in the current presentation: the WebView platform layer
+  /// exposes no touch dispatch to the Android WebView, and the
+  /// owner surface applies its own zoom, so a MotionEvent tap
+  /// cannot be aimed honestly from here. Results therefore carry
+  /// trusted: false, and the capture phase observer records the
+  /// isTrusted value the page actually saw.
+  ///
+  /// After dispatch, a capture phase observer armed before the
+  /// click, dialog state, URL change, download signals, and DOM
+  /// mutations classify the outcome. A click nothing observed
+  /// throws not_observed; a click observed with no effect returns
+  /// an explicit nothing_observed outcome with its taxonomy code.
+  /// Silent success is not a possible result.
+  Future<Map<String, Object?>> click(
     String selector, {
     bool doubleClick = false,
     String button = 'left',
     List<String> modifiers = const <String>[],
   }) async {
-    await _requireElement(selector);
+    final clickId = 'click-${identityHashCode(this)}-${_nextClickId++}';
     final buttonIndex = switch (button) {
       'middle' => 1,
       'right' => 2,
       _ => 0,
     };
-    return _fileUpload.run('''
+    final urlBefore = await controller.currentUrl();
+    final titleBefore = await controller.getTitle();
+    final dialogBefore = dialogs.hasPendingDialog;
+
+    // Geometry stability sampling and hit testing. The first
+    // probe scrolls the target into view; later probes only read.
+    final samples = <BrowserClickRect>[];
+    Map<String, Object?>? probe;
+    var stable = false;
+    final sampling = Stopwatch()..start();
+    while (true) {
+      probe = await _clickProbe(selector, scroll: samples.isEmpty);
+      if (probe == null || probe['found'] != true) {
+        throw StateError(
+          'Browser click ${BrowserClickTaxonomy.targetMissed} '
+          '($clickId): element not found: $selector. The page may '
+          'have changed since the snapshot. Take a new '
+          'browser_snapshot and use a fresh ref.',
+        );
+      }
+      final rect = BrowserClickRect(
+        left: (probe['left'] as num).toDouble(),
+        top: (probe['top'] as num).toDouble(),
+        width: (probe['width'] as num).toDouble(),
+        height: (probe['height'] as num).toDouble(),
+      );
+      if (rect.isEmpty || probe['visible'] != true) {
+        throw StateError(
+          'Browser click ${BrowserClickTaxonomy.targetMissed} '
+          '($clickId): target ${probe['target']} has no visible '
+          'geometry (${rect.width}x${rect.height}).',
+        );
+      }
+      if (probe['disabled'] == true) {
+        throw StateError(
+          'Browser click ${BrowserClickTaxonomy.targetMissed} '
+          '($clickId): target ${probe['target']} is disabled, a '
+          'click on it would not be observed.',
+        );
+      }
+      samples.add(rect);
+      if (browserClickGeometryStable(samples)) {
+        stable = true;
+        break;
+      }
+      if (sampling.elapsed >= const Duration(milliseconds: 3000)) {
+        break;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 32));
+    }
+    final rect = samples.last;
+    final probeResult = probe!;
+    final hit = browserClickHitVerdict(
+      probeResult['hitRelation'] as String?,
+    );
+    if (hit == BrowserClickHit.obscured) {
+      throw StateError(
+        'Browser click ${BrowserClickTaxonomy.obscured} ($clickId): '
+        '${probeResult['cover']} covers the tap point '
+        '(${rect.centerX.round()}, ${rect.centerY.round()}) over '
+        '${probeResult['target']}. Dismiss the covering element or '
+        'snapshot again. Nothing was clicked.',
+      );
+    }
+    if (hit == BrowserClickHit.missed) {
+      throw StateError(
+        'Browser click ${BrowserClickTaxonomy.targetMissed} '
+        '($clickId): no element at the tap point '
+        '(${rect.centerX.round()}, ${rect.centerY.round()}) for '
+        '${probeResult['target']}.',
+      );
+    }
+
+    await _armClickObserver(clickId, selector);
+    await _fileUpload.run('''
 (function() {
   const el = ${_resolverScript(selector)};
   if (!el) return;
-  el.scrollIntoView({ block: 'center' });
   if (el.focus) el.focus();
   const rect = el.getBoundingClientRect();
   const mods = ${jsonEncode(modifiers)};
   const init = {
-    bubbles: true, cancelable: true, view: window,
+    bubbles: true, cancelable: true,
+    view: el.ownerDocument.defaultView,
     clientX: rect.left + rect.width / 2,
     clientY: rect.top + rect.height / 2,
     button: $buttonIndex,
@@ -507,6 +605,252 @@ JSON.stringify((function() {
   }
 })()
 ''');
+
+    // Observation window: poll the capture observer, dialog state,
+    // and URL until an outcome signal lands or the window closes.
+    Map<String, Object?> observed = const <String, Object?>{};
+    String? urlAfter;
+    var dialogOpened = false;
+    final watching = Stopwatch()..start();
+    while (true) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      dialogOpened = !dialogBefore && dialogs.hasPendingDialog;
+      urlAfter = await controller.currentUrl();
+      observed = await _collectClickObserver(clickId) ?? observed;
+      final signalled =
+          dialogOpened ||
+          (urlBefore != null && urlAfter != null && urlBefore != urlAfter) ||
+          observed['downloadStarted'] == true ||
+          (watching.elapsed >= const Duration(milliseconds: 300) &&
+              observed['domChanged'] == true);
+      if (signalled || watching.elapsed >= const Duration(milliseconds: 800)) {
+        break;
+      }
+    }
+    final titleAfter = await controller.getTitle();
+    final evidence = BrowserClickEvidence(
+      // A navigation destroys the probe store before collection;
+      // the URL change itself proves the click landed.
+      clickObserved:
+          observed['clickObserved'] == true ||
+          (urlBefore != null && urlAfter != null && urlBefore != urlAfter),
+      urlBefore: urlBefore,
+      urlAfter: urlAfter,
+      dialogOpened: dialogOpened,
+      downloadStarted: observed['downloadStarted'] == true,
+      domChanged:
+          observed['domChanged'] == true || titleBefore != titleAfter,
+      navigationExpected: probeResult['navigationExpected'] == true,
+      downloadExpected: probeResult['downloadExpected'] == true,
+      defaultPrevented: observed['defaultPrevented'] == true,
+    );
+    final verdict = classifyBrowserClick(evidence);
+    final result = <String, Object?>{
+      'clickId': clickId,
+      'trusted': observed['isTrusted'] == true,
+      'verified': verdict.verified,
+      'outcome': verdict.outcome,
+      'taxonomy': verdict.taxonomy,
+      'clickObserved': evidence.clickObserved,
+      'stable': stable,
+      'geometrySamples': samples.length,
+      'rect': rect.toJson(),
+      'point': <String, Object?>{
+        'x': rect.centerX.round(),
+        'y': rect.centerY.round(),
+      },
+      'target': probeResult['target'],
+      'inFrame': probeResult['inFrame'],
+      'urlBefore': urlBefore,
+      'urlAfter': urlAfter,
+      'titleBefore': titleBefore,
+      'titleAfter': titleAfter,
+      'dialogOpened': dialogOpened,
+      'downloadStarted': evidence.downloadStarted,
+      'domChanged': evidence.domChanged,
+    };
+    if (verdict.taxonomy == BrowserClickTaxonomy.notObserved) {
+      throw StateError(
+        'Browser click ${BrowserClickTaxonomy.notObserved} '
+        '($clickId): no click event reached ${probeResult['target']}. '
+        'Result: ${jsonEncode(result)}',
+      );
+    }
+    return result;
+  }
+
+  int _nextClickId = 0;
+
+  /// Probes target geometry, visibility, disabled state, link
+  /// expectations, and the hit test at the tap point. The hit
+  /// test runs in the element document, so same-origin iframe
+  /// targets are tested in their own frame coordinates, and the
+  /// covering element is named when the point is obscured.
+  Future<Map<String, Object?>?> _clickProbe(
+    String selector, {
+    required bool scroll,
+  }) async {
+    final raw = await controller.runJavaScriptReturningResult('''
+JSON.stringify((function() {
+  const el = ${_resolverScript(selector)};
+  if (!el) return { found: false };
+  if (${scroll ? 'true' : 'false'}) {
+    el.scrollIntoView({ block: 'center' });
+  }
+  const doc = el.ownerDocument;
+  const rect = el.getBoundingClientRect();
+  const style = doc.defaultView.getComputedStyle(el);
+  const visible = rect.width > 0 && rect.height > 0 &&
+    style.display !== 'none' && style.visibility !== 'hidden' &&
+    Number(style.opacity || 1) > 0;
+  function describe(node) {
+    if (!node || !node.tagName) return 'unknown element';
+    let text = node.tagName.toLowerCase();
+    if (node.id) text += '#' + node.id;
+    const cls = String(node.className || '').trim().split(/\\s+/)
+      .filter(Boolean).slice(0, 3).join('.');
+    if (cls) text += '.' + cls;
+    const label = node.getAttribute && (node.getAttribute('aria-label') ||
+      node.getAttribute('title') || '');
+    if (label) text += ' "' + String(label).slice(0, 60) + '"';
+    return text;
+  }
+  const pointX = rect.left + rect.width / 2;
+  const pointY = rect.top + rect.height / 2;
+  let hitRelation = 'none';
+  let cover = null;
+  const hit = doc.elementFromPoint(pointX, pointY);
+  if (hit) {
+    if (hit === el) hitRelation = 'self';
+    else if (el.contains(hit)) hitRelation = 'descendant';
+    else if (hit.contains(el)) {
+      hitRelation = el.getRootNode && el.getRootNode().host === hit
+        ? 'shadowHost' : 'ancestor';
+      cover = describe(hit);
+    } else {
+      hitRelation = 'other';
+      cover = describe(hit);
+    }
+  }
+  const anchor = el.closest ? el.closest('a[href]') : null;
+  const href = anchor ? String(anchor.href || '') : '';
+  const downloadExpected = !!anchor &&
+    (anchor.hasAttribute('download') ||
+      href.startsWith('blob:') || href.startsWith('data:'));
+  const navigationExpected = !!anchor && !downloadExpected &&
+    (href.startsWith('http://') || href.startsWith('https://')) &&
+    !href.endsWith('#') &&
+    anchor.getAttribute('target') !== '_blank';
+  return {
+    found: true,
+    left: rect.left, top: rect.top,
+    width: rect.width, height: rect.height,
+    visible: visible,
+    disabled: !!el.disabled ||
+      el.getAttribute('aria-disabled') === 'true',
+    target: describe(el),
+    inFrame: doc !== document,
+    hitRelation: hitRelation,
+    cover: cover,
+    navigationExpected: navigationExpected,
+    downloadExpected: downloadExpected
+  };
+})())
+''');
+    return _decodeClickJson(raw);
+  }
+
+  /// Arms the capture phase click observer in the top document and
+  /// the target document before dispatch. Records whether the
+  /// click reached the target, the isTrusted value the page saw,
+  /// defaultPrevented after handlers run, download signals, and
+  /// DOM mutations.
+  Future<void> _armClickObserver(String clickId, String selector) async {
+    await controller.runJavaScript('''
+(function() {
+  const el = ${_resolverScript(selector)};
+  const store = window.__operitClickProbes ||
+    (window.__operitClickProbes = {});
+  const state = {
+    clickObserved: false, isTrusted: false,
+    defaultPrevented: false, downloadStarted: false,
+    domChanged: false, events: []
+  };
+  store[${jsonEncode(clickId)}] = state;
+  if (!el) return;
+  const docs = [document];
+  if (el.ownerDocument !== document) docs.push(el.ownerDocument);
+  for (const doc of docs) {
+    for (const type of ['click', 'contextmenu', 'dblclick']) {
+      doc.addEventListener(type, function(event) {
+        const path = event.composedPath ? event.composedPath() : [];
+        if (event.target !== el && !path.includes(el)) return;
+        state.clickObserved = true;
+        state.isTrusted = !!event.isTrusted;
+        state.events.push(type);
+        const anchor = el.closest ? el.closest('a[href]') : null;
+        if (anchor && (anchor.hasAttribute('download') ||
+            String(anchor.href).startsWith('blob:') ||
+            String(anchor.href).startsWith('data:'))) {
+          state.downloadStarted = true;
+        }
+        setTimeout(function() {
+          state.defaultPrevented = !!event.defaultPrevented;
+          if (state.defaultPrevented) state.downloadStarted = false;
+        }, 0);
+      }, true);
+    }
+    try {
+      const observer = new MutationObserver(function() {
+        state.domChanged = true;
+      });
+      observer.observe(doc.documentElement, {
+        childList: true, subtree: true, attributes: true,
+        characterData: true
+      });
+      setTimeout(function() { observer.disconnect(); }, 5000);
+    } catch (error) {}
+  }
+})()
+''');
+  }
+
+  /// Reads the capture observer state. Returns null when the page
+  /// navigated and the probe store is gone, which the caller
+  /// treats as navigation evidence through the URL change.
+  Future<Map<String, Object?>?> _collectClickObserver(
+    String clickId,
+  ) async {
+    try {
+      final raw = await controller.runJavaScriptReturningResult('''
+JSON.stringify((function() {
+  const store = window.__operitClickProbes;
+  const state = store && store[${jsonEncode(clickId)}];
+  return state || null;
+})())
+''');
+      return _decodeClickJson(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Decodes a JSON object result across WebView representations.
+  Map<String, Object?>? _decodeClickJson(Object? raw) {
+    var value = raw;
+    if (value is String) {
+      try {
+        value = jsonDecode(value);
+      } catch (_) {
+        return null;
+      }
+    }
+    if (value is Map) {
+      return value.map(
+        (key, item) => MapEntry(key.toString(), item as Object?),
+      );
+    }
+    return null;
   }
 
   /// React-safe typing: native prototype value setter so controlled
@@ -579,58 +923,48 @@ JSON.stringify((function() {
     return controller.scrollBy(x, y);
   }
 
+  /// Records one native console message with source and line.
   void addConsoleMessage(JavaScriptConsoleMessage message) {
-    _consoleMessages.insert(0, <String, Object?>{
-      'level': message.level.name,
-      'message': message.message,
-      'createdAt': DateTime.now().toIso8601String(),
-    });
-    if (_consoleMessages.length > 300) {
-      _consoleMessages.removeRange(300, _consoleMessages.length);
-    }
+    _captureLog.addConsoleMessage(message);
   }
 
+  /// Console messages newest first; [level] is a severity
+  /// threshold including everything above it.
   String consoleMessages({String? level}) {
-    final messages = level == null
-        ? _consoleMessages
-        : _consoleMessages
-              .where((item) => item['level'] == level)
-              .toList(growable: false);
-    return jsonEncode(messages);
+    return _captureLog.consoleMessages(level: level);
   }
 
+  /// Records one page-side fetch/XHR report, merged with native
+  /// capture when both saw the request.
   void addNetworkRequest(String rawMessage) {
-    final message = jsonDecode(rawMessage) as Map<String, Object?>;
-    _networkRequests.insert(0, <String, Object?>{
-      ...message,
-      'createdAt': DateTime.now().toIso8601String(),
-    });
-    if (_networkRequests.length > 300) {
-      _networkRequests.removeRange(300, _networkRequests.length);
-    }
+    _captureLog.addPageNetworkRequest(rawMessage);
   }
 
+  /// Records one native network capture event (document,
+  /// subresource, fetch, and XHR loads).
+  void addNativeNetworkEvent(WebViewNetworkCaptureEvent event) {
+    _captureLog.addNativeNetworkEvent(event);
+  }
+
+  /// Clears console capture for the new document, leaving a
+  /// visible marker entry in the results.
+  void pageStarted(String url) {
+    _captureLog.pageStarted(url);
+  }
+
+  /// Network requests newest first; static assets only when
+  /// [includeStatic] is true.
   String networkRequests({bool includeStatic = false}) {
-    if (includeStatic) return jsonEncode(_networkRequests);
-    final staticPattern = RegExp(
-      r'\.(?:css|js|mjs|png|jpe?g|gif|svg|webp|ico|woff2?|ttf|map)(?:\?|$)',
-      caseSensitive: false,
-    );
-    return jsonEncode(
-      _networkRequests
-          .where((item) => !staticPattern.hasMatch('${item['url'] ?? ''}'))
-          .toList(growable: false),
-    );
+    return _captureLog.networkRequests(includeStatic: includeStatic);
   }
 
   /// Clears captured console and network logs.
   void clearLogs() {
-    _consoleMessages.clear();
-    _networkRequests.clear();
+    _captureLog.clearLogs();
   }
 
   String networkRequest(int index) {
-    return jsonEncode(_networkRequests[index]);
+    return _captureLog.networkRequest(index);
   }
 
   Future<void> selectOption(String selector, List<String> values) async {
@@ -918,6 +1252,11 @@ if (start && end) {
 
   /// Releases capture subscriptions together with pending browser dialogs.
   Future<void> dispose() async {
+    try {
+      await controller.platform.setOnNetworkCapture(null);
+    } catch (_) {
+      // A disposed platform must not hide the rest of teardown.
+    }
     dialogs.close();
     await _surfaceStream.close();
   }

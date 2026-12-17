@@ -28,12 +28,20 @@ const files = new Map<string, string>();
     async read(path: string) {
       return { content: files.get(path) ?? "" };
     },
+    async mkdir(_path: string, _createParents?: boolean) {
+      return { successful: true, details: "" };
+    },
+    async write(path: string, content: string, append?: boolean) {
+      files.set(path, append ? (files.get(path) ?? "") + content : content);
+      return { operation: { successful: true, details: "" } };
+    },
   },
 };
 
 const configModule = require("../dist/config.js");
 const promptModule = require("../dist/prompt.js");
 const mainModule = require("../dist/main.js");
+const instructionsModule = require("../dist/project_instructions.js");
 const {
   DEFAULT_SETTINGS,
   normalizeSettings,
@@ -218,4 +226,107 @@ test("composeContext applies override, truncation, auto-load, and position", asy
   });
   assert.equal(minimal.content, DEFAULT_SETTINGS.prompt);
   assert.equal(minimal.position, "prepend");
+});
+
+test("project instructions list, read, create, and truncation state", async () => {
+  files.clear();
+  stored = {
+    ...DEFAULT_SETTINGS,
+    agentsMdMaxChars: 10,
+    projectPromptOverrides: { "/other": "prompt" },
+    bindings: {
+      chat_1: { base: "/ws", workspace: "/ws" },
+      chat_2: { base: "/out", workspace: null },
+    },
+    jobs: [],
+  };
+
+  const listed = await instructionsModule.projectInstructionsRequest({ action: "list" });
+  assert.deepEqual(listed.workspaces, ["/other", "/ws"]);
+  assert.equal(listed.workspace, "/other");
+  assert.equal(listed.exists, false);
+  assert.equal(listed.path, "/other/AGENTS.md");
+  assert.equal(listed.revision, null);
+
+  const created = await instructionsModule.projectInstructionsRequest({
+    action: "save",
+    workspace: "/ws",
+    content: "A".repeat(25),
+    expectedRevision: null,
+  });
+  assert.equal(created.exists, true);
+  assert.equal(created.charCount, 25);
+  assert.equal(created.maxChars, 10);
+  assert.equal(created.truncated, true);
+  assert.equal(created.injectedCharCount, 10);
+  assert.equal(files.get("/ws/AGENTS.md"), "A".repeat(25));
+
+  const read = await instructionsModule.projectInstructionsRequest({
+    action: "read",
+    workspace: "/ws",
+  });
+  assert.equal(read.content, "A".repeat(25));
+  assert.equal(read.revision, created.revision);
+});
+
+test("project instructions save refuses disk changes unless forced", async () => {
+  files.clear();
+  files.set("/ws/AGENTS.md", "original");
+  stored = { ...DEFAULT_SETTINGS, bindings: {}, jobs: [] };
+
+  const loaded = await instructionsModule.projectInstructionsRequest({
+    action: "read",
+    workspace: "/ws",
+  });
+  files.set("/ws/AGENTS.md", "changed on disk");
+
+  await assert.rejects(
+    instructionsModule.projectInstructionsRequest({
+      action: "save",
+      workspace: "/ws",
+      content: "my edit",
+      expectedRevision: loaded.revision,
+    }),
+    /changed on disk since they were loaded/
+  );
+  assert.equal(files.get("/ws/AGENTS.md"), "changed on disk");
+
+  const forced = await instructionsModule.projectInstructionsRequest({
+    action: "save",
+    workspace: "/ws",
+    content: "my edit",
+    expectedRevision: loaded.revision,
+    force: true,
+  });
+  assert.equal(forced.content, "my edit");
+  assert.equal(files.get("/ws/AGENTS.md"), "my edit");
+
+  await assert.rejects(
+    instructionsModule.projectInstructionsRequest({ action: "read", workspace: "  " }),
+    /workspace path/
+  );
+});
+
+test("project instructions dependency action shares the same handler", async () => {
+  files.clear();
+  files.set("/ws/docs/AGENTS.md", "nested rules");
+  stored = {
+    ...DEFAULT_SETTINGS,
+    agentsMdPath: "docs/AGENTS.md",
+    bindings: { chat_1: { base: "/ws", workspace: "/ws" } },
+    jobs: [],
+  };
+
+  const result = await instructionsModule.projectInstructionsApi({
+    payload: { action: "read", workspace: "/ws" },
+    callerPackage: "com.example.dependent",
+  });
+  assert.equal(result.path, "/ws/docs/AGENTS.md");
+  assert.equal(result.content, "nested rules");
+  assert.equal(result.truncated, false);
+
+  await assert.rejects(
+    instructionsModule.projectInstructionsApi({ payload: null, callerPackage: "x" }),
+    /list, read, or save/
+  );
 });

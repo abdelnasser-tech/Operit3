@@ -10,7 +10,7 @@ import 'package:operit2/ui/features/chat/components/style/input/common/PendingQu
 import 'package:operit2/ui/theme/OperitTheme.dart';
 
 void main() {
-  testWidgets('busy draft menu exposes all three explicit delivery choices', (
+  testWidgets('busy draft menu exposes all four explicit delivery choices', (
     tester,
   ) async {
     final actions = <ChatComposerSendAction>[];
@@ -32,6 +32,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Queue message'), findsOneWidget);
       expect(find.text('Guide current conversation'), findsOneWidget);
+      expect(find.text('Hold in queue'), findsOneWidget);
       expect(find.text('Interrupt and send'), findsOneWidget);
       await tester.tap(
         find.byKey(ValueKey('chat.send-option.${_actionKey(action)}')),
@@ -61,6 +62,7 @@ void main() {
                 id: 7,
                 text: 'Adjust the current plan',
                 attachments: [],
+                mode: 'afterTask',
               ),
             ],
             expanded: true,
@@ -106,7 +108,7 @@ void main() {
 
     await tester.pumpWidget(
       panel(const <PendingQueueMessageItem>[
-        PendingQueueMessageItem(id: 1, text: 'text only', attachments: []),
+        PendingQueueMessageItem(id: 1, text: 'text only', attachments: [], mode: 'afterTask'),
       ]),
     );
     expect(find.byIcon(Icons.attach_file_rounded), findsNothing);
@@ -149,6 +151,7 @@ String _actionKey(ChatComposerSendAction action) {
   return switch (action) {
     ChatComposerSendAction.queue => 'queue',
     ChatComposerSendAction.guide => 'guide',
+    ChatComposerSendAction.hold => 'hold',
     ChatComposerSendAction.sendNow => 'send-now',
   };
 }

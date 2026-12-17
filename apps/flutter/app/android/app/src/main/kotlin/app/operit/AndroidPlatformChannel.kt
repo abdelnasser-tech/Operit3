@@ -117,6 +117,37 @@ class AndroidPlatformChannel(
                 )
                 result.success(null)
             }
+            "showerControl" -> {
+                // User-only Shower control plane channel for the settings
+                // panel. Agent tools reach shower_control through the Host
+                // boundary with userInitiated false, so agent tokens can
+                // never create agents, take over, or approve confirmations.
+                val request = call.arguments as? String
+                if (request == null) {
+                    result.error("INVALID_ARGS", "showerControl expects JSON text", null)
+                } else {
+                    try {
+                        val parameters = org.json.JSONObject(request)
+                        val service = ShowerVirtualDisplayService(
+                            activity.applicationContext,
+                            AndroidUiServer(activity.applicationContext),
+                        ) { component ->
+                            throw IllegalStateException(
+                                "Panel channel cannot launch Shower sessions: $component"
+                            )
+                        }
+                        val response = service.execute(
+                            org.json.JSONObject()
+                                .put("operation", "shower_control")
+                                .put("parameters", parameters),
+                            userInitiated = true,
+                        )
+                        result.success(response.toString())
+                    } catch (error: Throwable) {
+                        result.error("SHOWER_CONTROL_ERROR", error.message, null)
+                    }
+                }
+            }
             "setCookiePolicy" -> {
                 // Browser cookie policy: first-party only blocks
                 // third-party cookies on every live WebView, block all

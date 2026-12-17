@@ -665,7 +665,9 @@ test("fallback line names the failed engine and status keeps its last error", as
   assert.match(text, /\[fallback: tavily: .*401.*\]/);
   const records = lastEngineErrors();
   const tavily = records.find((record) => record.engine === "tavily");
-  assert.ok(tavily);
+  if (!tavily) {
+    throw new Error("expected a tavily record in lastEngineErrors()");
+  }
   assert.match(tavily.message, /401/);
   assert.equal(tavily.at, runtime.clock);
   assert.ok(!tavily.message.includes("tvly-test-key"));

@@ -477,6 +477,11 @@ fn structuredArgument(
                 .as_string()
                 .ok_or_else(|| HostError::new("Host object key must be a string"))?;
             let child = Reflect::get(value, &key).map_err(crate::common::js_error)?;
+            // An explicit undefined object field means the field is absent,
+            // the same state the SDK optional types model.
+            if child.is_undefined() {
+                continue;
+            }
             object.insert(name, structuredArgument(&child, depth + 1, nodes)?);
         }
         return Ok(Value::Object(object));

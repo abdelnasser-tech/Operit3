@@ -30,6 +30,8 @@ export 'package:webview_flutter_platform_interface/webview_flutter_platform_inte
         WebResourceResponse,
         WebViewCookie,
         WebViewDownloadEvent,
+        WebViewNetworkCaptureEvent,
+        WebViewNetworkCaptureKind,
         WebViewDownloadState,
         WebViewCredential,
         WebViewOverScrollMode,

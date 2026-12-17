@@ -22,6 +22,8 @@ pub mod DoubaoAIProvider;
 pub mod EndpointCompleter;
 #[path = "FirstOutputDeadline.rs"]
 mod FirstOutputDeadline;
+#[path = "FallbackPolicy.rs"]
+pub mod FallbackPolicy;
 #[path = "FourRouterProvider.rs"]
 pub mod FourRouterProvider;
 #[path = "GeminiProvider.rs"]

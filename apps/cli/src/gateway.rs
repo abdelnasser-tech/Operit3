@@ -1892,6 +1892,7 @@ pub(crate) fn install_chat_permission_requester(core: &mut LocalCoreProxy) {
             match response.as_str() {
                 "allow" => PermissionRequestResult::ALLOW,
                 "allow_session" => PermissionRequestResult::ALLOW_SESSION,
+                "allow_always" => PermissionRequestResult::ALLOW_ALWAYS,
                 "deny" => PermissionRequestResult::DENY,
                 other => {
                     AppLogger::e(

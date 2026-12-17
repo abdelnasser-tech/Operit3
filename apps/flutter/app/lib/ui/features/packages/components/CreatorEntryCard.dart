@@ -345,7 +345,12 @@ class _CreatorEntryCardState extends State<CreatorEntryCard> {
     final shownReasons = _expanded ? reasons : reasons.take(2).toList();
 
     Widget actions(VoidCallback? requestWithdraw) => Padding(
-      padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
+      padding: EdgeInsets.fromLTRB(
+        StoreDensity.metrics.cardPadding,
+        8,
+        StoreDensity.metrics.cardPadding,
+        10,
+      ),
       child: Row(
         children: <Widget>[
           if (hasDetails)
@@ -420,7 +425,12 @@ class _CreatorEntryCardState extends State<CreatorEntryCard> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
+            padding: EdgeInsets.fromLTRB(
+        StoreDensity.metrics.cardPadding,
+        StoreDensity.metrics.cardPadding,
+        StoreDensity.metrics.cardPadding,
+        0,
+      ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
@@ -473,7 +483,12 @@ class _CreatorEntryCardState extends State<CreatorEntryCard> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
+            padding: EdgeInsets.fromLTRB(
+        StoreDensity.metrics.cardPadding,
+        StoreDensity.metrics.cardPadding,
+        StoreDensity.metrics.cardPadding,
+        0,
+      ),
             child: CreatorReviewFlow(
               state: access.state,
               pendingListing: access.pendingListing,

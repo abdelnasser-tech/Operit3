@@ -532,6 +532,20 @@ impl CoreNodeSecretStore {
             inner: PreferencesDataStore::newNodeLocalWithStorage(storageHost, storagePath, false),
         }
     }
+
+    /// Opens encrypted node-local secrets through an explicit runtime storage
+    /// host. Node-local means the file never joins device-space sync, unlike
+    /// the encrypted Space store; use this for credentials that grant access
+    /// to this device only, such as external MCP relay tokens.
+    #[allow(non_snake_case)]
+    pub fn newEncryptedWithStorage(
+        storageHost: Arc<dyn RuntimeStorageHost>,
+        storagePath: impl Into<String>,
+    ) -> Self {
+        Self {
+            inner: PreferencesDataStore::newNodeLocalWithStorage(storageHost, storagePath, true),
+        }
+    }
 }
 
 impl std::ops::Deref for CoreNodeSecretStore {

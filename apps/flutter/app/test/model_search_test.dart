@@ -24,8 +24,8 @@ void main() {
     directVideo: false,
     toolCall: true,
   );
-  const contextSpec = core.ModelContextSpec(maxContextTokens: 1000000);
-  const smallContextSpec = core.ModelContextSpec(maxContextTokens: 131000);
+  const contextSpec = core.ModelContextSpec(maxContextTokens: 1000000, contextLengthTokens: 0, enableMaxContextMode: false);
+  const smallContextSpec = core.ModelContextSpec(maxContextTokens: 131000, contextLengthTokens: 0, enableMaxContextMode: false);
   const summarySettings = core.ModelSummarySettings(
     enableSummary: true,
     summaryTokenThreshold: 0.7,

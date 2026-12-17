@@ -57,6 +57,29 @@ fn internalToolCategoriesEnSource() -> Vec<SystemToolPromptCategory> {
                     "",
                 ),
                 tool(
+                    "ask_user",
+                    "Ask the user one structured question and wait for the answer. Shows a question card in chat with tappable options and optional free text. Use when a decision is genuinely the user's and guessing would waste work. Result JSON: answer, autoContinued.",
+                    "",
+                    vec![
+                        param("question", "string", "The question, plain and specific", true, None),
+                        param("options", "string", "JSON array of up to 8 short option labels, or one option per line. Omit for a free-text-only question", false, None),
+                        param("recommended_index", "integer", "Zero-based index of the recommended option. Marked on the card, and picked only if the user enabled auto-continue in settings", false, None),
+                        param("allow_free_text", "boolean", "Allow a typed answer besides the options. Default true", false, Some("true".to_string()))
+                    ],
+                    "",
+                    "",
+                ),
+                tool(
+                    "update_todo_list",
+                    "Publish your task list, shown above the message box so the user can follow progress. Send the full list every time, it replaces the previous one. Use at the start of multi-step work and whenever an item changes state. Display only, it never changes what you do next.",
+                    "",
+                    vec![
+                        param("items", "string", "JSON array of objects with text and state, state one of pending, in_progress, done. Or one item per line with [ ], [~], [x] markers", true, None)
+                    ],
+                    "",
+                    "",
+                ),
+                tool(
                     "read_file_part",
                     "Read file content by line range.",
                     "",
@@ -626,9 +649,35 @@ fn internalToolCategoriesEnSource() -> Vec<SystemToolPromptCategory> {
                 ),
                 tool(
                     "browser_status",
-                    "Read the current tab status: URL, title, loading state, scroll position and viewport.",
+                    "Read the current tab status: URL, title, loading state, scroll position, viewport, desktop mode, effective user agent, its scope, and client hints state.",
                     "",
                     Vec::new(),
+                    "",
+                    "",
+                ),
+                tool(
+                    "browser_desktop_mode",
+                    "Enable, disable, or report desktop mode. Desktop mode is a desktop user agent derived from the WebView default, matching client hints metadata so navigator.userAgentData agrees, and a 1280 CSS pixel layout width; layout height stays device height. Tab scope changes the current tab only; global scope also writes the new-tab default and applies to every open tab. Reload defaults to the reload on user agent change Browser setting.",
+                    "",
+                    vec![
+                        param("action", "string", "enable, disable, or status", true, None),
+                        param("scope", "string", "optional tab or global, default tab; not valid with status", false, Some("tab".to_string())),
+                        param("reload", "boolean", "optional reload affected tabs after the change; defaults to the Browser setting", false, None)
+                    ],
+                    "",
+                    "",
+                ),
+                tool(
+                    "browser_set_user_agent",
+                    "Set a custom user agent, apply a desktop, mobile, or system preset, clear to the default, or report current state. Client hints metadata is derived from the exact UA string so navigator.userAgentData agrees with the header. Tab scope sets a per-tab override; global scope writes the Browser settings UA mode, clears per-tab overrides, and applies to every open tab. Reload defaults to the reload on user agent change Browser setting.",
+                    "",
+                    vec![
+                        param("action", "string", "set, preset, clear, or status", true, None),
+                        param("userAgent", "string", "exact User-Agent header value for action set, 5 to 512 characters, one printable line, no surrounding whitespace", false, None),
+                        param("preset", "string", "preset for action preset: desktop, mobile, or system", false, None),
+                        param("scope", "string", "optional tab or global, default tab; not valid with status", false, Some("tab".to_string())),
+                        param("reload", "boolean", "optional reload affected tabs after the change; defaults to the Browser setting", false, None)
+                    ],
                     "",
                     "",
                 ),
@@ -1142,6 +1191,7 @@ fn internalToolCategoriesEnSource() -> Vec<SystemToolPromptCategory> {
                     vec![
                         param("package_name", "string", "application package name to launch", true, None),
                         param("component", "string", "optional flattened component name; defaults to the launcher activity", false, None),
+                        param("agent_token", "string", "per-agent Shower token from Settings, Shower control; required when token mode is on", false, None),
                     ],
                     "",
                     "",
@@ -1150,7 +1200,20 @@ fn internalToolCategoriesEnSource() -> Vec<SystemToolPromptCategory> {
                     "shower_close",
                     "Close one Shower virtual display session by session_id from shower_launch or shower_status, or close every Shower session when session_id is omitted. Returns how many sessions closed.",
                     "",
-                    vec![param("session_id", "string", "optional Shower session ID; omit to close all Shower sessions", false, None)],
+                    vec![param("session_id", "string", "optional Shower session ID; omit to close all Shower sessions", false, None), param("agent_token", "string", "per-agent Shower token; required when token mode is on", false, None)],
+                    "",
+                    "",
+                ),
+                tool(
+                    "shower_control",
+                    "Shower virtual display control plane. Actions: summary (token requirement, agents, blocked and read-only apps), lease (take or extend the exclusive lease on a session; idle deadline extends per operation), release, handoff (open the app on the main screen for the user to enter passwords or codes; agent input blocks until the user resumes it in Settings), preview (dock or restore the read-only preview, enabled true or false). Permission tiers look_only, steady, easy, full plus blocked and read-only app lists are enforced. Input on a Shower session accepts agent_token, observation_id from get_page_info (stale receipts are rejected and never sent to the main screen), confirmation_id after user approval, and risk payment or high to force confirmation. Creating agents, take-over, and confirmation approval are user-only in Settings, Shower control.",
+                    "",
+                    vec![
+                        param("action", "string", "summary, lease, release, handoff, or preview", true, None),
+                        param("session_id", "string", "Shower session ID; required except for summary", false, None),
+                        param("enabled", "boolean", "preview on or off", false, None),
+                        param("agent_token", "string", "per-agent Shower token; required when token mode is on", false, None),
+                    ],
                     "",
                     "",
                 ),
@@ -1451,6 +1514,29 @@ fn internalToolCategoriesCnSource() -> Vec<SystemToolPromptCategory> {
                     "等待指定时长后再继续执行。",
                     "",
                     vec![param("duration_ms", "integer", "毫秒，0 到 2147483647 之间的整数", false, Some("1000".to_string()))],
+                    "",
+                    "",
+                ),
+                tool(
+                    "ask_user",
+                    "向用户提出一个结构化问题并等待回答。在聊天中显示带可点选项和可选自由文本的问题卡片。结果 JSON：answer、autoContinued。",
+                    "",
+                    vec![
+                        param("question", "string", "问题，清楚具体", true, None),
+                        param("options", "string", "最多 8 个简短选项的 JSON 数组，或每行一个选项。省略则只允许自由文本", false, None),
+                        param("recommended_index", "integer", "推荐选项的零基索引。会在卡片上标记，仅当用户在设置中启用自动继续时才会被选中", false, None),
+                        param("allow_free_text", "boolean", "除选项外允许输入回答。默认 true", false, Some("true".to_string()))
+                    ],
+                    "",
+                    "",
+                ),
+                tool(
+                    "update_todo_list",
+                    "Publish your task list, shown above the message box so the user can follow progress. Send the full list every time, it replaces the previous one.",
+                    "",
+                    vec![
+                        param("items", "string", "JSON array of objects with text and state, state one of pending, in_progress, done", true, None)
+                    ],
                     "",
                     "",
                 ),
@@ -2024,9 +2110,35 @@ fn internalToolCategoriesCnSource() -> Vec<SystemToolPromptCategory> {
                 ),
                 tool(
                     "browser_status",
-                    "读取当前 tab 状态：URL、标题、加载状态、滚动位置和视口。",
+                    "读取当前 tab 状态：URL、标题、加载状态、滚动位置、视口、桌面模式、当前 User-Agent、其作用域和客户端提示状态。",
                     "",
                     Vec::new(),
+                    "",
+                    "",
+                ),
+                tool(
+                    "browser_desktop_mode",
+                    "启用、禁用或报告桌面模式。桌面模式包含由 WebView 默认值派生的桌面 User-Agent、与之匹配的客户端提示元数据（navigator.userAgentData 与请求头一致），以及 1280 CSS 像素布局宽度；布局高度保持设备高度。tab 作用域只改当前 tab；global 作用域还会写入新 tab 默认值并应用到所有打开的 tab。reload 默认遵循浏览器设置中的 User-Agent 变更后重载选项。",
+                    "",
+                    vec![
+                        param("action", "string", "enable、disable 或 status", true, None),
+                        param("scope", "string", "可选 tab 或 global，默认 tab；status 时不可用", false, Some("tab".to_string())),
+                        param("reload", "boolean", "可选，变更后重载受影响的 tab；默认遵循浏览器设置", false, None)
+                    ],
+                    "",
+                    "",
+                ),
+                tool(
+                    "browser_set_user_agent",
+                    "设置自定义 User-Agent、应用 desktop、mobile 或 system 预设、清除为默认值，或报告当前状态。客户端提示元数据由确切的 UA 字符串派生，navigator.userAgentData 与请求头一致。tab 作用域设置单 tab 覆盖；global 作用域写入浏览器设置 UA 模式、清除单 tab 覆盖并应用到所有打开的 tab。reload 默认遵循浏览器设置中的 User-Agent 变更后重载选项。",
+                    "",
+                    vec![
+                        param("action", "string", "set、preset、clear 或 status", true, None),
+                        param("userAgent", "string", "action 为 set 时的确切 User-Agent 请求头值，5 到 512 字符，单行可打印，无首尾空白", false, None),
+                        param("preset", "string", "action 为 preset 时的预设：desktop、mobile 或 system", false, None),
+                        param("scope", "string", "可选 tab 或 global，默认 tab；status 时不可用", false, Some("tab".to_string())),
+                        param("reload", "boolean", "可选，变更后重载受影响的 tab；默认遵循浏览器设置", false, None)
+                    ],
                     "",
                     "",
                 ),
@@ -2540,6 +2652,7 @@ fn internalToolCategoriesCnSource() -> Vec<SystemToolPromptCategory> {
                     vec![
                         param("package_name", "string", "要启动的应用包名", true, None),
                         param("component", "string", "可选，扁平化组件名；默认使用启动 Activity", false, None),
+                        param("agent_token", "string", "设置中 Shower 控制的每代理令牌；令牌模式开启时必填", false, None),
                     ],
                     "",
                     "",
@@ -2548,7 +2661,20 @@ fn internalToolCategoriesCnSource() -> Vec<SystemToolPromptCategory> {
                     "shower_close",
                     "按 shower_launch 或 shower_status 返回的 session_id 关闭一个 Shower 虚拟显示会话；省略 session_id 关闭全部 Shower 会话。返回关闭的会话数。",
                     "",
-                    vec![param("session_id", "string", "可选，Shower 会话 ID；省略关闭全部 Shower 会话", false, None)],
+                    vec![param("session_id", "string", "可选，Shower 会话 ID；省略关闭全部 Shower 会话", false, None), param("agent_token", "string", "每代理 Shower 令牌；令牌模式开启时必填", false, None)],
+                    "",
+                    "",
+                ),
+                tool(
+                    "shower_control",
+                    "Shower 虚拟显示控制面。操作：summary（令牌要求、代理、屏蔽与只读应用）、lease（获取或延长会话独占租约，空闲期限随每次操作延长）、release、handoff（在主屏打开应用供用户输入密码或验证码，用户在设置中恢复前代理输入被阻止）、preview（停靠或恢复只读预览，enabled 为 true 或 false）。权限等级 look_only、steady、easy、full 以及屏蔽与只读应用列表会被强制执行。Shower 会话输入接受 agent_token、get_page_info 返回的 observation_id（过期回执被拒绝且绝不发送到主屏）、用户批准后的 confirmation_id，以及 risk payment 或 high 强制确认。创建代理、接管和确认批准仅限用户在设置的 Shower 控制中操作。",
+                    "",
+                    vec![
+                        param("action", "string", "summary、lease、release、handoff 或 preview", true, None),
+                        param("session_id", "string", "Shower 会话 ID；summary 以外必填", false, None),
+                        param("enabled", "boolean", "预览开或关", false, None),
+                        param("agent_token", "string", "每代理 Shower 令牌；令牌模式开启时必填", false, None),
+                    ],
                     "",
                     "",
                 ),

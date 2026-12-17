@@ -152,6 +152,26 @@ impl SystemOperationHost for AndroidSystemOperationHost {
         self.packageRequest("install_app", serde_json::json!({"path": path})).await
     }
 
+    /// Installs this app's own update: Android re-verifies package, signer,
+    /// version, and expected SHA-256, and installs silently through
+    /// Shizuku or root only when the user enabled silent install.
+    async fn installApplicationUpdate(
+        &self,
+        source: &dyn operit_host_api::FileSource,
+        timing: operit_host_api::AppInstallTiming,
+        silentInstall: bool,
+        expectedSha256: Option<&str>,
+    ) -> HostResult<AppOperationData> {
+        timing.requireImmediate()?;
+        let path = source.nativePath()?;
+        self.packageRequest("install_app", serde_json::json!({
+            "path": path,
+            "selfUpdate": true,
+            "silentInstall": silentInstall,
+            "expectedSha256": expectedSha256,
+        })).await
+    }
+
     async fn uninstallApp(&self, packageName: &str) -> HostResult<AppOperationData> {
         self.packageRequest(
             "uninstall_app",
@@ -294,6 +314,12 @@ mod tests {
         }
         host.installApp(&PackageSource, operit_host_api::AppInstallTiming::Immediate).await.unwrap();
         assert!(host.installApp(&PackageSource, operit_host_api::AppInstallTiming::AfterProcessExit).await.is_err());
+        host.installApplicationUpdate(
+            &PackageSource,
+            operit_host_api::AppInstallTiming::Immediate,
+            true,
+            Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+        ).await.unwrap();
         host.uninstallApp("app.example").await.unwrap();
         assert_eq!(
             host.listInstalledApps(true).await.unwrap().packages,
@@ -307,9 +333,12 @@ mod tests {
             0
         );
         let calls = calls.lock().unwrap();
-        assert_eq!(calls.len(), 6);
-        assert_eq!(calls[3].1["activity"], ".MainActivity");
-        assert_eq!(calls[5].1["sinceHours"], 3);
+        assert_eq!(calls.len(), 7);
+        assert_eq!(calls[1].1["selfUpdate"], true);
+        assert_eq!(calls[1].1["silentInstall"], true);
+        assert_eq!(calls[1].1["expectedSha256"], "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        assert_eq!(calls[4].1["activity"], ".MainActivity");
+        assert_eq!(calls[6].1["sinceHours"], 3);
     }
 
     #[tokio::test]

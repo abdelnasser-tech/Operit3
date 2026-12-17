@@ -32,39 +32,41 @@ pub(crate) fn initialize(storage: Arc<dyn RuntimeStorageHost>) -> Result<(), Str
     {
         return Ok(());
     }
-    setEnvironment(&store, false)
+    // Coding Suite and Characters stay both enabled. They are independent
+    // packages with no proven conflict, so first-run seeding enables both
+    // instead of selecting one environment over the other.
+    setEnabled(&store, CHARACTERS)?;
+    setEnabled(&store, CODING)
 }
 
-/// Activates imported characters and removes the coding environment's suspension.
+/// Activates imported characters without changing the Coding Suite state.
+/// An explicit user disable of Coding Suite survives a character import.
 pub(crate) fn enableImportedCharacters(storage: Arc<dyn RuntimeStorageHost>) -> Result<(), String> {
-    setEnvironment(&ExtensionStore::new(storage), true)
+    setEnabled(&ExtensionStore::new(storage), CHARACTERS)
 }
 
-/// Persists explicit container flags while retaining installation ownership and child settings.
-fn setEnvironment(store: &ExtensionStore, characters: bool) -> Result<(), String> {
+/// Persists an explicit enabled flag while retaining installation ownership and child settings.
+fn setEnabled(store: &ExtensionStore, id: &str) -> Result<(), String> {
     let records = store.activeRecords("package")?;
-    for (id, enabled) in [(CHARACTERS, characters), (CODING, !characters)] {
-        let mut settings = match records.iter().find(|record| record.id == id) {
-            Some(record) => record.settings.clone(),
-            None => {
-                store.registerDevice("package", id, "", json!({
-                    "builtin": true, "members": [id], "enabledNames": [], "disabledNames": [],
-                    "subpackageStates": {}, "order": 0,
-                    "installationId": uuid::Uuid::new_v4().simple().to_string(),
-                }))?;
-                store.record("package", id)?.settings
-            }
-        };
-        for (field, active) in [("enabledNames", enabled), ("disabledNames", !enabled)] {
-            let mut names: Vec<String> = serde_json::from_value(settings[field].clone())
-                .map_err(|error| error.to_string())?;
-            names.retain(|name| name != id);
-            if active {
-                names.push(id.to_string());
-            }
-            settings[field] = json!(names);
+    let mut settings = match records.iter().find(|record| record.id == id) {
+        Some(record) => record.settings.clone(),
+        None => {
+            store.registerDevice("package", id, "", json!({
+                "builtin": true, "members": [id], "enabledNames": [], "disabledNames": [],
+                "subpackageStates": {}, "order": 0,
+                "installationId": uuid::Uuid::new_v4().simple().to_string(),
+            }))?;
+            store.record("package", id)?.settings
         }
-        store.setSettings("package", id, settings)?;
+    };
+    for (field, active) in [("enabledNames", true), ("disabledNames", false)] {
+        let mut names: Vec<String> = serde_json::from_value(settings[field].clone())
+            .map_err(|error| error.to_string())?;
+        names.retain(|name| name != id);
+        if active {
+            names.push(id.to_string());
+        }
+        settings[field] = json!(names);
     }
-    Ok(())
+    store.setSettings("package", id, settings)
 }

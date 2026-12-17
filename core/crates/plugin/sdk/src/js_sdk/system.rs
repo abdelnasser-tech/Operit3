@@ -463,8 +463,11 @@ pub trait SystemHost: Send + Sync {
     ///
     ///Install an application
     ///@param path - Path to the APK file
+    ///@param selfUpdate - True only for this app's own update package; the host then verifies package name, signer certificate, not-older versionCode, and expectedSha256 before installing, and refuses on any mismatch
+    ///@param silentInstall - With selfUpdate, install without a prompt when Shizuku or root is granted; falls back to the system installer otherwise
+    ///@param expectedSha256 - Release-metadata SHA-256 of the APK, required for selfUpdate installs
     ///
-    fn installApp(&self, path: String) -> JsFuture<AppOperationData>;
+    fn installApp(&self, path: String, selfUpdate: Option<bool>, silentInstall: Option<bool>, expectedSha256: Option<String>) -> JsFuture<AppOperationData>;
     ///
     ///Uninstall an application
     ///@param packageName - Package name of the app to uninstall

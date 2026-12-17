@@ -134,9 +134,11 @@ class _OfficialExtensionsScreenState extends State<OfficialExtensionsScreen>
                     sliver: SliverGrid(
                       gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
                         maxCrossAxisExtent: 520,
-                        mainAxisExtent: 88 * storeTextScale(context),
-                        crossAxisSpacing: 16,
-                        mainAxisSpacing: 4,
+                        mainAxisExtent: StoreDensity.metrics.rowExtent *
+                            storeTextScale(context),
+                        crossAxisSpacing:
+                            StoreDensity.metrics.gridCrossSpacing,
+                        mainAxisSpacing: StoreDensity.metrics.gridMainSpacing,
                       ),
                       delegate: SliverChildBuilderDelegate(
                         (context, index) => StoreOfficialExtensionRow(

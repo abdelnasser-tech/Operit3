@@ -1,0 +1,23 @@
+{
+  "api_version": "2.0.1",
+  "author": ["Operit 3"],
+  "description": {
+    "default": "Reclusive recursive self-improvement: structured lesson ledger, capture, pre-action gate, verification, reflection, RSI metrics, refinement proposals, bounded self-tuning, and evals.",
+    "en": "Reclusive recursive self-improvement: structured lesson ledger, capture, pre-action gate, verification, reflection, RSI metrics, refinement proposals, bounded self-tuning, and evals. Observe-only by default."
+  },
+  "display_name": { "default": "Self-Improvement", "en": "Self-Improvement" },
+  "enabled_by_default": true,
+  "main": "dist/main.js",
+  "schema_version": 1,
+  "subpackages": [
+    {
+      "description": { "en": "record_lesson, search_lessons, list_lessons, update_lesson, retire_lesson, status, export, import, RSI analysis, and eval tools." },
+      "display_name": { "en": "Self-Improvement Tools" },
+      "enabled_by_default": true,
+      "entry": "dist/packages/self_improvement_tools.js",
+      "id": "self_improvement_tools"
+    }
+  ],
+  "toolpkg_id": "com.operit.self_improvement",
+  "version": "0.1.0"
+}

@@ -1972,8 +1972,28 @@ impl ChatHistoryDelegate {
             })
     }
 
-    /// Returns every mounted folder path for a chat.
+    /// Returns every mounted folder path for a chat, primary workspace
+    /// first, then every other granted workspace. Read-only grants are
+    /// included so reads resolve; the tool boundary refuses writes into
+    /// read-only folders without approval.
     pub fn workspaceFolderPathsForChat(&self, chat: &ChatHistory) -> Vec<String> {
+        let mut paths: Vec<String> = Vec::new();
+        if let Ok(grants) = self.chatHistoryManager.workspaceGrantsForChat(&chat.id) {
+            for grant in grants {
+                if let Ok(Some(workspace)) =
+                    self.chatHistoryManager.getWorkspace(&grant.workspaceId)
+                {
+                    for path in workspace.folderPaths() {
+                        if !paths.contains(&path) {
+                            paths.push(path);
+                        }
+                    }
+                }
+            }
+            if !paths.is_empty() {
+                return paths;
+            }
+        }
         let Some(workspaceId) = chat.workspaceId.as_ref() else {
             return Vec::new();
         };

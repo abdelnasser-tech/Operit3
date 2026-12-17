@@ -9,6 +9,8 @@ pub(crate) mod ChatModelParametersService;
 pub mod ExtensionRuntimeService;
 #[path = "ExternalHttpChatService.rs"]
 pub mod ExternalHttpChatService;
+#[path = "McpRelayService.rs"]
+pub mod McpRelayService;
 #[path = "PreparedChatDeliveryService.rs"]
 pub mod PreparedChatDeliveryService;
 #[path = "ChatServiceCore.rs"]

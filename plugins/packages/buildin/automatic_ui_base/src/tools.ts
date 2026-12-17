@@ -455,6 +455,15 @@
                     },
                     "type": "string",
                     "required": false
+                },
+                {
+                    "name": "agent_token",
+                    "description": {
+                        "zh": "Per-agent Shower token from Settings, Shower control; required when token mode is on.",
+                        "en": "Per-agent Shower token from Settings, Shower control; required when token mode is on."
+                    },
+                    "type": "string",
+                    "required": false
                 }
             ],
             "display": {
@@ -481,6 +490,15 @@
                     },
                     "type": "string",
                     "required": false
+                },
+                {
+                    "name": "agent_token",
+                    "description": {
+                        "zh": "Per-agent Shower token; required when token mode is on.",
+                        "en": "Per-agent Shower token; required when token mode is on."
+                    },
+                    "type": "string",
+                    "required": false
                 }
             ],
             "display": {
@@ -490,6 +508,59 @@
                 },
                 "icon": "screen",
                 "targetParameter": "session_id"
+            }
+        },
+        {
+            "name": "shower_control",
+            "description": {
+                "zh": "Shower control plane: summary, lease, release, handoff to the main screen for passwords or codes, and read-only preview. Tiers look_only, steady, easy, full plus blocked and read-only app lists are enforced. Creating agents, take-over, and confirmation approval are user-only in Settings, Shower control.",
+                "en": "Shower control plane: summary, lease, release, handoff to the main screen for passwords or codes, and read-only preview. Tiers look_only, steady, easy, full plus blocked and read-only app lists are enforced. Creating agents, take-over, and confirmation approval are user-only in Settings, Shower control."
+            },
+            "parameters": [
+                {
+                    "name": "action",
+                    "description": {
+                        "zh": "summary, lease, release, handoff, or preview.",
+                        "en": "summary, lease, release, handoff, or preview."
+                    },
+                    "type": "string",
+                    "required": true
+                },
+                {
+                    "name": "session_id",
+                    "description": {
+                        "zh": "Shower session ID; required except for summary.",
+                        "en": "Shower session ID; required except for summary."
+                    },
+                    "type": "string",
+                    "required": false
+                },
+                {
+                    "name": "enabled",
+                    "description": {
+                        "zh": "Preview on or off.",
+                        "en": "Preview on or off."
+                    },
+                    "type": "boolean",
+                    "required": false
+                },
+                {
+                    "name": "agent_token",
+                    "description": {
+                        "zh": "Per-agent Shower token; required when token mode is on.",
+                        "en": "Per-agent Shower token; required when token mode is on."
+                    },
+                    "type": "string",
+                    "required": false
+                }
+            ],
+            "display": {
+                "label": {
+                    "zh": "Shower control",
+                    "en": "Shower control"
+                },
+                "icon": "screen",
+                "targetParameter": "action"
             }
         }
     ]
@@ -614,20 +685,38 @@ const UIAutomationTools = (() => {
     }
 
     /** Launches an app on a Shower virtual display and returns its session identity. */
-    async function shower_launch(params: { package_name: string; component?: string }): Promise<ToolResponse> {
+    async function shower_launch(params: { package_name: string; component?: string; agent_token?: string }): Promise<ToolResponse> {
         if (!params.package_name?.trim()) throw new Error('The package_name parameter is required');
-        const session = await Tools.UI.showerLaunch(params.package_name.trim(), params.component?.trim() || undefined);
+        const session = await Tools.UI.showerLaunch(params.package_name.trim(), params.component?.trim() || undefined, params.agent_token?.trim() || undefined);
+        // Native session JSON uses camelCase keys; declarations use snake_case.
+        const raw = session as unknown as Record<string, unknown>;
+        const packageName = raw.packageName ?? session.package_name;
+        const displayId = raw.displayId ?? session.display_id;
+        const windowId = raw.windowId ?? session.window_id;
         return {
             success: true,
-            message: `Launched ${session.packageName} on Shower virtual display ${session.displayId}; focus window ${session.windowId} to inspect and control it`,
+            message: `Launched ${packageName} on Shower virtual display ${displayId}; focus window ${windowId} to inspect and control it`,
             data: { session },
         };
     }
 
     /** Closes one Shower session, or all of them when no session ID is given. */
-    async function shower_close(params: { session_id?: string }): Promise<ToolResponse> {
-        const result = await Tools.UI.showerClose(params.session_id?.trim() || undefined);
-        return { success: true, message: `Closed ${result.closed} Shower session(s)`, data: result };
+    async function shower_close(params: { session_id?: string; agent_token?: string }): Promise<ToolResponse> {
+        const result = await Tools.UI.showerClose(params.session_id?.trim() || undefined, params.agent_token?.trim() || undefined);
+        const closed = (result as { closed?: number } | null)?.closed ?? 0;
+        return { success: true, message: `Closed ${closed} Shower session(s)`, data: result };
+    }
+
+    /** Runs one agent Shower control action; user actions stay in Settings. */
+    async function shower_control(params: { action: string; session_id?: string; enabled?: boolean; agent_token?: string }): Promise<ToolResponse> {
+        if (!params.action?.trim()) throw new Error('The action parameter is required');
+        const result = await Tools.UI.showerControl(
+            params.action.trim(),
+            params.session_id?.trim() || undefined,
+            params.enabled,
+            params.agent_token?.trim() || undefined,
+        );
+        return { success: true, message: `Shower control ${params.action.trim()} completed`, data: result };
     }
 
     /** Launches exactly the requested app and preserves the platform operation outcome. */
@@ -694,6 +783,7 @@ const UIAutomationTools = (() => {
         shower_status: asTool(shower_status, false),
         shower_launch: asTool(shower_launch),
         shower_close: asTool(shower_close),
+        shower_control: asTool(shower_control),
         main,
     };
 })();
@@ -714,4 +804,5 @@ exports.swipe = UIAutomationTools.swipe;
 exports.shower_status = UIAutomationTools.shower_status;
 exports.shower_launch = UIAutomationTools.shower_launch;
 exports.shower_close = UIAutomationTools.shower_close;
+exports.shower_control = UIAutomationTools.shower_control;
 exports.main = UIAutomationTools.main;

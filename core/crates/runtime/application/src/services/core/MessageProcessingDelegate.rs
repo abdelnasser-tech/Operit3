@@ -2504,6 +2504,50 @@ impl MessageProcessingDelegate {
                             }
                         }
                         if let Some(mut error) = completionResponseStream.terminal_failure().or(presentationError) {
+                            // Overflow learning: a context-length
+                            // rejection with no model output yet
+                            // compacts and retries once, the same
+                            // continuation the token limit guard uses.
+                            let overflow = operit_providers::chat::ContextManagement::parse_context_overflow(&error);
+                            let hasModelOutput = finalMessage.parts.iter().any(|part| {
+                                part.kind == MessagePartKind::Markdown
+                                    && !part.content.trim().is_empty()
+                            });
+                            if let Some(overflow) = overflow.filter(|_| {
+                                completionTurnOptions.persistTurn
+                                    && !completionTurnOptions.overflowRetryAttempted
+                                    && !hasModelOutput
+                                    && workerService.systemSettings().prompt.overflow_learning_enabled
+                            }) {
+                                let mut delegate = completionMessageProcessingDelegate
+                                    .lock()
+                                    .expect("worker message processing delegate mutex poisoned")
+                                    .clone_for_core();
+                                let history = completionChatHistoryDelegate
+                                    .lock()
+                                    .expect("worker chat history mutex poisoned")
+                                    .clone_for_core();
+                                let mut options = completionTurnOptions.clone();
+                                options.continuation = Some(ChatTurnContinuation {
+                                    userMessageTimestamp: workerUserMessageTimestamp,
+                                });
+                                options.overflowRetryAttempted = true;
+                                delegate
+                                    .continueAfterOverflow(
+                                        &mut workerService,
+                                        history,
+                                        completionContextConfiguration.clone(),
+                                        completionContextPromptFunctionType.clone(),
+                                        completionContextProviderIdOverride.clone(),
+                                        completionContextModelIdOverride.clone(),
+                                        options,
+                                        completionChatId.clone(),
+                                        completionTurnId,
+                                        overflow,
+                                    )
+                                    .await;
+                                return;
+                            }
                             MessagePart::settleInterruptedCalls(&mut finalMessage.parts, &error);
                             ChainLogger::error(
                                 RECEIVE_CHAIN,
@@ -3089,6 +3133,112 @@ impl MessageProcessingDelegate {
             Err(error) => Err(error),
         };
         self.deliverContinuationResult(chatId, turnId, receipt, result);
+    }
+
+    /// Learns the real context limit from a provider rejection,
+    /// compacts, and retries the turn once through the token limit
+    /// continuation. The learned limit persists in prompt settings
+    /// and caps future thresholds until reset in settings.
+    #[allow(clippy::too_many_arguments)]
+    async fn continueAfterOverflow(
+        &mut self,
+        enhancedAiService: &mut EnhancedAIService,
+        history: ChatHistoryDelegate,
+        configuration: ChatConfigurationResult,
+        promptFunctionType: PromptFunctionType,
+        chatProviderIdOverride: Option<String>,
+        chatModelIdOverride: Option<String>,
+        turnOptions: ChatTurnOptions,
+        chatId: String,
+        turnId: u64,
+        overflow: operit_providers::chat::ContextManagement::ContextOverflow,
+    ) {
+        let providerId = chatProviderIdOverride
+            .clone()
+            .unwrap_or_else(|| configuration.profile.modelBinding.providerId.clone());
+        let modelId = chatModelIdOverride
+            .clone()
+            .unwrap_or_else(|| configuration.profile.modelBinding.modelId.clone());
+        let configured = self
+            .modelConfigManager
+            .getResolvedModelConfig(&providerId, &modelId)
+            .map(|config| i64::from(config.context.maxContextTokens))
+            .unwrap_or(0);
+        let attempted = overflow.requested_tokens.unwrap_or(configured);
+        if let Some(learned) =
+            operit_providers::chat::ContextManagement::learned_limit_tokens(
+                &overflow,
+                configured,
+                attempted,
+            )
+        {
+            self.persistLearnedContextLimit(&providerId, &modelId, learned);
+            let note = format!(
+                "Context limit learned: {providerId}:{modelId} accepts {learned} tokens. Compacting and retrying once. Reset learned limits in Prompt settings."
+            );
+            AppLogger::w("MessageProcessingDelegate", &note);
+            self.showToast(note);
+        } else {
+            self.showToast(
+                "Context length exceeded. Compacting and retrying once.".to_string(),
+            );
+        }
+        self.continueAfterTokenLimit(
+            enhancedAiService,
+            history,
+            configuration,
+            promptFunctionType,
+            chatProviderIdOverride,
+            chatModelIdOverride,
+            turnOptions,
+            chatId,
+            turnId,
+        )
+        .await;
+    }
+
+    /// Merges one learned limit into stored prompt settings without
+    /// touching any other setting.
+    fn persistLearnedContextLimit(&self, providerId: &str, modelId: &str, learned: i64) {
+        let preferences =
+            crate::data::preferences::PreferenceStorageManager::PreferenceStorageManager::withStorage(
+                self.modelConfigManager.storageHost(),
+            );
+        let mut root = preferences
+            .getPreference("extra_settings.preferences.json", "system_settings_v1")
+            .ok()
+            .flatten()
+            .and_then(|value| value.as_object().cloned())
+            .unwrap_or_default();
+        let mut prompt = root
+            .get("prompt")
+            .and_then(serde_json::Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        let mut limits = prompt
+            .get("learnedContextLimits")
+            .and_then(serde_json::Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        limits.insert(
+            format!("{providerId}:{modelId}"),
+            serde_json::json!(learned),
+        );
+        prompt.insert(
+            "learnedContextLimits".to_string(),
+            serde_json::Value::Object(limits),
+        );
+        root.insert("prompt".to_string(), serde_json::Value::Object(prompt));
+        if let Err(error) = preferences.setPreference(
+            "extra_settings.preferences.json",
+            "system_settings_v1",
+            serde_json::Value::Object(root),
+        ) {
+            AppLogger::e(
+                "MessageProcessingDelegate",
+                &format!("Failed to persist learned context limit: {error}"),
+            );
+        }
     }
 
     /// Updates completion counters and clears send-time processing state.

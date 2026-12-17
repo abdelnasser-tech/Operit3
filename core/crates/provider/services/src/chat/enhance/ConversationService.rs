@@ -1159,6 +1159,12 @@ fn append_summary_settings(
     prompt: &crate::system_settings::PromptSystemSettings,
 ) -> String {
     let mut result = summary_prompt.to_string();
+    if !prompt.pinned_instructions.trim().is_empty() {
+        result.push_str(
+            "\n\nPINNED INSTRUCTIONS: the following instructions are pinned by the user and stay in every system prompt. Do not restate them in the summary, and never write anything that contradicts them:\n",
+        );
+        result.push_str(prompt.pinned_instructions.trim());
+    }
     if !prompt.custom_summary_rules.trim().is_empty() {
         result.push_str("\n\nCUSTOM SUMMARY RULES:\n");
         result.push_str(prompt.custom_summary_rules.trim());

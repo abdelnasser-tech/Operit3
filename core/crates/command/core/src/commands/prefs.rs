@@ -153,6 +153,9 @@ fn print_prefs_usage(output: &mut CoreCommandOutput) {
         "operit2 prefs tool-visible <name> <on|off>",
         "operit2 prefs language [system|zh-CN|en|ko|es|ms|id|pt-BR]",
         "operit2 prefs input [enter-send <on|off|auto>|long-paste <on|off> <1000..20000>]",
+        "operit2 prefs access",
+        "operit2 prefs changes",
+        "operit2 prefs undo <change-id>",
     ];
     for line in &lines {
         output.push_stdout_line(line);

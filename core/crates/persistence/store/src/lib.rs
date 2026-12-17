@@ -87,6 +87,9 @@ pub mod FileSyncPolicy;
 #[cfg(feature = "full")]
 #[path = "ChatOutputStore.rs"]
 pub mod ChatOutputStore;
+#[cfg(feature = "full")]
+#[path = "WorkspaceGrantStore.rs"]
+pub mod WorkspaceGrantStore;
 
 #[path = "SyncBlobIo.rs"]
 mod SyncBlobIo;

@@ -155,10 +155,14 @@ class AppNotificationService with WidgetsBindingObserver {
     String notificationType = 'ai_message_completed',
   }) async {
     final display = SystemSettingsStore.current.value.display;
-    // Run result and run error channels are separate switches.
+    // Run result and run error channels are separate switches. Question
+    // cards have their own Steering and Queue switch, checked in Core
+    // before publishing, so they bypass both run switches here.
     final isResult = notificationType == 'ai_message_completed';
-    if ((isResult && !display.runResultNotifications) ||
-        (!isResult && !display.runErrorNotifications)) {
+    final isQuestion = notificationType == 'chat_question';
+    if (!isQuestion &&
+        ((isResult && !display.runResultNotifications) ||
+            (!isResult && !display.runErrorNotifications))) {
       return;
     }
     if (!display.enableReplyNotification) {

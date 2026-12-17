@@ -19,6 +19,7 @@ public class ProxyApiRegistrar extends AndroidWebkitLibraryPigeonProxyApiRegistr
   final WebViewLocalResources localResources;
   final WebViewUserScripts userScripts;
   final WebViewExternalNavigation externalNavigation;
+  final WebViewNetworkCapture networkCapture;
 
   @NonNull private final FlutterAssetManager flutterAssetManager;
 
@@ -32,6 +33,7 @@ public class ProxyApiRegistrar extends AndroidWebkitLibraryPigeonProxyApiRegistr
     localResources = new WebViewLocalResources(binaryMessenger, this);
     userScripts = new WebViewUserScripts(binaryMessenger, this);
     externalNavigation = new WebViewExternalNavigation(binaryMessenger, this);
+    networkCapture = new WebViewNetworkCapture(binaryMessenger, this);
   }
 
   // Interface for an injectable SDK version checker.

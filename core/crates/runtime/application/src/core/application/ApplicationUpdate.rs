@@ -98,6 +98,7 @@ struct PreparedUpdate {
     version: String,
     receipt: String,
     vfsPath: String,
+    expectedSha256: Option<String>,
     installation: Option<AppOperationData>,
 }
 #[derive(Clone)]
@@ -335,6 +336,7 @@ impl ApplicationUpdateManager {
             totalBytes: 0,
         });
         let progress = self.progress.clone();
+        let expectedSha256 = plan.expectedPackageSha256();
         let path = executeUpdate(plan, &context, control, move |event| match event {
             FullUpdateProgressEvent::DownloadProgress {
                 readBytes,
@@ -373,6 +375,7 @@ impl ApplicationUpdateManager {
             version,
             receipt: receipt.clone(),
             vfsPath: VisualFileSystem::runtimePath(&path)?,
+            expectedSha256,
             installation: None,
         });
         Ok(receipt)
@@ -392,10 +395,11 @@ impl ApplicationUpdateManager {
     pub(super) async fn install(
         &self,
         receipt: String,
+        silentInstall: bool,
         context: HostManager,
     ) -> Result<ApplicationUpdateInstallResult, String> {
         let busy = self.begin()?;
-        let (source, timing) = {
+        let (source, timing, expectedSha256) = {
             let state = self.state.lock().map_err(|e| e.to_string())?;
             let prepared = state
                 .prepared
@@ -414,7 +418,7 @@ impl ApplicationUpdateManager {
                     "UPDATE_PACKAGE_MISSING: downloaded package was removed; download again".into(),
                 );
             }
-            (vfs.file(&prepared.vfsPath)?, state.installTiming)
+            (vfs.file(&prepared.vfsPath)?, state.installTiming, prepared.expectedSha256.clone())
         };
         let host = context
             .systemOperationHost
@@ -424,7 +428,7 @@ impl ApplicationUpdateManager {
             .ok_or("HostRuntimeTaskSchedulerHost is not registered for application updates")?;
         let (sender, receiver) = tokio::sync::oneshot::channel();
         scheduler.scheduleHostRuntimeAsyncTask("application-update-install", Box::new(move || Box::pin(async move {
-            let result = host.installApp(&source, timing).await;
+            let result = host.installApplicationUpdate(&source, timing, silentInstall, expectedSha256.as_deref()).await;
             let _ = sender.send((busy, result));
         }))).map_err(|error| error.to_string())?;
         // Keep operation ownership through the Host wait and receipt update, even on cancellation.
@@ -495,6 +499,7 @@ mod tests {
                 version: "2.0.0".into(),
                 receipt: "opaque-receipt".into(),
                 vfsPath: VisualFileSystem::runtimePath(path).unwrap(),
+                expectedSha256: None,
                 installation: None,
             });
         }
@@ -522,6 +527,7 @@ mod tests {
             version: "2.0.0".into(),
             receipt: "prepared-receipt".into(),
             vfsPath: "/operitapp/data/temp/application_updates/private-package.msi".into(),
+            expectedSha256: None,
             installation: Some(AppOperationData {
                 installState: Some(operit_host_api::AppInstallState::RestartRequired),
                 operationType: "install".into(),
@@ -531,7 +537,7 @@ mod tests {
             }),
         });
         let result = manager
-            .install("prepared-receipt".into(), HostManager::new())
+            .install("prepared-receipt".into(), false, HostManager::new())
             .await
             .unwrap();
         assert_eq!(result.installState, "restart_required");

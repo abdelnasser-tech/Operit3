@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../../data/preferences/UserPreferencesManager.dart';
+import '../../../../../data/preferences/SystemSettingsStore.dart';
 import '../../../../common/markdown/StreamMarkdownRenderer.dart';
 import '../../../../common/ChatMessageIdentity.dart';
 import '../../../../common/ChatResponsePresentation.dart';
@@ -114,6 +115,10 @@ Widget buildThemedChatMessage({
     onDeleteMessage: onDeleteMessage,
     onEditSummary: onEditSummary,
     enableDialogs: enableDialogs,
+    // Keep thinking collapsed setting, on by default. Turning it
+    // off starts thinking panels expanded.
+    initialThinkingExpanded:
+        !SystemSettingsStore.current.value.display.keepThinkingCollapsed,
   );
 }
 

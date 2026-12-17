@@ -4,9 +4,10 @@
 
 import 'local_resource.dart';
 import 'webview_download.dart';
+import 'webview_network_capture.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart' show Size;
+import 'package:flutter/widgets.dart' show Rect, Size;
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
 
@@ -41,8 +42,18 @@ abstract class PlatformWebViewController extends PlatformInterface {
     );
   }
 
-  /// Captures the current viewport as a PNG image.
-  Future<Uint8List> captureScreenshot() {
+  /// Captures the current viewport as encoded image bytes.
+  ///
+  /// [format] is png or jpeg and the returned bytes really are that
+  /// format. [quality] applies to jpeg, 1 to 100. [clip] crops to a
+  /// rect in device pixels of the laid-out view before encoding.
+  /// Hosts that cannot honor a request throw [UnsupportedError]
+  /// naming it, never substitute PNG bytes for a jpeg request.
+  Future<Uint8List> captureScreenshot({
+    String format = 'png',
+    int quality = 92,
+    Rect? clip,
+  }) {
     throw UnsupportedError(
       'WebView screenshots are not supported on this platform',
     );
@@ -88,6 +99,28 @@ abstract class PlatformWebViewController extends PlatformInterface {
   @protected
   void reportDownloadEvent(WebViewDownloadEvent event) {
     _onDownloadEvent?.call(event);
+  }
+
+  void Function(WebViewNetworkCaptureEvent)? _onNetworkCapture;
+
+  /// Registers native network capture for this WebView, or clears
+  /// it with null. Platforms without engine-level capture accept
+  /// the registration and simply never report events, so callers
+  /// can register unconditionally. Events never carry headers.
+  Future<void> setOnNetworkCapture(
+    void Function(WebViewNetworkCaptureEvent)? callback,
+  ) async {
+    _onNetworkCapture = callback;
+  }
+
+  /// Whether a network capture listener is currently registered.
+  @protected
+  bool get hasNetworkCaptureListener => _onNetworkCapture != null;
+
+  /// Publishes one native capture event to the registered listener.
+  @protected
+  void reportNetworkCapture(WebViewNetworkCaptureEvent event) {
+    _onNetworkCapture?.call(event);
   }
 
   /// Scopes an injected script and applies main-frame filtering when requested.
@@ -462,6 +495,19 @@ abstract class PlatformWebViewController extends PlatformInterface {
     throw UnimplementedError(
       'setUserAgent is not implemented on the current platform',
     );
+  }
+
+  /// Sets the client hints metadata that must agree with the
+  /// User-Agent string: platform, platformVersion, architecture,
+  /// model, mobile, bitness, wow64, and brands (a list of maps
+  /// with brand, version, fullVersion). Pass null to reset to the
+  /// engine default. Returns true when the metadata was applied.
+  /// Platforms without a client hints API return false so callers
+  /// can report hints as unsupported instead of failing the UA
+  /// change. Android implements this through
+  /// WebSettingsCompat.setUserAgentMetadata.
+  Future<bool> setUserAgentMetadata(Map<String, Object?>? metadata) async {
+    return false;
   }
 
   /// Sets a callback that notifies the host application that web content is

@@ -25,7 +25,7 @@ void main() {
       final bridge = _ProviderLimitBridge()
         ..listed = const core.ModelListedSpec(
           pricing: null,
-          context: core.ModelContextSpec(maxContextTokens: 1_000_000),
+          context: core.ModelContextSpec(maxContextTokens: 1_000_000, contextLengthTokens: 0, enableMaxContextMode: false),
           capabilities: core.ModelCapabilities(
             directImage: true,
             directAudio: false,
@@ -267,7 +267,7 @@ class _ProviderLimitBridge extends OperitRuntimeBridge {
     directVideo: false,
     toolCall: true,
   );
-  static const contextSpec = core.ModelContextSpec(maxContextTokens: 200000);
+  static const contextSpec = core.ModelContextSpec(maxContextTokens: 200000, contextLengthTokens: 0, enableMaxContextMode: false);
   static const summarySettings = core.ModelSummarySettings(
     enableSummary: true,
     summaryTokenThreshold: 0.7,
@@ -338,6 +338,7 @@ class _ProviderLimitBridge extends OperitRuntimeBridge {
         usageCount: 0,
         lastUsed: 0,
         errorCount: 0,
+        weight: 1,
       ),
     ],
     currentKeyIndex: 0,

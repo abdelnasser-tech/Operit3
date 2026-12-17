@@ -164,3 +164,39 @@ test('parameter getters reject without invocation or acquiring a call reference'
   assert.equal(context.getterCalled, false);
   assert.equal(references.size, 0);
 });
+
+/** Explicit undefined optional fields are absent fields, not non-JSON values.
+ * Regression: super_admin terminal passed cwd: undefined whenever the model
+ * omitted cwd, and every terminal call, even echo ok, was rejected with a
+ * generic non-JSON error before reaching the shell. */
+test('undefined optional fields drop as absent, rejected fields are named', async () => {
+  let request;
+  const { context } = runtime({
+    __operitNativeCallToolStructured(...args) {
+      request = args;
+      return Promise.resolve({ success: true, data: 'ok' });
+    },
+  });
+  const output = await vm.runInContext(
+    "toolCall('terminal_observe', { observation: { op: 'runstream', request: " +
+    "{ sessionName: 's', profileId: 'p', cwd: undefined, command: 'echo ok' } } })",
+    context,
+  );
+  assert.equal(output, 'ok');
+  const sent = request[3].observation.request;
+  assert.equal(sent.command, 'echo ok');
+  assert.equal(Object.hasOwn(sent, 'cwd'), false);
+
+  for (const [expression, pattern] of [
+    ["toolCall('echo', { command: 'echo ok', cwd: function() {} })",
+      /Tool request field "cwd" contains a non-JSON value \(function\)/],
+    ["toolCall('echo', { command: 'echo ok', when: new Date() })",
+      /Tool request field "when" contains a non-JSON value \(non-plain object/],
+    ["toolCall('echo', { items: [1, undefined, 3] })",
+      /Tool request field "items\[1\]" contains a non-JSON value \(undefined\)/],
+    ["toolCall('echo', { timeout: NaN })",
+      /Tool request field "timeout" contains a non-JSON value \(non-finite number\)/],
+  ]) {
+    await assert.rejects(vm.runInContext(expression, context), pattern);
+  }
+});

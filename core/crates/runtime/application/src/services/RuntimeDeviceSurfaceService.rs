@@ -741,7 +741,7 @@ fn validate_inputs(inputs: &[UiSurfaceInput]) -> Result<(), String> {
             UiSurfaceInput::Action { action } => {
                 use operit_host_api::UiAutomation::UiAction;
                 match action {
-                    UiAction::Tap { x, y } | UiAction::LongPress { x, y } => {
+                    UiAction::Tap { x, y, .. } | UiAction::LongPress { x, y, .. } => {
                         if [x, y]
                             .iter()
                             .any(|v| !v.is_finite() || **v < 0.0 || **v > 32768.0)
@@ -755,6 +755,7 @@ fn validate_inputs(inputs: &[UiSurfaceInput]) -> Result<(), String> {
                         end_x,
                         end_y,
                         duration,
+                        ..
                     } => {
                         if !(1..=60000).contains(duration)
                             || [start_x, start_y, end_x, end_y]
@@ -833,7 +834,7 @@ mod tests {
             Err(HostError::new("unexpected discovery"))
         }
         /// Rejects unrelated accessibility reads in input lifecycle tests.
-        async fn get_page_info(&self, _: Option<&str>) -> HostResult<UiPage> {
+        async fn get_page_info(&self, _: Option<&str>, _: Option<&str>) -> HostResult<UiPage> {
             Err(HostError::new("unexpected tree"))
         }
         /// Rejects unrelated screenshot reads in input lifecycle tests.
@@ -1072,7 +1073,12 @@ mod tests {
         assert!(validate_inputs(&[UiSurfaceInput::Action {
             action: UiAction::FocusWindow {
                 window_id: Some("other-window".into()),
-                close_windows: None
+                close_windows: None,
+                agent_token: None,
+                observation_id: None,
+                confirmation_id: None,
+                risk: None,
+                risk_label: None
             }
         }])
         .is_err());

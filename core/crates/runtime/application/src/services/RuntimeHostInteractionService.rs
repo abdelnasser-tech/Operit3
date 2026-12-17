@@ -466,6 +466,33 @@ pub struct RuntimeHostInteractionToolPermissionRequest {
     pub requestedAtMillis: i64,
 }
 
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// Structured question from the model awaiting an answer in one chat.
+///
+/// Shown as a question card in chat. `recommendedIndex` marks the option
+/// auto-continue picks when the user enabled it in Steering and Queue
+/// settings; it is never picked silently while auto-continue is off.
+pub struct RuntimeHostInteractionQuestionRequest {
+    pub requestId: String,
+    pub chatId: String,
+    pub question: String,
+    pub options: Vec<String>,
+    pub recommendedIndex: Option<i64>,
+    pub allowFreeText: bool,
+    pub requestedAtMillis: i64,
+    /// When auto-continue will pick the recommended option, if enabled.
+    pub autoContinueAtMillis: Option<i64>,
+}
+
+/// Answer returned to the model for one structured question.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatQuestionAnswer {
+    pub answer: String,
+    /// True when auto-continue picked the recommended option on timeout.
+    pub autoContinued: bool,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 /// Response envelope returned for one host interaction request.
 pub struct RuntimeHostInteractionResponse {
@@ -1016,6 +1043,218 @@ impl ChatToolPermissionBroker {
             return Err(format!("tool permission request already resolved: {requestId}"));
         }
         state.decisions.insert(requestId.to_string(), result);
+        self.refreshRequests(&state);
+        self.changed.notify_waiters();
+        Ok(())
+    }
+}
+
+
+#[derive(Default)]
+struct ChatQuestionState {
+    pending: BTreeMap<String, RuntimeHostInteractionQuestionRequest>,
+    answers: BTreeMap<String, String>,
+}
+
+struct ChatQuestionBroker {
+    state: Mutex<ChatQuestionState>,
+    changed: Notify,
+    requests: MutableStateFlow<Vec<RuntimeHostInteractionQuestionRequest>>,
+}
+
+impl Default for ChatQuestionBroker {
+    fn default() -> Self {
+        Self {
+            state: Mutex::new(ChatQuestionState::default()),
+            changed: Notify::new(),
+            requests: mutableStateFlow(Vec::new()),
+        }
+    }
+}
+
+static CHAT_QUESTIONS: OnceLock<Mutex<BTreeMap<String, Arc<ChatQuestionBroker>>>> =
+    OnceLock::new();
+
+/// Retires a pending question when its awaiting tool future completes or is cancelled.
+struct ChatQuestionRequestGuard<'a> {
+    broker: &'a ChatQuestionBroker,
+    requestId: String,
+}
+
+impl Drop for ChatQuestionRequestGuard<'_> {
+    /// Removes both request and answer so cancellation cannot leave a stale card.
+    fn drop(&mut self) {
+        let mut state = self.broker.state.lock().expect("chat question mutex poisoned");
+        let removed = state.pending.remove(&self.requestId).is_some();
+        state.answers.remove(&self.requestId);
+        if removed {
+            self.broker.refreshRequests(&state);
+        }
+        self.broker.changed.notify_waiters();
+    }
+}
+
+/// Returns question state only for the addressed Core owner namespace.
+fn chatQuestionBroker(scope: &str) -> Arc<ChatQuestionBroker> {
+    CHAT_QUESTIONS
+        .get_or_init(Default::default)
+        .lock()
+        .expect("Question registry poisoned")
+        .entry(scope.into())
+        .or_insert_with(|| Arc::new(ChatQuestionBroker::default()))
+        .clone()
+}
+
+impl ChatQuestionBroker {
+    /// Publishes all unresolved questions to subscribed chat state flows.
+    fn refreshRequests(&self, state: &ChatQuestionState) {
+        let mut requests = state
+            .pending
+            .iter()
+            .filter(|(requestId, _)| !state.answers.contains_key(*requestId))
+            .map(|(_, request)| request.clone())
+            .collect::<Vec<_>>();
+        requests.sort_by(|left, right| {
+            left.requestedAtMillis
+                .cmp(&right.requestedAtMillis)
+                .then_with(|| left.requestId.cmp(&right.requestId))
+        });
+        if self.requests.value() != requests {
+            self.requests.set_value(requests);
+        }
+    }
+
+    /// Adds one chat-bound question and awaits its answer or deadline.
+    ///
+    /// On deadline, `autoContinueAnswer` decides: Some picks that answer and
+    /// reports it as auto-continued, None fails the tool call naming the
+    /// unanswered question so the model can proceed without inventing one.
+    async fn request(
+        &self,
+        chatId: String,
+        question: String,
+        options: Vec<String>,
+        recommendedIndex: Option<i64>,
+        allowFreeText: bool,
+        timeout: Duration,
+        autoContinueAnswer: Option<String>,
+    ) -> Result<ChatQuestionAnswer, String> {
+        let timeoutMillis = u64::try_from(timeout.as_millis())
+            .map_err(|_| "chat question timeout exceeds u64 milliseconds")?;
+        let requestId = Uuid::new_v4().to_string();
+        let requestedAtMillis = i64::try_from(tryCurrentTimeMillisU128()?)
+            .map_err(|_| "chat question timestamp exceeds i64 milliseconds")?;
+        let autoContinueAtMillis = autoContinueAnswer
+            .as_ref()
+            .map(|_| requestedAtMillis.saturating_add(timeoutMillis as i64));
+        let _guard = ChatQuestionRequestGuard {
+            broker: self,
+            requestId: requestId.clone(),
+        };
+        {
+            let mut state = self
+                .state
+                .lock()
+                .map_err(|error| format!("chat question mutex poisoned: {error}"))?;
+            state.pending.insert(
+                requestId.clone(),
+                RuntimeHostInteractionQuestionRequest {
+                    requestId: requestId.clone(),
+                    chatId,
+                    question: question.clone(),
+                    options,
+                    recommendedIndex,
+                    allowFreeText,
+                    requestedAtMillis,
+                    autoContinueAtMillis,
+                },
+            );
+            self.refreshRequests(&state);
+        }
+        self.changed.notify_waiters();
+
+        let (timeoutSender, mut timeoutReceiver) = oneshot::channel();
+        if let Err(error) = defaultHostRuntimeTaskSchedulerHost().scheduleDelayedHostRuntimeTask(
+            "chat-question-timeout",
+            timeoutMillis,
+            Box::new(move || {
+                let _ = timeoutSender.send(());
+            }),
+        ) {
+            let mut state = self
+                .state
+                .lock()
+                .map_err(|lockError| format!("chat question mutex poisoned: {lockError}"))?;
+            state.pending.remove(&requestId);
+            self.refreshRequests(&state);
+            self.changed.notify_waiters();
+            return Err(error.message);
+        }
+
+        loop {
+            let changed = self.changed.notified();
+            tokio::pin!(changed);
+            changed.as_mut().enable();
+            {
+                let mut state = self
+                    .state
+                    .lock()
+                    .map_err(|error| format!("chat question mutex poisoned: {error}"))?;
+                if let Some(answer) = state.answers.remove(&requestId) {
+                    state.pending.remove(&requestId);
+                    self.refreshRequests(&state);
+                    return Ok(ChatQuestionAnswer {
+                        answer,
+                        autoContinued: false,
+                    });
+                }
+            }
+            tokio::select! {
+                _ = &mut changed => {}
+                timeout = &mut timeoutReceiver => {
+                    timeout.map_err(|_| "chat question timeout task was cancelled".to_string())?;
+                    let mut state = self
+                        .state
+                        .lock()
+                        .map_err(|error| format!("chat question mutex poisoned: {error}"))?;
+                    if let Some(answer) = state.answers.remove(&requestId) {
+                        state.pending.remove(&requestId);
+                        self.refreshRequests(&state);
+                        return Ok(ChatQuestionAnswer { answer, autoContinued: false });
+                    }
+                    state.pending.remove(&requestId);
+                    self.refreshRequests(&state);
+                    return match autoContinueAnswer {
+                        Some(answer) => Ok(ChatQuestionAnswer { answer, autoContinued: true }),
+                        None => Err(format!(
+                            "The user did not answer the question in time: {question}. Proceed without assuming an answer, or ask again in plain text."
+                        )),
+                    };
+                }
+            }
+        }
+    }
+
+    /// Applies an answer only when the question belongs to the addressed chat.
+    fn respond(&self, chatId: &str, requestId: &str, answer: String) -> Result<(), String> {
+        let answer = answer.trim().to_string();
+        if answer.is_empty() {
+            return Err("chat question answer cannot be empty".to_string());
+        }
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|error| format!("chat question mutex poisoned: {error}"))?;
+        let Some(request) = state.pending.get(requestId) else {
+            return Err(format!("chat question request not found: {requestId}"));
+        };
+        if request.chatId != chatId {
+            return Err(format!("chat does not own question request: {requestId}"));
+        }
+        if state.answers.contains_key(requestId) {
+            return Err(format!("chat question request already resolved: {requestId}"));
+        }
+        state.answers.insert(requestId.to_string(), answer);
         self.refreshRequests(&state);
         self.changed.notify_waiters();
         Ok(())
@@ -1696,6 +1935,58 @@ pub async fn requestChatToolPermissionAsync(
 }
 
 
+
+
+/// Returns the structured questions currently pending for one chat.
+pub fn chatQuestionRequestsFlow(
+    scope: &str,
+    chatId: String,
+) -> StateFlow<Vec<RuntimeHostInteractionQuestionRequest>> {
+    chatQuestionBroker(scope)
+        .requests
+        .asStateFlow()
+        .map(move |requests| {
+            requests
+                .into_iter()
+                .filter(|request| request.chatId == chatId)
+                .collect()
+        })
+}
+
+/// Answers a structured question through its owning chat scope.
+pub fn respondChatQuestion(
+    scope: &str,
+    chatId: String,
+    requestId: String,
+    answer: String,
+) -> Result<(), String> {
+    chatQuestionBroker(scope).respond(&chatId, &requestId, answer)
+}
+
+/// Publishes a structured question into its chat state and awaits the answer.
+#[allow(clippy::too_many_arguments)]
+pub async fn requestChatQuestionAsync(
+    scope: &str,
+    chatId: String,
+    question: String,
+    options: Vec<String>,
+    recommendedIndex: Option<i64>,
+    allowFreeText: bool,
+    timeout: Duration,
+    autoContinueAnswer: Option<String>,
+) -> Result<ChatQuestionAnswer, String> {
+    chatQuestionBroker(scope)
+        .request(
+            chatId,
+            question,
+            options,
+            recommendedIndex,
+            allowFreeText,
+            timeout,
+            autoContinueAnswer,
+        )
+        .await
+}
 
 /// Publishes one application notification event to the owner host.
 pub fn publishOwnerAppNotification(payload: RuntimeHostInteractionAppNotificationPayload) {

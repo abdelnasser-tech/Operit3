@@ -483,6 +483,8 @@ class _UsageAttributionSectionState extends State<UsageAttributionSection> {
         : (widget.devicesById[record.originNodeId]?.deviceName ??
               record.originNodeId);
     showModalBottomSheet<void>(
+      // Cap sheet width in landscape and on tablets.
+      constraints: const BoxConstraints(maxWidth: 640),
       useSafeArea: true,
       context: context,
       isScrollControlled: true,

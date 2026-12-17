@@ -138,7 +138,7 @@ abstract class AppUpdateBackend {
     void Function(AppUpdatePreparationProgress)? onPreparationProgress,
   });
   Future<void> cancelDownload();
-  Future<AppUpdateInstallResult> install(String receipt);
+  Future<AppUpdateInstallResult> install(String receipt, {bool silentInstall = false});
   Future<void> restartToInstall();
 }
 

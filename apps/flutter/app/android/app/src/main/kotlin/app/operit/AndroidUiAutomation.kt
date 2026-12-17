@@ -35,6 +35,7 @@ internal class AndroidUiAutomation(
     private var connection: ProviderConnection? = null
     private var released = false
     private var selectedWindowId: String? = null
+    private var selectedShowerSessionId: String? = null
     private var manualControl: String? = null
     @Volatile private var manualPrivileged: Boolean? = null
     private val videoLock = Any()
@@ -42,6 +43,14 @@ internal class AndroidUiAutomation(
     private var displayVideo: AndroidDisplayVideo? = null
     private val shower by lazy {
         ShowerVirtualDisplayService(context, uiServer) { component -> launch(component) }
+    }
+
+    companion object {
+        /** Operations gated by the Shower control plane on hosted windows. */
+        private val SHOWER_GATED_OPERATIONS = setOf(
+            "get_page_info", "capture_screenshot", "focus_window", "tap",
+            "long_press", "swipe", "set_input_text", "press_key",
+        )
     }
 
     /** Confirms that Android exposed the launched application on the exact hosted display. */
@@ -233,6 +242,7 @@ internal class AndroidUiAutomation(
         if (operation == "focus_window" && !parameters.has("window_id")) {
             if (parameters.optBoolean("close_windows", false)) uiServer.closeWindows()
             selectedWindowId = null
+            selectedShowerSessionId = null
             return@synchronized JSONObject()
         }
         if (operation == "capture_screenshot" && selectedWindowId == null && !uiServer.isAuthorized()) {
@@ -262,6 +272,81 @@ internal class AndroidUiAutomation(
             selectedWindowId?.let { parameters.put("window_id", it) }
         }
         val targetId = parameters.optString("window_id").takeIf { it.isNotEmpty() }
+        // Shower control plane gate. A selected Shower session that died
+        // never falls back to the main screen: the operation fails and the
+        // selection clears so the next call starts from a known state.
+        val explicitWindow = request.getJSONObject("parameters").has("window_id")
+        if (!explicitWindow && selectedShowerSessionId != null &&
+            operation in SHOWER_GATED_OPERATIONS
+        ) {
+            val selected = shower.sessionById(selectedShowerSessionId!!)
+            val stillHosted = selected != null &&
+                hosted.values.any { it.getString("windowId") == selected.optString("windowId") }
+            if (selected == null || selected.optString("state") != "running" || !stillHosted) {
+                val deadSession = selectedShowerSessionId
+                selectedWindowId = null
+                selectedShowerSessionId = null
+                ShowerControlPlane.audit(
+                    context, null, operation, selected?.optString("packageName") ?: "",
+                    deadSession ?: "", "denied",
+                    "Selected Shower session ended; input was not sent to the main screen",
+                )
+                error(
+                    "Selected Shower session $deadSession has ended. The operation " +
+                        "was not sent to the main screen. Launch or focus a session again"
+                )
+            }
+        }
+        val showerSession = targetId?.let { shower.sessionByWindowId(it) }
+        val hostedTarget = hosted.values.singleOrNull { it.getString("windowId") == targetId }
+        if (operation in SHOWER_GATED_OPERATIONS &&
+            (showerSession != null || hostedTarget != null)
+        ) {
+            val sessionId = showerSession?.optString("sessionId")
+                ?: ("window:" + targetId)
+            val packageName = showerSession?.optString("packageName")
+                ?: hostedTarget!!.optString("packageName")
+            val agent = ShowerControlPlane.authenticate(
+                context,
+                parameters.optString("agent_token").takeIf { it.isNotBlank() },
+            )
+            val risk = parameters.optString("risk").takeIf { it.isNotBlank() }
+            val riskLabel = parameters.optString("risk_label").takeIf { it.isNotBlank() }
+            val baseClass = when (operation) {
+                "get_page_info", "capture_screenshot" -> ShowerControlPlane.OpClass.OBSERVE
+                "focus_window" -> ShowerControlPlane.OpClass.NAVIGATE
+                "set_input_text" -> ShowerControlPlane.OpClass.TEXT
+                else -> ShowerControlPlane.OpClass.INPUT
+            }
+            val highRisk = risk == "payment" || risk == "high" ||
+                ShowerControlPlane.isHighRisk(packageName, riskLabel)
+            val opClass = if (highRisk && baseClass != ShowerControlPlane.OpClass.OBSERVE) {
+                ShowerControlPlane.OpClass.HIGH_RISK
+            } else {
+                baseClass
+            }
+            val decision = ShowerControlPlane.authorize(
+                context, agent, sessionId, packageName, operation, opClass,
+                parameters.optString("observation_id").takeIf { it.isNotBlank() },
+                parameters.optString("confirmation_id").takeIf { it.isNotBlank() },
+                riskLabel ?: risk,
+            )
+            if (decision is ShowerControlPlane.Decision.Denied) {
+                error(decision.reason)
+            }
+            if (showerSession != null) {
+                selectedShowerSessionId = sessionId
+            }
+        }
+        if (operation == "focus_window" && showerSession == null && explicitWindow) {
+            selectedShowerSessionId = null
+        }
+        // Auth and control parameters never reach the provider.
+        parameters.remove("agent_token")
+        parameters.remove("observation_id")
+        parameters.remove("confirmation_id")
+        parameters.remove("risk")
+        parameters.remove("risk_label")
         if (operation == "capture_screenshot" && Build.VERSION.SDK_INT < 30) {
             val frame = readProviderResponse(JSONObject().put("operation", "get_window_frame").put("parameters", parameters))
             val bytes = capturePrimary()
@@ -300,6 +385,19 @@ internal class AndroidUiAutomation(
         if (operation == "focus_window") selectedWindowId = checkNotNull(targetId)
         if (virtual != null && operation == "get_page_info") result.put("windowId", targetId)
         if (operation == "get_page_info" && targetId != null) selectedWindowId = targetId
+        if (operation == "get_page_info" && showerSession != null) {
+            val observation = ShowerControlPlane.issueObservation(
+                showerSession.getString("sessionId"),
+                showerSession.optString("packageName"),
+            )
+            result.put("sessionId", observation.sessionId)
+            result.put("observationId", observation.id)
+            result.put(
+                "observationDetail",
+                "Pass observation_id with the next input operation on this " +
+                    "session. Stale receipts are rejected and never sent",
+            )
+        }
         result.remove("displayId")
         result
     }

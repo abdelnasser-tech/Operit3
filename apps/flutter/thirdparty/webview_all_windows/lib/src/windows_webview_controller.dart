@@ -297,8 +297,31 @@ class WindowsWebViewController extends PlatformWebViewController {
       _webviewController.stopSurfaceStream();
 
   /// Encodes an on-demand WebView2 viewport capture as PNG.
+  ///
+  /// [clip] crops in device pixels before encoding. JPEG encoding
+  /// is not available in this host layer and fails loudly by name;
+  /// the browser tool host encodes JPEG from the PNG capture, so
+  /// tool-level jpeg still returns real JPEG bytes.
   @override
-  Future<Uint8List> captureScreenshot() async {
+  Future<Uint8List> captureScreenshot({
+    String format = 'png',
+    int quality = 92,
+    Rect? clip,
+  }) async {
+    final normalized = format.toLowerCase() == 'jpg'
+        ? 'jpeg'
+        : format.toLowerCase();
+    if (normalized == 'jpeg') {
+      throw UnsupportedError(
+        'Windows WebView host cannot encode JPEG directly; '
+        'capture PNG and encode in the browser tool host',
+      );
+    }
+    if (normalized != 'png') {
+      throw ArgumentError(
+        'WebView screenshot format must be png or jpeg: $format',
+      );
+    }
     final frame = await captureBrowserSurfaceFrame();
     if (frame.codec != 'raw/bgra') {
       throw StateError('Unexpected browser frame codec: ${frame.codec}');
@@ -313,9 +336,38 @@ class WindowsWebViewController extends PlatformWebViewController {
     );
     final image = await completer.future;
     try {
-      final data = await image.toByteData(format: ui.ImageByteFormat.png);
-      if (data == null) throw StateError('Failed to encode browser screenshot');
-      return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+      var output = image;
+      if (clip != null) {
+        final src = clip.intersect(
+          Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+        );
+        if (src.width <= 0 || src.height <= 0) {
+          throw StateError(
+            'Screenshot clip $clip is outside the '
+            '${image.width}x${image.height} viewport',
+          );
+        }
+        final recorder = ui.PictureRecorder();
+        ui.Canvas(recorder).drawImageRect(
+          image,
+          src,
+          Rect.fromLTWH(0, 0, src.width, src.height),
+          ui.Paint(),
+        );
+        output = await recorder.endRecording().toImage(
+          src.width.round(),
+          src.height.round(),
+        );
+      }
+      try {
+        final data = await output.toByteData(format: ui.ImageByteFormat.png);
+        if (data == null) {
+          throw StateError('Failed to encode browser screenshot');
+        }
+        return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+      } finally {
+        if (!identical(output, image)) output.dispose();
+      }
     } finally {
       image.dispose();
     }

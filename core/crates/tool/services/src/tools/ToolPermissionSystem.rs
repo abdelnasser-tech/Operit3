@@ -94,8 +94,29 @@ pub enum PermissionRequestResult {
     DENY,
     /// Allow matching tool requests until this runtime session ends.
     ALLOW_SESSION,
+    /// Allow this request and remember it for the current workspace.
+    /// Only exact shell commands are remembered, and only when the
+    /// command is not an install, push, pull request, or open-ended.
+    /// Anything else degrades to a session approval.
+    ALLOW_ALWAYS,
     /// Report a failed approval request without claiming that the user denied it.
     ERROR(String),
+}
+
+/// Outcome of one interactive approval, richer than a bool so the
+/// caller can persist a remembered workspace permission.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ApprovalOutcome {
+    Approved,
+    Denied,
+    /// Approved, and the user asked to remember it for this workspace.
+    ApprovedAlways,
+}
+
+impl ApprovalOutcome {
+    pub fn isApproved(&self) -> bool {
+        !matches!(self, Self::Denied)
+    }
 }
 
 type AsyncPermissionRequestFuture =
@@ -361,7 +382,7 @@ impl ToolPermissionSystem {
         &self,
         tool: &AITool,
         chatId: Option<String>,
-    ) -> Result<bool, PreferencesDataStoreError> {
+    ) -> Result<ApprovalOutcome, PreferencesDataStoreError> {
         self.requestPermissionAsync(tool, chatId).await
     }
 
@@ -377,14 +398,14 @@ impl ToolPermissionSystem {
         &self,
         tool: &AITool,
         chatId: Option<String>,
-    ) -> Result<bool, PreferencesDataStoreError> {
+    ) -> Result<ApprovalOutcome, PreferencesDataStoreError> {
         if self
             .sessionApprovedTools
             .lock()
             .expect("tool permission session approvals mutex poisoned")
             .contains(&tool.name)
         {
-            return Ok(true);
+            return Ok(ApprovalOutcome::Approved);
         }
 
         let description = self.getOperationDescription(tool);
@@ -407,10 +428,10 @@ impl ToolPermissionSystem {
         &self,
         tool: &AITool,
         result: PermissionRequestResult,
-    ) -> Result<bool, PreferencesDataStoreError> {
+    ) -> Result<ApprovalOutcome, PreferencesDataStoreError> {
         match result {
-            PermissionRequestResult::ALLOW => Ok(true),
-            PermissionRequestResult::DENY => Ok(false),
+            PermissionRequestResult::ALLOW => Ok(ApprovalOutcome::Approved),
+            PermissionRequestResult::DENY => Ok(ApprovalOutcome::Denied),
             PermissionRequestResult::ERROR(error) => Err(PreferencesDataStoreError::Message(
                 format!("Tool approval failed: {error}"),
             )),
@@ -419,7 +440,17 @@ impl ToolPermissionSystem {
                     .lock()
                     .expect("tool permission session approvals mutex poisoned")
                     .insert(tool.name.clone());
-                Ok(true)
+                Ok(ApprovalOutcome::Approved)
+            }
+            PermissionRequestResult::ALLOW_ALWAYS => {
+                // Session approval is the floor. The caller persists the
+                // remembered exact command for the current workspace when
+                // the command is rememberable, and reports when it is not.
+                self.sessionApprovedTools
+                    .lock()
+                    .expect("tool permission session approvals mutex poisoned")
+                    .insert(tool.name.clone());
+                Ok(ApprovalOutcome::ApprovedAlways)
             }
         }
     }

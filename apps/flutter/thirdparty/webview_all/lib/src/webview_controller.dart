@@ -392,6 +392,14 @@ class WebViewController {
     return platform.setUserAgent(userAgent);
   }
 
+  /// Sets client hints metadata matching the User-Agent string.
+  /// Returns true when applied, false when the platform has no
+  /// client hints API. See PlatformWebViewController for the
+  /// metadata shape.
+  Future<bool> setUserAgentMetadata(Map<String, Object?>? metadata) {
+    return platform.setUserAgentMetadata(metadata);
+  }
+
   /// Sets a callback that notifies the host application on any log messages
   /// written to the JavaScript console.
   ///
@@ -407,6 +415,16 @@ class WebViewController {
     void Function(JavaScriptConsoleMessage message) onConsoleMessage,
   ) {
     return platform.setOnConsoleMessage(onConsoleMessage);
+  }
+
+  /// Registers native network capture (document, subresource,
+  /// fetch, and XHR loads) for this WebView, or clears it with
+  /// null. Platforms without engine-level capture never report.
+  /// Events never carry request headers.
+  Future<void> setOnNetworkCapture(
+    void Function(WebViewNetworkCaptureEvent event)? onNetworkCapture,
+  ) {
+    return platform.setOnNetworkCapture(onNetworkCapture);
   }
 
   /// Sets a callback that notifies the host application that the web page

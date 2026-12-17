@@ -207,6 +207,8 @@ fn parseModelRow(line: &str) -> Result<ModelCatalogEntry, String> {
                 "max context length",
                 line,
             )?)),
+            contextLengthTokens: 0,
+            enableMaxContextMode: false,
         }),
         capabilities: Some(ModelCapabilities {
             directImage: parseBool(parts[9], "direct image", line)?,

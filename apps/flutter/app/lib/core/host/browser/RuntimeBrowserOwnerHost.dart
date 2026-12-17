@@ -15,6 +15,7 @@ import 'package:operit2/ui/features/chat/components/workspace/browser/chrome/Wor
 import 'package:operit2/ui/features/chat/components/workspace/browser/permissions/WorkspaceBrowserPermissionDialog.dart';
 import 'package:operit2/ui/features/chat/components/workspace/browser/tabs/WorkspaceBrowserTabModels.dart';
 
+import 'BrowserScreenshot.dart';
 import 'RuntimeBrowserAutomationController.dart';
 import 'RuntimeBrowserOwner.dart';
 import 'RuntimeBrowserExternalNavigation.dart';
@@ -329,13 +330,26 @@ class _RuntimeBrowserOwnerHostState extends State<RuntimeBrowserOwnerHost> {
         return 'OK';
       case 'browser_click':
         final controller = _controller(request);
-        await controller.click(
+        final clickResult = await controller.click(
           _target(params),
           doubleClick: _boolParam(params, 'doubleClick'),
           button: _optional(params, 'button') ?? 'left',
           modifiers: _stringListOrEmpty(params['modifiers']),
         );
-        return _pageState(controller);
+        // Page state stays top level for compatibility; click
+        // verification fields ride alongside it so click and act
+        // results both carry clickId, outcome, and trusted.
+        final state =
+            jsonDecode(await _pageState(controller)) as Map<String, Object?>;
+        return jsonEncode(<String, Object?>{
+          ...state,
+          'clickId': clickResult['clickId'],
+          'outcome': clickResult['outcome'],
+          'taxonomy': clickResult['taxonomy'],
+          'trusted': clickResult['trusted'],
+          'verified': clickResult['verified'],
+          'click': clickResult,
+        });
       case 'browser_type':
         final controller = _controller(request);
         await controller.type(
@@ -430,7 +444,17 @@ class _RuntimeBrowserOwnerHostState extends State<RuntimeBrowserOwnerHost> {
         );
         return _pageState(controller);
       case 'browser_status':
-        return _pageState(_controller(request));
+        final state =
+            jsonDecode(await _pageState(_controller(request)))
+                as Map<String, Object?>;
+        return jsonEncode(<String, Object?>{
+          ...state,
+          ..._browserSessionStore.userAgentStatus(),
+        });
+      case 'browser_desktop_mode':
+        return _handleDesktopMode(request);
+      case 'browser_set_user_agent':
+        return _handleSetUserAgent(request);
       case 'browser_extract':
         final controller = _controller(request);
         return _stringify(
@@ -447,31 +471,36 @@ class _RuntimeBrowserOwnerHostState extends State<RuntimeBrowserOwnerHost> {
     throw StateError('Unknown browser automation tool: ${request.toolName}');
   }
 
-  /// Captures the owner WebView viewport through its platform interface.
+  /// Captures the viewport, an element, or the full page.
+  ///
+  /// Geometry is resolved in the page before any capture, then
+  /// viewport strips are stitched with scroll restored afterwards.
+  /// The result JSON carries the data URI plus dimensions, actual
+  /// type, and fullPage or element flags. JPEG requests encode real
+  /// JPEG bytes at the requested quality, verified by magic bytes
+  /// in the screenshot helper, never PNG bytes under a jpeg label.
   Future<String> _takeScreenshot(BrowserAutomationRequest request) async {
     final params = request.parameters;
-    final type = (_optional(params, 'type') ?? 'png').toLowerCase();
-    if (type != 'png' && type != 'jpeg' && type != 'jpg') {
-      throw UnsupportedError(
-        'Workspace browser screenshot type must be png or jpeg: $type',
-      );
-    }
-    if (_optional(params, 'ref') != null || _boolParam(params, 'fullPage')) {
-      throw UnsupportedError(
-        'Workspace browser captures the viewport only; element and '
-        'full-page screenshots are not supported on this host',
-      );
-    }
-    final bytes = await _controller(
-      request,
-    ).controller.platform.captureScreenshot();
-    if (bytes.isEmpty) {
-      throw StateError(
-        'Browser screenshot was empty; the page may still be loading '
-        'or the browser is not visible',
-      );
-    }
-    return 'data:image/png;base64,${base64Encode(bytes)}';
+    final controller = _controller(request);
+    final qualityText = _optional(params, 'quality');
+    final quality = qualityText == null
+        ? browserScreenshotDefaultJpegQuality
+        : int.tryParse(qualityText) ??
+              (throw ArgumentError(
+                'Screenshot quality must be an integer 1 to 100: '
+                '$qualityText',
+              ));
+    final result = await captureBrowserScreenshot(
+      evaluate: controller.evaluate,
+      captureViewport: () => controller.controller.platform
+          .captureScreenshot(),
+      type: _optional(params, 'type') ?? 'png',
+      quality: quality,
+      ref: _optional(params, 'ref'),
+      selector: _optional(params, 'selector'),
+      fullPage: _boolParam(params, 'fullPage'),
+    );
+    return jsonEncode(result.toJson());
   }
 
   Future<String> _handleTabs(BrowserAutomationRequest request) async {
@@ -628,6 +657,90 @@ class _RuntimeBrowserOwnerHostState extends State<RuntimeBrowserOwnerHost> {
   bool _boolParam(Map<String, String> params, String name) {
     final value = _optional(params, name);
     return value == 'true' || value == '1';
+  }
+
+  /// Strict optional boolean for the UA tools: absent means use
+  /// the setting, anything but true, false, 1, or 0 is a named
+  /// error instead of silent coercion.
+  bool? _strictBoolParam(Map<String, String> params, String name) {
+    final value = _optional(params, name);
+    if (value == null) return null;
+    if (value == 'true' || value == '1') return true;
+    if (value == 'false' || value == '0') return false;
+    throw ArgumentError('$name must be true or false, got: $value');
+  }
+
+  bool _globalScopeParam(Map<String, String> params) {
+    final scope = _optional(params, 'scope') ?? 'tab';
+    if (scope == 'tab') return false;
+    if (scope == 'global') return true;
+    throw ArgumentError('scope must be tab or global, got: $scope');
+  }
+
+  Future<String> _handleDesktopMode(BrowserAutomationRequest request) async {
+    final params = request.parameters;
+    final action = _required(params, 'action');
+    if (action == 'status') {
+      _controller(request);
+      return jsonEncode(<String, Object?>{
+        'success': true,
+        'action': 'status',
+        ..._browserSessionStore.userAgentStatus(),
+      });
+    }
+    if (action != 'enable' && action != 'disable') {
+      throw ArgumentError(
+        'action must be enable, disable, or status, got: $action',
+      );
+    }
+    final result = await _browserSessionStore.applyDesktopMode(
+      enabled: action == 'enable',
+      global: _globalScopeParam(params),
+      reload: _strictBoolParam(params, 'reload'),
+    );
+    return jsonEncode(result);
+  }
+
+  Future<String> _handleSetUserAgent(
+    BrowserAutomationRequest request,
+  ) async {
+    final params = request.parameters;
+    final action = _required(params, 'action');
+    if (action == 'status') {
+      _controller(request);
+      return jsonEncode(<String, Object?>{
+        'success': true,
+        'action': 'status',
+        ..._browserSessionStore.userAgentStatus(),
+      });
+    }
+    if (action != 'set' && action != 'preset' && action != 'clear') {
+      throw ArgumentError(
+        'action must be set, preset, clear, or status, got: $action',
+      );
+    }
+    // Raw value, not trimmed: validation must see the exact
+    // string so leading or trailing whitespace is rejected by
+    // name instead of silently coerced.
+    final custom = action == 'set' ? params['userAgent'] : null;
+    if (action == 'set' && custom == null) {
+      throw ArgumentError('userAgent is required when action is set');
+    }
+    final preset = action == 'preset' ? _optional(params, 'preset') : null;
+    if (action == 'preset' && preset == null) {
+      throw ArgumentError(
+        'preset is required when action is preset: desktop, '
+        'mobile, or system',
+      );
+    }
+    final result = await _browserSessionStore.applyUserAgent(
+      custom: custom,
+      preset: preset,
+      clear: action == 'clear',
+      global: _globalScopeParam(params),
+      reload: _strictBoolParam(params, 'reload'),
+    );
+    return jsonEncode(result);
   }
 
   List<String> _stringList(String raw) {

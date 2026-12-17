@@ -10,6 +10,7 @@ export interface ToolResultMap {
   shower_status: JsonResultData;
   shower_launch: JsonResultData;
   shower_close: JsonResultData;
+  shower_control: JsonResultData;
   focus_window: UIActionResultData;
   get_page_info: UIPageResultData;
   tap: UIActionResultData;
@@ -65,6 +66,8 @@ export interface ToolResultMap {
   browser_stop: string;
   browser_scroll: string;
   browser_status: string;
+  browser_desktop_mode: string;
+  browser_set_user_agent: string;
   browser_extract: string;
   browser_downloads: string;
   browser_network_requests: string;
@@ -80,6 +83,8 @@ export interface ToolResultMap {
   multipart_request: HttpResponseData;
   manage_cookies: HttpResponseData;
   sleep: SleepResultData;
+  ask_user: string;
+  update_todo_list: string;
   get_system_setting: SystemSettingData;
   modify_system_setting: SystemSettingData;
   toast: string;

@@ -69,9 +69,9 @@ fn owned_snapshot_is_immutable_and_rejects_non_plain_data() {
         for(var value of [
             {get value(){getterCalls++;return 1;}}, {array:[,1]},
             {array:Object.assign([1],{extra:2})}, {hidden:Object.defineProperty({},'value',{value:1})},
-            {value:undefined}, {value:NaN}, {value:new Date()}, {value:Symbol('invalid')}, {value:1n}
+            {value:NaN}, {value:new Date()}, {value:Symbol('invalid')}, {value:1n}
         ]) {try{__operitHostSnapshotJsonObject(value);}catch(_){rejected++;}}
-        if(getterCalls!==0||rejected!==9)throw Error('Strict snapshot contract changed');
+        if(getterCalls!==0||rejected!==8)throw Error('Strict snapshot contract changed');
         function readCaptured(){return captured;}
     "#).unwrap();
     assert_eq!(
@@ -310,6 +310,58 @@ fn byte_arguments_reject_shared_storage() {
         v8::tc_scope!(let scope, scope);
         let value = evaluate(scope, "new Uint8Array(new SharedArrayBuffer(8))")?;
         assert!(intrinsics.arguments_from_js(scope, std::iter::once(value)).is_err());
+        Ok(())
+    });
+}
+
+/// Drops explicit undefined object fields as absent optional fields, the exact
+/// shape a terminal call without cwd produces, while naming the field and
+/// received type for every value that stays rejected.
+#[test]
+fn owned_snapshot_drops_undefined_fields_and_names_rejected_fields() {
+    with_values(|scope, intrinsics| {
+        let value = evaluate(
+            scope,
+            "({sessionName:'s',profileId:'p',cwd:undefined,command:'echo ok',nested:{gone:undefined,kept:1}})",
+        )?;
+        let capsule = intrinsics.snapshot_owned(scope, value)?;
+        assert_eq!(
+            intrinsics.from_js(scope, capsule)?.unwrap(),
+            serde_json::json!({
+                "sessionName": "s",
+                "profileId": "p",
+                "command": "echo ok",
+                "nested": {"kept": 1},
+            })
+        );
+        for (expression, expected) in [
+            (
+                "({command:'echo ok',cwd:function(){}})",
+                "Tool request field \"cwd\" contains a non-JSON value (function)",
+            ),
+            (
+                "({command:'echo ok',when:new Date()})",
+                "Tool request field \"when\" contains a non-JSON value (non-plain object",
+            ),
+            (
+                "({items:[1,undefined,3]})",
+                "Tool request field \"items[1]\" contains a non-JSON value (undefined)",
+            ),
+            (
+                "({timeout:NaN})",
+                "Tool request field \"timeout\" contains a non-JSON value (non-finite number)",
+            ),
+        ] {
+            v8::tc_scope!(let scope, scope);
+            let value = evaluate(scope, expression)?;
+            let error = intrinsics
+                .snapshot_owned(scope, value)
+                .expect_err("non-JSON field must stay rejected");
+            assert!(
+                error.to_string().contains(expected),
+                "expected {expected:?} in {error}"
+            );
+        }
         Ok(())
     });
 }

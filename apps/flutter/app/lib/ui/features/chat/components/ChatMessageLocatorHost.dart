@@ -135,6 +135,8 @@ class _ChatMessageLocatorHostState extends State<ChatMessageLocatorHost> {
       final int? timestamp;
       if (MediaQuery.sizeOf(context).width < 600) {
         timestamp = await showModalBottomSheet<int>(
+          // Cap sheet width in landscape and on tablets.
+          constraints: const BoxConstraints(maxWidth: 640),
           context: context,
           useRootNavigator: true,
           isScrollControlled: true,

@@ -38,6 +38,7 @@ use operit_model::ModelCatalog::ModelCatalog;
 use operit_model::ModelConfigData::{
     default_deepseek_model, default_deepseek_provider, ApiProviderType,
     AvailableProviderModel, AvailableProviderModelSource, ModelBindingAdjustment,
+    BuiltinToolExclusivity, BuiltinToolRequestFormat, BuiltinToolType, ModelBuiltinTool,
     ModelCapabilities, ModelCapabilityOverrides, ModelCatalogStatus, ModelConfigDefaults,
     ModelContextSpec, ModelProfile, ModelRequestSpec, ModelSummarySettings,
     ProviderCatalogEntry, ProviderModelSummary, ProviderModelSyncResult, ProviderProfile,
@@ -1349,6 +1350,12 @@ impl ModelConfigManager {
         let inherited = ModelSpecResolver::new(&provider)?.inherited(&model);
         model.contextOverride = ModelSpecResolver::contextOverride(&inherited, ModelContextSpec {
             maxContextTokens: ModelContextSpec::normalize_tokens(f64::from(context.maxContextTokens)),
+            contextLengthTokens: if context.contextLengthTokens > 0 {
+                ModelContextSpec::normalize_tokens(f64::from(context.contextLengthTokens))
+            } else {
+                0
+            },
+            enableMaxContextMode: context.enableMaxContextMode,
         });
         self.updateModelProfile(providerId, model)
     }
@@ -1838,7 +1845,40 @@ impl ModelConfigManager {
         let pricing = resolved.pricing;
         let context = resolved.context;
         let capabilities = resolved.capabilities;
-        let builtinTools = model.builtinToolsOverride.clone().unwrap_or_default();
+        let mut builtinTools = model.builtinToolsOverride.clone().unwrap_or_default();
+        if builtinTools.is_empty() {
+            // Operit 1 exposed a server-side web search toggle per provider
+            // family. Offer it disabled when neither the catalog nor the
+            // user supplied built-in tools, so the toggle always exists
+            // where the provider honors it.
+            let offered = match provider.providerType {
+                ApiProviderType::DEEPSEEK => Some((
+                    "DeepSeek web search",
+                    BuiltinToolRequestFormat::OpenAiWebSearch,
+                )),
+                ApiProviderType::OPENAI_CODEX => Some((
+                    "Codex web search",
+                    BuiltinToolRequestFormat::OpenAiWebSearch,
+                )),
+                ApiProviderType::GOOGLE | ApiProviderType::GEMINI_GENERIC => Some((
+                    "Google Search grounding",
+                    BuiltinToolRequestFormat::GeminiGoogleSearch,
+                )),
+                ApiProviderType::ANTHROPIC | ApiProviderType::ANTHROPIC_GENERIC => Some((
+                    "Claude web search",
+                    BuiltinToolRequestFormat::AnthropicWebSearch,
+                )),
+                _ => None,
+            };
+            if let Some((displayName, requestFormat)) = offered {
+                builtinTools.push(ModelBuiltinTool::disabled(
+                    BuiltinToolType::WebSearch,
+                    displayName.to_string(),
+                    requestFormat,
+                    BuiltinToolExclusivity::CanMixWithExternalTools,
+                ));
+            }
+        }
         let request = resolved.request;
         let thinkingLevel = Self::currentThinkingLevel(
             &Self::thinkingLevels(provider, model, &resolved.thinking.spec),
@@ -2449,6 +2489,8 @@ impl ModelConfigManager {
                     maxContextTokens: ModelContextSpec::normalize_tokens(f64::from(
                         model.localRuntime.llamaContextSize,
                     )),
+                    contextLengthTokens: 0,
+                    enableMaxContextMode: false,
                 });
             }
             if model.capabilitiesOverride.toolCall.is_none() {
@@ -3425,9 +3467,9 @@ mod tests {
             )
             .unwrap();
         for (modelId, expectedThreshold) in [
-            ("gpt-5.3-codex-spark", 0.85),
-            ("gpt-5.4", 0.28),
-            ("unknown-manual-model", 0.85),
+            ("gpt-5.3-codex-spark", 0.70),
+            ("gpt-5.4", 0.70),
+            ("unknown-manual-model", 0.70),
         ] {
             manager
                 .createProviderModel(&providerId, modelId.into())
@@ -3456,13 +3498,13 @@ mod tests {
         let manager = ModelConfigManager::withStorage(operit_store::RuntimeStorageHost::defaultRuntimeStorageHost());
         let providerId = ModelConfigManager::DEFAULT_PROVIDER_ID;
         for (index, (context, expectedThreshold)) in [
-            (128_000, 0.85),
-            (300_000, 0.85),
-            (301_000, 0.99),
-            (400_000, 0.75),
-            (1_000_000, 0.30),
-            (1_048_576, 0.28),
-            (2_000_000, 0.15),
+            (128_000, 0.70),
+            (300_000, 0.70),
+            (301_000, 0.70),
+            (400_000, 0.70),
+            (1_000_000, 0.70),
+            (1_048_576, 0.70),
+            (2_000_000, 0.70),
         ]
         .into_iter()
         .enumerate()
@@ -3476,6 +3518,8 @@ mod tests {
                         Some(ModelListedSpec {
                             context: Some(ModelContextSpec {
                                 maxContextTokens: context,
+                                contextLengthTokens: 0,
+                                enableMaxContextMode: false,
                             }),
                             ..ModelListedSpec::default()
                         }),
@@ -3694,10 +3738,14 @@ mod tests {
         let mut model = ModelProfile::new("context-model".into());
         model.contextOverride = Some(ModelContextSpec {
             maxContextTokens: 1_048_576,
+            contextLengthTokens: 0,
+            enableMaxContextMode: false,
         });
         model.listed = Some(ModelListedSpec {
             context: Some(ModelContextSpec {
                 maxContextTokens: 4_000,
+                contextLengthTokens: 0,
+                enableMaxContextMode: false,
             }),
             ..ModelListedSpec::default()
         });
@@ -4017,6 +4065,8 @@ mod tests {
             let keptListed = ModelListedSpec {
                 context: Some(ModelContextSpec {
                     maxContextTokens: 128_000,
+                    contextLengthTokens: 0,
+                    enableMaxContextMode: false,
                 }),
                 name: Some("GPT Kept".to_string()),
                 ..ModelListedSpec::default()
@@ -4024,6 +4074,8 @@ mod tests {
             let newListed = ModelListedSpec {
                 context: Some(ModelContextSpec {
                     maxContextTokens: 256_000,
+                    contextLengthTokens: 0,
+                    enableMaxContextMode: false,
                 }),
                 name: Some("GPT New".to_string()),
                 ..ModelListedSpec::default()
@@ -4031,6 +4083,8 @@ mod tests {
             let customListed = ModelListedSpec {
                 context: Some(ModelContextSpec {
                     maxContextTokens: 64_000,
+                    contextLengthTokens: 0,
+                    enableMaxContextMode: false,
                 }),
                 ..ModelListedSpec::default()
             };

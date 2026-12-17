@@ -1,8 +1,9 @@
 # Coding Suite
 
-New installations start with `com.operit.coding_suite` enabled and character cards
-disabled. Existing installations retain their package settings. A successful full
-Operit1 snapshot import enables character cards and disables Coding Suite; importing
+New installations start with `com.operit.coding_suite` and character cards both
+enabled. Existing installations retain their package settings, including an
+explicit disable of either package. A successful full Operit1 snapshot import
+enables character cards and leaves the Coding Suite state untouched; importing
 only model configuration does not change the environment. Activation applies to the
 current plugin installation scope, not just one conversation.
 
@@ -54,6 +55,16 @@ separate send-only hook records the memory destination and, unless disabled
 in settings, appends the current UTC time to the model's input for the
 message as supplementary information.
 
+The Coding Suite settings screen views and edits that same file per
+workspace: known workspaces from chat bindings and prompt overrides, or a
+typed workspace path, with the source path, character count, and a clear
+truncation warning when the configured cap injects only part of the file.
+Saving is conflict-checked against the revision loaded, so a file changed
+on disk in between is reported instead of silently overwritten, with reload
+and force overwrite as the explicit choices. A missing file can be created
+from a template. Dependent packages use the same path through the published
+`project.instructions` dependency action with list, read, and save.
+
 ## Project timeline
 
 The sole human-readable memory file is `.operit/coding-memory.md` by default,
@@ -93,3 +104,31 @@ state, not an additional memory corpus.
 The writer serializes within the executing Core. Concurrent offline writers on
 different devices are governed by the project's existing file sync behavior;
 this plugin does not provide distributed append transactions.
+
+## Workspace code index (repo map)
+
+On by default, matching AndroidHarness. When a chat has a workspace bound,
+Coding Suite injects a compact project symbol map, files with their class,
+function, and type declarations, into the system prompt so the agent
+understands codebase structure without extra searches. Symbols are
+regex-extracted declarations across Kotlin, Java, Python, JavaScript,
+TypeScript, shell, Rust, Dart, Go, C family, Ruby, PHP, Swift, and Lua.
+There is no AST and no language server, and the injected section says so.
+
+The index is stored per workspace in Coding Suite data, keyed by relative
+path with file size and modification time. It refreshes incrementally on
+every prompt compose, so only changed files are re-read, and nothing is
+written into the workspace. Settings expose every limit: token budget for
+the injected map (2500 by default, about 4 characters per token, tiered
+down to major types then file paths), max files indexed (500), max symbols
+per file (40), max file characters read (200000), hidden files, ignored
+directory names, and extra extensions. Zero means unlimited where noted.
+The settings screen shows each stored index with file and symbol counts,
+size in bytes, and last update, with rebuild and clear controls.
+
+The Coding Tools subpackage adds `search_symbol` (definitions from the
+index, references by text grep, approximate callers and callees, labeled as
+text approximations), `repo_map`, `rebuild_repo_map`, and `clear_repo_map`.
+Full CodeGraph impact analysis and LSP are not included; they need an
+external indexer or language servers in the Linux environment and are a
+separate item.

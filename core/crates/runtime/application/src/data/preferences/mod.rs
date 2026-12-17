@@ -20,6 +20,8 @@ pub mod CustomEmojiPreferences;
 pub mod EnvPreferences;
 #[path = "ExternalHttpApiPreferences.rs"]
 pub mod ExternalHttpApiPreferences;
+#[path = "McpRelayPreferences.rs"]
+pub mod McpRelayPreferences;
 #[path = "FreeUsagePreferences.rs"]
 pub mod FreeUsagePreferences;
 #[path = "FunctionalConfigManager.rs"]

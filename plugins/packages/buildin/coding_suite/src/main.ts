@@ -2,6 +2,8 @@ import screen from "./settings.ui.js";
 import { config, DEFAULT_PROMPT, DEFAULT_SETTINGS, normalizeSettings, validateSettings, type CodingSettings } from "./config";
 import { composeContext, recordBinding, onCodingPrompt, onCodingBinding } from "./prompt";
 import { enqueueMemory, runMemoryJob, retryMemoryJobs } from "./memory";
+import { clearIndexes, hostDeps, listIndexSummaries, refreshIndex, type IndexSummary } from "./repomap";
+import { projectInstructionsApi, projectInstructionsRequest } from "./project_instructions";
 
 export { onCodingPrompt, onCodingBinding } from "./prompt";
 
@@ -11,11 +13,13 @@ ToolPkg.ipc.on("coding.memory.enqueue", enqueueMemory);
 ToolPkg.ipc.on("coding.memory.tick", runMemoryJob);
 ToolPkg.ipc.on("coding.settings", settingsRequest);
 ToolPkg.ipc.on("coding.settings.flags", settingsFlags);
+ToolPkg.ipc.on("coding.project_instructions", projectInstructionsRequest);
 
 export interface CodingSettingsSnapshot extends CodingSettings {
     pending: number;
     errors: (string | null)[];
     defaultPrompt: string;
+    repoMapIndexes: IndexSummary[];
 }
 
 /** Small flags read on the send path without loading the whole snapshot. */
@@ -31,10 +35,11 @@ export async function settingsFlags(): Promise<{ includeCurrentTime: boolean }> 
  * memory queue, so no queued summary is lost.
  */
 export async function settingsRequest(request: {
-    action: "read" | "save" | "retry" | "reset";
+    action: "read" | "save" | "retry" | "reset" | "repoMapRebuild" | "repoMapClear";
     settings?: CodingSettings;
     prompt?: string;
     memoryEnabled?: boolean;
+    workspace?: string;
 }): Promise<CodingSettingsSnapshot> {
     const settings = await config();
     if (request.action === "save") {
@@ -52,11 +57,26 @@ export async function settingsRequest(request: {
         Object.assign(settings, { ...DEFAULT_SETTINGS, projectPromptOverrides: {} });
         await PluginConfig.flush(settings);
     } else if (request.action === "retry") await retryMemoryJobs();
+    else if (request.action === "repoMapRebuild") {
+        const deps = hostDeps();
+        const known = new Set<string>();
+        if (request.workspace) known.add(request.workspace);
+        for (const summary of await listIndexSummaries(deps)) known.add(summary.workspace);
+        for (const binding of Object.values(settings.bindings ?? {})) {
+            if (binding.workspace) known.add(binding.workspace);
+        }
+        for (const workspace of known) {
+            await refreshIndex(deps, workspace, normalizeSettings(settings), true);
+        }
+    } else if (request.action === "repoMapClear") {
+        await clearIndexes(hostDeps(), request.workspace);
+    }
     else if (request.action !== "read") throw new Error("Unknown coding settings action");
     const fresh = await config();
     return { ...normalizeSettings(fresh), pending: fresh.jobs.length,
         errors: fresh.jobs.filter(job => job.error !== null).map(job => job.error),
-        defaultPrompt: DEFAULT_PROMPT };
+        defaultPrompt: DEFAULT_PROMPT,
+        repoMapIndexes: await listIndexSummaries(hostDeps()) };
 }
 
 /** Enqueues persisted assistant replies through the single main-runtime storage owner. */
@@ -72,6 +92,9 @@ export async function onCodingClock(): Promise<void> {
 
 /** Registers a coding environment that runs alongside character cards. */
 export function registerToolPkg(): boolean {
+    // Dependency action: dependent packages list, read, and save project
+    // instructions through the same conflict-checked path as settings.
+    ToolPkg.registerApi({ name: "project.instructions", function: projectInstructionsApi });
     ToolPkg.registerSystemPromptComposeHook({ id: "coding-prompt", function: onCodingPrompt });
     ToolPkg.registerPromptFinalizeHook({ id: "coding-binding", function: onCodingBinding });
     ToolPkg.registerChatMessageHook({ id: "coding-memory-enqueue", function: onCodingMessage });

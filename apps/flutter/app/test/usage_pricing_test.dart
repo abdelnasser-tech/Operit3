@@ -306,7 +306,7 @@ void main() {
         endpoint: '',
         modelId: 'gpt-5',
         capabilities: capabilities,
-        context: core.ModelContextSpec(maxContextTokens: 272_000),
+        context: core.ModelContextSpec(maxContextTokens: 272_000, contextLengthTokens: 0, enableMaxContextMode: false),
         pricing: pricing,
         thinking: core.ModelThinkingSpec(
           supported: false,

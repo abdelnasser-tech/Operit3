@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:operit2/l10n/AppLocalization.dart';
 import '../external_http/ExternalHttpChatSettingsPanel.dart';
+import 'McpRelaySettingsPanel.dart';
 import '../runtime/RuntimeSettingsPanel.dart';
 
 class AccessLinksSettingsPanel extends StatelessWidget {
@@ -23,6 +24,8 @@ class AccessLinksSettingsPanel extends StatelessWidget {
         _buildWebEntry(context),
         const Divider(),
         const ExternalHttpChatSettingsPanel(),
+        const Divider(),
+        const McpRelaySettingsPanel(),
       ],
     );
   }

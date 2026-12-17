@@ -100,6 +100,7 @@ public class WebViewFlutterPlugin implements FlutterPlugin, ActivityAware {
       proxyApiRegistrar.externalNavigation.dispose();
       proxyApiRegistrar.userScripts.dispose();
       proxyApiRegistrar.localResources.dispose();
+      proxyApiRegistrar.networkCapture.dispose();
       proxyApiRegistrar.tearDown();
       proxyApiRegistrar.getInstanceManager().stopFinalizationListener();
       proxyApiRegistrar = null;

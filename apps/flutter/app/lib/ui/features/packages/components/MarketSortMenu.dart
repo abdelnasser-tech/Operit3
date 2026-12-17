@@ -8,6 +8,7 @@ import 'package:operit2/l10n/AppLocalization.dart';
 import '../../../../core/proxy/generated/CoreProxyModels.g.dart';
 import '../market/ArtifactMarketSupport.dart';
 import '../market/MarketFilters.dart';
+import 'StoreDensity.dart';
 
 /// One entry point for sorting, publication period and category selection.
 class MarketSortMenu extends StatelessWidget {
@@ -139,7 +140,7 @@ class _MarketFilterPanelState extends State<MarketFilterPanel> {
     final colors = theme.colorScheme;
     final categories = _categories;
     Widget section(String title, List<Widget> choices) => Padding(
-      padding: const EdgeInsets.only(bottom: 24),
+      padding: const EdgeInsets.only(bottom: 18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -149,7 +150,7 @@ class _MarketFilterPanelState extends State<MarketFilterPanel> {
               fontWeight: OperitFontWeight.bold,
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
           Wrap(spacing: 8, runSpacing: 8, children: choices),
         ],
       ),
@@ -207,6 +208,9 @@ class _MarketFilterPanelState extends State<MarketFilterPanel> {
                           _draft.sort == sort,
                           () => setState(() => _draft = _draft.withSort(sort)),
                         ),
+                    ]),
+                    section('List density', [
+                      StoreDensitySelector(clients: widget.clients),
                     ]),
                     section(l10n.marketFilterPeriod, [
                       for (final range in MarketTimeRange.values)

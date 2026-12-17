@@ -22,12 +22,12 @@
         },
         {
             "name": "download_update",
-            "description": { "zh": "下载最新版本的 APK。", "en": "Download the latest release's APK (arm64 preferred) into the download folder. Run check_update first." },
+            "description": { "zh": "下载最新版本的 APK。", "en": "Download the latest release's APK (arm64 preferred) into the download folder. Refused when the release asset has no GitHub SHA-256 digest to verify against. Run check_update first." },
             "parameters": []
         },
         {
             "name": "install_update",
-            "description": { "zh": "安装已下载的 APK。", "en": "Install the downloaded APK through the host installer (silent when Shizuku grants it, otherwise a system install prompt). Records the installed tag on success." },
+            "description": { "zh": "安装已下载的 APK。", "en": "Install the downloaded APK as a verified self-update: package name, signer certificate, not-older versionCode, and release SHA-256 are checked first, and wrong package, signer, hash, or older versions are refused. Silent install without a tap only when auto-install is enabled and Shizuku or root is granted; otherwise the system installer opens. The installed tag is recorded only after a completed install." },
             "parameters": [
                 { "name": "path", "description": { "zh": "APK 路径，默认用已下载的", "en": "APK path to install. Default is the downloaded update." }, "type": "string", "required": false }
             ]
@@ -102,7 +102,7 @@ async function status(): Promise<unknown> {
     s.latestTag !== "" ? `Latest release: ${s.latestTag}${s.latestName !== "" ? ` (${s.latestName})` : ""}${s.latestPublishedAt !== "" ? `, published ${s.latestPublishedAt}` : ""}` : "No release found.",
     s.latestCommit !== null ? `Latest commit: ${s.latestCommit.sha.slice(0, 12)} (${s.latestCommit.date || "date unknown"}): ${s.latestCommit.message || "(no message)"}` : "",
     s.updateAvailable ? "Update available: download it with download_update." : "No update available.",
-    s.downloadedPath !== "" ? `Downloaded: ${s.downloadedPath} (${s.downloadedTag})` : "",
+    s.downloadedPath !== "" ? `Downloaded: ${s.downloadedPath} (${s.downloadedTag}), SHA-256 ${s.downloadedSha256 || "not recorded"}` : "",
     s.lastError !== "" ? `Last error: ${s.lastError}` : "",
   ].filter((l) => l !== "");
   return { success: true, results: lines.join("\n") };

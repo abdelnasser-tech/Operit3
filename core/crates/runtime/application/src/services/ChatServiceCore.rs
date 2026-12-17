@@ -23,8 +23,10 @@ use crate::services::core::TokenStatisticsDelegate::TokenStatisticsDelegate;
 use crate::services::ChatModelBindingService::ChatModelBindingService;
 use crate::services::ChatModelParametersService::ChatModelParametersService;
 use crate::services::ProviderRuntimeSupportService::{ChatConfigurationApi, MODEL_CONFIGURATION_OWNER};
+use crate::data::preferences::PreferenceStorageManager::PreferenceStorageManager;
 use crate::services::RuntimeHostInteractionService::{
-    chatToolPermissionRequestsFlow, respondChatToolPermission,
+    chatQuestionRequestsFlow, chatToolPermissionRequestsFlow, respondChatQuestion,
+    respondChatToolPermission, RuntimeHostInteractionQuestionRequest,
     RuntimeHostInteractionToolPermissionRequest,
 };
 use crate::ui::features::chat::webview::workspace::WorkspaceBackupManager::{
@@ -52,7 +54,7 @@ use operit_model::ModelParameter::ModelParameter;
 use operit_model::InputProcessingState::InputProcessingState;
 use operit_model::MessagePart::MessagePart;
 use operit_model::MessagePartCodec::MessagePartCodec;
-use operit_model::PendingQueueMessageItem::PendingQueueMessageItem;
+use operit_model::PendingQueueMessageItem::{pending_queue_mode, PendingQueueMessageItem};
 use operit_model::PromptFunctionType::PromptFunctionType;
 use operit_providers::chat::EnhancedAIService::EnhancedAIService;
 use operit_providers::runtime_support::{
@@ -202,17 +204,40 @@ pub struct ChatState {
     pub pendingQueueMessages: Vec<PendingQueueMessageItem>,
     pub isPendingQueueExpanded: bool,
     pub toolPermissionRequests: Vec<RuntimeHostInteractionToolPermissionRequest>,
+    /// Structured questions from the model awaiting an answer in this chat.
+    #[serde(default)]
+    pub questionRequests: Vec<RuntimeHostInteractionQuestionRequest>,
 }
 
 /// Stores the runtime-owned pending message queue for one chat.
-#[derive(Clone, Debug, PartialEq)]
+///
+/// Serialized to the pending queue preference file on every mutation so the
+/// queue survives process death. `suppressNextAutoDequeue` is a one-shot
+/// runtime guard and is never persisted.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct PendingChatQueueState {
     messages: Vec<PendingQueueMessageItem>,
+    #[serde(default = "defaultQueueExpanded")]
     isExpanded: bool,
+    #[serde(default = "defaultQueueNextMessageId")]
     nextMessageId: i64,
+    #[serde(default)]
     wasBlocked: bool,
+    #[serde(skip)]
     suppressNextAutoDequeue: bool,
 }
+
+fn defaultQueueExpanded() -> bool {
+    true
+}
+
+fn defaultQueueNextMessageId() -> i64 {
+    1
+}
+
+/// Preference file and key holding every chat queue, keyed by chat id.
+const PENDING_QUEUE_PREFERENCE_FILE: &str = "pending_queue.preferences.json";
+const PENDING_QUEUE_PREFERENCE_KEY: &str = "queues_v1";
 
 impl PendingChatQueueState {
     /// Creates the initial queue state for a chat.
@@ -231,6 +256,9 @@ impl PendingChatQueueState {
 #[derive(Clone)]
 pub(crate) struct PendingChatQueueStore {
     stateFlow: MutableStateFlow<HashMap<String, PendingChatQueueState>>,
+    /// Set once persisted queues have been loaded into the flow. Loading is
+    /// lazy because the store is created before a storage host is bound.
+    loadedFromDisk: std::sync::Arc<std::sync::Mutex<bool>>,
 }
 
 impl PendingChatQueueStore {
@@ -238,6 +266,7 @@ impl PendingChatQueueStore {
     pub(crate) fn new() -> Self {
         Self {
             stateFlow: MutableStateFlow::new(HashMap::new()),
+            loadedFromDisk: std::sync::Arc::new(std::sync::Mutex::new(false)),
         }
     }
 
@@ -562,6 +591,87 @@ impl ChatServiceCore {
     /// Returns the shared pending-message queue state for this chat runtime.
     fn pendingQueueStateFlow(&self) -> MutableStateFlow<HashMap<String, PendingChatQueueState>> {
         self.pendingQueueStore.stateFlow()
+    }
+
+    /// Loads persisted queues once, before the first queue read or mutation.
+    ///
+    /// A queue restored after process death is armed for automatic dequeue:
+    /// afterTask and steer items send when their chat is next opened idle,
+    /// hold items stay held. Load failures leave the in-memory queue empty
+    /// and are logged, never fatal.
+    fn ensurePendingQueuesLoaded(&self) {
+        let mut loaded = self
+            .pendingQueueStore
+            .loadedFromDisk
+            .lock()
+            .expect("pending queue load mutex poisoned");
+        if *loaded {
+            return;
+        }
+        *loaded = true;
+        let manager = PreferenceStorageManager::withStorage(self.storageHost.clone());
+        match manager.getPreference(PENDING_QUEUE_PREFERENCE_FILE, PENDING_QUEUE_PREFERENCE_KEY) {
+            Ok(Some(value)) => {
+                match serde_json::from_value::<HashMap<String, PendingChatQueueState>>(value) {
+                    Ok(mut queues) => {
+                        queues.retain(|_, queue| !queue.messages.is_empty());
+                        for queue in queues.values_mut() {
+                            queue.wasBlocked = true;
+                            queue.suppressNextAutoDequeue = false;
+                            let maxId = queue.messages.iter().map(|item| item.id).max().unwrap_or(0);
+                            queue.nextMessageId = queue.nextMessageId.max(maxId + 1);
+                        }
+                        if !queues.is_empty() {
+                            self.pendingQueueStateFlow().set_value(queues);
+                        }
+                    }
+                    Err(error) => {
+                        AppLogger::e(
+                            "PendingQueue",
+                            &format!("Persisted pending queue could not be decoded: {error}"),
+                        );
+                    }
+                }
+            }
+            Ok(None) => {}
+            Err(error) => {
+                AppLogger::e(
+                    "PendingQueue",
+                    &format!("Persisted pending queue could not be read: {error}"),
+                );
+            }
+        }
+    }
+
+    /// Persists queues, then publishes them to every chat surface.
+    ///
+    /// Empty queues are dropped from disk so deleted chats leave nothing
+    /// behind. A persist failure is logged and the in-memory queue still
+    /// updates, so a storage error never loses the message in this process.
+    fn publishPendingQueues(&self, queues: HashMap<String, PendingChatQueueState>) {
+        let persisted: HashMap<&String, &PendingChatQueueState> = queues
+            .iter()
+            .filter(|(_, queue)| !queue.messages.is_empty())
+            .collect();
+        let manager = PreferenceStorageManager::withStorage(self.storageHost.clone());
+        let result = serde_json::to_value(&persisted)
+            .map_err(|error| error.to_string())
+            .and_then(|value| {
+                manager
+                    .setPreference(
+                        PENDING_QUEUE_PREFERENCE_FILE,
+                        PENDING_QUEUE_PREFERENCE_KEY,
+                        value,
+                    )
+                    .map_err(|error| error.to_string())
+            });
+        if let Err(error) = result {
+            AppLogger::e(
+                "PendingQueue",
+                &format!("Pending queue could not be persisted: {error}"),
+            );
+        }
+        self.pendingQueueStateFlow().set_value(queues);
     }
 
     /// Creates delegates without opening a chat before plugin runtime dependencies are ready.
@@ -1072,7 +1182,9 @@ impl ChatServiceCore {
         chatId: String,
         messageText: String,
         attachments: Vec<AttachmentInfo>,
+        mode: String,
     ) {
+        self.ensurePendingQueuesLoaded();
         let mut queueStateByChatId = self.pendingQueueStateFlow().value();
         let queueState = queueStateByChatId
             .entry(chatId.clone())
@@ -1088,22 +1200,24 @@ impl ChatServiceCore {
             id: messageId,
             text: messageText,
             attachments,
+            mode: pending_queue_mode::normalize(&mode).to_string(),
         });
         queueState.isExpanded = true;
         queueState.wasBlocked = true;
-        self.pendingQueueStateFlow().set_value(queueStateByChatId);
+        self.publishPendingQueues(queueStateByChatId);
     }
 
     /// Deletes one queued message from a specific chat.
     #[allow(non_snake_case)]
     #[operit_route_macros::operit_core_route(binding = chatId)]
     pub fn deletePendingQueueMessage(&mut self, chatId: String, messageId: i64) {
+        self.ensurePendingQueuesLoaded();
         let mut queueStateByChatId = self.pendingQueueStateFlow().value();
         let Some(queueState) = queueStateByChatId.get_mut(&chatId) else {
             return;
         };
         queueState.messages.retain(|item| item.id != messageId);
-        self.pendingQueueStateFlow().set_value(queueStateByChatId);
+        self.publishPendingQueues(queueStateByChatId);
     }
 
     /// Removes one queued message for editing or explicit user delivery.
@@ -1115,6 +1229,7 @@ impl ChatServiceCore {
         messageId: i64,
         suppressNextAutoDequeue: bool,
     ) -> Option<PendingQueueMessageItem> {
+        self.ensurePendingQueuesLoaded();
         let shouldSuppressAutoDequeue = suppressNextAutoDequeue && self.messageProcessingDelegate.isChatProcessing(&chatId);
         let mut queueStateByChatId = self.pendingQueueStateFlow().value();
         let queueState = queueStateByChatId.get_mut(&chatId)?;
@@ -1126,7 +1241,7 @@ impl ChatServiceCore {
         if shouldSuppressAutoDequeue && !queueState.messages.is_empty() {
             queueState.suppressNextAutoDequeue = true;
         }
-        self.pendingQueueStateFlow().set_value(queueStateByChatId);
+        self.publishPendingQueues(queueStateByChatId);
         Some(message)
     }
 
@@ -1134,6 +1249,7 @@ impl ChatServiceCore {
     #[allow(non_snake_case)]
     #[operit_route_macros::operit_core_route(binding = chatId)]
     pub fn clearPendingQueueAutoDequeueSuppression(&mut self, chatId: String) {
+        self.ensurePendingQueuesLoaded();
         let mut queueStateByChatId = self.pendingQueueStateFlow().value();
         let Some(queueState) = queueStateByChatId.get_mut(&chatId) else {
             return;
@@ -1142,7 +1258,7 @@ impl ChatServiceCore {
             return;
         }
         queueState.suppressNextAutoDequeue = false;
-        self.pendingQueueStateFlow().set_value(queueStateByChatId);
+        self.publishPendingQueues(queueStateByChatId);
     }
 
     /// Atomically removes the next queued message after a chat becomes ready.
@@ -1152,6 +1268,7 @@ impl ChatServiceCore {
         &mut self,
         chatId: String,
     ) -> Option<PendingQueueMessageItem> {
+        self.ensurePendingQueuesLoaded();
         if self.messageProcessingDelegate.isChatProcessing(&chatId) {
             return None;
         }
@@ -1163,15 +1280,30 @@ impl ChatServiceCore {
         queueState.wasBlocked = false;
         if queueState.suppressNextAutoDequeue {
             queueState.suppressNextAutoDequeue = false;
-            self.pendingQueueStateFlow().set_value(queueStateByChatId);
+            self.publishPendingQueues(queueStateByChatId);
             return None;
         }
-        let Some(message) = queueState.messages.first().cloned() else {
-            self.pendingQueueStateFlow().set_value(queueStateByChatId);
+        // Hold items never auto-send and do not block later items: the first
+        // afterTask or steer item in queue order goes next.
+        let Some(messageIndex) = queueState
+            .messages
+            .iter()
+            .position(|item| item.normalized_mode() != pending_queue_mode::HOLD)
+        else {
+            self.publishPendingQueues(queueStateByChatId);
             return None;
         };
-        queueState.messages.remove(0);
-        self.pendingQueueStateFlow().set_value(queueStateByChatId);
+        let message = queueState.messages.remove(messageIndex);
+        // More auto-sendable items behind this one stay armed so the caller
+        // can drain them one turn at a time without a new submit.
+        if queueState
+            .messages
+            .iter()
+            .any(|item| item.normalized_mode() != pending_queue_mode::HOLD)
+        {
+            queueState.wasBlocked = true;
+        }
+        self.publishPendingQueues(queueStateByChatId);
         Some(message)
     }
 
@@ -1179,6 +1311,7 @@ impl ChatServiceCore {
     #[allow(non_snake_case)]
     #[operit_route_macros::operit_core_route(binding = chatId)]
     pub fn restorePendingQueueMessage(&mut self, chatId: String, message: PendingQueueMessageItem) {
+        self.ensurePendingQueuesLoaded();
         let mut queueStateByChatId = self.pendingQueueStateFlow().value();
         let queueState = queueStateByChatId
             .entry(chatId)
@@ -1188,19 +1321,74 @@ impl ChatServiceCore {
         }
         queueState.nextMessageId = queueState.nextMessageId.max(message.id + 1);
         queueState.messages.insert(0, message);
-        self.pendingQueueStateFlow().set_value(queueStateByChatId);
+        self.publishPendingQueues(queueStateByChatId);
     }
 
     /// Updates whether a chat's pending-message queue is expanded in the UI.
     #[allow(non_snake_case)]
     #[operit_route_macros::operit_core_route(binding = chatId)]
     pub fn setPendingQueueExpanded(&mut self, chatId: String, isExpanded: bool) {
+        self.ensurePendingQueuesLoaded();
         let mut queueStateByChatId = self.pendingQueueStateFlow().value();
         let queueState = queueStateByChatId
             .entry(chatId)
             .or_insert_with(PendingChatQueueState::new);
         queueState.isExpanded = isExpanded;
-        self.pendingQueueStateFlow().set_value(queueStateByChatId);
+        self.publishPendingQueues(queueStateByChatId);
+    }
+
+    /// Moves one queued message to a new position in its chat queue.
+    ///
+    /// The index is clamped to the queue bounds, so move up and move down
+    /// at the edges are harmless no-ops rather than errors.
+    #[allow(non_snake_case)]
+    #[operit_route_macros::operit_core_route(binding = chatId)]
+    pub fn movePendingQueueMessage(&mut self, chatId: String, messageId: i64, newIndex: i64) {
+        self.ensurePendingQueuesLoaded();
+        let mut queueStateByChatId = self.pendingQueueStateFlow().value();
+        let Some(queueState) = queueStateByChatId.get_mut(&chatId) else {
+            return;
+        };
+        let Some(currentIndex) = queueState
+            .messages
+            .iter()
+            .position(|item| item.id == messageId)
+        else {
+            return;
+        };
+        let targetIndex = newIndex.clamp(0, queueState.messages.len() as i64 - 1) as usize;
+        if targetIndex == currentIndex {
+            return;
+        }
+        let message = queueState.messages.remove(currentIndex);
+        queueState.messages.insert(targetIndex, message);
+        self.publishPendingQueues(queueStateByChatId);
+    }
+
+    /// Changes the steering mode of one queued message.
+    ///
+    /// Switching away from hold re-arms automatic dequeue so an idle chat
+    /// sends the item without waiting for a new submit.
+    #[allow(non_snake_case)]
+    #[operit_route_macros::operit_core_route(binding = chatId)]
+    pub fn setPendingQueueMessageMode(&mut self, chatId: String, messageId: i64, mode: String) {
+        self.ensurePendingQueuesLoaded();
+        let mut queueStateByChatId = self.pendingQueueStateFlow().value();
+        let Some(queueState) = queueStateByChatId.get_mut(&chatId) else {
+            return;
+        };
+        let Some(item) = queueState
+            .messages
+            .iter_mut()
+            .find(|item| item.id == messageId)
+        else {
+            return;
+        };
+        item.mode = pending_queue_mode::normalize(&mode).to_string();
+        if item.normalized_mode() != pending_queue_mode::HOLD {
+            queueState.wasBlocked = true;
+        }
+        self.publishPendingQueues(queueStateByChatId);
     }
 
     /// Splits markdown content into stable render events for the client.
@@ -3451,7 +3639,7 @@ impl ChatServiceCore {
                 outputTokenCount: chat.as_ref().map(|c| c.outputTokens).unwrap_or(0),
                 cachedInputTokenCount,
                 cacheHitRate,
-                maxContextTokens: i64::from(config.context.maxContextTokens),
+                maxContextTokens: i64::from(config.context.effective_tokens()),
                 breakdown,
                 summaryThresholdRatio,
             })
@@ -3470,6 +3658,18 @@ impl ChatServiceCore {
         respondChatToolPermission(&self.runtimeToolHandler().getContext().ownerInteractionScope, chatId, requestId, result)
     }
 
+    /// Answers a structured question through the owning chat route.
+    #[allow(non_snake_case)]
+    #[operit_route_macros::operit_core_route(binding = chatId)]
+    pub async fn respondChatQuestion(
+        &self,
+        chatId: String,
+        requestId: String,
+        answer: String,
+    ) -> Result<(), String> {
+        respondChatQuestion(&self.runtimeToolHandler().getContext().ownerInteractionScope, chatId, requestId, answer)
+    }
+
     /// Returns messages from this local Core for one explicit chat.
     #[allow(non_snake_case)]
     pub fn localChatMessagesFlow(&self, chatId: String) -> StateFlow<Vec<ChatMessage>> {
@@ -3486,6 +3686,7 @@ impl ChatServiceCore {
     /// Returns runtime state from this local Core for one explicit chat.
     #[allow(non_snake_case)]
     pub fn localChatStateFlow(&self, chatId: String) -> StateFlow<ChatState> {
+        self.ensurePendingQueuesLoaded();
         let selectedChatId = chatId;
         let displayWindowStateFlow = self
             .chatHistoryDelegate
@@ -3524,17 +3725,23 @@ impl ChatServiceCore {
         });
         let pendingQueueStateFlow = self.pendingQueueStateFlow().asStateFlow();
         let toolPermissionRequestsFlow = chatToolPermissionRequestsFlow(&self.runtimeToolHandler().getContext().ownerInteractionScope, selectedChatId.clone());
+        let questionRequestsFlow = chatQuestionRequestsFlow(&self.runtimeToolHandler().getContext().ownerInteractionScope, selectedChatId.clone());
+        let interactionRequestsFlow = combine2(
+            &toolPermissionRequestsFlow,
+            &questionRequestsFlow,
+            |toolPermissionRequests, questionRequests| (toolPermissionRequests, questionRequests),
+        );
         combine5(
             &executionStateFlow,
             &displayWindowStateFlow,
             &fileContextFlow,
             &pendingQueueStateFlow,
-            &toolPermissionRequestsFlow,
+            &interactionRequestsFlow,
             move |executionState,
                   displayWindowState,
                   (currentChatTitle, currentWorkspacePath, currentFileDirectory),
                   pendingQueuesByChatId,
-                  toolPermissionRequests| {
+                  (toolPermissionRequests, questionRequests)| {
                 let pendingQueueState = pendingQueuesByChatId.get(&selectedChatId);
                 let pendingQueueMessages = pendingQueueState
                     .map(|state| state.messages.clone())
@@ -3555,6 +3762,7 @@ impl ChatServiceCore {
                     pendingQueueMessages,
                     isPendingQueueExpanded,
                     toolPermissionRequests,
+                    questionRequests,
                 }
             },
         )
@@ -4381,7 +4589,7 @@ mod chat_input_menu_summary_tests {
         let summary = core.chatInputMenuSummary(Some("summary-stale".into())).await.unwrap();
         assert_eq!(summary.currentWindowSize, 1000);
         assert_eq!((summary.inputTokenCount, summary.outputTokenCount), (111, 22));
-        assert!((summary.summaryThresholdRatio.unwrap() - 0.85).abs() < 1e-6);
+        assert!((summary.summaryThresholdRatio.unwrap() - 0.70).abs() < 1e-6);
 
         // Live breakdown cached in TokenStatisticsDelegate flows into ChatInputMenuSummary and is
         // cleared cleanly when clearContextBreakdown invalidates the chat's cache.
@@ -4568,7 +4776,7 @@ mod pending_queue_attachment_tests {
             isLoading: false,
             inputProcessingState: InputProcessingState::Summarizing { message: "compressing".into() },
         });
-        core.enqueuePendingQueueMessage(chatId.clone(), "look at this".into(), vec![sampleAttachment()]);
+        core.enqueuePendingQueueMessage(chatId.clone(), "look at this".into(), vec![sampleAttachment()], "afterTask".into());
         // A busy chat (here: compressing history) must not dequeue yet.
         assert!(core.takeNextPendingQueueMessageIfReady(chatId.clone()).is_none());
         core.messageProcessingDelegate.finishChatExecution(chatId.clone(), InputProcessingState::Completed);
@@ -4582,7 +4790,7 @@ mod pending_queue_attachment_tests {
     fn restore_round_trip_preserves_attachments() {
         let mut core = queueTestCore();
         let chatId = "queue-chat".to_string();
-        core.enqueuePendingQueueMessage(chatId.clone(), "queued".into(), vec![sampleAttachment()]);
+        core.enqueuePendingQueueMessage(chatId.clone(), "queued".into(), vec![sampleAttachment()], "afterTask".into());
         let item = core.takeNextPendingQueueMessageIfReady(chatId.clone()).expect("dequeues");
         core.restorePendingQueueMessage(chatId.clone(), item.clone());
         // Restoring re-inserts the item but leaves the queue disarmed so a rejected
@@ -4606,7 +4814,7 @@ mod pending_queue_attachment_tests {
         newer.filePath = "/tmp/newer-image.png".into();
         core.attachments = vec![submitted.clone(), newer.clone()];
 
-        core.enqueuePendingQueueMessage(chatId.clone(), "queued".into(), vec![submitted.clone()]);
+        core.enqueuePendingQueueMessage(chatId.clone(), "queued".into(), vec![submitted.clone()], "afterTask".into());
 
         assert_eq!(core.attachments(), vec![newer.clone()]);
         let item = core.takeNextPendingQueueMessageIfReady(chatId).expect("dequeues");
@@ -4626,7 +4834,7 @@ mod pending_queue_attachment_tests {
         let attachment = sampleAttachment();
         core.attachments = vec![attachment.clone()];
 
-        core.enqueuePendingQueueMessage("previous-chat".into(), "queued".into(), vec![attachment.clone()]);
+        core.enqueuePendingQueueMessage("previous-chat".into(), "queued".into(), vec![attachment.clone()], "afterTask".into());
 
         assert_eq!(core.attachments(), vec![attachment.clone()]);
         let item = core.takeNextPendingQueueMessageIfReady("previous-chat".into()).expect("dequeues");
@@ -4645,7 +4853,7 @@ mod pending_queue_attachment_tests {
         replacement.nodeId = Some("node-b".into());
         core.attachments = vec![replacement.clone()];
 
-        core.enqueuePendingQueueMessage(chatId, "queued".into(), vec![submitted]);
+        core.enqueuePendingQueueMessage(chatId, "queued".into(), vec![submitted], "afterTask".into());
 
         assert_eq!(core.attachments(), vec![replacement]);
     }
@@ -4659,9 +4867,84 @@ mod pending_queue_attachment_tests {
         let attachment = sampleAttachment();
         core.attachments = vec![attachment.clone()];
 
-        core.enqueuePendingQueueMessage(chatId, "queued".into(), vec![]);
+        core.enqueuePendingQueueMessage(chatId, "queued".into(), vec![], "afterTask".into());
 
         assert_eq!(core.attachments(), vec![attachment]);
+    }
+
+    /// Hold items never auto-send and never block later afterTask items.
+    #[test]
+    fn hold_items_are_skipped_by_auto_dequeue() {
+        let mut core = queueTestCore();
+        let chatId = "queue-chat".to_string();
+        core.enqueuePendingQueueMessage(chatId.clone(), "held".into(), vec![], "hold".into());
+        core.enqueuePendingQueueMessage(chatId.clone(), "auto".into(), vec![], "afterTask".into());
+        let item = core
+            .takeNextPendingQueueMessageIfReady(chatId.clone())
+            .expect("afterTask item dequeues past the held item");
+        assert_eq!(item.text, "auto");
+        assert!(core.takeNextPendingQueueMessageIfReady(chatId.clone()).is_none());
+        // Switching the held item to afterTask re-arms auto dequeue.
+        let heldId = core.pendingQueueStateFlow().value()[&chatId].messages[0].id;
+        core.setPendingQueueMessageMode(chatId.clone(), heldId, "afterTask".into());
+        let item = core
+            .takeNextPendingQueueMessageIfReady(chatId)
+            .expect("released item dequeues");
+        assert_eq!(item.text, "held");
+    }
+
+    /// Reorder changes dequeue order and clamps at the edges.
+    #[test]
+    fn move_reorders_queue() {
+        let mut core = queueTestCore();
+        let chatId = "queue-chat".to_string();
+        for text in ["one", "two", "three"] {
+            core.enqueuePendingQueueMessage(chatId.clone(), text.into(), vec![], "afterTask".into());
+        }
+        let thirdId = core.pendingQueueStateFlow().value()[&chatId].messages[2].id;
+        core.movePendingQueueMessage(chatId.clone(), thirdId, 0);
+        let firstId = core.pendingQueueStateFlow().value()[&chatId].messages[1].id;
+        core.movePendingQueueMessage(chatId.clone(), firstId, 99);
+        let order: Vec<String> = core.pendingQueueStateFlow().value()[&chatId]
+            .messages
+            .iter()
+            .map(|item| item.text.clone())
+            .collect();
+        assert_eq!(order, vec!["three", "two", "one"]);
+        let item = core
+            .takeNextPendingQueueMessageIfReady(chatId)
+            .expect("reordered head dequeues first");
+        assert_eq!(item.text, "three");
+    }
+
+    /// Queues persist across a fresh store on the same storage, modes included.
+    #[test]
+    fn queue_survives_a_fresh_store() {
+        let mut core = queueTestCore();
+        let chatId = "queue-chat".to_string();
+        core.enqueuePendingQueueMessage(chatId.clone(), "held".into(), vec![], "hold".into());
+        core.enqueuePendingQueueMessage(chatId.clone(), "auto".into(), vec![], "steer".into());
+
+        let mut restored = ChatServiceCore::newWithPendingQueueStore(
+            ChatSelectionMode::FOLLOW_GLOBAL,
+            Some(operit_plugin_sdk::js_sdk::chat::ChatRuntime::Main),
+            core.filesystem.clone(),
+            Arc::new(PendingChatQueueStore::new()),
+            core.storageHost.clone(),
+            core.sqliteHost.clone(),
+        );
+        restored.ensurePendingQueuesLoaded();
+        let queues = restored.pendingQueueStateFlow().value();
+        let messages = &queues[&chatId].messages;
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0].mode, "hold");
+        assert_eq!(messages[1].mode, "steer");
+        // Restored queue is armed: the steer item dequeues, the hold item stays.
+        let item = restored
+            .takeNextPendingQueueMessageIfReady(chatId.clone())
+            .expect("restored steer item dequeues");
+        assert_eq!(item.text, "auto");
+        assert!(restored.takeNextPendingQueueMessageIfReady(chatId).is_none());
     }
 }
 

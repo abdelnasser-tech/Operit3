@@ -18,40 +18,79 @@
         return value == null ? '' : String(value);
     }
 
+    /** Names a received value by type only, never by content, for error messages. */
+    function describeValue(value) {
+        if (value === undefined) return 'undefined';
+        if (value === null) return 'null';
+        var type = typeof value;
+        if (type === 'number') return isFiniteNumber(value) ? 'number' : 'non-finite number';
+        if (type !== 'object') return type;
+        return isArray(value) ? 'array' : 'non-plain object (class instance, Date, Map, or similar)';
+    }
+
+    /** Builds the rejection a caller can act on: field path, received type, expected shape. */
+    function nonJsonError(path, value) {
+        return new TypeError('Tool request field "' + path + '" contains a non-JSON value (' +
+            describeValue(value) + '). Expected a JSON value: string, finite number, boolean, ' +
+            'null, array, or plain object. Omit optional fields instead of passing a placeholder.');
+    }
+
     /** Snapshots plain data once without per-field output descriptor allocations. */
     function snapshotJsonObject(value) {
-        if (value === null || typeof value !== 'object' || isArray(value)) throw new TypeError('Tool parameters must be a JSON object');
+        if (value === null || typeof value !== 'object' || isArray(value)) {
+            throw new TypeError('Tool parameters must be a JSON object, received ' + describeValue(value));
+        }
         var ancestors = [], nodes = 0;
         /** Builds into a private null-prototype target so assignments cannot invoke inherited setters. */
-        function copy(entry, depth) {
+        function copy(entry, depth, path) {
             if (++nodes > 1000000 || depth > 128) throw new TypeError('Tool request exceeds structured depth/node limit');
             if (entry === null || typeof entry === 'string' || typeof entry === 'boolean') return entry;
             if (typeof entry === 'number' && isFiniteNumber(entry)) return entry;
             var array = isArray(entry);
-            if (typeof entry !== 'object' || (!array && getPrototypeOf(entry) !== objectPrototype && getPrototypeOf(entry) !== null)) throw new TypeError('Tool request contains a non-JSON value');
+            if (typeof entry !== 'object' || (!array && getPrototypeOf(entry) !== objectPrototype && getPrototypeOf(entry) !== null)) {
+                throw nonJsonError(path, entry);
+            }
             for (var ancestor = 0; ancestor < ancestors.length; ancestor++) {
-                if (ancestors[ancestor] === entry) throw new TypeError('Tool request contains a cyclic value');
+                if (ancestors[ancestor] === entry) {
+                    throw new TypeError('Tool request field "' + path + '" contains a cyclic value');
+                }
             }
             // The traversal stack is private too; inherited Array setters must
             // not intercept writes after a plugin changes Array.prototype.
             ancestors[ancestors.length] = entry;
             var result = array ? setPrototypeOf([], null) : createObject(null);
             var keys = ownKeys(entry), length = array ? entry.length : 0;
-            if (array && keys.length !== length + 1) throw new TypeError('Tool request contains non-JSON array properties');
+            if (array && keys.length !== length + 1) {
+                throw new TypeError('Tool request field "' + path + '" contains non-JSON array properties');
+            }
             for (var index = 0; index < keys.length; index++) {
                 var key = keys[index];
                 if (array && key === 'length') continue;
-                if (typeof key !== 'string') throw new TypeError('Tool request contains a non-JSON key');
+                if (typeof key !== 'string') {
+                    throw new TypeError('Tool request field "' + path + '" contains a non-JSON key (' +
+                        describeValue(key) + '). Expected string keys.');
+                }
+                var childPath = array ? path + '[' + key + ']' : (path === '(root)' ? key : path + '.' + key);
                 var descriptor = getDescriptor(entry, key);
-                if (!descriptor || !descriptor.enumerable || !hasOwn(descriptor, 'value')) throw new TypeError('Tool request contains a non-JSON property');
-                if (array && ((key >>> 0) >= length || '' + (key >>> 0) !== key)) throw new TypeError('Tool request contains a non-JSON array hole or property');
-                result[key] = copy(descriptor.value, depth + 1);
+                if (!descriptor || !descriptor.enumerable || !hasOwn(descriptor, 'value')) {
+                    throw new TypeError('Tool request field "' + childPath +
+                        '" is a non-JSON property (accessor or non-enumerable). Expected a plain data property.');
+                }
+                if (array && ((key >>> 0) >= length || '' + (key >>> 0) !== key)) {
+                    throw new TypeError('Tool request field "' + childPath + '" is a non-JSON array hole or property');
+                }
+                // An explicit undefined object field means the field is absent,
+                // the same state the SDK optional types model. Dropping it
+                // matches JSON semantics and loses no value. Array elements
+                // keep strict rejection, since dropping would shift indices.
+                if (!array && descriptor.value === undefined) continue;
+                result[key] = copy(descriptor.value, depth + 1, childPath);
             }
             ancestors.length--;
             return setPrototypeOf(result, array ? arrayPrototype : objectPrototype);
         }
         setPrototypeOf(ancestors, null);
-        return copy(value, 0);
+        return copy(value, 0, '(root)');
     }
 
     /** Captures the request once in its final host-owned representation. */

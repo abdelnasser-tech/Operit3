@@ -355,7 +355,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
         return Material(
           color: colorScheme.surface,
           child: SizedBox(
-            height: 46,
+            height: MediaQuery.sizeOf(context).height < 500 ? 40 : 46,
             child: Row(
               children: <Widget>[
                 Expanded(

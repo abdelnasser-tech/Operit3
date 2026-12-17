@@ -105,7 +105,7 @@ class _Backend extends AppUpdateBackend {
 
   /// Returns the shared installation state after a verified transfer.
   @override
-  Future<AppUpdateInstallResult> install(String receipt) async =>
+  Future<AppUpdateInstallResult> install(String receipt, {bool silentInstall = false}) async =>
       const AppUpdateInstallResult(AppUpdateInstallState.restartRequired);
 
   /// Implements the update boundary without native work in tests.

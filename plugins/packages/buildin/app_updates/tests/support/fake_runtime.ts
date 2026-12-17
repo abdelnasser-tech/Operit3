@@ -1,4 +1,4 @@
-import type { HttpRequest, HttpResponse, UpdateRuntime } from "../../src/updates";
+import type { HttpRequest, HttpResponse, InstallOptions, UpdateRuntime } from "../../src/updates";
 
 export class FakeUpdateRuntime implements UpdateRuntime {
   requests: HttpRequest[] = [];
@@ -8,7 +8,7 @@ export class FakeUpdateRuntime implements UpdateRuntime {
     published_at: "2026-12-10T00:00:00Z",
     body: "Nightly build",
     assets: [
-      { name: "operit3-2.0.0-preview.51.apk", browser_download_url: "https://example.com/operit3.apk", size: 200000000 },
+      { name: "operit3-2.0.0-preview.51.apk", browser_download_url: "https://example.com/operit3.apk", size: 200000000, digest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
       { name: "checksums.txt", browser_download_url: "https://example.com/checksums.txt", size: 100 },
     ],
   });
@@ -17,7 +17,9 @@ export class FakeUpdateRuntime implements UpdateRuntime {
   ]);
   releaseStatus = 200;
   installed: string[] = [];
+  installOptions: InstallOptions[] = [];
   installSuccess = true;
+  installState = "completed";
   clock = 1700000000000;
 
   async http(request: HttpRequest): Promise<HttpResponse> {
@@ -33,9 +35,14 @@ export class FakeUpdateRuntime implements UpdateRuntime {
     throw new Error(`FakeUpdateRuntime: no route for ${request.url}`);
   }
 
-  async installApp(path: string): Promise<{ success: boolean; message?: string }> {
+  async installApp(path: string, options: InstallOptions): Promise<{ success: boolean; message?: string; installState?: string }> {
     this.installed.push(path);
-    return { success: this.installSuccess, message: this.installSuccess ? "ok" : "denied" };
+    this.installOptions.push(options);
+    return {
+      success: this.installSuccess,
+      message: this.installSuccess ? "Silent update installed through Shizuku. Installed versionCode is now 2070." : "denied",
+      installState: this.installState,
+    };
   }
 
   now(): number {

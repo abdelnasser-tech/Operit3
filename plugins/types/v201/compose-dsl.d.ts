@@ -1694,6 +1694,35 @@ export interface ComposeWebViewLoadHtmlOptions {
 }
 
 /**
+ * Screenshot target and encoding used when capturing a WebView.
+ */
+export interface ComposeWebViewScreenshotOptions {
+  /**
+   * Image encoding, png or jpeg. Defaults to png. JPEG requests
+   * return real JPEG bytes, never PNG bytes under a jpeg label.
+   */
+  type?: string;
+  /**
+   * JPEG quality from 1 to 100. Defaults to 92.
+   */
+  quality?: number;
+  /**
+   * Snapshot element reference to capture instead of the viewport.
+   */
+  ref?: string;
+  /**
+   * CSS selector of the element to capture instead of the viewport.
+   */
+  selector?: string;
+  /**
+   * Capture the complete scrollable page by scrolling and
+   * stitching, restoring scroll afterwards. Oversized pages fail
+   * loudly naming the limit.
+   */
+  fullPage?: boolean;
+}
+
+/**
  * WebView controller whose commands resolve when the host responds.
  * @since ToolPkg API 2.0.1
  */
@@ -1762,11 +1791,41 @@ export interface ComposeWebViewController {
    */
   dialogDismiss(): Promise<ComposeWebViewDialog | null | undefined>;
   /**
-   * Captures the current WebView viewport as a PNG data URI.
-   * Fails loudly when the view is not attached, has no size, or
-   * the platform host cannot capture, never a blank image.
+   * Returns native console capture as a JSON string, newest
+   * first. Level is a severity threshold (debug, info, warning,
+   * error) including everything above it; omitting it returns
+   * all levels. Entries carry source and line when the engine
+   * reports them, and a marker entry shows each page-start clear.
    */
-  captureScreenshot(): Promise<string>;
+  getConsoleMessages(level?: string): Promise<string>;
+  /**
+   * Returns native network capture as a JSON string, newest
+   * first: document, subresource, fetch, and XHR loads with
+   * method, URL, main-frame and static flags, HTTP error status,
+   * and failure reason. Static assets are included only when
+   * includeStatic is true. Headers are never recorded.
+   */
+  getNetworkRequests(includeStatic?: boolean): Promise<string>;
+  /**
+   * Captures the WebView as a JSON string carrying a data URI
+   * plus dimensions, actual type, and fullPage or element flags.
+   * Without options this is the viewport as PNG. Element and
+   * full-page captures resolve geometry before capturing, scroll
+   * and stitch, and restore scroll afterwards. Fails loudly when
+   * the view is not attached, has no size, the target is stale,
+   * the page exceeds screenshot limits, or the platform host
+   * cannot capture, never a blank or mislabelled image.
+   */
+  captureScreenshot(options?: ComposeWebViewScreenshotOptions): Promise<string>;
+  /**
+   * Sets the User-Agent header value and matching client hints
+   * metadata derived host-side from the exact string, so
+   * navigator.userAgentData agrees with the header. Null resets
+   * to the WebView default and default hints. Resolves a JSON
+   * string with userAgent and clientHintsApplied. Invalid UA
+   * strings fail by name, never silently coerced.
+   */
+  setUserAgent(userAgent?: string): Promise<string>;
 }
 
 /**

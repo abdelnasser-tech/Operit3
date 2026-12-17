@@ -8,6 +8,8 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:operit_ui/operit_ui.dart' show OperitFontWeight;
 
 import '../../../../core/bridge/ProxyCoreRuntimeBridge.dart';
+import '../../../../data/preferences/SystemSettings.dart';
+import '../../../../data/preferences/SystemSettingsStore.dart';
 import '../../../../core/link/CoreLinkProtocol.dart';
 import '../../../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
@@ -178,7 +180,7 @@ class ModelSettingsPanelState extends State<ModelSettingsPanel>
           useMultipleApiKeys: result.useMultipleApiKeys,
           apiKeyPool: result.apiKeyPool,
           currentKeyIndex: 0,
-          keyRotationMode: 'STICKY_FAILOVER',
+          keyRotationMode: result.keyRotationMode,
           customHeaders: result.customHeaders,
           requestLimitPerMinute: result.requestLimitPerMinute,
           maxConcurrentRequests: result.maxConcurrentRequests,
@@ -282,6 +284,7 @@ class ModelSettingsPanelState extends State<ModelSettingsPanel>
               ],
             ),
             const _AutoSyncSettingsSection(),
+            const _FallbackSettingsSection(),
             TtsProviderSection(
               clients: widget.clients,
               initiallyExpanded: false,
@@ -456,7 +459,7 @@ mixin _ModelSettingsActions<T extends StatefulWidget> on State<T> {
           useMultipleApiKeys: saveResult.useMultipleApiKeys,
           apiKeyPool: saveResult.apiKeyPool,
           currentKeyIndex: provider.currentKeyIndex,
-          keyRotationMode: provider.keyRotationMode,
+          keyRotationMode: saveResult.keyRotationMode,
           customHeaders: saveResult.customHeaders,
           requestLimitPerMinute: saveResult.requestLimitPerMinute,
           maxConcurrentRequests: saveResult.maxConcurrentRequests,
@@ -754,6 +757,7 @@ class _ProviderEditSaveResult extends _ProviderEditResult {
     required this.apiKey,
     required this.useMultipleApiKeys,
     required this.apiKeyPool,
+    required this.keyRotationMode,
     required this.customHeaders,
     required this.requestLimitPerMinute,
     required this.maxConcurrentRequests,
@@ -767,6 +771,7 @@ class _ProviderEditSaveResult extends _ProviderEditResult {
   final String apiKey;
   final bool useMultipleApiKeys;
   final List<core_proxy.ApiKeyInfo> apiKeyPool;
+  final String keyRotationMode;
   final String customHeaders;
   final int requestLimitPerMinute;
   final int maxConcurrentRequests;
@@ -837,6 +842,7 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
 
   /// Every account of the draft provider, one key each; the first is the primary key.
   late List<core_proxy.ApiKeyInfo> _keyPool;
+  String _keyRotationMode = 'STICKY_FAILOVER';
   bool _keyTesting = false;
 
   /// True while adding a new provider account rather than editing one.
@@ -848,6 +854,7 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
     final provider = widget.provider;
     _selectingProvider = provider == null;
     _keyPool = _accountsOf(provider);
+    _keyRotationMode = provider?.keyRotationMode ?? 'STICKY_FAILOVER';
     _nameController = TextEditingController(text: provider?.name ?? '');
     _endpointController = TextEditingController(text: provider?.endpoint ?? '');
     _apiKeyController = TextEditingController(text: provider?.apiKey ?? '');
@@ -939,6 +946,7 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
           usageCount: 0,
           lastUsed: 0,
           errorCount: 0,
+          weight: 1,
         ),
       );
     }
@@ -1244,7 +1252,7 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
             ? const <core_proxy.ApiKeyInfo>[]
             : _keyPool,
         currentKeyIndex: provider.currentKeyIndex,
-        keyRotationMode: provider.keyRotationMode,
+        keyRotationMode: _keyRotationMode,
         customHeaders: _customHeadersController.text,
         requestLimitPerMinute: requestLimit,
         maxConcurrentRequests: maxConcurrent,
@@ -1300,6 +1308,7 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
         apiKeyPool: _usesApiKey && !_isLocalProvider
             ? _keyPool
             : const <core_proxy.ApiKeyInfo>[],
+        keyRotationMode: _keyRotationMode,
         customHeaders: _customHeadersController.text,
         requestLimitPerMinute: int.parse(
           _requestLimitController.text,
@@ -1582,6 +1591,9 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
                               ),
                     entries: _keyPool,
                     onChanged: (entries) => setState(() => _keyPool = entries),
+                    rotationMode: _keyRotationMode,
+                    onRotationModeChanged: (mode) =>
+                        setState(() => _keyRotationMode = mode),
                     onTestingChanged: (value) =>
                         setState(() => _keyTesting = value),
                     onTestEntry: widget.provider?.models.isNotEmpty == true
@@ -4839,6 +4851,357 @@ class _AutoSyncSettingsSection extends StatelessWidget {
   }
 }
 
+/// Provider fallback settings. One home only, in Models and AI.
+/// A failed send retries the same target, then walks the backup
+/// chain, only while no output has reached the chat. Quota and
+/// authentication errors switch immediately, ordinary rate limits
+/// retry first, a partial reply is never resent, the chat shows a
+/// note on every switch, and the selected model never changes.
+class _FallbackSettingsSection extends StatefulWidget {
+  const _FallbackSettingsSection();
+
+  @override
+  State<_FallbackSettingsSection> createState() =>
+      _FallbackSettingsSectionState();
+}
+
+class _FallbackSettingsSectionState extends State<_FallbackSettingsSection> {
+  final _newChatId = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(SystemSettingsStore.instance.load());
+  }
+
+  @override
+  void dispose() {
+    _newChatId.dispose();
+    super.dispose();
+  }
+
+  void _save(FallbackSettings next) {
+    final store = SystemSettingsStore.instance;
+    unawaited(store.save(SystemSettingsStore.current.value.copyWith(fallback: next)));
+  }
+
+  Widget _retriesChips(int value, ValueChanged<int> onChanged) {
+    return Wrap(
+      spacing: 6,
+      children: <Widget>[
+        for (var retries = 0; retries <= 5; retries++)
+          ChoiceChip(
+            label: Text('$retries'),
+            selected: value == retries,
+            onSelected: (_) => onChanged(retries),
+          ),
+      ],
+    );
+  }
+
+  Widget _chainEditor(
+    List<FallbackTarget> chain,
+    ValueChanged<List<FallbackTarget>> onChanged,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        for (var index = 0; index < chain.length; index++)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Expanded(
+                  child: TextFormField(
+                    key: ValueKey('fallback-provider-$index-${chain[index].providerId}'),
+                    initialValue: chain[index].providerId,
+                    decoration: const InputDecoration(
+                      labelText: 'Provider ID',
+                    ),
+                    onChanged: (value) {
+                      final next = List<FallbackTarget>.of(chain);
+                      next[index] = FallbackTarget(
+                        providerId: value.trim(),
+                        modelId: chain[index].modelId,
+                      );
+                      onChanged(next);
+                    },
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextFormField(
+                    key: ValueKey('fallback-model-$index-${chain[index].modelId}'),
+                    initialValue: chain[index].modelId,
+                    decoration: const InputDecoration(labelText: 'Model ID'),
+                    onChanged: (value) {
+                      final next = List<FallbackTarget>.of(chain);
+                      next[index] = FallbackTarget(
+                        providerId: chain[index].providerId,
+                        modelId: value.trim(),
+                      );
+                      onChanged(next);
+                    },
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Move up',
+                  icon: const Icon(Icons.arrow_upward_rounded),
+                  onPressed: index == 0
+                      ? null
+                      : () {
+                          final next = List<FallbackTarget>.of(chain);
+                          final moved = next.removeAt(index);
+                          next.insert(index - 1, moved);
+                          onChanged(next);
+                        },
+                ),
+                IconButton(
+                  tooltip: 'Move down',
+                  icon: const Icon(Icons.arrow_downward_rounded),
+                  onPressed: index == chain.length - 1
+                      ? null
+                      : () {
+                          final next = List<FallbackTarget>.of(chain);
+                          final moved = next.removeAt(index);
+                          next.insert(index + 1, moved);
+                          onChanged(next);
+                        },
+                ),
+                IconButton(
+                  tooltip: 'Remove backup model',
+                  icon: const Icon(Icons.delete_outline_rounded),
+                  onPressed: () {
+                    final next = List<FallbackTarget>.of(chain)
+                      ..removeAt(index);
+                    onChanged(next);
+                  },
+                ),
+              ],
+            ),
+          ),
+        OutlinedButton.icon(
+          icon: const Icon(Icons.add_rounded),
+          label: const Text('Add backup model'),
+          onPressed: () => onChanged(<FallbackTarget>[
+            ...chain,
+            const FallbackTarget(providerId: '', modelId: ''),
+          ]),
+        ),
+        const Text(
+          'No chain limit. AndroidHarness allows 4 backup models, '
+          'this list can hold more.',
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<SystemSettings>(
+      valueListenable: SystemSettingsStore.current,
+      builder: (context, settings, _) {
+        final fallback = settings.fallback;
+        return SatinCollapsibleSectionCard(
+          title: 'Provider fallback',
+          initiallyExpanded: false,
+          children: <Widget>[
+            const Text(
+              'When a send fails before any reply text, retry the '
+              'same model, then switch to backup models in order. '
+              'Quota and authentication errors switch immediately. '
+              'Ordinary rate limits retry first. A partial reply is '
+              'never resent. The chat shows a note on every switch '
+              'and your selected model never changes.',
+            ),
+            DropdownButtonFormField<FallbackMode>(
+              initialValue: fallback.mode,
+              decoration: const InputDecoration(
+                labelText: 'Fallback mode',
+                helperText: 'Default off. Default chain uses other '
+                    'configured models, same provider first. Custom '
+                    'uses your list below.',
+              ),
+              items: const <DropdownMenuItem<FallbackMode>>[
+                DropdownMenuItem(value: FallbackMode.off, child: Text('Off')),
+                DropdownMenuItem(
+                  value: FallbackMode.defaultChain,
+                  child: Text('Default chain'),
+                ),
+                DropdownMenuItem(
+                  value: FallbackMode.custom,
+                  child: Text('Custom chain'),
+                ),
+              ],
+              onChanged: (mode) {
+                if (mode != null) _save(fallback.copyWith(mode: mode));
+              },
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Retries per target'),
+              subtitle: Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    _retriesChips(
+                      fallback.retries,
+                      (retries) =>
+                          _save(fallback.copyWith(retries: retries)),
+                    ),
+                    const Text('0 to 5, default 3.'),
+                  ],
+                ),
+              ),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Same provider only'),
+              subtitle: const Text(
+                'Backup models must use the same provider as the '
+                'selected model. Default off.',
+              ),
+              value: fallback.sameProviderOnly,
+              onChanged: (value) =>
+                  _save(fallback.copyWith(sameProviderOnly: value)),
+            ),
+            if (fallback.mode == FallbackMode.custom)
+              _chainEditor(
+                fallback.chain,
+                (chain) => _save(fallback.copyWith(chain: chain)),
+              ),
+            const Divider(),
+            const Text(
+              'Per-chat fallback override',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+            const Text(
+              'Default uses the settings above, Custom uses a chain '
+              'for that chat only, Off disables fallback in that '
+              'chat. Enter the chat ID to add an override.',
+            ),
+            for (final entry in fallback.chatOverrides.entries) ...<Widget>[
+              Row(
+                children: <Widget>[
+                  Expanded(child: Text(entry.key)),
+                  IconButton(
+                    tooltip: 'Remove per-chat override',
+                    icon: const Icon(Icons.delete_outline_rounded),
+                    onPressed: () {
+                      final next =
+                          Map<String, FallbackChatOverride>.of(
+                            fallback.chatOverrides,
+                          )..remove(entry.key);
+                      _save(fallback.copyWith(chatOverrides: next));
+                    },
+                  ),
+                ],
+              ),
+              DropdownButtonFormField<FallbackChatMode>(
+                initialValue: entry.value.mode,
+                decoration: const InputDecoration(
+                  labelText: 'Per-chat fallback mode',
+                ),
+                items: const <DropdownMenuItem<FallbackChatMode>>[
+                  DropdownMenuItem(
+                    value: FallbackChatMode.defaultMode,
+                    child: Text('Default'),
+                  ),
+                  DropdownMenuItem(
+                    value: FallbackChatMode.custom,
+                    child: Text('Custom'),
+                  ),
+                  DropdownMenuItem(
+                    value: FallbackChatMode.off,
+                    child: Text('Off'),
+                  ),
+                ],
+                onChanged: (mode) {
+                  if (mode == null) return;
+                  final next = Map<String, FallbackChatOverride>.of(
+                    fallback.chatOverrides,
+                  );
+                  next[entry.key] = entry.value.copyWith(mode: mode);
+                  _save(fallback.copyWith(chatOverrides: next));
+                },
+              ),
+              if (entry.value.mode == FallbackChatMode.custom) ...<Widget>[
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Retries per target'),
+                  subtitle: Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: _retriesChips(entry.value.retries, (retries) {
+                      final next = Map<String, FallbackChatOverride>.of(
+                        fallback.chatOverrides,
+                      );
+                      next[entry.key] = entry.value.copyWith(
+                        retries: retries,
+                      );
+                      _save(fallback.copyWith(chatOverrides: next));
+                    }),
+                  ),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Same provider only'),
+                  value: entry.value.sameProviderOnly,
+                  onChanged: (value) {
+                    final next = Map<String, FallbackChatOverride>.of(
+                      fallback.chatOverrides,
+                    );
+                    next[entry.key] = entry.value.copyWith(
+                      sameProviderOnly: value,
+                    );
+                    _save(fallback.copyWith(chatOverrides: next));
+                  },
+                ),
+                _chainEditor(entry.value.chain, (chain) {
+                  final next = Map<String, FallbackChatOverride>.of(
+                    fallback.chatOverrides,
+                  );
+                  next[entry.key] = entry.value.copyWith(chain: chain);
+                  _save(fallback.copyWith(chatOverrides: next));
+                }),
+              ],
+            ],
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: TextField(
+                    controller: _newChatId,
+                    decoration: const InputDecoration(
+                      labelText: 'Chat ID',
+                    ),
+                  ),
+                ),
+                OutlinedButton(
+                  child: const Text('Add per-chat override'),
+                  onPressed: () {
+                    final chatId = _newChatId.text.trim();
+                    if (chatId.isEmpty ||
+                        fallback.chatOverrides.containsKey(chatId)) {
+                      return;
+                    }
+                    final next = Map<String, FallbackChatOverride>.of(
+                      fallback.chatOverrides,
+                    );
+                    next[chatId] = const FallbackChatOverride();
+                    _newChatId.clear();
+                    _save(fallback.copyWith(chatOverrides: next));
+                  },
+                ),
+              ],
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
 /// Displays the model actions, selection controls, or connection test progress.
 class _ModelListToolbar extends StatelessWidget {
   const _ModelListToolbar({
@@ -6621,10 +6984,14 @@ class _ModelInlineSettingsFormState extends State<_ModelInlineSettingsForm> {
   core_proxy.ThinkingLevel? _pendingLevel;
   int _thinkingChanges = 0;
   late final TextEditingController _contextController;
+  late final TextEditingController _maxContextController;
   late final TextEditingController _summaryController;
   final FocusNode _contextFocus = FocusNode();
+  final FocusNode _maxContextFocus = FocusNode();
   final FocusNode _summaryFocus = FocusNode();
   late String _savedContext;
+  late String _savedMaxContext;
+  late bool _enableMaxContextMode;
   late String _savedSummary;
   late double _summaryRatio;
   bool _contextInvalid = false;
@@ -6644,8 +7011,15 @@ class _ModelInlineSettingsFormState extends State<_ModelInlineSettingsForm> {
     _parameters = ModelParameterData.mergeWithDefaults(
       parseModelParameterList(config.parameters),
     );
-    _savedContext = _contextLengthInputText(config.context.maxContextTokens);
+    _savedContext = _contextLengthInputText(
+      config.context.contextLengthTokens > 0
+          ? config.context.contextLengthTokens
+          : config.context.maxContextTokens,
+    );
     _contextController = TextEditingController(text: _savedContext);
+    _savedMaxContext = _contextLengthInputText(config.context.maxContextTokens);
+    _maxContextController = TextEditingController(text: _savedMaxContext);
+    _enableMaxContextMode = config.context.enableMaxContextMode;
     final summary = config.summary;
     final rawRatio = summary.summaryTokenThreshold;
     _summaryRatio = rawRatio <= 0
@@ -6657,12 +7031,13 @@ class _ModelInlineSettingsFormState extends State<_ModelInlineSettingsForm> {
         : '0';
     _summaryController = TextEditingController(text: _savedSummary);
     _contextFocus.addListener(_commitContextOnBlur);
+    _maxContextFocus.addListener(_commitContextOnBlur);
     _summaryFocus.addListener(_commitSummaryOnBlur);
   }
 
   /// Saves the context window when the user leaves its field.
   void _commitContextOnBlur() {
-    if (!_contextFocus.hasFocus) {
+    if (!_contextFocus.hasFocus && !_maxContextFocus.hasFocus) {
       _commitContext();
     }
   }
@@ -6678,13 +7053,16 @@ class _ModelInlineSettingsFormState extends State<_ModelInlineSettingsForm> {
   void dispose() {
     // Releasing a focused field must not call back into a state that is going away.
     _contextFocus.removeListener(_commitContextOnBlur);
+    _maxContextFocus.removeListener(_commitContextOnBlur);
     _summaryFocus.removeListener(_commitSummaryOnBlur);
     // Typing without leaving the field still counts when the settings close.
     _commitContext(disposing: true);
     _commitSummary(disposing: true);
     _contextFocus.dispose();
+    _maxContextFocus.dispose();
     _summaryFocus.dispose();
     _contextController.dispose();
+    _maxContextController.dispose();
     _summaryController.dispose();
     super.dispose();
   }
@@ -6818,10 +7196,16 @@ class _ModelInlineSettingsFormState extends State<_ModelInlineSettingsForm> {
     );
   }
 
-  /// Saves a normalized context window and shows the effective kilo-token value.
+  /// Saves the working context length, the maximum, and max context mode
+  /// together, Operit 1 semantics: max mode uses the maximum, otherwise
+  /// the working length is the window requests run with.
   void _commitContext({bool disposing = false}) {
     final parsed = double.tryParse(_contextController.text.trim());
-    if (parsed == null || !parsed.isFinite) {
+    final parsedMax = double.tryParse(_maxContextController.text.trim());
+    if (parsed == null ||
+        !parsed.isFinite ||
+        parsedMax == null ||
+        !parsedMax.isFinite) {
       if (!disposing && !_contextInvalid) {
         setState(() {
           _contextInvalid = true;
@@ -6830,30 +7214,50 @@ class _ModelInlineSettingsFormState extends State<_ModelInlineSettingsForm> {
       return;
     }
     final kilo = parsed.round().clamp(1, _maxContextKiloTokens).toInt();
-    final value = kilo * 1000;
+    final maxKilo = parsedMax.round().clamp(1, _maxContextKiloTokens).toInt();
     final text = kilo.toString();
+    final maxText = maxKilo.toString();
     _contextController.text = text;
+    _maxContextController.text = maxText;
     if (!disposing && _contextInvalid) {
       setState(() {
         _contextInvalid = false;
       });
     }
-    if (text == _savedContext) {
+    if (text == _savedContext && maxText == _savedMaxContext) {
       return;
     }
     final previous = _savedContext;
+    final previousMax = _savedMaxContext;
     _savedContext = text;
+    _savedMaxContext = maxText;
+    final maxMode = _enableMaxContextMode;
     _persist(
       () => widget.clients.preferencesModelConfigManager.updateContextForModel(
         providerId: widget.provider.id,
         modelId: widget.model.id,
-        context: core_proxy.ModelContextSpec(maxContextTokens: value),
+        context: core_proxy.ModelContextSpec(
+          maxContextTokens: maxKilo * 1000,
+          contextLengthTokens: kilo * 1000,
+          enableMaxContextMode: maxMode,
+        ),
       ),
       undo: () {
         _savedContext = previous;
+        _savedMaxContext = previousMax;
         _contextController.text = previous;
+        _maxContextController.text = previousMax;
       },
     );
+  }
+
+  void _setMaxContextMode(bool enabled) {
+    setState(() {
+      _enableMaxContextMode = enabled;
+    });
+    // Force the next commit to write even when the numbers are unchanged.
+    _savedContext = '';
+    _commitContext();
   }
 
   /// Saves the share of the context that starts a summary once the user leaves the field;
@@ -7096,10 +7500,13 @@ class _ModelInlineSettingsFormState extends State<_ModelInlineSettingsForm> {
         for (final (label, control) in rows) row(label, control),
         row(
           l10n.settingsModelContext,
-          Row(
+          Wrap(
+            spacing: 0,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: <Widget>[
               ..._contextFields(l10n, labelContext: false, expand: false),
-              const Spacer(),
+              const SizedBox(width: 16),
               actions,
             ],
           ),
@@ -7125,7 +7532,12 @@ class _ModelInlineSettingsFormState extends State<_ModelInlineSettingsForm> {
           control,
           const SizedBox(height: 12),
         ],
-        Row(children: _contextFields(l10n, labelContext: true, expand: true)),
+        Wrap(
+          spacing: 0,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: _contextFields(l10n, labelContext: true, expand: false),
+        ),
         const SizedBox(height: 10),
         Align(alignment: AlignmentDirectional.centerEnd, child: actions),
       ],
@@ -7183,6 +7595,40 @@ class _ModelInlineSettingsFormState extends State<_ModelInlineSettingsForm> {
         invalid: _summaryInvalid,
         commit: _commitSummary,
         width: 76,
+      ),
+      const SizedBox(width: 16),
+      Tooltip(
+        message:
+            'Maximum context length the model API supports, in k tokens. '
+            'Context length is your working window. With max context mode '
+            'on, the maximum is the window. A larger context is not always '
+            'better.',
+        child: _SettingsRowLabel('Max'),
+      ),
+      const SizedBox(width: 8),
+      field(
+        controller: _maxContextController,
+        focusNode: _maxContextFocus,
+        suffix: 'K',
+        invalid: _contextInvalid,
+        commit: _commitContext,
+        width: 96,
+      ),
+      const SizedBox(width: 8),
+      Tooltip(
+        message:
+            'Max context mode. On: use the maximum context length. '
+            'Off: use the working context length. Operit 1 default off.',
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const _SettingsRowLabel('Max mode'),
+            Switch(
+              value: _enableMaxContextMode,
+              onChanged: _setMaxContextMode,
+            ),
+          ],
+        ),
       ),
     ];
   }

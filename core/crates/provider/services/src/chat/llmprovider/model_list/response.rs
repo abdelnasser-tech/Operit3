@@ -106,6 +106,8 @@ fn read_context(
     match max_context_length {
         Some(max_context_length) => Ok(Some(ModelContextSpec {
             maxContextTokens: ModelContextSpec::normalize_tokens(f64::from(max_context_length)),
+            contextLengthTokens: 0,
+            enableMaxContextMode: false,
         })),
         None => Ok(None),
     }

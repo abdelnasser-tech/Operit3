@@ -253,7 +253,7 @@ class _StoreMarketListingState extends State<StoreMarketListing> {
     for (final group in groups) {
       if (dated) {
         yield SliverPadding(
-          padding: EdgeInsets.fromLTRB(padding.left + 10, 16, padding.right, 8),
+          padding: EdgeInsets.fromLTRB(padding.left + 10, 14, padding.right, 6),
           sliver: SliverToBoxAdapter(
             child: Text(
               date(group.first),
@@ -266,13 +266,14 @@ class _StoreMarketListingState extends State<StoreMarketListing> {
         );
       }
       yield SliverPadding(
-        padding: dated ? padding.copyWith(top: 0, bottom: 16) : padding,
+        padding: dated ? padding.copyWith(top: 0, bottom: 12) : padding,
         sliver: SliverGrid(
           gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
             maxCrossAxisExtent: 520,
-            mainAxisExtent: 88 * storeTextScale(context),
-            crossAxisSpacing: 16,
-            mainAxisSpacing: 4,
+            mainAxisExtent:
+                StoreDensity.metrics.rowExtent * storeTextScale(context),
+            crossAxisSpacing: StoreDensity.metrics.gridCrossSpacing,
+            mainAxisSpacing: StoreDensity.metrics.gridMainSpacing,
           ),
           delegate: SliverChildBuilderDelegate((context, index) {
             final entry = group[index];
@@ -288,7 +289,14 @@ class _StoreMarketListingState extends State<StoreMarketListing> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      ValueListenableBuilder<StoreListDensity>(
+        valueListenable: StoreDensity.current,
+        builder: (context, _, _) => _build(context),
+      );
+
+  Widget _build(BuildContext context) {
+    StoreDensity.ensureLoaded(widget.clients);
     return NotificationListener<ScrollNotification>(
       onNotification: (notification) {
         if (notification.metrics.axis == Axis.vertical &&
@@ -383,12 +391,16 @@ class StoreListSkeleton extends StatelessWidget {
       child: Column(
         children: <Widget>[
           for (var index = 0; index < rows; index += 1)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 12, horizontal: 10),
+            Padding(
+              padding: StoreDensity.metrics.rowPadding,
               child: Row(
                 children: <Widget>[
-                  StoreSkeletonBox(width: 44, height: 44, radius: 13),
-                  SizedBox(width: 12),
+                  StoreSkeletonBox(
+                    width: StoreDensity.metrics.avatarSize,
+                    height: StoreDensity.metrics.avatarSize,
+                    radius: 13,
+                  ),
+                  SizedBox(width: StoreDensity.metrics.iconGap),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -399,8 +411,8 @@ class StoreListSkeleton extends StatelessWidget {
                       ],
                     ),
                   ),
-                  SizedBox(width: 14),
-                  StoreSkeletonBox(width: 72, height: 32, radius: 16),
+                  SizedBox(width: StoreDensity.metrics.actionGap),
+                  const StoreSkeletonBox(width: 58, height: 32, radius: 16),
                 ],
               ),
             ),

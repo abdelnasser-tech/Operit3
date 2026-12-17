@@ -265,6 +265,8 @@ public final class UiServerMain {
             }
             if (window == null) throw new IllegalStateException("Selected Android window has closed; refresh list_windows");
             if (operation.equals("focus")) window.raise();
+            else if (operation.equals("preview")) window.preview();
+            else if (operation.equals("restore")) window.raise();
             else if (operation.equals("key")) {
                 String key = request.getString("key").toUpperCase(java.util.Locale.ROOT);
                 input.key(window.displayId(), android.view.KeyEvent.keyCodeFromString(

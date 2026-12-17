@@ -768,7 +768,7 @@ fn listedSpec(object: &serde_json::Map<String, Value>) -> ModelListedSpec {
     });
     let context = number("contextTokens")
         .filter(|tokens| *tokens > 0.0)
-        .map(|tokens| ModelContextSpec { maxContextTokens: tokens.min(i32::MAX as f64) as i32 });
+        .map(|tokens| ModelContextSpec { maxContextTokens: tokens.min(i32::MAX as f64) as i32, contextLengthTokens: 0, enableMaxContextMode: false });
     ModelListedSpec {
         pricing: None,
         context,

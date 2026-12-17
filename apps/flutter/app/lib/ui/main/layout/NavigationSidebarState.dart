@@ -8,4 +8,8 @@ class NavigationSidebarState {
   NavigationSidebarState({this.width = navigationSidebarDefaultWidth});
 
   double width;
+
+  /// True once the user drags the divider. Until then the width follows
+  /// the breakpoint default, so rotating to landscape narrows the panel.
+  bool userResized = false;
 }

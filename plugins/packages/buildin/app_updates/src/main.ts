@@ -23,9 +23,18 @@ function defaultRuntime(): UpdateRuntime {
         ok: typeof response?.statusCode === "number" && response.statusCode >= 200 && response.statusCode < 300,
       };
     },
-    async installApp(path: string) {
-      const result: any = await Tools.System.installApp(path);
-      return { success: result?.success === true, message: typeof result?.details === "string" ? result.details : undefined };
+    async installApp(path, options) {
+      const result: any = await Tools.System.installApp(
+        path,
+        options.selfUpdate,
+        options.silentInstall,
+        options.expectedSha256,
+      );
+      return {
+        success: result?.success === true,
+        message: typeof result?.details === "string" ? result.details : undefined,
+        installState: typeof result?.installState === "string" ? result.installState : undefined,
+      };
     },
     now(): number {
       return Date.now();

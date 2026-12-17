@@ -118,6 +118,7 @@ class ExtensionEntrySummary extends StatelessWidget {
     this.showScope = true,
     this.showEnabledState = true,
     this.showSubpackageStatus = true,
+    this.titleMaxLines = 2,
   });
 
   final ExtensionCatalogController controller;
@@ -134,6 +135,9 @@ class ExtensionEntrySummary extends StatelessWidget {
   /// False on grid cards, where [_CapabilityTags] already shows the
   /// subpackage status. True on list rows, which have no tag row.
   final bool showSubpackageStatus;
+
+  /// List rows wrap the name to two lines; wide grid cards keep one.
+  final int titleMaxLines;
 
   @override
   Widget build(BuildContext context) {
@@ -212,7 +216,7 @@ class ExtensionEntrySummary extends StatelessWidget {
               ? ExtensionAvatarBadge.update
               : ExtensionAvatarBadge.none,
         ),
-        const SizedBox(width: 12),
+        SizedBox(width: StoreDensity.metrics.iconGap),
         Expanded(
           child: _DisabledFade(
             enabled: enabled,
@@ -223,10 +227,11 @@ class ExtensionEntrySummary extends StatelessWidget {
                 TranslatedMarketText(
                   clients: controller.clients,
                   original: entry.displayName,
-                  maxLines: 1,
+                  maxLines: titleMaxLines,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.titleSmall?.copyWith(
                     fontWeight: OperitFontWeight.bold,
+                    height: 1.15,
                     color: colorScheme.onSurface,
                   ),
                 ),
@@ -404,20 +409,21 @@ class ExtensionListRow extends StatelessWidget {
           pointer: details.globalPosition,
         ),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+          padding: StoreDensity.metrics.extensionRowPadding,
           child: Row(
             children: <Widget>[
               Expanded(
                 child: ExtensionEntrySummary(
                   controller: controller,
                   entry: entry,
+                  avatarSize: StoreDensity.metrics.extensionAvatarSize,
                   showKind: showKind,
                   showScope: showScope,
                   showEnabledState: showEnabledState,
                 ),
               ),
               if (trailing != null) ...<Widget>[
-                const SizedBox(width: 10),
+                SizedBox(width: StoreDensity.metrics.actionGap),
                 trailing,
               ],
             ],
@@ -465,7 +471,12 @@ class ExtensionCard extends StatelessWidget {
         entry: entry,
         pointer: details.globalPosition,
       ),
-      padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+      padding: EdgeInsets.fromLTRB(
+        StoreDensity.metrics.cardPadding,
+        StoreDensity.metrics.cardPadding - 2,
+        8,
+        StoreDensity.metrics.cardPadding - 2,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
@@ -475,17 +486,18 @@ class ExtensionCard extends StatelessWidget {
                 child: ExtensionEntrySummary(
                   controller: controller,
                   entry: entry,
-                  avatarSize: 44,
+                  avatarSize: StoreDensity.metrics.avatarSize,
                   showKind: showKind,
                   showScope: showScope,
                   showEnabledState: false,
                   showSubpackageStatus: false,
+                  titleMaxLines: 1,
                 ),
               ),
               ExtensionEnableSwitch(controller: controller, entry: entry),
             ],
           ),
-          const SizedBox(height: 10),
+          SizedBox(height: StoreDensity.metrics.cardAvatarGap - 2),
           Expanded(
             child: _DisabledFade(
               enabled: enabled,

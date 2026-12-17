@@ -198,6 +198,14 @@ bool read(Engine* e, v8::Local<v8::Value> input, Value& out,
         return type_error(e, "Tool request contains an accessor");
       if (!properties->Get(context, text(e, "value")).ToLocal(&item)) return false;
     } else if (!object->Get(context, key).ToLocal(&item)) return false;
+    // An explicit undefined object field means the field is absent, the
+    // same state the SDK optional types model. Array elements stay strict.
+    if (plain && item->IsUndefined()) {
+      if (!array) continue;
+      return type_error(e, ("Tool request field \"[" + std::to_string(i) +
+          "]\" contains a non-JSON value (undefined). Expected a JSON value: "
+          "string, finite number, boolean, null, array, or plain object.").c_str());
+    }
     Value converted;
     if (!read(e, item, converted, parents, nodes, depth + 1, plain)) return false;
     if (converted.kind == 7) { if (!array) continue; converted.kind = 0; }

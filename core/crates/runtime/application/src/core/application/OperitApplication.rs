@@ -120,6 +120,7 @@ pub struct OperitApplication {
     extensionChanges: Option<operit_store::SyncAppliedChanges::SyncAppliedSubscription>,
     scheduledChatDelivery: Arc<crate::services::ToolRuntimeSupportService::RuntimeToolSupport>,
     externalHttpChat: Arc<crate::services::ExternalHttpChatService::ExternalHttpChatService>,
+    mcpRelay: Arc<crate::services::McpRelayService::McpRelayService>,
     hostRuntimeEventRegistration: Option<Arc<Mutex<Box<dyn HostRuntimeEventRegistration>>>>,
 }
 
@@ -267,6 +268,7 @@ impl OperitApplication {
             extensionChanges: None,
             scheduledChatDelivery: runtimeToolSupport,
             externalHttpChat: Arc::new(crate::services::ExternalHttpChatService::ExternalHttpChatService::new()),
+            mcpRelay: Arc::new(crate::services::McpRelayService::McpRelayService::new()),
         }
     }
 
@@ -290,6 +292,7 @@ impl OperitApplication {
             extensionChanges: None,
             scheduledChatDelivery: self.scheduledChatDelivery.clone(),
             externalHttpChat: self.externalHttpChat.clone(),
+            mcpRelay: self.mcpRelay.clone(),
             hostRuntimeEventRegistration: None,
         }
     }
@@ -390,6 +393,7 @@ impl OperitApplication {
         // when the saved config enables it. A bind failure is reported in
         // the settings status, never fatal to startup.
         self.startExternalHttpChatIfEnabled();
+        self.startMcpRelayIfEnabled();
         AppLogger::v(
             "OperitApplication",
             &format!(
@@ -715,6 +719,238 @@ impl OperitApplication {
             Err(_) => self.externalHttpChat.status_json(&config),
         };
         serde_json::to_string(&status).map_err(|e| e.to_string())
+    }
+
+    /// Reads the External MCP relay config as JSON. Token hashes and
+    /// the relay device secret are never included; tokens appear as
+    /// label, prefix, scopes, and state only.
+    #[allow(non_snake_case)]
+    pub fn getMcpRelayConfig(&self) -> Result<String, String> {
+        let config = self.mcpRelayPreferences()?.config()?;
+        serde_json::to_string(&config.public_json()).map_err(|e| e.to_string())
+    }
+
+    /// Saves the External MCP relay config and applies it at once:
+    /// selecting a mode starts that surface, Off stops everything.
+    /// Stored tokens and the device secret are preserved because the
+    /// settings screen never receives them. Returns `{config, status}`.
+    #[allow(non_snake_case)]
+    pub async fn saveMcpRelayConfig(&self, configJson: String) -> Result<String, String> {
+        let preferences = self.mcpRelayPreferences()?;
+        let stored = preferences.config()?;
+        let mut config: crate::data::preferences::McpRelayPreferences::McpRelayConfig =
+            serde_json::from_str(&configJson).map_err(|e| e.to_string())?;
+        config.tokens = stored.tokens.clone();
+        config.relayDeviceSecret = stored.relayDeviceSecret.clone();
+        if config.deviceId.trim().is_empty() {
+            config.deviceId = stored.deviceId.clone();
+        }
+        let saved = preferences.save(config)?;
+        let status = self
+            .mcpRelay
+            .apply(saved.clone(), &self.hostManager, Arc::new(self.mcpRelayPreferences()?))
+            .await;
+        let status = match status {
+            Ok(status) => status,
+            Err(_) => self.mcpRelay.status_json(&saved),
+        };
+        serde_json::to_string(
+            &serde_json::json!({ "config": saved.public_json(), "status": status }),
+        )
+        .map_err(|e| e.to_string())
+    }
+
+    /// Returns External MCP relay status JSON without token material.
+    #[allow(non_snake_case)]
+    pub fn getMcpRelayStatus(&self) -> Result<String, String> {
+        let config = self.mcpRelayPreferences()?.config()?;
+        serde_json::to_string(&self.mcpRelay.status_json(&config)).map_err(|e| e.to_string())
+    }
+
+    /// Creates one client token with the given label and scopes. The
+    /// plaintext is returned exactly once; only its hash is stored.
+    /// A run_shell token effectively grants remote shell.
+    #[allow(non_snake_case)]
+    pub async fn createMcpRelayToken(
+        &self,
+        label: String,
+        scopesJson: String,
+    ) -> Result<String, String> {
+        let scopes: Vec<String> = serde_json::from_str(&scopesJson).map_err(|e| e.to_string())?;
+        let preferences = self.mcpRelayPreferences()?;
+        let mut config = preferences.config()?;
+        let plaintext = crate::data::preferences::McpRelayPreferences::generate_client_token();
+        let token = crate::data::preferences::McpRelayPreferences::McpRelayToken {
+            id: uuid::Uuid::new_v4().simple().to_string(),
+            label: if label.trim().is_empty() {
+                "Client".to_string()
+            } else {
+                label.trim().to_string()
+            },
+            prefix: plaintext.chars().take(18).collect(),
+            hashHex: crate::data::preferences::McpRelayPreferences::hash_token(&plaintext),
+            scopes,
+            createdAtMs: operit_host_api::TimeUtils::currentTimeMillis(),
+            lastUsedAtMs: 0,
+            revoked: false,
+        };
+        let token_id = token.id.clone();
+        config.tokens.push(token);
+        let saved = preferences.save(config)?;
+        self.applyMcpRelay(&saved).await;
+        serde_json::to_string(&serde_json::json!({
+            "tokenId": token_id,
+            "token": plaintext,
+            "config": saved.public_json(),
+            "status": self.mcpRelay.status_json(&saved),
+        }))
+        .map_err(|e| e.to_string())
+    }
+
+    /// Revokes one client token. It stops working immediately.
+    #[allow(non_snake_case)]
+    pub async fn revokeMcpRelayToken(&self, tokenId: String) -> Result<String, String> {
+        let preferences = self.mcpRelayPreferences()?;
+        let mut config = preferences.config()?;
+        let token = config
+            .tokens
+            .iter_mut()
+            .find(|t| t.id == tokenId)
+            .ok_or("Unknown MCP relay token.")?;
+        token.revoked = true;
+        let saved = preferences.save(config)?;
+        self.applyMcpRelay(&saved).await;
+        serde_json::to_string(&serde_json::json!({
+            "config": saved.public_json(),
+            "status": self.mcpRelay.status_json(&saved),
+        }))
+        .map_err(|e| e.to_string())
+    }
+
+    /// Rotates one client token: the old token is revoked and a new
+    /// token with the same label and scopes is returned exactly once.
+    #[allow(non_snake_case)]
+    pub async fn rotateMcpRelayToken(&self, tokenId: String) -> Result<String, String> {
+        let preferences = self.mcpRelayPreferences()?;
+        let mut config = preferences.config()?;
+        let old = config
+            .tokens
+            .iter_mut()
+            .find(|t| t.id == tokenId)
+            .ok_or("Unknown MCP relay token.")?;
+        old.revoked = true;
+        let label = old.label.clone();
+        let scopes = old.scopes.clone();
+        let plaintext = crate::data::preferences::McpRelayPreferences::generate_client_token();
+        let token = crate::data::preferences::McpRelayPreferences::McpRelayToken {
+            id: uuid::Uuid::new_v4().simple().to_string(),
+            label,
+            prefix: plaintext.chars().take(18).collect(),
+            hashHex: crate::data::preferences::McpRelayPreferences::hash_token(&plaintext),
+            scopes,
+            createdAtMs: operit_host_api::TimeUtils::currentTimeMillis(),
+            lastUsedAtMs: 0,
+            revoked: false,
+        };
+        let new_id = token.id.clone();
+        config.tokens.push(token);
+        let saved = preferences.save(config)?;
+        self.applyMcpRelay(&saved).await;
+        serde_json::to_string(&serde_json::json!({
+            "tokenId": new_id,
+            "token": plaintext,
+            "config": saved.public_json(),
+            "status": self.mcpRelay.status_json(&saved),
+        }))
+        .map_err(|e| e.to_string())
+    }
+
+    /// Generates a new relay device secret, returned exactly once with
+    /// its SHA-256 hash for the relay registry. The old secret stops
+    /// working as soon as the relay registry is updated.
+    #[allow(non_snake_case)]
+    pub async fn regenerateMcpRelayDeviceSecret(&self) -> Result<String, String> {
+        let preferences = self.mcpRelayPreferences()?;
+        let mut config = preferences.config()?;
+        config.relayDeviceSecret =
+            crate::data::preferences::McpRelayPreferences::generate_device_secret();
+        let secret = config.relayDeviceSecret.clone();
+        let saved = preferences.save(config)?;
+        self.applyMcpRelay(&saved).await;
+        serde_json::to_string(&serde_json::json!({
+            "deviceId": saved.deviceId,
+            "deviceSecret": secret,
+            "deviceSecretHash": crate::data::preferences::McpRelayPreferences::hash_token(&secret),
+            "config": saved.public_json(),
+            "status": self.mcpRelay.status_json(&saved),
+        }))
+        .map_err(|e| e.to_string())
+    }
+
+    /// Returns the MCP relay audit log, newest first. Entries carry
+    /// token label, transport, peer, command preview, timing, exit
+    /// code, and outcome. Token material is never recorded.
+    #[allow(non_snake_case)]
+    pub fn getMcpRelayAudit(&self) -> Result<String, String> {
+        let entries = self.mcpRelayPreferences()?.audit()?;
+        serde_json::to_string(&entries).map_err(|e| e.to_string())
+    }
+
+    /// Clears the MCP relay audit log.
+    #[allow(non_snake_case)]
+    pub fn clearMcpRelayAudit(&self) -> Result<(), String> {
+        self.mcpRelayPreferences()?.clear_audit()
+    }
+
+    async fn applyMcpRelay(
+        &self,
+        saved: &crate::data::preferences::McpRelayPreferences::McpRelayConfig,
+    ) {
+        if let Ok(preferences) = self.mcpRelayPreferences() {
+            let _ = self
+                .mcpRelay
+                .apply(saved.clone(), &self.hostManager, Arc::new(preferences))
+                .await;
+        }
+    }
+
+    fn mcpRelayPreferences(
+        &self,
+    ) -> Result<crate::data::preferences::McpRelayPreferences::McpRelayPreferences, String> {
+        let storage = self
+            .hostManager
+            .runtimeStorageHost
+            .clone()
+            .ok_or("External MCP relay requires runtime storage")?;
+        Ok(crate::data::preferences::McpRelayPreferences::McpRelayPreferences::withStorage(storage))
+    }
+
+    /// Starts the MCP relay surface in the background when the saved
+    /// mode is not Off. Failures land in the settings status.
+    fn startMcpRelayIfEnabled(&self) {
+        let Ok(preferences) = self.mcpRelayPreferences() else { return };
+        let Ok(config) = preferences.config() else { return };
+        if config.mode == crate::data::preferences::McpRelayPreferences::McpRelayMode::Off {
+            return;
+        }
+        let Some(scheduler) = self.hostManager.hostRuntimeTaskSchedulerHost.clone() else {
+            return;
+        };
+        let server = self.mcpRelay.clone();
+        let hostManager = self.hostManager.clone();
+        let _ = scheduler.scheduleHostRuntimeAsyncTask(
+            "mcp-relay-autostart",
+            Box::new(move || {
+                Box::pin(async move {
+                    if let Err(error) = server
+                        .apply(config, &hostManager, Arc::new(preferences))
+                        .await
+                    {
+                        AppLogger::e("McpRelay", &error);
+                    }
+                })
+            }),
+        );
     }
 
     fn externalHttpPreferences(
@@ -1146,10 +1382,11 @@ impl OperitApplication {
     pub fn installApplicationUpdate(
         &self,
         receipt: String,
+        silentInstall: bool,
     ) -> impl std::future::Future<Output = Result<ApplicationUpdateInstallResult, String>> + 'static {
         let manager = self.applicationUpdate.clone();
         let context = self.hostManager.clone();
-        async move { manager.install(receipt, context).await }
+        async move { manager.install(receipt, silentInstall, context).await }
     }
 
     /// Returns the Cargo package version compiled into the runtime crate.

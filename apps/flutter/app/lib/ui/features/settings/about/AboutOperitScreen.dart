@@ -1392,6 +1392,18 @@ class _AboutUpdateAction extends StatelessWidget {
               value: controller.checkOnStartup,
               onChanged: (value) => controller.setCheckOnStartup(value),
             ),
+            SwitchListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+              title: const Text('Silent update install'),
+              subtitle: const Text(
+                'Off by default. When on, a downloaded update installs without a tap '
+                'through granted Shizuku or root, after package, signer, version, and '
+                'SHA-256 verification. Without a granted route, the system installer '
+                'opens instead. Wrong package, signer, hash, or older versions are refused.',
+              ),
+              value: controller.silentInstall,
+              onChanged: (value) => controller.setSilentInstall(value),
+            ),
           ],
         );
       },

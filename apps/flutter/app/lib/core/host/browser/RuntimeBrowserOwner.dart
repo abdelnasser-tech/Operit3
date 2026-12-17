@@ -23,10 +23,12 @@ import 'package:operit2/ui/features/chat/components/workspace/browser/tabs/Works
 import 'package:operit2/ui/features/chat/components/workspace/browser/userscripts/WorkspaceUserscriptModels.dart';
 import 'package:operit2/ui/features/chat/components/workspace/html_preview/WorkspaceHtmlPreviewServer.dart';
 
+import 'package:operit2/core/browser/BrowserUserAgentPolicy.dart';
 import 'package:operit2/data/preferences/SystemSettings.dart';
 import 'package:operit2/data/preferences/SystemSettingsStore.dart';
 
 import 'RuntimeBrowserAutomationController.dart';
+import 'RuntimeBrowserCaptureLog.dart';
 import 'RuntimeBrowserSurfaceStream.dart';
 import 'RuntimeBrowserPageDownloads.dart';
 import 'RuntimeBrowserExternalNavigation.dart';
@@ -102,23 +104,15 @@ class RuntimeBrowserOwner extends ChangeNotifier {
   static const double _minZoomFactor = 0.1;
   static const double _maxZoomFactor = 2.0;
   static const double _zoomStep = 0.1;
-  // One UA policy with the Visible Browser plugin: no WebView
-  // marker. Google sign-in rejects UAs containing '; wv' with
-  // disallowed_useragent, so the system default is cleaned below
-  // instead of passed through.
-  static const String _mobileUserAgent =
-      'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 '
-      '(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
-  static const String _desktopUserAgent =
-      'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 '
-      '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
-
-  /// Strips the Android WebView marker from a platform user agent.
+  // One UA policy for built-in tabs, the visible browser, and
+  // visit-web: BrowserUserAgentPolicy derives mobile and desktop
+  // UAs from the WebView default so the Chrome version stays
+  // current, strips the WebView marker Google sign-in rejects,
+  // and derives matching client hints metadata from the exact UA
+  // string sent. Hardcoded strings here went stale and disagreed
+  // with the other surfaces, so there are none left.
   static String cleanUserAgent(String userAgent) {
-    return userAgent
-        .replaceAll('; wv', '')
-        .replaceAll('Version/4.0 ', '')
-        .trim();
+    return BrowserUserAgentPolicy.cleanUserAgent(userAgent).trim();
   }
   static const GeneratedCoreProxyClients _coreClients =
       GeneratedCoreProxyClients(
@@ -667,14 +661,233 @@ class RuntimeBrowserOwner extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Browser menu desktop toggle. Sets the tab flag and a tab UA
+  /// override derived from the WebView default, so the toggle
+  /// takes effect even when a global UA mode is configured, the
+  /// same behavior the workspace view store always had. Reload
+  /// follows the reloadOnUserAgentChange setting.
   Future<void> setDesktopMode(bool enabled) async {
     final tab = currentTab;
     if (tab == null) {
       throw StateError('No active browser session');
     }
+    await _applyDesktopModeToTab(tab, enabled);
+    if (SystemSettingsStore.current.value.browser.reloadOnUserAgentChange) {
+      await tab.controller.reload();
+    }
+  }
+
+  Future<void> _applyDesktopModeToTab(
+    WorkspaceBrowserTabState tab,
+    bool enabled,
+  ) async {
     tab.update(desktopMode: enabled);
+    tab.preferredUserAgent = enabled
+        ? BrowserUserAgentPolicy.desktopUserAgent(
+            _defaultUserAgentForTab(tab),
+          )
+        : BrowserUserAgentPolicy.mobileUserAgent(
+            _defaultUserAgentForTab(tab),
+          );
     await _applyUserAgentForTab(tab);
-    await tab.controller.reload();
+    await _applyViewportMeta(tab);
+  }
+
+  /// Agent browser_desktop_mode tool. Tab scope changes the
+  /// current tab only. Global scope also writes the desktop mode
+  /// default for new tabs and applies to every open tab. Reload
+  /// defaults to the reloadOnUserAgentChange setting and can be
+  /// overridden per call. Desktop mode is a desktop UA, matching
+  /// client hints, and a 1280 CSS pixel layout width through the
+  /// viewport meta tag; layout height stays device height until
+  /// true viewport resize work lands.
+  Future<Map<String, Object?>> applyDesktopMode({
+    required bool enabled,
+    required bool global,
+    bool? reload,
+  }) async {
+    final tab = currentTab;
+    if (tab == null) {
+      throw StateError(
+        'No active browser session. Open a tab with browser_tabs '
+        'create or browser_navigate first.',
+      );
+    }
+    final shouldReload =
+        reload ??
+        SystemSettingsStore.current.value.browser.reloadOnUserAgentChange;
+    if (global) {
+      final settings = SystemSettingsStore.current.value;
+      await SystemSettingsStore.instance.save(
+        settings.copyWith(
+          browser: settings.browser.copyWith(desktopModeDefault: enabled),
+        ),
+      );
+      for (final open in _tabs) {
+        await _applyDesktopModeToTab(open, enabled);
+        if (shouldReload && !open.isDisposed) {
+          await open.controller.reload();
+        }
+      }
+    } else {
+      await _applyDesktopModeToTab(tab, enabled);
+      if (shouldReload) {
+        await tab.controller.reload();
+      }
+    }
+    return <String, Object?>{
+      'success': true,
+      'action': enabled ? 'enable' : 'disable',
+      'scope': global ? 'global' : 'tab',
+      'reloaded': shouldReload,
+      'tabsAffected': global ? _tabs.length : 1,
+      ...userAgentStatus(),
+    };
+  }
+
+  /// Agent browser_set_user_agent tool. Exactly one of custom,
+  /// preset, or clear. Tab scope sets or clears the current tab
+  /// override. Global scope writes the Browser settings UA mode
+  /// and custom string, clears per-tab overrides so the global
+  /// value governs every open tab, and reports how many overrides
+  /// were cleared. Clear at global scope returns the mode to
+  /// system and keeps the stored custom string for later use.
+  Future<Map<String, Object?>> applyUserAgent({
+    String? custom,
+    String? preset,
+    required bool clear,
+    required bool global,
+    bool? reload,
+  }) async {
+    final tab = currentTab;
+    if (tab == null) {
+      throw StateError(
+        'No active browser session. Open a tab with browser_tabs '
+        'create or browser_navigate first.',
+      );
+    }
+    final choices =
+        (custom != null ? 1 : 0) + (preset != null ? 1 : 0) + (clear ? 1 : 0);
+    if (choices != 1) {
+      throw ArgumentError(
+        'browser_set_user_agent needs exactly one of userAgent, '
+        'preset, or clear=true.',
+      );
+    }
+    if (custom != null) {
+      final error = BrowserUserAgentPolicy.validateUserAgent(custom);
+      if (error != null) {
+        throw ArgumentError(error);
+      }
+    }
+    if (preset != null &&
+        preset != 'desktop' &&
+        preset != 'mobile' &&
+        preset != 'system') {
+      throw ArgumentError(
+        'preset must be desktop, mobile, or system, got: $preset',
+      );
+    }
+    final shouldReload =
+        reload ??
+        SystemSettingsStore.current.value.browser.reloadOnUserAgentChange;
+    var clearedOverrides = 0;
+    if (global) {
+      final settings = SystemSettingsStore.current.value;
+      final BrowserSettings nextBrowser;
+      if (custom != null) {
+        nextBrowser = settings.browser.copyWith(
+          userAgentMode: BrowserUserAgentMode.custom,
+          customUserAgent: custom,
+        );
+      } else if (preset == 'desktop') {
+        nextBrowser = settings.browser.copyWith(
+          userAgentMode: BrowserUserAgentMode.desktop,
+        );
+      } else if (preset == 'mobile') {
+        nextBrowser = settings.browser.copyWith(
+          userAgentMode: BrowserUserAgentMode.mobile,
+        );
+      } else {
+        nextBrowser = settings.browser.copyWith(
+          userAgentMode: BrowserUserAgentMode.system,
+        );
+      }
+      await SystemSettingsStore.instance.save(
+        settings.copyWith(browser: nextBrowser),
+      );
+      for (final open in _tabs) {
+        if (open.preferredUserAgent != null) {
+          clearedOverrides += 1;
+          open.preferredUserAgent = null;
+        }
+        await _applyUserAgentForTab(open);
+        if (shouldReload && !open.isDisposed) {
+          await open.controller.reload();
+        }
+      }
+    } else {
+      if (custom != null) {
+        tab.preferredUserAgent = custom;
+      } else if (preset == 'desktop') {
+        tab.preferredUserAgent = BrowserUserAgentPolicy.desktopUserAgent(
+          _defaultUserAgentForTab(tab),
+        );
+        tab.update(desktopMode: true);
+      } else if (preset == 'mobile') {
+        tab.preferredUserAgent = BrowserUserAgentPolicy.mobileUserAgent(
+          _defaultUserAgentForTab(tab),
+        );
+        tab.update(desktopMode: false);
+      } else {
+        tab.preferredUserAgent = null;
+      }
+      await _applyUserAgentForTab(tab);
+      await _applyViewportMeta(tab);
+      if (shouldReload) {
+        await tab.controller.reload();
+      }
+    }
+    return <String, Object?>{
+      'success': true,
+      'action': custom != null
+          ? 'set'
+          : preset != null
+          ? 'preset'
+          : 'clear',
+      if (preset != null) 'preset': preset,
+      'scope': global ? 'global' : 'tab',
+      'reloaded': shouldReload,
+      'tabsAffected': global ? _tabs.length : 1,
+      'clearedTabOverrides': clearedOverrides,
+      ...userAgentStatus(),
+    };
+  }
+
+  /// Current desktop mode, effective UA, scope, and client hints
+  /// state for the active tab, plus the global Browser settings.
+  /// Scope is tab for a per-tab override, global for a settings
+  /// UA mode, desktop for the per-tab desktop flag, and system
+  /// for the cleaned WebView default.
+  Map<String, Object?> userAgentStatus() {
+    final tab = currentTab;
+    final browser = SystemSettingsStore.current.value.browser;
+    final effective = tab?.effectiveUserAgent;
+    return <String, Object?>{
+      'desktopMode': tab?.desktopMode,
+      'desktopModeDefault': browser.desktopModeDefault,
+      'userAgent': effective,
+      'userAgentScope': tab?.userAgentScope,
+      'userAgentMode': browser.userAgentMode.name,
+      'customUserAgent': browser.customUserAgent,
+      'reloadOnUserAgentChange': browser.reloadOnUserAgentChange,
+      'desktopLayoutWidth': BrowserUserAgentPolicy.desktopLayoutWidth,
+      'clientHints': <String, Object?>{
+        'applied': tab?.clientHintsApplied ?? false,
+        if (effective != null)
+          ...BrowserUserAgentPolicy.clientHintsMetadata(effective),
+      },
+    };
   }
 
   void zoomIn() {
@@ -852,6 +1065,17 @@ class RuntimeBrowserOwner extends ChangeNotifier {
       }
     });
     _requireLiveTab(tab);
+    // Native network capture: document, subresource, fetch, and
+    // XHR loads from the engine, registered before the first load
+    // so the initial document is captured. Platforms without
+    // engine capture accept the registration and never report.
+    // Events carry no headers.
+    await tab.controller.platform.setOnNetworkCapture((event) {
+      if (!tab.isDisposed) {
+        _automation[tab.id]?.addNativeNetworkEvent(event);
+      }
+    });
+    _requireLiveTab(tab);
     if (tab.capabilities.pageHooks) {
       final downloads = RuntimeBrowserPageDownloads(
         emit: (event) => stores.downloads.acceptEngineDownload(tab.id, event),
@@ -985,8 +1209,10 @@ class RuntimeBrowserOwner extends ChangeNotifier {
           }
           unawaited(_pageDownloads[tab.id]?.close());
           final logicalUrl = _logicalUrl(url);
+          _automation[tab.id]?.pageStarted(logicalUrl);
           ClientLogger.v(
-            'page started tab=${tab.id} url=$logicalUrl',
+            'page started tab=${tab.id} '
+            'url=${RuntimeBrowserCaptureLog.redactUrlForLog(logicalUrl)}',
             tag: _logTag,
             verboseLevel: VerboseLevel.level2,
           );
@@ -1021,7 +1247,8 @@ class RuntimeBrowserOwner extends ChangeNotifier {
           }
           final logicalUrl = _logicalUrl(url);
           ClientLogger.v(
-            'page finished tab=${tab.id} url=$logicalUrl',
+            'page finished tab=${tab.id} '
+            'url=${RuntimeBrowserCaptureLog.redactUrlForLog(logicalUrl)}',
             tag: _logTag,
             verboseLevel: VerboseLevel.level2,
           );
@@ -1096,7 +1323,9 @@ class RuntimeBrowserOwner extends ChangeNotifier {
             return;
           }
           ClientLogger.e(
-            'web resource error tab=${tab.id} url=${error.url} description=${error.description}',
+            'web resource error tab=${tab.id} '
+            'url=${RuntimeBrowserCaptureLog.redactUrlForLog(error.url ?? '')} '
+            'description=${error.description}',
             tag: _logTag,
           );
           // Subresource failures are normal page noise. Only a main
@@ -1117,7 +1346,8 @@ class RuntimeBrowserOwner extends ChangeNotifier {
             return;
           }
           ClientLogger.w(
-            'http error tab=${tab.id} status=${error.response?.statusCode} url=${error.request?.uri}',
+            'http error tab=${tab.id} status=${error.response?.statusCode} '
+            'url=${RuntimeBrowserCaptureLog.redactUrlForLog('${error.request?.uri ?? ''}')}',
             tag: _logTag,
           );
           // The server still rendered a page for an HTTP error status,
@@ -1419,56 +1649,87 @@ class RuntimeBrowserOwner extends ChangeNotifier {
 
   String? _defaultUserAgentForTab(WorkspaceBrowserTabState tab) {
     if (_usesMobileUserAgentByDefault) {
-      return _mobileUserAgent;
+      return BrowserUserAgentPolicy.fallbackMobileUserAgent;
     }
     return _defaultUserAgents[tab.id];
   }
 
+  /// Applies the resolved UA and matching client hints metadata
+  /// to one tab, and records the effective UA, scope, and hints
+  /// outcome on the tab for status reporting. Hints failure never
+  /// blocks the UA change; it is reported as applied false.
   Future<void> _applyUserAgentForTab(WorkspaceBrowserTabState tab) async {
-    final userAgent = _requestedUserAgent(
+    final resolved = _requestedUserAgent(
       preferredUserAgent: tab.preferredUserAgent,
       desktopMode: tab.desktopMode,
       defaultUserAgent: _defaultUserAgentForTab(tab),
     );
+    tab.effectiveUserAgent = resolved.userAgent;
+    tab.userAgentScope = resolved.scope;
+    tab.clientHintsApplied = false;
     if (kIsWeb) {
       return;
     }
-    if (userAgent == null || userAgent.trim().isEmpty) {
-      return;
+    await tab.controller.setUserAgent(resolved.userAgent);
+    try {
+      tab.clientHintsApplied = await tab.controller.setUserAgentMetadata(
+        BrowserUserAgentPolicy.clientHintsMetadata(resolved.userAgent),
+      );
+    } catch (_) {
+      tab.clientHintsApplied = false;
     }
-    await tab.controller.setUserAgent(userAgent);
   }
 
-  /// Resolves the user agent owned by a browser session runtime.
-  String? _requestedUserAgent({
+  /// Resolves the user agent owned by a browser session runtime,
+  /// with the scope that produced it. Precedence: per-tab
+  /// override, global settings UA mode, per-tab desktop flag,
+  /// cleaned WebView default. Desktop and mobile values derive
+  /// from the WebView default through BrowserUserAgentPolicy.
+  ({String userAgent, String scope}) _requestedUserAgent({
     required String? preferredUserAgent,
     required bool desktopMode,
     String? defaultUserAgent,
   }) {
     final preferred = preferredUserAgent?.trim();
     if (preferred != null && preferred.isNotEmpty) {
-      return preferred;
+      return (userAgent: preferred, scope: 'tab');
     }
     final browserSettings = SystemSettingsStore.current.value.browser;
     switch (browserSettings.userAgentMode) {
       case BrowserUserAgentMode.custom:
         final custom = browserSettings.customUserAgent.trim();
-        if (custom.isNotEmpty) return custom;
+        if (custom.isNotEmpty) {
+          return (userAgent: custom, scope: 'global');
+        }
       case BrowserUserAgentMode.desktop:
-        return _desktopUserAgent;
+        return (
+          userAgent: BrowserUserAgentPolicy.desktopUserAgent(
+            defaultUserAgent,
+          ),
+          scope: 'global',
+        );
       case BrowserUserAgentMode.mobile:
-        return _mobileUserAgent;
+        return (
+          userAgent: BrowserUserAgentPolicy.mobileUserAgent(
+            defaultUserAgent,
+          ),
+          scope: 'global',
+        );
       case BrowserUserAgentMode.system:
         break;
     }
     if (desktopMode) {
-      return _desktopUserAgent;
+      return (
+        userAgent: BrowserUserAgentPolicy.desktopUserAgent(
+          defaultUserAgent,
+        ),
+        scope: 'desktop',
+      );
     }
-    final fallback = defaultUserAgent?.trim();
-    if (fallback == null || fallback.isEmpty) {
-      return _mobileUserAgent;
-    }
-    return cleanUserAgent(fallback);
+    return (
+      userAgent: BrowserUserAgentPolicy.mobileUserAgent(defaultUserAgent),
+      scope: 'system',
+    );
   }
 
   /// Returns the logical page URL shown by the browser session.
@@ -1504,13 +1765,27 @@ class RuntimeBrowserOwner extends ChangeNotifier {
   }
 
   Future<void> _applyDesktopViewport(WorkspaceBrowserTabState tab) {
+    return _applyViewportMeta(tab);
+  }
+
+  /// Desktop mode layout width 1280 CSS pixels through the
+  /// viewport meta tag, restored to device width in mobile mode.
+  /// Height cannot be set through the meta tag, so desktop mode
+  /// is 1280 wide and device-height tall until true viewport
+  /// resize work lands. Runs on page finish and immediately on
+  /// desktop or UA changes, so a no-reload toggle still relayouts.
+  Future<void> _applyViewportMeta(WorkspaceBrowserTabState tab) {
     if (tab.isDisposed) {
       return Future<void>.value();
     }
     if (!_supportsPageJavaScript(tab)) {
       return Future<void>.value();
     }
-    return tab.controller.runJavaScript(r'''
+    final content = tab.desktopMode
+        ? 'width=${BrowserUserAgentPolicy.desktopLayoutWidth}, '
+              'initial-scale=1.0'
+        : 'width=device-width, initial-scale=1.0';
+    return tab.controller.runJavaScript('''
 (function() {
   let viewport = document.querySelector('meta[name="viewport"]');
   if (!viewport) {
@@ -1518,7 +1793,7 @@ class RuntimeBrowserOwner extends ChangeNotifier {
     viewport.setAttribute('name', 'viewport');
     document.head.appendChild(viewport);
   }
-  viewport.setAttribute('content', 'width=1280, initial-scale=1.0');
+  viewport.setAttribute('content', '$content');
 })();
 ''');
   }

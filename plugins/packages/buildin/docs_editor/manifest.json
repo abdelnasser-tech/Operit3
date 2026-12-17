@@ -12,7 +12,7 @@
     "zh": "Offline DOCX, PPTX and PDF editing, with live workspace document tools.",
     "en": "Offline DOCX, PPTX and PDF editing, with live workspace document tools."
   },
-  "enabled_by_default": false,
+  "enabled_by_default": true,
   "logo": "package_logo",
   "installation_scope": "space",
   "subpackages": [

@@ -5,6 +5,8 @@ import 'package:operit_ui/operit_ui.dart' show OperitFontWeight;
 
 import 'package:operit2/l10n/AppLocalization.dart';
 import '../../../../../../theme/OperitTheme.dart';
+import '../../../../settings/system/SteeringQueueSettingsPanel.dart'
+    show SteeringMode;
 import 'PendingQueueMessageItem.dart';
 
 /// Displays the shared pending queue as a folder-ear tab / drawer above chat input.
@@ -20,6 +22,8 @@ class ChatPendingMessageQueuePanel extends StatelessWidget {
     required this.onSendMessage,
     this.onGuideMessage,
     this.canGuide = false,
+    this.onMoveMessage,
+    this.onCycleModeMessage,
   });
 
   final List<PendingQueueMessageItem> queuedMessages;
@@ -30,6 +34,12 @@ class ChatPendingMessageQueuePanel extends StatelessWidget {
   final ValueChanged<int>? onSendMessage;
   final ValueChanged<int>? onGuideMessage;
   final bool canGuide;
+
+  /// Moves a queued message: message id and target index.
+  final void Function(int messageId, int newIndex)? onMoveMessage;
+
+  /// Cycles a queued message through afterTask, steer, and hold.
+  final ValueChanged<int>? onCycleModeMessage;
 
   @override
   Widget build(BuildContext context) {
@@ -169,10 +179,14 @@ class ChatPendingMessageQueuePanel extends StatelessWidget {
                   final item = queuedMessages[index];
                   return _PendingQueueMessageTile(
                     item: item,
+                    index: index,
+                    count: queuedMessages.length,
                     onDeleteMessage: onDeleteMessage,
                     onEditMessage: onEditMessage,
                     onSendMessage: onSendMessage,
                     onGuideMessage: canGuide ? onGuideMessage : null,
+                    onMoveMessage: onMoveMessage,
+                    onCycleModeMessage: onCycleModeMessage,
                   );
                 },
               ),
@@ -197,17 +211,25 @@ class _PendingQueueMessageTile extends StatelessWidget {
   /// Creates a message row with its existing queue actions.
   const _PendingQueueMessageTile({
     required this.item,
+    required this.index,
+    required this.count,
     required this.onDeleteMessage,
     required this.onEditMessage,
     required this.onSendMessage,
     this.onGuideMessage,
+    this.onMoveMessage,
+    this.onCycleModeMessage,
   });
 
   final PendingQueueMessageItem item;
+  final int index;
+  final int count;
   final ValueChanged<int>? onDeleteMessage;
   final ValueChanged<int>? onEditMessage;
   final ValueChanged<int>? onSendMessage;
   final ValueChanged<int>? onGuideMessage;
+  final void Function(int messageId, int newIndex)? onMoveMessage;
+  final ValueChanged<int>? onCycleModeMessage;
 
   @override
   Widget build(BuildContext context) {
@@ -250,6 +272,31 @@ class _PendingQueueMessageTile extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 6),
+          _QueueModeChip(
+            mode: SteeringMode.normalize(item.mode),
+            onTap: onCycleModeMessage == null
+                ? null
+                : () => onCycleModeMessage!(item.id),
+          ),
+          const SizedBox(width: 2),
+          if (onMoveMessage != null) ...<Widget>[
+            _QueueIconAction(
+              icon: Icons.keyboard_arrow_up_rounded,
+              tooltip: 'Move up',
+              color: defaultIconColor,
+              onTap: index > 0
+                  ? () => onMoveMessage!(item.id, index - 1)
+                  : null,
+            ),
+            _QueueIconAction(
+              icon: Icons.keyboard_arrow_down_rounded,
+              tooltip: 'Move down',
+              color: defaultIconColor,
+              onTap: index < count - 1
+                  ? () => onMoveMessage!(item.id, index + 1)
+                  : null,
+            ),
+          ],
           if (item.attachments.isNotEmpty) ...<Widget>[
             Icon(Icons.attach_file_rounded, size: 13, color: defaultIconColor),
             const SizedBox(width: 2),
@@ -287,6 +334,61 @@ class _PendingQueueMessageTile extends StatelessWidget {
                 : () => onDeleteMessage!(item.id),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Shows one queued message steering mode; tap cycles to the next mode.
+class _QueueModeChip extends StatelessWidget {
+  const _QueueModeChip({required this.mode, required this.onTap});
+
+  final String mode;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final (icon, label) = switch (mode) {
+      SteeringMode.steer => (Icons.alt_route_rounded, 'Steer'),
+      SteeringMode.hold => (Icons.pause_circle_outline_rounded, 'Hold'),
+      _ => (Icons.schedule_rounded, 'After task'),
+    };
+    return Tooltip(
+      message:
+          '${SteeringMode.label(mode)}. ${SteeringMode.description(mode)}'
+          '${onTap == null ? '' : ' Tap to change.'}',
+      child: InkWell(
+        key: ValueKey<String>('chat.pending-queue.mode.${mode}'),
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(999),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          decoration: BoxDecoration(
+            color: colorScheme.primary.withValues(alpha: 0.14),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: colorScheme.primary.withValues(alpha: 0.35),
+              width: 0.6,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(icon, size: 11, color: colorScheme.primary),
+              const SizedBox(width: 3),
+              Text(
+                label,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: colorScheme.primary,
+                  fontSize: 10,
+                  fontWeight: OperitFontWeight.medium,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

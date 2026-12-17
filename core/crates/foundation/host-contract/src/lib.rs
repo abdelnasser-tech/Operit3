@@ -3692,6 +3692,21 @@ pub trait SystemOperationHost: Send + Sync {
     async fn getSystemSetting(&self, namespace: &str, setting: &str) -> HostResult<SystemSettingData>;
     /// Installs a file reference, resolving its native location inside the platform provider.
     async fn installApp(&self, source: &dyn FileSource, timing: AppInstallTiming) -> HostResult<AppOperationData>;
+    /// Installs this application's own verified update package. Hosts that
+    /// can must re-verify package identity, signer, and version before
+    /// installing, and may install without a prompt only when
+    /// `silentInstall` is true and a privileged route is granted. The
+    /// default keeps the ordinary installer flow.
+    async fn installApplicationUpdate(
+        &self,
+        source: &dyn FileSource,
+        timing: AppInstallTiming,
+        silentInstall: bool,
+        expectedSha256: Option<&str>,
+    ) -> HostResult<AppOperationData> {
+        let _ = (silentInstall, expectedSha256);
+        self.installApp(source, timing).await
+    }
     async fn uninstallApp(&self, packageName: &str) -> HostResult<AppOperationData>;
     async fn listInstalledApps(&self, includeSystemApps: bool) -> HostResult<AppListData>;
     async fn startApp(&self, packageName: &str) -> HostResult<AppOperationData>;

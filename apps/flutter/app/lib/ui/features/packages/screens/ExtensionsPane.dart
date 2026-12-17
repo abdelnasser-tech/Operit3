@@ -60,11 +60,14 @@ class _ExtensionsPaneState extends State<ExtensionsPane> {
   @override
   void initState() {
     super.initState();
+    StoreDensity.ensureLoaded(_controller.clients);
+    StoreDensity.current.addListener(_onChanged);
     _controller.addListener(_onChanged);
   }
 
   @override
   void dispose() {
+    StoreDensity.current.removeListener(_onChanged);
     _controller.removeListener(_onChanged);
     super.dispose();
   }
@@ -315,7 +318,7 @@ class _ExtensionsPaneState extends State<ExtensionsPane> {
                   ),
                 ),
               SliverPadding(
-                padding: padding.copyWith(top: 20, bottom: 4),
+                padding: padding.copyWith(top: 16, bottom: 4),
                 sliver: SliverToBoxAdapter(
                   child: Align(
                     alignment: Alignment.centerLeft,
@@ -323,25 +326,31 @@ class _ExtensionsPaneState extends State<ExtensionsPane> {
                     // narrow screens; scroll instead of overflowing.
                     child: SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
-                      child: SettingsSegmentedSelector<ExtensionGrouping>(
-                        value: _grouping,
-                        onChanged: _setGrouping,
-                        segments: <ButtonSegment<ExtensionGrouping>>[
-                          ButtonSegment<ExtensionGrouping>(
-                            value: ExtensionGrouping.kind,
-                            icon: Icon(Icons.category_outlined, size: 16),
-                            label: Text(context.l10n.uiExtensionsPaneLabel),
+                      child: Row(
+                        children: <Widget>[
+                          SettingsSegmentedSelector<ExtensionGrouping>(
+                          value: _grouping,
+                          onChanged: _setGrouping,
+                          segments: <ButtonSegment<ExtensionGrouping>>[
+                            ButtonSegment<ExtensionGrouping>(
+                              value: ExtensionGrouping.kind,
+                              icon: Icon(Icons.category_outlined, size: 16),
+                              label: Text(context.l10n.uiExtensionsPaneLabel),
+                            ),
+                            ButtonSegment<ExtensionGrouping>(
+                              value: ExtensionGrouping.location,
+                              icon: Icon(Icons.hub_outlined, size: 16),
+                              label: Text(context.l10n.uiExtensionsPaneLabel2),
+                            ),
+                            ButtonSegment<ExtensionGrouping>(
+                              value: ExtensionGrouping.status,
+                              icon: Icon(Icons.toggle_on_outlined, size: 16),
+                              label: Text(context.l10n.uiExtensionsPaneLabel3),
+                            ),
+                          ],
                           ),
-                          ButtonSegment<ExtensionGrouping>(
-                            value: ExtensionGrouping.location,
-                            icon: Icon(Icons.hub_outlined, size: 16),
-                            label: Text(context.l10n.uiExtensionsPaneLabel2),
-                          ),
-                          ButtonSegment<ExtensionGrouping>(
-                            value: ExtensionGrouping.status,
-                            icon: Icon(Icons.toggle_on_outlined, size: 16),
-                            label: Text(context.l10n.uiExtensionsPaneLabel3),
-                          ),
+                          const SizedBox(width: 16),
+                          StoreDensitySelector(clients: _controller.clients),
                         ],
                       ),
                     ),
@@ -361,7 +370,9 @@ class _ExtensionsPaneState extends State<ExtensionsPane> {
               else
                 for (final group in groups) ...<Widget>[
                   SliverPadding(
-                    padding: padding.copyWith(top: 22),
+                    padding: padding.copyWith(
+                      top: StoreDensity.metrics.sectionTop,
+                    ),
                     sliver: SliverToBoxAdapter(
                       child: StoreSectionHeader(
                         icon: group.icon,
@@ -377,9 +388,13 @@ class _ExtensionsPaneState extends State<ExtensionsPane> {
                       sliver: SliverGrid(
                         gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
                           maxCrossAxisExtent: 400,
-                          mainAxisExtent: 148 * storeTextScale(context),
-                          crossAxisSpacing: 12,
-                          mainAxisSpacing: 12,
+                          mainAxisExtent:
+                              StoreDensity.metrics.extensionGridExtent *
+                              storeTextScale(context),
+                          crossAxisSpacing:
+                              StoreDensity.metrics.gridCrossSpacing,
+                          mainAxisSpacing:
+                              StoreDensity.metrics.gridCrossSpacing,
                         ),
                         delegate: SliverChildListDelegate(<Widget>[
                           for (final entry in group.entries)
@@ -457,7 +472,10 @@ class _ExtensionsPaneState extends State<ExtensionsPane> {
           separatorBuilder: (context, index) => Divider(
             height: 1,
             thickness: 1,
-            indent: 66,
+            indent:
+                StoreDensity.metrics.extensionRowPadding.left +
+                StoreDensity.metrics.extensionAvatarSize +
+                StoreDensity.metrics.iconGap,
             endIndent: 14,
             color: colorScheme.outlineVariant.withValues(alpha: 0.4),
           ),

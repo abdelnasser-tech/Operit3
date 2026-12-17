@@ -92,6 +92,8 @@ impl WorkspacePreferenceStore {
             folders,
             createdAt: timestamp,
             updatedAt: timestamp,
+            kind: Default::default(),
+            source: None,
         };
         self.upsert(workspace)
     }

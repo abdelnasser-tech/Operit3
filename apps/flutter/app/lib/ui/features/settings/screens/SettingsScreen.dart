@@ -192,11 +192,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         child: child,
                       );
                     },
-                    child: SettingsDetailView(
-                      key: ValueKey<SettingsCategory>(_wideSelectedCategory),
-                      category: _wideSelectedCategory,
-                      onOpenProfile: () =>
-                          _selectWideCategory(SettingsCategory.profile),
+                    // Cap detail width so rows do not stretch across
+                    // landscape and tablet windows.
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 880),
+                        child: SettingsDetailView(
+                          key: ValueKey<SettingsCategory>(
+                            _wideSelectedCategory,
+                          ),
+                          category: _wideSelectedCategory,
+                          onOpenProfile: () =>
+                              _selectWideCategory(SettingsCategory.profile),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -325,7 +335,9 @@ class _SettingsSidebarHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: topPadding + ThemeTopBarChrome.toolbarHeight,
+      height:
+          topPadding +
+          ThemeTopBarChrome.resolveToolbarHeight(MediaQuery.sizeOf(context)),
       child: Padding(
         padding: EdgeInsets.only(top: topPadding),
         child: Row(

@@ -33,11 +33,19 @@ globalThis.Tools = {
         async read(path) {
             return { content: files.get(path) ?? "" };
         },
+        async mkdir(_path, _createParents) {
+            return { successful: true, details: "" };
+        },
+        async write(path, content, append) {
+            files.set(path, append ? (files.get(path) ?? "") + content : content);
+            return { operation: { successful: true, details: "" } };
+        },
     },
 };
 const configModule = require("../dist/config.js");
 const promptModule = require("../dist/prompt.js");
 const mainModule = require("../dist/main.js");
+const instructionsModule = require("../dist/project_instructions.js");
 const { DEFAULT_SETTINGS, normalizeSettings, validateSettings, isValidRelativePath, memoryPath, pruneMemoryContent, } = configModule;
 (0, node_test_1.test)("normalize fills defaults for old stored config and keeps unlimited ranges", () => {
     const normalized = normalizeSettings({ prompt: "old prompt", memoryEnabled: false });
@@ -188,4 +196,86 @@ const { DEFAULT_SETTINGS, normalizeSettings, validateSettings, isValidRelativePa
     });
     strict_1.default.equal(minimal.content, DEFAULT_SETTINGS.prompt);
     strict_1.default.equal(minimal.position, "prepend");
+});
+(0, node_test_1.test)("project instructions list, read, create, and truncation state", async () => {
+    files.clear();
+    stored = {
+        ...DEFAULT_SETTINGS,
+        agentsMdMaxChars: 10,
+        projectPromptOverrides: { "/other": "prompt" },
+        bindings: {
+            chat_1: { base: "/ws", workspace: "/ws" },
+            chat_2: { base: "/out", workspace: null },
+        },
+        jobs: [],
+    };
+    const listed = await instructionsModule.projectInstructionsRequest({ action: "list" });
+    strict_1.default.deepEqual(listed.workspaces, ["/other", "/ws"]);
+    strict_1.default.equal(listed.workspace, "/other");
+    strict_1.default.equal(listed.exists, false);
+    strict_1.default.equal(listed.path, "/other/AGENTS.md");
+    strict_1.default.equal(listed.revision, null);
+    const created = await instructionsModule.projectInstructionsRequest({
+        action: "save",
+        workspace: "/ws",
+        content: "A".repeat(25),
+        expectedRevision: null,
+    });
+    strict_1.default.equal(created.exists, true);
+    strict_1.default.equal(created.charCount, 25);
+    strict_1.default.equal(created.maxChars, 10);
+    strict_1.default.equal(created.truncated, true);
+    strict_1.default.equal(created.injectedCharCount, 10);
+    strict_1.default.equal(files.get("/ws/AGENTS.md"), "A".repeat(25));
+    const read = await instructionsModule.projectInstructionsRequest({
+        action: "read",
+        workspace: "/ws",
+    });
+    strict_1.default.equal(read.content, "A".repeat(25));
+    strict_1.default.equal(read.revision, created.revision);
+});
+(0, node_test_1.test)("project instructions save refuses disk changes unless forced", async () => {
+    files.clear();
+    files.set("/ws/AGENTS.md", "original");
+    stored = { ...DEFAULT_SETTINGS, bindings: {}, jobs: [] };
+    const loaded = await instructionsModule.projectInstructionsRequest({
+        action: "read",
+        workspace: "/ws",
+    });
+    files.set("/ws/AGENTS.md", "changed on disk");
+    await strict_1.default.rejects(instructionsModule.projectInstructionsRequest({
+        action: "save",
+        workspace: "/ws",
+        content: "my edit",
+        expectedRevision: loaded.revision,
+    }), /changed on disk since they were loaded/);
+    strict_1.default.equal(files.get("/ws/AGENTS.md"), "changed on disk");
+    const forced = await instructionsModule.projectInstructionsRequest({
+        action: "save",
+        workspace: "/ws",
+        content: "my edit",
+        expectedRevision: loaded.revision,
+        force: true,
+    });
+    strict_1.default.equal(forced.content, "my edit");
+    strict_1.default.equal(files.get("/ws/AGENTS.md"), "my edit");
+    await strict_1.default.rejects(instructionsModule.projectInstructionsRequest({ action: "read", workspace: "  " }), /workspace path/);
+});
+(0, node_test_1.test)("project instructions dependency action shares the same handler", async () => {
+    files.clear();
+    files.set("/ws/docs/AGENTS.md", "nested rules");
+    stored = {
+        ...DEFAULT_SETTINGS,
+        agentsMdPath: "docs/AGENTS.md",
+        bindings: { chat_1: { base: "/ws", workspace: "/ws" } },
+        jobs: [],
+    };
+    const result = await instructionsModule.projectInstructionsApi({
+        payload: { action: "read", workspace: "/ws" },
+        callerPackage: "com.example.dependent",
+    });
+    strict_1.default.equal(result.path, "/ws/docs/AGENTS.md");
+    strict_1.default.equal(result.content, "nested rules");
+    strict_1.default.equal(result.truncated, false);
+    await strict_1.default.rejects(instructionsModule.projectInstructionsApi({ payload: null, callerPackage: "x" }), /list, read, or save/);
 });

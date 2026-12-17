@@ -43,6 +43,7 @@ import 'device/WorkspaceDeviceSurfacePicker.dart';
 import 'WorkspaceSession.dart';
 import 'WorkspaceUnbindDialog.dart';
 import 'WorkspaceCreateDialog.dart';
+import 'WorkspaceGrantsSheet.dart';
 import 'WorkspaceTabStrip.dart';
 import 'WorkspaceTopBarButton.dart';
 import 'browser/WorkspaceBrowserViewStore.dart';
@@ -2081,27 +2082,19 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
     }
   }
 
-  /// Binds an application-registered workspace by identity without mounting a folder.
+  /// Opens the switch workspace sheet: one or more workspaces for this
+  /// chat, primary for new files, read-only or edit per workspace, and
+  /// add options for every source including GitHub import and SSH.
   Future<void> _chooseExistingWorkspace() async {
     final chatId = widget.currentChatId;
     if (chatId == null) return;
-    try {
-      final workspaces = await _coreClients.application
-          .workspaceService()
-          .listWorkspaces();
-      if (!mounted || widget.currentChatId != chatId) return;
-      final id = await showDialog<String>(
-        context: context,
-        builder: (_) =>
-            WorkspacePickerDialog(workspaces: workspaces, title: 'Select existing workspace'),
-      );
-      if (!mounted || widget.currentChatId != chatId || id == null) return;
-      await widget.chatCore.moveChatToWorkspace(
-        chatId: chatId,
-        workspaceId: id,
-      );
-    } catch (error) {
-      if (mounted) AppToastController.instance.show(error.toString());
+    final saved = await showSwitchWorkspaceSheet(
+      context,
+      chatId: chatId,
+      clients: _coreClients,
+    );
+    if (saved && mounted && widget.currentChatId == chatId) {
+      _refreshWorkspaceFolders(chatId);
     }
   }
 

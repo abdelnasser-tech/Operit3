@@ -17,6 +17,15 @@ pub struct ApiKeyInfo {
     pub usageCount: i64,
     pub lastUsed: i64,
     pub errorCount: i64,
+    /// Relative share for WEIGHTED rotation. 1 is an equal share.
+    /// Values below 1 are treated as 1 at selection time.
+    #[serde(default = "default_weight")]
+    pub weight: i32,
+}
+
+/// Default relative share for pool entries stored before weights existed.
+fn default_weight() -> i32 {
+    1
 }
 
 impl ApiKeyInfo {
@@ -31,6 +40,7 @@ impl ApiKeyInfo {
             usageCount: 0,
             lastUsed: 0,
             errorCount: 0,
+            weight: 1,
         }
     }
 }

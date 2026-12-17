@@ -1,3 +1,5 @@
+#[path = "ContextManagement.rs"]
+pub mod ContextManagement;
 #[path = "EnhancedAIService.rs"]
 pub mod EnhancedAIService;
 #[path = "TurnTokenUsage.rs"]

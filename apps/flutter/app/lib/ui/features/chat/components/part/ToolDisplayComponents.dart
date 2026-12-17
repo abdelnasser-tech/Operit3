@@ -14,6 +14,7 @@ import 'package:operit2/core/proxy/ToolArguments.dart';
 import 'package:operit2/l10n/AppLocalization.dart';
 import '../../../../common/interactions/ChainedScrollController.dart';
 import '../../../../common/markdown/StreamMarkdownRenderer.dart';
+import 'AgentSettingsChangeCard.dart';
 import 'ChatActivityDisclosure.dart';
 import 'ChatActivityRowStyle.dart';
 import 'FileDiffDisplay.dart';
@@ -504,6 +505,12 @@ class _ToolCallRowState extends State<ToolCallRow> {
             child: Padding(
               padding: ChatActivityRowStyle.headerPadding,
               child: Row(
+                // Wide layouts wrap the command target to two lines and
+                // keep status icons attached to the first line.
+                crossAxisAlignment:
+                    MediaQuery.sizeOf(context).width >= 600
+                    ? CrossAxisAlignment.start
+                    : CrossAxisAlignment.center,
                 children: [
                   Icon(
                     presentation.icon,
@@ -517,7 +524,8 @@ class _ToolCallRowState extends State<ToolCallRow> {
                     Flexible(
                       child: Text(
                         presentation.target,
-                        maxLines: 1,
+                        maxLines:
+                            MediaQuery.sizeOf(context).width >= 600 ? 2 : 1,
                         overflow: TextOverflow.ellipsis,
                         style: ChatActivityRowStyle.textStyle(context),
                       ),
@@ -572,6 +580,15 @@ class _ToolCallRowState extends State<ToolCallRow> {
             ),
           ),
         ),
+        if (AgentSettingsChangeCard.maybeFromResult(presentation.result)
+            case final settingsCard?)
+          Padding(
+            padding: const EdgeInsets.only(
+              left: ChatActivityRowStyle.contentInset,
+              right: 8,
+            ),
+            child: settingsCard,
+          ),
         ChatActivityDisclosure(
           child: _expanded && presentation.hasDetails
               ? Padding(

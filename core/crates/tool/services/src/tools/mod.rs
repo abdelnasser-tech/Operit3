@@ -4,6 +4,9 @@ pub mod AIToolHandler;
 #[path = "AIToolHook.rs"]
 pub mod AIToolHook;
 
+#[path = "LoopGuard.rs"]
+pub mod LoopGuard;
+
 #[path = "ToolExecutionLimits.rs"]
 pub mod ToolExecutionLimits;
 

@@ -101,6 +101,15 @@ pub struct UIShowerSession {
     pub display_id: Option<f64>,
     /// Session state reported by the native owner.
     pub state: String,
+    /// Exclusive lease holder and idle deadline, when leased.
+    #[serde(default)]
+    pub lease: Option<serde_json::Value>,
+    /// True while handed to the user on the main screen for secrets.
+    #[serde(default)]
+    pub handoff: bool,
+    /// True while docked as a read-only preview.
+    #[serde(default)]
+    pub preview: bool,
 }
 
 /// Shower virtual display capability and live sessions.
@@ -117,6 +126,9 @@ pub struct UIShowerStatus {
     pub sdk_int: Option<f64>,
     /// Live Shower sessions.
     pub sessions: Vec<UIShowerSession>,
+    /// Control plane summary: token requirement, agents, app lists.
+    #[serde(default)]
+    pub control: Option<serde_json::Value>,
     /// Plain detail, including why launch would fail.
     pub detail: String,
 }
@@ -128,9 +140,11 @@ pub trait UIHost: Send + Sync {
     /// Reports Shower virtual display capability and sessions without starting the native service.
     fn showerStatus(&self) -> JsFuture<UIShowerStatus>;
     /// Launches an app on a new Shower virtual display and returns its session.
-    fn showerLaunch(&self, package_name: String, component: Option<String>) -> JsFuture<UIShowerSession>;
+    fn showerLaunch(&self, package_name: String, component: Option<String>, agent_token: Option<String>) -> JsFuture<UIShowerSession>;
     /// Closes one Shower session, or every Shower session when the ID is omitted.
-    fn showerClose(&self, session_id: Option<String>) -> JsFuture<serde_json::Value>;
+    fn showerClose(&self, session_id: Option<String>, agent_token: Option<String>) -> JsFuture<serde_json::Value>;
+    /// Runs one agent Shower control action: summary, lease, release, handoff, or preview.
+    fn showerControl(&self, action: String, session_id: Option<String>, enabled: Option<bool>, agent_token: Option<String>) -> JsFuture<serde_json::Value>;
     /// Selects a native window; omit the ID to clear selection, and pass close_windows to release hosted screens.
     fn focusWindow(&self, window_id: Option<String>, close_windows: Option<bool>) -> JsFuture<UIActionResultData>;
     ///

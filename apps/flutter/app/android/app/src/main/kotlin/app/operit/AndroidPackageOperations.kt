@@ -6,6 +6,8 @@ import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Process
@@ -13,6 +15,7 @@ import android.provider.Settings
 import app.operit.core.tools.system.AndroidPrivilegedCommandExecutor
 import app.operit.core.tools.system.AndroidPrivilegedCommandTarget
 import java.io.File
+import java.security.MessageDigest
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -28,7 +31,7 @@ internal class AndroidPackageOperations(
     /** Executes one package operation and returns its verified outcome. */
     fun execute(operation: String, params: JSONObject): JSONObject = when (operation) {
         "application_update_base" -> updateBase()
-        "install_app" -> install(params.getString("path"))
+        "install_app" -> install(params)
         "uninstall_app" -> uninstall(packageName(params))
         "list_installed_apps" -> list(params.getBoolean("includeSystemApps"))
         "start_app" -> start(packageName(params), params.optString("activity", "").takeIf { it.isNotBlank() && it != "null" })
@@ -54,11 +57,30 @@ internal class AndroidPackageOperations(
         .put("operationType", operation).put("packageName", name)
         .put("success", true).put("details", details)
 
-    private fun install(path: String): JSONObject {
+    private fun install(params: JSONObject): JSONObject {
+        val path = params.getString("path")
+        val selfUpdate = params.optBoolean("selfUpdate", false)
+        val silentInstall = params.optBoolean("silentInstall", false)
+        val expectedSha256 = params.optString("expectedSha256", "")
+            .takeIf { it.isNotBlank() && it != "null" }
         val file = File(path)
         require(file.isAbsolute && file.isFile && file.canRead()) { "APK is not a readable absolute file: $path" }
-        val info = pm.getPackageArchiveInfo(file.absolutePath, 0)
+        val info = pm.getPackageArchiveInfo(file.absolutePath, signingFlags())
             ?: throw IllegalArgumentException("File is not a valid APK: $path")
+        info.applicationInfo?.let {
+            it.sourceDir = file.absolutePath
+            it.publicSourceDir = file.absolutePath
+        }
+        // Any package claiming to be this app is verified before install,
+        // whoever requested it. Self-update additionally requires the
+        // release SHA-256. A refusal never falls back to the installer.
+        if (selfUpdate || info.packageName == context.packageName) {
+            verifySelfUpdate(file, info, expectedSha256, requireHash = selfUpdate)
+        }
+        if (selfUpdate && silentInstall) {
+            val silent = trySilentInstall(file, info)
+            if (silent != null) return silent
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !pm.canRequestPackageInstalls()) {
             context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                 Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -67,8 +89,137 @@ internal class AndroidPackageOperations(
                 .put("installState", "permission_required")
         }
         AndroidFileOpener(context).open(file, null, null)
-        return result("install_app", info.packageName, context.getString(app.operit.R.string.operit_confirm_system_installer))
+        val fallbackNote = if (selfUpdate && silentInstall) {
+            " Silent install was enabled but no granted Shizuku or root route completed it, " +
+                "so the system installer was opened instead. Installed versionCode is " +
+                "${installedVersionCode()} until the update is confirmed."
+        } else {
+            ""
+        }
+        return result("install_app", info.packageName,
+            context.getString(app.operit.R.string.operit_confirm_system_installer) + fallbackNote)
             .put("installState", "installer_opened")
+    }
+
+    private fun signingFlags(): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            @Suppress("DEPRECATION") PackageManager.GET_SIGNATURES
+        }
+
+    private fun versionCodeOf(info: PackageInfo): Long =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.longVersionCode
+        } else {
+            @Suppress("DEPRECATION") info.versionCode.toLong()
+        }
+
+    private fun installedVersionCode(): Long =
+        versionCodeOf(pm.getPackageInfo(context.packageName, 0))
+
+    private fun signerHashes(info: PackageInfo): Set<String> {
+        val certificates = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.signingInfo?.apkContentsSigners?.map { it.toByteArray() } ?: emptyList()
+        } else {
+            @Suppress("DEPRECATION") info.signatures?.map { it.toByteArray() } ?: emptyList()
+        }
+        return certificates.map { sha256Hex(it) }.toSet()
+    }
+
+    private fun sha256Hex(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+
+    private fun sha256Hex(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(1024 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun verifySelfUpdate(
+        file: File,
+        archive: PackageInfo,
+        expectedSha256: String?,
+        requireHash: Boolean,
+    ) {
+        val installed = pm.getPackageInfo(context.packageName, signingFlags())
+        val refusal = AndroidSelfUpdateVerification.verify(
+            ownPackage = context.packageName,
+            archivePackage = archive.packageName,
+            installedVersionCode = versionCodeOf(installed),
+            archiveVersionCode = versionCodeOf(archive),
+            installedSigners = signerHashes(installed),
+            archiveSigners = signerHashes(archive),
+            expectedSha256 = expectedSha256,
+            actualSha256 = sha256Hex(file),
+            requireExpectedSha256 = requireHash,
+        )
+        if (refusal != null) throw IllegalArgumentException(refusal)
+    }
+
+    /**
+     * Silent self-update through the granted privileged route, honoring
+     * the device access mode. Returns null when no route is available or
+     * the command fails, so the caller falls back to the system installer.
+     * Verification already passed before this runs.
+     */
+    private fun trySilentInstall(file: File, archive: PackageInfo): JSONObject? {
+        val accessMode = AndroidPrivilegeAuthorization.deviceAccessMode(context)
+        val autoFallback = AndroidPrivilegeAuthorization.deviceAutoFallback(context)
+        val shizuku = AndroidPrivilegeAuthorization.isShizukuAuthorized()
+        val root = AndroidPrivilegeAuthorization.hasRootConsent(context)
+        val target = when (accessMode) {
+            "normal" -> return null
+            "shizuku" -> when {
+                shizuku -> AndroidPrivilegedCommandTarget.Shizuku
+                autoFallback && root -> AndroidPrivilegedCommandTarget.RootAuto
+                else -> return null
+            }
+            "root" -> when {
+                root -> AndroidPrivilegedCommandTarget.RootAuto
+                autoFallback && shizuku -> AndroidPrivilegedCommandTarget.Shizuku
+                else -> return null
+            }
+            else -> when {
+                shizuku -> AndroidPrivilegedCommandTarget.Shizuku
+                root -> AndroidPrivilegedCommandTarget.RootAuto
+                else -> return null
+            }
+        }
+        val route = if (target == AndroidPrivilegedCommandTarget.Shizuku) "Shizuku" else "root"
+        return try {
+            // The shell identity cannot always read app-private storage,
+            // so stage the verified package in the external cache.
+            val staged = File(context.externalCacheDir ?: context.cacheDir, "operit3-self-update.apk")
+            file.inputStream().use { input ->
+                staged.outputStream().use { output -> input.copyTo(output) }
+            }
+            val quoted = "'" + staged.absolutePath.replace("'", "'\\''") + "'"
+            val response = AndroidPrivilegedCommandExecutor.execute(
+                context, target, "pm install -r $quoted",
+                timeoutMillis = 600_000L,
+                rootSettings = AndroidPrivilegeAuthorization.rootExecutionSettings(context),
+            )
+            val output = response.stdoutText() + response.stderrText()
+            if (response.exitCode != 0 || !output.contains("Success")) return null
+            val nowInstalled = installedVersionCode()
+            result(
+                "install_app", archive.packageName,
+                "Silent update installed through $route without a tap. Verified package " +
+                    "${archive.packageName}, signer certificate, release SHA-256, and " +
+                    "versionCode ${versionCodeOf(archive)}. Installed versionCode is now $nowInstalled.",
+            ).put("installState", "completed")
+        } catch (_: Exception) {
+            null
+        }
     }
 
     /** Reports success only after system confirmation and package removal verification. */

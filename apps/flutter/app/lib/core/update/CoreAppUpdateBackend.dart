@@ -199,10 +199,11 @@ class CoreAppUpdateBackend extends AppUpdateBackend {
       _clients.application.cancelApplicationUpdateDownload();
 
   @override
-  Future<AppUpdateInstallResult> install(String receipt) async {
+  Future<AppUpdateInstallResult> install(String receipt, {bool silentInstall = false}) async {
     try {
       final result = await _clients.application.installApplicationUpdate(
         receipt: receipt,
+        silentInstall: silentInstall,
       );
       final state = switch (result.installState) {
         'permission_required' => AppUpdateInstallState.permissionRequired,

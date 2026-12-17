@@ -45,6 +45,7 @@ class ClassicChatInputSection extends StatefulWidget {
     required this.onSendMessage,
     required this.onQueueMessage,
     this.onGuideMessage,
+    this.onHoldMessage,
     this.onInterruptAndSendMessage,
     required this.onCancelMessage,
     required this.voiceInput,
@@ -55,6 +56,8 @@ class ClassicChatInputSection extends StatefulWidget {
     this.onEditPendingQueueMessage,
     this.onSendPendingQueueMessage,
     this.onGuidePendingQueueMessage,
+    this.onMovePendingQueueMessage,
+    this.onCyclePendingQueueMessageMode,
     this.attachments = const <AttachmentInfo>[],
     this.onRemoveAttachment,
     this.onPreviewAttachment,
@@ -86,6 +89,7 @@ class ClassicChatInputSection extends StatefulWidget {
   final VoidCallback onSendMessage;
   final VoidCallback onQueueMessage;
   final VoidCallback? onGuideMessage;
+  final VoidCallback? onHoldMessage;
   final VoidCallback? onInterruptAndSendMessage;
   final VoidCallback onCancelMessage;
   final ChatVoiceInputSession voiceInput;
@@ -96,6 +100,8 @@ class ClassicChatInputSection extends StatefulWidget {
   final ValueChanged<int>? onEditPendingQueueMessage;
   final ValueChanged<int>? onSendPendingQueueMessage;
   final ValueChanged<int>? onGuidePendingQueueMessage;
+  final void Function(int messageId, int newIndex)? onMovePendingQueueMessage;
+  final ValueChanged<int>? onCyclePendingQueueMessageMode;
   final List<AttachmentInfo> attachments;
   final ValueChanged<String>? onRemoveAttachment;
   final ValueChanged<AttachmentInfo>? onPreviewAttachment;
@@ -508,6 +514,8 @@ class _ClassicChatInputSectionState extends State<ClassicChatInputSection>
                   onEditMessage: widget.onEditPendingQueueMessage,
                   onSendMessage: widget.onSendPendingQueueMessage,
                   onGuideMessage: widget.onGuidePendingQueueMessage,
+                  onMoveMessage: widget.onMovePendingQueueMessage,
+                  onCycleModeMessage: widget.onCyclePendingQueueMessageMode,
                   canGuide: processing,
                 ),
               ChatMentionSuggestionPopup(
@@ -567,6 +575,7 @@ class _ClassicChatInputSectionState extends State<ClassicChatInputSection>
                           onSendMessage: widget.onSendMessage,
                           onQueueMessage: widget.onQueueMessage,
                           onGuideMessage: widget.onGuideMessage,
+                      onHoldMessage: widget.onHoldMessage,
                           onInterruptAndSendMessage:
                               widget.onInterruptAndSendMessage,
                           onCancelMessage: widget.onCancelMessage,
@@ -613,6 +622,7 @@ class _ClassicInputBody extends StatelessWidget {
     required this.onSendMessage,
     required this.onQueueMessage,
     this.onGuideMessage,
+    this.onHoldMessage,
     this.onInterruptAndSendMessage,
     required this.onCancelMessage,
     required this.voiceInput,
@@ -644,6 +654,7 @@ class _ClassicInputBody extends StatelessWidget {
   final VoidCallback onSendMessage;
   final VoidCallback onQueueMessage;
   final VoidCallback? onGuideMessage;
+  final VoidCallback? onHoldMessage;
   final VoidCallback? onInterruptAndSendMessage;
   final VoidCallback onCancelMessage;
   final ChatVoiceInputSession voiceInput;
@@ -790,6 +801,8 @@ class _ClassicInputBody extends StatelessWidget {
                   onQueueMessage();
                 } else if (action == ChatComposerSendAction.guide) {
                   onGuideMessage!();
+                } else if (action == ChatComposerSendAction.hold) {
+                  (onHoldMessage ?? onQueueMessage)();
                 } else {
                   onInterruptAndSendMessage!();
                 }

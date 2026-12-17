@@ -248,7 +248,12 @@ public final class HostWebVisitManager {
         webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
       }
       String userAgent = request.optString("userAgent");
-      if (!userAgent.isEmpty()) webView.getSettings().setUserAgentString(userAgent);
+      if (!userAgent.isEmpty()) {
+        webView.getSettings().setUserAgentString(userAgent);
+        // Client hints derived from the same UA string, one policy
+        // with the browser tabs and the visible browser.
+        UserAgentMetadataSupport.applyForUserAgent(webView.getSettings(), userAgent);
+      }
       webView.setWebViewClient(new WebViewClient() {
         /** Leaves application links outside this read-only task and records main-frame navigations. */
         @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest navigation) {

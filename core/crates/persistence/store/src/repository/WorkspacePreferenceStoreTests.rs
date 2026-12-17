@@ -12,6 +12,8 @@ fn workspaceFixture(id: &str, name: &str) -> Workspace {
         }],
         createdAt: 1,
         updatedAt: 1,
+        kind: Default::default(),
+        source: None,
     }
 }
 

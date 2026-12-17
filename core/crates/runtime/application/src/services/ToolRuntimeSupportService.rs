@@ -23,6 +23,7 @@ use operit_tools::runtime_support::{
     RuntimeChatSlot, RuntimeCoreNodeRouteState, RuntimePluginAsset,
     ToolRuntimeSupport,
     ToolRuntimeSupportFuture,
+    ToolRuntimeSupportSendFuture,
 };
 use operit_tools::tools::packTool::RuntimePackageManager::RuntimePackageManager;
 use operit_tools::tools::skill::SkillManager::SkillManager;
@@ -270,11 +271,128 @@ impl ToolRuntimeSupport for RuntimeToolSupport {
                     operit_plugin_sdk::js_sdk::toolpkg::ToolPkgToolPermissionDecision::Allow => "allow",
                     operit_plugin_sdk::js_sdk::toolpkg::ToolPkgToolPermissionDecision::Deny => "deny",
                     operit_plugin_sdk::js_sdk::toolpkg::ToolPkgToolPermissionDecision::AllowSession => "allow_session",
+                    operit_plugin_sdk::js_sdk::toolpkg::ToolPkgToolPermissionDecision::AllowAlways => "allow_always",
                 };
                 respondChatToolPermission(&self.hostManager.ownerInteractionScope, chat_id, request_id, decision.into())?;
                 Ok(serde_json::Value::Null)
             }
         }
+    }
+
+    /// Asks the user one structured question through the chat question broker.
+    ///
+    /// Steering and Queue settings decide auto-continue: off by default, so
+    /// the card waits for a real answer. When the user enabled it and the
+    /// model marked a recommended option, that option is picked after the
+    /// configured timeout and reported as auto-continued, never silently.
+    fn askUserQuestionCommand(&self, payload: serde_json::Value) -> ToolRuntimeSupportSendFuture<'_, Result<serde_json::Value, String>> {
+        let scope = self.hostManager.ownerInteractionScope.clone();
+        let storageHost = self.hostManager.runtimeStorageHost.clone();
+        Box::pin(async move {
+            use crate::data::preferences::PreferenceStorageManager::PreferenceStorageManager;
+            use crate::services::RuntimeHostInteractionService::{
+                publishOwnerAppNotificationScoped, requestChatQuestionAsync,
+                RuntimeHostInteractionAppNotificationPayload,
+            };
+            #[derive(serde::Deserialize)]
+            #[serde(rename_all = "camelCase", deny_unknown_fields)]
+            struct AskPayload {
+                chat_id: String,
+                question: String,
+                #[serde(default)]
+                options: Vec<String>,
+                #[serde(default)]
+                recommended_index: Option<i64>,
+                #[serde(default = "defaultAllowFreeText")]
+                allow_free_text: bool,
+            }
+            fn defaultAllowFreeText() -> bool {
+                true
+            }
+            let payload: AskPayload =
+                serde_json::from_value(payload).map_err(|error| error.to_string())?;
+            let question = payload.question.trim().to_string();
+            if question.is_empty() {
+                return Err("ask_user requires a nonempty question".to_string());
+            }
+            let options: Vec<String> = payload
+                .options
+                .into_iter()
+                .map(|option| option.trim().to_string())
+                .filter(|option| !option.is_empty())
+                .take(8)
+                .collect();
+            let recommendedIndex = payload
+                .recommended_index
+                .filter(|index| *index >= 0 && (*index as usize) < options.len());
+
+            // Steering and Queue settings, extra_settings steering_queue_v1.
+            // Defaults: auto-continue off, 5 minute timeout when enabled,
+            // question notification on.
+            let mut autoContinue = false;
+            let mut autoContinueMinutes: i64 = 5;
+            let mut notifyQuestion = true;
+            if let Some(storageHost) = storageHost {
+                let manager = PreferenceStorageManager::withStorage(storageHost);
+                if let Ok(Some(settings)) =
+                    manager.getPreference("extra_settings.preferences.json", "steering_queue_v1")
+                {
+                    autoContinue = settings
+                        .get("questionAutoContinue")
+                        .and_then(|value| value.as_bool())
+                        .unwrap_or(false);
+                    autoContinueMinutes = settings
+                        .get("questionAutoContinueMinutes")
+                        .and_then(|value| value.as_i64())
+                        .unwrap_or(5)
+                        .clamp(1, 120);
+                    notifyQuestion = settings
+                        .get("questionNotification")
+                        .and_then(|value| value.as_bool())
+                        .unwrap_or(true);
+                }
+            }
+            let autoContinueAnswer = if autoContinue {
+                recommendedIndex.map(|index| options[index as usize].clone())
+            } else {
+                None
+            };
+            // Without auto-continue the card waits for a real answer. The
+            // deadline only bounds a forgotten card so the turn cannot hang
+            // forever; expiry fails the tool call without inventing an answer.
+            let timeout = if autoContinueAnswer.is_some() {
+                std::time::Duration::from_secs((autoContinueMinutes * 60) as u64)
+            } else {
+                std::time::Duration::from_secs(12 * 60 * 60)
+            };
+            if notifyQuestion {
+                publishOwnerAppNotificationScoped(
+                    &scope,
+                    RuntimeHostInteractionAppNotificationPayload {
+                        notificationType: "chat_question".to_string(),
+                        title: "Operit needs your answer".to_string(),
+                        message: question.clone(),
+                        chatId: Some(payload.chat_id.clone()),
+                        messageTimestamp: None,
+                    },
+                );
+            }
+            let answer = requestChatQuestionAsync(
+                &scope,
+                payload.chat_id,
+                question,
+                options,
+                recommendedIndex,
+                payload.allow_free_text,
+                timeout,
+                autoContinueAnswer,
+            )
+            .await?;
+            Ok(serde_json::json!({
+                "answer": answer.answer,
+                "autoContinued": answer.autoContinued,
+            }))
+        })
     }
 
     /// Imports the v1 migrator's archive through the runtime's bound chat store.

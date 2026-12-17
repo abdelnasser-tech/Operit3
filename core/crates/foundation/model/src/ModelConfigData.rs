@@ -194,7 +194,12 @@ impl ModelConfigDefaults {
     pub const DEFAULT_MAX_CONTEXT_LENGTH: f32 = 200.0;
     /// Default model context window, in tokens.
     pub const DEFAULT_MAX_CONTEXT_TOKENS: i32 = 200_000;
-    pub const DEFAULT_SUMMARY_TOKEN_THRESHOLD: f32 = 0.85;
+    /// Operit 1 default working context length, in tokens (64k).
+    pub const DEFAULT_CONTEXT_LENGTH_TOKENS: i32 = 64_000;
+    /// Operit 1 default: max context mode off, the working length applies.
+    pub const DEFAULT_ENABLE_MAX_CONTEXT_MODE: bool = false;
+    /// Operit 1 default summary token threshold.
+    pub const DEFAULT_SUMMARY_TOKEN_THRESHOLD: f32 = 0.70;
     pub const DEFAULT_ENABLE_SUMMARY: bool = true;
     pub const DEFAULT_DEEPSEEK_ENDPOINT: &'static str =
         "https://api.deepseek.com/v1/chat/completions";
@@ -348,12 +353,21 @@ impl ModelBuiltinTool {
 #[allow(non_snake_case)]
 pub struct ModelContextSpec {
     pub maxContextTokens: i32,
+    /// Working context length in tokens. Zero means unset: the working
+    /// length follows `maxContextTokens`, which is how every spec written
+    /// before this field existed behaves.
+    pub contextLengthTokens: i32,
+    /// Operit 1 max context mode: when on, the effective window is
+    /// `maxContextTokens`; when off, it is the working context length.
+    pub enableMaxContextMode: bool,
 }
 
 impl Default for ModelContextSpec {
     fn default() -> Self {
         Self {
             maxContextTokens: ModelConfigDefaults::DEFAULT_MAX_CONTEXT_TOKENS,
+            contextLengthTokens: ModelConfigDefaults::DEFAULT_CONTEXT_LENGTH_TOKENS,
+            enableMaxContextMode: ModelConfigDefaults::DEFAULT_ENABLE_MAX_CONTEXT_MODE,
         }
     }
 }
@@ -383,6 +397,25 @@ impl ModelContextSpec {
     pub fn kilo_tokens(&self) -> f64 {
         f64::from(self.maxContextTokens) / 1000.0
     }
+
+    /// The working context length in tokens; unset follows the maximum.
+    pub fn context_length_tokens(&self) -> i32 {
+        if self.contextLengthTokens > 0 {
+            Self::normalize_tokens(f64::from(self.contextLengthTokens))
+        } else {
+            Self::normalize_tokens(f64::from(self.maxContextTokens))
+        }
+    }
+
+    /// The window requests actually run with, Operit 1 semantics: max
+    /// context mode uses the maximum, otherwise the working length.
+    pub fn effective_tokens(&self) -> i32 {
+        if self.enableMaxContextMode {
+            Self::normalize_tokens(f64::from(self.maxContextTokens))
+        } else {
+            self.context_length_tokens()
+        }
+    }
 }
 
 /// Reads both the current token field and the previous kilo-token field.
@@ -393,6 +426,13 @@ struct ReadContextSpec {
     maxContextTokens: Option<f64>,
     #[serde(default)]
     maxContextLength: Option<f64>,
+    #[serde(default)]
+    contextLengthTokens: Option<f64>,
+    /// Operit 1 persisted the working length in kilo-tokens.
+    #[serde(default)]
+    contextLength: Option<f64>,
+    #[serde(default)]
+    enableMaxContextMode: Option<bool>,
 }
 
 impl From<ReadContextSpec> for ModelContextSpec {
@@ -402,7 +442,16 @@ impl From<ReadContextSpec> for ModelContextSpec {
             .map(Self::normalize_tokens)
             .or_else(|| read.maxContextLength.map(Self::from_kilo_tokens))
             .unwrap_or(ModelConfigDefaults::DEFAULT_MAX_CONTEXT_TOKENS);
-        Self { maxContextTokens }
+        let contextLengthTokens = read
+            .contextLengthTokens
+            .map(Self::normalize_tokens)
+            .or_else(|| read.contextLength.map(Self::from_kilo_tokens))
+            .unwrap_or(0);
+        Self {
+            maxContextTokens,
+            contextLengthTokens,
+            enableMaxContextMode: read.enableMaxContextMode.unwrap_or(false),
+        }
     }
 }
 
@@ -411,12 +460,20 @@ impl From<ReadContextSpec> for ModelContextSpec {
 #[allow(non_snake_case)]
 struct WriteContextSpec {
     maxContextTokens: i32,
+    contextLengthTokens: i32,
+    enableMaxContextMode: bool,
 }
 
 impl From<ModelContextSpec> for WriteContextSpec {
     fn from(spec: ModelContextSpec) -> Self {
         Self {
             maxContextTokens: ModelContextSpec::normalize_tokens(f64::from(spec.maxContextTokens)),
+            contextLengthTokens: if spec.contextLengthTokens > 0 {
+                ModelContextSpec::normalize_tokens(f64::from(spec.contextLengthTokens))
+            } else {
+                0
+            },
+            enableMaxContextMode: spec.enableMaxContextMode,
         }
     }
 }
@@ -955,6 +1012,8 @@ mod tests {
         assert_eq!(ModelContextSpec::from_kilo_tokens(1048.576), 1_048_576);
         let kilo = ModelContextSpec {
             maxContextTokens: 1_048_576,
+            contextLengthTokens: 0,
+            enableMaxContextMode: false,
         }
         .kilo_tokens();
         assert!((kilo - 1048.576).abs() < 1e-9);
@@ -965,9 +1024,38 @@ mod tests {
             1_048_576
         );
         let serialized =
-            serde_json::to_value(ModelContextSpec { maxContextTokens: 1_048_576 }).unwrap();
+            serde_json::to_value(ModelContextSpec { maxContextTokens: 1_048_576, contextLengthTokens: 0, enableMaxContextMode: false }).unwrap();
         assert_eq!(serialized["maxContextTokens"], serde_json::json!(1_048_576));
         assert!(serialized.get("maxContextLength").is_none());
+    }
+
+    #[test]
+    fn context_length_and_max_mode_follow_operit1() {
+        // Legacy spec without the new fields: working length follows max.
+        let legacy: ModelContextSpec =
+            serde_json::from_str(r#"{"maxContextTokens":1048576}"#).unwrap();
+        assert_eq!(legacy.context_length_tokens(), 1_048_576);
+        assert_eq!(legacy.effective_tokens(), 1_048_576);
+        assert!(!legacy.enableMaxContextMode);
+        // Operit 1 kilo-token fields.
+        let operit1: ModelContextSpec = serde_json::from_str(
+            r#"{"contextLength":64,"maxContextLength":200,"enableMaxContextMode":false}"#,
+        )
+        .unwrap();
+        assert_eq!(operit1.context_length_tokens(), 64_000);
+        assert_eq!(operit1.maxContextTokens, 200_000);
+        assert_eq!(operit1.effective_tokens(), 64_000);
+        let max_mode = ModelContextSpec {
+            enableMaxContextMode: true,
+            ..operit1.clone()
+        };
+        assert_eq!(max_mode.effective_tokens(), 200_000);
+        // Defaults are Operit 1 defaults.
+        let defaults = ModelContextSpec::default();
+        assert_eq!(defaults.context_length_tokens(), 64_000);
+        assert_eq!(defaults.maxContextTokens, 200_000);
+        assert!(!defaults.enableMaxContextMode);
+        assert_eq!(ModelSummarySettings::default().summaryTokenThreshold, 0.70);
     }
 
     #[test]

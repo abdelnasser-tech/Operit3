@@ -1,6 +1,6 @@
 import type { ComposeDslContext, ComposeNode } from "../../../../types/v200/compose-dsl";
 
-type SettingsAction = "read" | "save" | "retry" | "reset";
+type SettingsAction = "read" | "save" | "retry" | "reset" | "repoMapRebuild" | "repoMapClear";
 
 interface CodingSettings {
     prompt: string;
@@ -26,13 +26,60 @@ interface CodingSettings {
     memorySummaryMaxWords: number;
     memoryExtractionWindowChars: number;
     memoryHistoryLimit: number;
+    repoMapEnabled: boolean;
+    repoMapMaxTokens: number;
+    repoMapMaxFiles: number;
+    repoMapMaxSymbolsPerFile: number;
+    repoMapMaxFileChars: number;
+    repoMapIncludeHidden: boolean;
+    repoMapIgnoreDirs: string;
+    repoMapExtraExtensions: string;
+}
+
+interface RepoMapIndexSummary {
+    workspace: string;
+    files: number;
+    symbols: number;
+    bytes: number;
+    updatedAt: number;
+    totalFilesSeen: number;
+    truncatedByLimit: boolean;
+    skippedLargeFiles: number;
 }
 
 interface SettingsSnapshot extends CodingSettings {
     pending: number;
     errors: string[];
     defaultPrompt: string;
+    repoMapIndexes: RepoMapIndexSummary[];
 }
+
+interface ProjectInstructionsSnapshot {
+    workspace: string;
+    path: string;
+    relativePath: string;
+    enabled: boolean;
+    exists: boolean;
+    content: string;
+    charCount: number;
+    maxChars: number;
+    truncated: boolean;
+    injectedCharCount: number;
+    revision: string | null;
+    workspaces: string[];
+}
+
+const PROJECT_INSTRUCTIONS_TEMPLATE = [
+    "# Project instructions",
+    "",
+    "Rules for the coding agent in this workspace. Edit freely; the whole",
+    "file is added to the system prompt for chats bound to this workspace.",
+    "",
+    "- Describe the project, its stack, and how to build and test it.",
+    "- List conventions the agent must follow and files it must not touch.",
+    "- Name the check command that proves a change works.",
+    "",
+].join("\n");
 
 /** Presents every Coding Suite setting in one scrollable page. */
 export default function Settings(ctx: ComposeDslContext): ComposeNode {
@@ -67,6 +114,21 @@ export default function Settings(ctx: ComposeDslContext): ComposeNode {
     const [memorySummaryMaxWords, setMemorySummaryMaxWords] = ctx.useState("memory-summary-words", "250");
     const [memoryExtractionWindowChars, setMemoryExtractionWindowChars] = ctx.useState("memory-window", "24000");
     const [memoryHistoryLimit, setMemoryHistoryLimit] = ctx.useState("memory-history-limit", "12");
+    const [repoMapEnabled, setRepoMapEnabled] = ctx.useState("repo-map-enabled", true);
+    const [repoMapMaxTokens, setRepoMapMaxTokens] = ctx.useState("repo-map-max-tokens", "2500");
+    const [repoMapMaxFiles, setRepoMapMaxFiles] = ctx.useState("repo-map-max-files", "500");
+    const [repoMapMaxSymbols, setRepoMapMaxSymbols] = ctx.useState("repo-map-max-symbols", "40");
+    const [repoMapMaxFileChars, setRepoMapMaxFileChars] = ctx.useState("repo-map-max-file-chars", "200000");
+    const [repoMapIncludeHidden, setRepoMapIncludeHidden] = ctx.useState("repo-map-include-hidden", false);
+    const [repoMapIgnoreDirs, setRepoMapIgnoreDirs] = ctx.useState("repo-map-ignore-dirs", "");
+    const [repoMapExtraExtensions, setRepoMapExtraExtensions] = ctx.useState("repo-map-extra-extensions", "");
+    const [instructions, setInstructions] = ctx.useState<ProjectInstructionsSnapshot | null>("project-instructions", null);
+    const [instructionsWorkspace, setInstructionsWorkspace] = ctx.useState("project-instructions-workspace", "");
+    const [instructionsDraft, setInstructionsDraft] = ctx.useState("project-instructions-draft", "");
+    const [instructionsBusy, setInstructionsBusy] = ctx.useState("project-instructions-busy", false);
+    const [instructionsNotice, setInstructionsNotice] = ctx.useState("project-instructions-notice", "");
+    const [instructionsError, setInstructionsError] = ctx.useState("project-instructions-error", "");
+    const [instructionsConflict, setInstructionsConflict] = ctx.useState("project-instructions-conflict", false);
 
     function applySnapshot(result: SettingsSnapshot): void {
         setSnapshot(result);
@@ -93,6 +155,14 @@ export default function Settings(ctx: ComposeDslContext): ComposeNode {
         setMemorySummaryMaxWords(String(result.memorySummaryMaxWords));
         setMemoryExtractionWindowChars(String(result.memoryExtractionWindowChars));
         setMemoryHistoryLimit(String(result.memoryHistoryLimit));
+        setRepoMapEnabled(result.repoMapEnabled);
+        setRepoMapMaxTokens(String(result.repoMapMaxTokens));
+        setRepoMapMaxFiles(String(result.repoMapMaxFiles));
+        setRepoMapMaxSymbols(String(result.repoMapMaxSymbolsPerFile));
+        setRepoMapMaxFileChars(String(result.repoMapMaxFileChars));
+        setRepoMapIncludeHidden(result.repoMapIncludeHidden);
+        setRepoMapIgnoreDirs(result.repoMapIgnoreDirs);
+        setRepoMapExtraExtensions(result.repoMapExtraExtensions);
     }
 
     function buildSettings(): CodingSettings {
@@ -134,6 +204,14 @@ export default function Settings(ctx: ComposeDslContext): ComposeNode {
             memorySummaryMaxWords: number("Memory summary max words", memorySummaryMaxWords),
             memoryExtractionWindowChars: number("Memory extraction window characters", memoryExtractionWindowChars),
             memoryHistoryLimit: number("Memory history limit", memoryHistoryLimit),
+            repoMapEnabled,
+            repoMapMaxTokens: number("Repo map token budget", repoMapMaxTokens),
+            repoMapMaxFiles: number("Repo map max files", repoMapMaxFiles),
+            repoMapMaxSymbolsPerFile: number("Repo map max symbols per file", repoMapMaxSymbols),
+            repoMapMaxFileChars: number("Repo map max file characters", repoMapMaxFileChars),
+            repoMapIncludeHidden,
+            repoMapIgnoreDirs,
+            repoMapExtraExtensions,
         };
     }
 
@@ -153,6 +231,8 @@ export default function Settings(ctx: ComposeDslContext): ComposeNode {
             if (action === "save") setNotice("Settings saved.");
             if (action === "retry") setNotice("Failed summaries have been re-queued.");
             if (action === "reset") setNotice("Settings reset to defaults. Chat bindings and queued summaries were kept.");
+            if (action === "repoMapRebuild") setNotice("Repo map indexes rebuilt.");
+            if (action === "repoMapClear") setNotice("Repo map indexes cleared. The next prompt rebuilds what it needs.");
         } catch (error) {
             setRequestError(error instanceof Error ? error.message : String(error));
         } finally {
@@ -163,7 +243,57 @@ export default function Settings(ctx: ComposeDslContext): ComposeNode {
     /** Loads the current configuration when the settings route opens. */
     function load(): () => void {
         void request("read");
+        void instructionsRequest("list");
         return () => {};
+    }
+
+    /**
+     * Lists known workspaces, loads one workspace instructions file, or
+     * saves the draft with the loaded revision for conflict detection.
+     * A conflict keeps the draft and offers reload or force overwrite.
+     */
+    async function instructionsRequest(
+        action: "list" | "read" | "save",
+        options?: { workspace?: string; force?: boolean },
+    ): Promise<void> {
+        if (instructionsBusy) return;
+        setInstructionsBusy(true);
+        setInstructionsNotice("");
+        setInstructionsError("");
+        try {
+            const workspace = options?.workspace ?? instructionsWorkspace.trim();
+            const result = await ToolPkg.ipc.call<
+                {
+                    action: "list" | "read" | "save";
+                    workspace?: string;
+                    content?: string;
+                    expectedRevision?: string | null;
+                    force?: boolean;
+                },
+                ProjectInstructionsSnapshot
+            >("coding.project_instructions", {
+                action,
+                workspace: workspace === "" ? undefined : workspace,
+                content: action === "save" ? instructionsDraft : undefined,
+                expectedRevision: action === "save" ? (instructions?.revision ?? null) : undefined,
+                force: options?.force === true,
+            }, { targetRuntime: "main" });
+            setInstructions(result);
+            if (result.workspace !== "") setInstructionsWorkspace(result.workspace);
+            setInstructionsDraft(result.exists ? result.content : PROJECT_INSTRUCTIONS_TEMPLATE);
+            setInstructionsConflict(false);
+            if (action === "save") {
+                setInstructionsNotice(result.exists
+                    ? `Saved ${result.path} (${result.charCount} characters).`
+                    : "Saved.");
+            }
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            setInstructionsError(message);
+            setInstructionsConflict(message.includes("changed on disk since they were loaded"));
+        } finally {
+            setInstructionsBusy(false);
+        }
     }
 
     ctx.useEffect("load", load, []);
@@ -232,7 +362,7 @@ export default function Settings(ctx: ComposeDslContext): ComposeNode {
     if (snapshot !== null) {
         let hasChanges = true;
         try {
-            const { pending: _pending, errors: _errors, defaultPrompt: _defaultPrompt, ...saved } = snapshot;
+            const { pending: _pending, errors: _errors, defaultPrompt: _defaultPrompt, repoMapIndexes: _repoMapIndexes, ...saved } = snapshot;
             hasChanges = JSON.stringify(buildSettings()) !== JSON.stringify(saved);
         } catch (_error) {
             hasChanges = true;
@@ -260,12 +390,78 @@ export default function Settings(ctx: ComposeDslContext): ComposeNode {
                 textField("project-overrides-editor", "Per-project prompt overrides (JSON)", overridesText, setOverridesText, 3, 8),
                 hint("JSON object mapping an exact workspace path to a prompt that replaces the coding prompt for that project. No limit on project count or prompt length. Example: {\"/workspace/app\": \"Use pnpm only.\"}"),
             ]),
-            section("Project instructions", [
+            section("Project instructions (AGENTS.md)", [
                 switchRow("Load project instructions", "Add the workspace instructions file to the system prompt", agentsMdEnabled, setAgentsMdEnabled),
                 textField("agents-md-path", "Instructions file path", agentsMdPath, setAgentsMdPath),
-                hint("Relative path inside the workspace. Parent segments and absolute paths are rejected."),
+                hint("Relative path inside the workspace. Parent segments and absolute paths are rejected. One file is honored, there is no fallback name or search order."),
                 textField("agents-md-max", "Max characters (0 is unlimited)", agentsMdMaxChars, setAgentsMdMaxChars),
                 hint("Longer files are truncated with a note telling the model to read the file directly for the rest."),
+                UI.Divider({ color: colors.outlineVariant }),
+                UI.Text({ text: "View or edit the rules for a workspace", style: "titleSmall", color: colors.onSurface }),
+                ...(instructions !== null && instructions.workspaces.length > 0 ? [
+                    hint("Known workspaces from your chats. Pick one, or enter a workspace path below."),
+                    UI.FlowRow({ fillMaxWidth: true, spacing: 8, runSpacing: 6, itemVerticalAlignment: "center" },
+                        instructions.workspaces.map((workspace) => UI.OutlinedButton({
+                            enabled: !instructionsBusy,
+                            onClick: () => instructionsRequest("read", { workspace }),
+                        }, UI.Text({
+                            text: workspace === instructions.workspace ? `${workspace} (loaded)` : workspace,
+                            inheritStyle: true,
+                        })))),
+                ] : [hint("No workspace is known yet. Open a chat bound to a workspace once, or enter its path below.")]),
+                textField("project-instructions-workspace", "Workspace path", instructionsWorkspace, setInstructionsWorkspace),
+                UI.FlowRow({ fillMaxWidth: true, spacing: 12, runSpacing: 6, itemVerticalAlignment: "center" }, [
+                    UI.OutlinedButton({
+                        enabled: !instructionsBusy && instructionsWorkspace.trim() !== "",
+                        onClick: () => instructionsRequest("read"),
+                    }, UI.Text({ text: instructionsBusy ? "Working…" : "Load instructions", inheritStyle: true })),
+                    UI.OutlinedButton({
+                        enabled: !instructionsBusy,
+                        onClick: () => instructionsRequest("list"),
+                    }, UI.Text({ text: "Refresh workspace list", inheritStyle: true })),
+                ]),
+                ...(instructions !== null && instructions.workspace !== "" ? [
+                    hint(`Source: ${instructions.path}`),
+                    hint(instructions.exists
+                        ? `${instructions.charCount} characters on disk. `
+                            + (instructions.maxChars > 0
+                                ? `Injection limit is ${instructions.maxChars} characters, ${instructions.injectedCharCount} are injected.`
+                                : "Injection limit is unlimited, the whole file is injected.")
+                        : "This file does not exist yet. Edit the template below and save to create it."),
+                    ...(instructions.truncated ? [UI.Text({
+                        text: `Truncated: only the first ${instructions.maxChars} of ${instructions.charCount} characters reach the model. Raise Max characters above and save settings to inject more.`,
+                        style: "bodySmall",
+                        color: colors.error,
+                    })] : []),
+                    ...(instructions.enabled ? [] : [UI.Text({
+                        text: "Loading is off above, so this file is not injected until you enable it and save settings.",
+                        style: "bodySmall",
+                        color: colors.error,
+                    })]),
+                    textField("project-instructions-editor", instructions.exists ? "Instructions file content" : "New instructions file content",
+                        instructionsDraft, setInstructionsDraft, 8, 16),
+                    hint(`${instructionsDraft.length} characters in the editor`
+                        + (instructions.exists && instructionsDraft !== instructions.content ? ", unsaved changes." : ".")),
+                    UI.FlowRow({ fillMaxWidth: true, spacing: 12, runSpacing: 6, itemVerticalAlignment: "center" }, [
+                        UI.Button({
+                            enabled: !instructionsBusy,
+                            onClick: () => instructionsRequest("save"),
+                        }, UI.Text({
+                            text: instructionsBusy ? "Saving…" : instructions.exists ? "Save instructions" : "Create instructions file",
+                            inheritStyle: true,
+                        })),
+                        UI.OutlinedButton({
+                            enabled: !instructionsBusy,
+                            onClick: () => instructionsRequest("read", { workspace: instructions.workspace }),
+                        }, UI.Text({ text: "Reload from disk", inheritStyle: true })),
+                        ...(instructionsConflict ? [UI.OutlinedButton({
+                            enabled: !instructionsBusy,
+                            onClick: () => instructionsRequest("save", { force: true }),
+                        }, UI.Text({ text: "Force overwrite", inheritStyle: true }))] : []),
+                    ]),
+                ] : []),
+                ...(instructionsNotice !== "" ? [UI.Text({ text: instructionsNotice, style: "bodySmall", color: colors.onSurfaceVariant })] : []),
+                ...(instructionsError !== "" ? [UI.Text({ text: instructionsError, style: "bodySmall", color: colors.error })] : []),
             ]),
             section("Verification and file scope", [
                 switchRow("Verification requirements", "Add explicit check instructions to the prompt", verificationEnabled, setVerificationEnabled),
@@ -300,6 +496,42 @@ export default function Settings(ctx: ComposeDslContext): ComposeNode {
                     enabled: !busy,
                     onClick: () => request("retry"),
                 }, UI.Text({ text: activeAction === "retry" ? "Retrying…" : "Retry failed summaries", inheritStyle: true }))] : []),
+            ]),
+            section("Workspace code index (repo map)", [
+                switchRow("Workspace code index", "Inject a compact project symbol map into context so the agent understands codebase structure without extra searches", repoMapEnabled, setRepoMapEnabled),
+                hint("Symbols are regex-extracted declarations, not a full AST or language server. The index is stored per workspace in Coding Suite data, nothing is written into the workspace, and it refreshes incrementally on every prompt."),
+                textField("repo-map-max-tokens", "Token budget for the injected map (0 is unlimited)", repoMapMaxTokens, setRepoMapMaxTokens),
+                textField("repo-map-max-files", "Max files indexed per workspace (0 is unlimited)", repoMapMaxFiles, setRepoMapMaxFiles),
+                textField("repo-map-max-symbols", "Max symbols per file (1 or more)", repoMapMaxSymbols, setRepoMapMaxSymbols),
+                textField("repo-map-max-file-chars", "Max file characters read (0 is unlimited)", repoMapMaxFileChars, setRepoMapMaxFileChars),
+                switchRow("Include hidden files", "Index dot-files and dot-directories that are not in the ignore list", repoMapIncludeHidden, setRepoMapIncludeHidden),
+                textField("repo-map-ignore-dirs", "Ignored directory names, one per line", repoMapIgnoreDirs, setRepoMapIgnoreDirs, 2, 8),
+                textField("repo-map-extra-extensions", "Extra file extensions to index, comma separated", repoMapExtraExtensions, setRepoMapExtraExtensions),
+                UI.Divider({ color: colors.outlineVariant }),
+                UI.Text({
+                    text: snapshot.repoMapIndexes.length === 0
+                        ? "No workspace index stored yet. Open a chat with a workspace bound, or rebuild after binding one."
+                        : "Stored indexes: " + snapshot.repoMapIndexes.length,
+                    style: "labelMedium",
+                    color: colors.onSurfaceVariant,
+                }),
+                ...snapshot.repoMapIndexes.map((index) => UI.Text({
+                    text: `${index.workspace}: ${index.files} files, ${index.symbols} symbols, ${index.bytes} bytes, updated ${new Date(index.updatedAt).toISOString()}`
+                        + (index.truncatedByLimit ? `, truncated from ${index.totalFilesSeen} indexable files by the max files setting` : "")
+                        + (index.skippedLargeFiles > 0 ? `, ${index.skippedLargeFiles} large files skipped` : ""),
+                    style: "bodySmall",
+                    color: colors.onSurfaceVariant,
+                })),
+                UI.FlowRow({ fillMaxWidth: true, spacing: 12, runSpacing: 6, itemVerticalAlignment: "center" }, [
+                    UI.OutlinedButton({
+                        enabled: !busy,
+                        onClick: () => request("repoMapRebuild"),
+                    }, UI.Text({ text: activeAction === "repoMapRebuild" ? "Rebuilding…" : "Rebuild indexes", inheritStyle: true })),
+                    UI.OutlinedButton({
+                        enabled: !busy,
+                        onClick: () => request("repoMapClear"),
+                    }, UI.Text({ text: activeAction === "repoMapClear" ? "Clearing…" : "Clear indexes", inheritStyle: true })),
+                ]),
             ]),
             UI.FlowRow({ fillMaxWidth: true, spacing: 12, runSpacing: 6, itemVerticalAlignment: "center" }, [
                 UI.Button({

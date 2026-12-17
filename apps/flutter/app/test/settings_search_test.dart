@@ -59,6 +59,67 @@ void main() {
     expect(selected, SettingsCategory.backgroundTriggers);
   });
 
+  testWidgets('typing Self-Improvement finds its own settings', (
+    tester,
+  ) async {
+    SettingsCategory? selected;
+    await _pumpList(
+      tester,
+      onCategorySelected: (category) => selected = category,
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('settings-search-field')),
+      'Self-Improvement',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Self-Improvement'), findsNWidgets(2));
+    expect(find.text('No matching settings'), findsNothing);
+    await tester.tap(find.text('Self-Improvement').last);
+    expect(selected, SettingsCategory.selfImprovement);
+  });
+
+  testWidgets('typing AGENTS.md finds Coding Suite project instructions', (
+    tester,
+  ) async {
+    SettingsCategory? selected;
+    await _pumpList(
+      tester,
+      onCategorySelected: (category) => selected = category,
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('settings-search-field')),
+      'AGENTS.md',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Coding Suite'), findsOneWidget);
+    expect(find.text('AGENTS.md'), findsOneWidget);
+    expect(find.text('No matching settings'), findsNothing);
+    await tester.tap(find.text('AGENTS.md'));
+    expect(selected, SettingsCategory.codingSuite);
+  });
+
+  testWidgets('typing Chat Sync finds chat sync and private workspace', (
+    tester,
+  ) async {
+    SettingsCategory? selected;
+    await _pumpList(
+      tester,
+      onCategorySelected: (category) => selected = category,
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('settings-search-field')),
+      'Delete private workspace with chat',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Chat Sync'), findsOneWidget);
+    expect(find.text('No matching settings'), findsNothing);
+    await tester.tap(find.text('Chat Sync'));
+    expect(selected, SettingsCategory.chatSync);
+  });
+
   testWidgets('typing theme finds Appearance and Interaction', (tester) async {
     await _pumpList(tester);
     await tester.pumpAndSettle();

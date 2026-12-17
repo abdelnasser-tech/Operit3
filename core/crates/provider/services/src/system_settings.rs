@@ -180,6 +180,81 @@ pub struct PromptSystemSettings {
     pub dialogue_review_title: String,
     pub max_image_history_user_turns: usize,
     pub max_media_history_user_turns: usize,
+    /// Auto-compact percent threshold, earlier of this and the model
+    /// summary ratio wins. Default 85, matching the model default.
+    pub auto_compact_percent: i64,
+    /// Auto-compact absolute token threshold, 0 is off. Harness
+    /// presets are 250000, 350000, and 1000000.
+    pub auto_compact_absolute_tokens: i64,
+    /// Learn a lower window from provider context-length rejections.
+    pub overflow_learning_enabled: bool,
+    /// Hold generated summaries for edit and approval before applying.
+    pub review_summary_before_apply: bool,
+    /// Instructions injected in every system prompt, so compaction
+    /// of history can never summarize them away.
+    pub pinned_instructions: String,
+    /// Per-task budgets, 0 is off for each.
+    pub task_budget_tokens: i64,
+    pub task_budget_cost_usd: f64,
+    pub task_budget_minutes: i64,
+    /// Learned context limits by "providerId:modelId", written by
+    /// overflow learning, reset from settings.
+    pub learned_context_limits: std::collections::HashMap<String, i64>,
+    /// How often replies include pictures: none, lessOften,
+    /// defaultLevel, moreOften, or always. Default defaultLevel.
+    pub image_frequency: String,
+    /// Per-chat chat-instruction overrides by chat id.
+    pub chat_instruction_overrides:
+        std::collections::HashMap<String, ChatInstructionOverride>,
+}
+
+/// Per-chat override of the global chat instructions. Mode keep
+/// appends text after the global instructions, replace uses text
+/// instead, off sends none in that chat.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChatInstructionOverride {
+    pub mode: String,
+    pub text: String,
+}
+
+impl PromptSystemSettings {
+    /// Resolves the chat instructions for one chat, applying its
+    /// override when present.
+    pub fn chat_instructions_for(&self, chat_id: Option<&str>) -> String {
+        let global = self.chat_instructions.trim();
+        let Some(entry) = chat_id.and_then(|id| self.chat_instruction_overrides.get(id))
+        else {
+            return global.to_string();
+        };
+        match entry.mode.as_str() {
+            "off" => String::new(),
+            "replace" => entry.text.trim().to_string(),
+            _ => {
+                let extra = entry.text.trim();
+                if global.is_empty() {
+                    extra.to_string()
+                } else if extra.is_empty() {
+                    global.to_string()
+                } else {
+                    format!("{global}\n{extra}")
+                }
+            }
+        }
+    }
+
+    /// Prompt line for the image frequency level. Empty only for an
+    /// unknown stored value, which parsing already normalizes.
+    pub fn image_frequency_prompt(&self) -> &'static str {
+        match self.image_frequency.as_str() {
+            "none" => "Do not add pictures to replies. Answer with text and links only.",
+            "lessOften" => {
+                "Add pictures only when the user asks, or when words are not enough."
+            }
+            "moreOften" => "Lean toward adding pictures for visual subjects.",
+            "always" => "Add a relevant picture whenever one is available.",
+            _ => "Decide yourself when pictures help the reply.",
+        }
+    }
 }
 
 impl Default for PromptSystemSettings {
@@ -192,10 +267,21 @@ impl Default for PromptSystemSettings {
             enable_summary_by_message_count: true,
             summary_message_count_threshold: 16,
             custom_summary_rules: String::new(),
-            dialogue_review_enabled: false,
+            dialogue_review_enabled: true,
             dialogue_review_title: String::new(),
             max_image_history_user_turns: 2,
             max_media_history_user_turns: 1,
+            auto_compact_percent: 85,
+            auto_compact_absolute_tokens: 0,
+            overflow_learning_enabled: true,
+            review_summary_before_apply: false,
+            pinned_instructions: String::new(),
+            task_budget_tokens: 0,
+            task_budget_cost_usd: 0.0,
+            task_budget_minutes: 0,
+            learned_context_limits: std::collections::HashMap::new(),
+            image_frequency: "defaultLevel".to_string(),
+            chat_instruction_overrides: std::collections::HashMap::new(),
         }
     }
 }
@@ -283,23 +369,64 @@ pub struct FallbackTarget {
     pub model_id: String,
 }
 
+/// How one chat overrides the global fallback settings, matching
+/// AndroidHarness per-chat fallback: default, custom, or off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FallbackChatMode {
+    /// Use the global fallback settings for this chat.
+    Default,
+    /// Use this chat's own chain, retries, and same-provider flag.
+    Custom,
+    /// No fallback in this chat, whatever the global settings say.
+    Off,
+}
+
+/// One chat's fallback override. Only read when mode is Custom, except
+/// Off which disables fallback for the chat outright.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FallbackChatOverride {
+    pub mode: FallbackChatMode,
+    pub retries: usize,
+    pub same_provider_only: bool,
+    pub chain: Vec<FallbackTarget>,
+}
+
+impl Default for FallbackChatOverride {
+    fn default() -> Self {
+        Self {
+            mode: FallbackChatMode::Default,
+            retries: 3,
+            same_provider_only: false,
+            chain: Vec::new(),
+        }
+    }
+}
+
 /// Provider fallback chain settings. Retries repeat the same target before
-/// moving to the next one, 0 or more, no upper limit.
+/// moving to the next one, 0 to 5, default 3. The chain has no length
+/// cap, so it holds at least the 4 backup models AndroidHarness allows
+/// and can be raised without a settings change. Mode defaults to Off,
+/// matching AndroidHarness: fallback never switches models until the
+/// user turns it on.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FallbackSystemSettings {
     pub mode: FallbackMode,
     pub retries: usize,
     pub same_provider_only: bool,
     pub chain: Vec<FallbackTarget>,
+    /// Per-chat overrides by chat id. A chat with no entry, or an entry
+    /// in Default mode, uses the global settings above.
+    pub chat_overrides: std::collections::HashMap<String, FallbackChatOverride>,
 }
 
 impl Default for FallbackSystemSettings {
     fn default() -> Self {
         Self {
             mode: FallbackMode::Off,
-            retries: 0,
+            retries: 3,
             same_provider_only: false,
             chain: Vec::new(),
+            chat_overrides: std::collections::HashMap::new(),
         }
     }
 }
@@ -318,6 +445,45 @@ impl FallbackSystemSettings {
             primary_model_id,
             self.same_provider_only,
         )
+    }
+
+    /// The settings that govern one chat. A Custom override replaces the
+    /// global mode, retries, same-provider flag, and chain for that chat
+    /// only. An Off override disables fallback for that chat. Anything
+    /// else returns the global settings unchanged. The returned value
+    /// carries no chat overrides of its own.
+    pub fn effective_for_chat(&self, chat_id: Option<&str>) -> FallbackSystemSettings {
+        let Some(chat_id) = chat_id.map(str::trim).filter(|id| !id.is_empty()) else {
+            return self.without_overrides();
+        };
+        match self.chat_overrides.get(chat_id) {
+            Some(chat_override) if chat_override.mode == FallbackChatMode::Off => {
+                FallbackSystemSettings {
+                    mode: FallbackMode::Off,
+                    ..self.without_overrides()
+                }
+            }
+            Some(chat_override) if chat_override.mode == FallbackChatMode::Custom => {
+                FallbackSystemSettings {
+                    mode: FallbackMode::Custom,
+                    retries: chat_override.retries.min(5),
+                    same_provider_only: chat_override.same_provider_only,
+                    chain: chat_override.chain.clone(),
+                    chat_overrides: std::collections::HashMap::new(),
+                }
+            }
+            _ => self.without_overrides(),
+        }
+    }
+
+    fn without_overrides(&self) -> FallbackSystemSettings {
+        FallbackSystemSettings {
+            mode: self.mode,
+            retries: self.retries.min(5),
+            same_provider_only: self.same_provider_only,
+            chain: self.chain.clone(),
+            chat_overrides: std::collections::HashMap::new(),
+        }
     }
 }
 
@@ -740,6 +906,42 @@ fn integer(value: Option<&Value>, fallback: i64, min: i64, max: i64) -> i64 {
     parsed.clamp(min, max)
 }
 
+fn parse_image_frequency(value: Option<&Value>) -> String {
+    match value.and_then(Value::as_str) {
+        Some(level @ ("none" | "lessOften" | "defaultLevel" | "moreOften" | "always")) => {
+            level.to_string()
+        }
+        _ => "defaultLevel".to_string(),
+    }
+}
+
+fn parse_chat_instruction_overrides(
+    value: Option<&Value>,
+) -> std::collections::HashMap<String, ChatInstructionOverride> {
+    let mut overrides = std::collections::HashMap::new();
+    if let Some(entries) = value.and_then(Value::as_object) {
+        for (chat_id, entry) in entries {
+            if chat_id.trim().is_empty() {
+                continue;
+            }
+            let mode = entry
+                .get("mode")
+                .and_then(Value::as_str)
+                .filter(|mode| matches!(*mode, "keep" | "replace" | "off"))
+                .unwrap_or("keep")
+                .to_string();
+            overrides.insert(
+                chat_id.clone(),
+                ChatInstructionOverride {
+                    mode,
+                    text: text(entry.get("text")),
+                },
+            );
+        }
+    }
+    overrides
+}
+
 fn parse_prompt(value: &Value) -> PromptSystemSettings {
     let Some(json) = object(value) else {
         return PromptSystemSettings::default();
@@ -760,17 +962,56 @@ fn parse_prompt(value: &Value) -> PromptSystemSettings {
         summary_message_count_threshold: integer(
             json.get("summaryMessageCountThreshold"),
             defaults.summary_message_count_threshold as i64,
-            2,
+            1,
             i64::MAX,
         ) as usize,
         custom_summary_rules: text(json.get("customSummaryRules")),
-        dialogue_review_enabled: boolean(json.get("dialogueReviewEnabled"), false),
+        dialogue_review_enabled: boolean(json.get("dialogueReviewEnabled"), true),
         dialogue_review_title: text(json.get("dialogueReviewTitle")),
         max_image_history_user_turns: integer(json.get("maxImageHistoryUserTurns"), 2, 0, i64::MAX)
             as usize,
         max_media_history_user_turns: integer(json.get("maxMediaHistoryUserTurns"), 1, 0, i64::MAX)
             as usize,
+        auto_compact_percent: integer(json.get("autoCompactPercent"), 85, 1, 100),
+        auto_compact_absolute_tokens: integer(
+            json.get("autoCompactAbsoluteTokens"), 0, 0, i64::MAX,
+        ),
+        overflow_learning_enabled: boolean(json.get("overflowLearningEnabled"), true),
+        review_summary_before_apply: boolean(json.get("reviewSummaryBeforeApply"), false),
+        pinned_instructions: text(json.get("pinnedInstructions")),
+        task_budget_tokens: integer(json.get("taskBudgetTokens"), 0, 0, i64::MAX),
+        task_budget_cost_usd: json
+            .get("taskBudgetCostUsd")
+            .and_then(Value::as_f64)
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .unwrap_or(0.0),
+        task_budget_minutes: integer(json.get("taskBudgetMinutes"), 0, 0, i64::MAX),
+        learned_context_limits: parse_learned_context_limits(
+            json.get("learnedContextLimits"),
+        ),
+        image_frequency: parse_image_frequency(json.get("imageFrequency")),
+        chat_instruction_overrides: parse_chat_instruction_overrides(
+            json.get("chatInstructionOverrides"),
+        ),
     }
+}
+
+/// Learned limits keyed "providerId:modelId". Malformed entries and
+/// non-positive limits are dropped, never guessed.
+fn parse_learned_context_limits(
+    value: Option<&Value>,
+) -> std::collections::HashMap<String, i64> {
+    let mut limits = std::collections::HashMap::new();
+    if let Some(entries) = value.and_then(Value::as_object) {
+        for (key, limit) in entries {
+            let key = key.trim().to_string();
+            let limit = limit.as_i64().unwrap_or(0);
+            if !key.is_empty() && limit >= 1000 {
+                limits.insert(key, limit);
+            }
+        }
+    }
+    limits
 }
 
 fn name_list(value: Option<&Value>) -> Vec<String> {
@@ -886,8 +1127,44 @@ fn parse_fallback(value: &Value) -> FallbackSystemSettings {
         "custom" => FallbackMode::Custom,
         _ => FallbackMode::Off,
     };
+    let mut chat_overrides = std::collections::HashMap::new();
+    if let Some(entries) = json.get("chatOverrides").and_then(Value::as_object) {
+        for (chat_id, entry) in entries {
+            let chat_id = chat_id.trim().to_string();
+            let Some(entry) = object(entry) else { continue };
+            if chat_id.is_empty() {
+                continue;
+            }
+            let mode = match text(entry.get("mode")).as_str() {
+                "custom" => FallbackChatMode::Custom,
+                "off" => FallbackChatMode::Off,
+                _ => FallbackChatMode::Default,
+            };
+            chat_overrides.insert(
+                chat_id,
+                FallbackChatOverride {
+                    mode,
+                    retries: integer(entry.get("retries"), 3, 0, 5) as usize,
+                    same_provider_only: boolean(entry.get("sameProviderOnly"), false),
+                    chain: parse_fallback_chain(entry.get("chain")),
+                },
+            );
+        }
+    }
+    FallbackSystemSettings {
+        mode,
+        retries: integer(json.get("retries"), 3, 0, 5) as usize,
+        same_provider_only: boolean(json.get("sameProviderOnly"), false),
+        chain: parse_fallback_chain(json.get("chain")),
+        chat_overrides,
+    }
+}
+
+/// Parses one stored fallback chain. Blank and malformed entries are
+/// kept here and cleaned at send time, same as before.
+fn parse_fallback_chain(value: Option<&Value>) -> Vec<FallbackTarget> {
     let mut chain = Vec::new();
-    if let Some(entries) = json.get("chain").and_then(Value::as_array) {
+    if let Some(entries) = value.and_then(Value::as_array) {
         for entry in entries.iter() {
             let Some(entry) = object(entry) else { continue };
             chain.push(FallbackTarget {
@@ -896,12 +1173,7 @@ fn parse_fallback(value: &Value) -> FallbackSystemSettings {
             });
         }
     }
-    FallbackSystemSettings {
-        mode,
-        retries: integer(json.get("retries"), 0, 0, i64::MAX) as usize,
-        same_provider_only: boolean(json.get("sameProviderOnly"), false),
-        chain,
-    }
+    chain
 }
 
 fn parse_proxy(value: Option<&Value>, default_mode: ProxyMode) -> ProxySettings {
@@ -985,6 +1257,12 @@ mod tests {
         assert!(settings.prompt.personalization_enabled);
         assert_eq!(settings.prompt.max_image_history_user_turns, 2);
         assert_eq!(settings.prompt.max_media_history_user_turns, 1);
+        assert_eq!(settings.prompt.auto_compact_percent, 85);
+        assert_eq!(settings.prompt.auto_compact_absolute_tokens, 0);
+        assert!(settings.prompt.overflow_learning_enabled);
+        assert!(!settings.prompt.review_summary_before_apply);
+        assert_eq!(settings.prompt.task_budget_tokens, 0);
+        assert!(settings.prompt.learned_context_limits.is_empty());
         assert!(settings.thinking.global_enabled);
         assert_eq!(settings.fallback.mode, FallbackMode::Off);
     }
@@ -997,7 +1275,7 @@ mod tests {
             "maxImageHistoryUserTurns": 99
         }});
         let settings = ProviderSystemSettings::from_stored(Some(&stored), None);
-        assert_eq!(settings.prompt.summary_message_count_threshold, 2);
+        assert_eq!(settings.prompt.summary_message_count_threshold, 1);
         assert_eq!(settings.prompt.chat_instructions.chars().count(), 5000);
         assert_eq!(settings.prompt.max_image_history_user_turns, 99);
     }
@@ -1057,11 +1335,51 @@ mod tests {
             ]
         }});
         let settings = ProviderSystemSettings::from_stored(Some(&stored), None);
-        assert_eq!(settings.fallback.retries, 99);
+        // Retries are 0 to 5, so a stored 99 clamps to 5.
+        assert_eq!(settings.fallback.retries, 5);
         let chain = settings.fallback.custom_chain_for("p1", "m1");
         assert_eq!(chain.len(), 4);
         assert_eq!(chain[0].provider_id, "p2");
         assert_eq!(chain[3].provider_id, "p5");
+    }
+
+    #[test]
+    fn fallback_defaults_and_per_chat_overrides() {
+        let settings = ProviderSystemSettings::from_stored(None, None);
+        assert_eq!(settings.fallback.mode, FallbackMode::Off);
+        assert_eq!(settings.fallback.retries, 3);
+        assert!(!settings.fallback.same_provider_only);
+        assert!(settings.fallback.chain.is_empty());
+
+        let stored = json!({"fallback": {
+            "mode": "custom", "retries": 2, "sameProviderOnly": false,
+            "chain": [{"providerId": "p2", "modelId": "m2"}],
+            "chatOverrides": {
+                "chat-off": {"mode": "off"},
+                "chat-custom": {
+                    "mode": "custom", "retries": 1, "sameProviderOnly": true,
+                    "chain": [{"providerId": "p1", "modelId": "m9"}]
+                },
+                "chat-default": {"mode": "default"},
+                "": {"mode": "off"}
+            }
+        }});
+        let settings = ProviderSystemSettings::from_stored(Some(&stored), None);
+        let global = settings.fallback.effective_for_chat(Some("other-chat"));
+        assert_eq!(global.mode, FallbackMode::Custom);
+        assert_eq!(global.retries, 2);
+        assert_eq!(global.chain.len(), 1);
+        let off = settings.fallback.effective_for_chat(Some("chat-off"));
+        assert_eq!(off.mode, FallbackMode::Off);
+        let custom = settings.fallback.effective_for_chat(Some("chat-custom"));
+        assert_eq!(custom.mode, FallbackMode::Custom);
+        assert_eq!(custom.retries, 1);
+        assert!(custom.same_provider_only);
+        assert_eq!(custom.chain[0].model_id, "m9");
+        let defaulted = settings.fallback.effective_for_chat(Some("chat-default"));
+        assert_eq!(defaulted.retries, 2);
+        let no_chat = settings.fallback.effective_for_chat(None);
+        assert_eq!(no_chat.mode, FallbackMode::Custom);
     }
 
     #[test]
@@ -1197,5 +1515,46 @@ mod tests {
         assert_eq!(names, vec!["beta", "alpha", "gamma"]);
         let off = PlanningSettings::default();
         assert_eq!(off.target_for_round(0), None);
+    }
+
+    #[test]
+    fn image_frequency_and_chat_instruction_overrides_resolve() {
+        let stored = json!({"prompt": {
+            "chatInstructions": "Global rule.",
+            "imageFrequency": "moreOften",
+            "chatInstructionOverrides": {
+                "keep-chat": {"mode": "keep", "text": "Extra rule."},
+                "replace-chat": {"mode": "replace", "text": "Only this."},
+                "off-chat": {"mode": "off", "text": "Ignored."},
+                "bogus-chat": {"mode": "bogus", "text": "Kept."}
+            }
+        }});
+        let settings = ProviderSystemSettings::from_stored(Some(&stored), None);
+        assert_eq!(settings.prompt.image_frequency, "moreOften");
+        assert!(settings
+            .prompt
+            .image_frequency_prompt()
+            .contains("visual subjects"));
+        assert_eq!(
+            settings.prompt.chat_instructions_for(Some("keep-chat")),
+            "Global rule.\nExtra rule."
+        );
+        assert_eq!(
+            settings.prompt.chat_instructions_for(Some("replace-chat")),
+            "Only this."
+        );
+        assert_eq!(settings.prompt.chat_instructions_for(Some("off-chat")), "");
+        assert_eq!(
+            settings.prompt.chat_instructions_for(Some("bogus-chat")),
+            "Global rule.\nKept."
+        );
+        assert_eq!(
+            settings.prompt.chat_instructions_for(Some("other")),
+            "Global rule."
+        );
+        assert_eq!(settings.prompt.chat_instructions_for(None), "Global rule.");
+        let defaults = PromptSystemSettings::default();
+        assert_eq!(defaults.image_frequency, "defaultLevel");
+        assert!(defaults.chat_instruction_overrides.is_empty());
     }
 }

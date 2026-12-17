@@ -29,7 +29,9 @@ class ThemeTopBarTitle extends StatelessWidget {
             fit: FlexFit.loose,
             child: Text(
               primaryText,
-              maxLines: 1,
+              // Wide layouts wrap the title to two lines instead of
+              // truncating it beside the action icons.
+              maxLines: MediaQuery.sizeOf(context).width >= 600 ? 2 : 1,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.titleSmall?.copyWith(
                 color: contentColor,
@@ -84,6 +86,14 @@ class ThemeTopBarChrome extends StatelessWidget {
   /// Shared vertical geometry for the app bar and desktop sidebar headers.
   static const double toolbarHeight = 64;
 
+  /// Short windows (phone landscape) get a compact bar so the transcript
+  /// keeps the height. Portrait and tablet heights are unchanged.
+  static const double compactToolbarHeight = 52;
+
+  static double resolveToolbarHeight(Size size) {
+    return size.height < 500 ? compactToolbarHeight : toolbarHeight;
+  }
+
   final Widget title;
   final IconData? navigationIcon;
   final String? navigationTooltip;
@@ -106,7 +116,7 @@ class ThemeTopBarChrome extends StatelessWidget {
       surfaceStyle: surfaceStyle,
       layer: ThemeGlassSurfaceLayer.panel,
       child: SizedBox(
-        height: topPadding + toolbarHeight,
+        height: topPadding + resolveToolbarHeight(MediaQuery.sizeOf(context)),
         child: Padding(
           padding: EdgeInsets.only(top: topPadding),
           child: Row(

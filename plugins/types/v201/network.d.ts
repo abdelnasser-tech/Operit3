@@ -401,9 +401,13 @@ export namespace Net {
    */
   export interface HostBrowserTakeScreenshotOptions {
     /**
-     * Selects PNG or JPEG image encoding.
+     * Selects PNG or JPEG image encoding. JPEG returns real JPEG bytes.
      */
     type?: HostBrowserTakeScreenshotOptionsType;
+    /**
+     * JPEG quality from 1 to 100. Defaults to 92.
+     */
+    quality?: number;
     /**
      * Writes the screenshot to this file when provided.
      */
@@ -416,6 +420,11 @@ export namespace Net {
      * Restricts the screenshot to an element selected by snapshot reference.
      */
     ref?: string;
+    /**
+     * Restricts the screenshot to an element matching this CSS selector,
+     * searched in the top page and same-origin iframes.
+     */
+    selector?: string;
     /**
      * Captures the complete scrollable page instead of the visible viewport.
      */
@@ -494,6 +503,83 @@ export namespace Net {
      * Bounds condition waits in seconds; hosts clamp to their range.
      */
     timeout?: number;
+  }
+
+  /**
+   * Selects a desktop mode action for the browser session.
+   */
+  export type HostBrowserDesktopModeOptionsAction = "enable" | "disable" | "status";
+
+  /**
+   * Selects whether a user agent change applies to one tab or globally.
+   */
+  export type HostBrowserUserAgentScope = "tab" | "global";
+
+  /**
+   * Configures desktop mode for the browser session. Desktop mode is
+   * a desktop user agent, matching client hints metadata, and a 1280
+   * CSS pixel layout width. Tab scope changes the current tab only;
+   * global scope also writes the new-tab default and applies to
+   * every open tab.
+   */
+  export interface HostBrowserDesktopModeOptions {
+    /**
+     * Enables, disables, or reports desktop mode.
+     */
+    action: HostBrowserDesktopModeOptionsAction;
+    /**
+     * Applies to the current tab or globally. Defaults to tab.
+     */
+    scope?: HostBrowserUserAgentScope;
+    /**
+     * Reloads affected tabs after the change. Defaults to the
+     * reload on user agent change Browser setting.
+     */
+    reload?: boolean;
+  }
+
+  /**
+   * Selects a user agent action for the browser session.
+   */
+  export type HostBrowserSetUserAgentOptionsAction = "set" | "preset" | "clear" | "status";
+
+  /**
+   * Selects a built-in user agent preset.
+   */
+  export type HostBrowserSetUserAgentOptionsPreset = "desktop" | "mobile" | "system";
+
+  /**
+   * Configures the user agent for the browser session. Exactly one
+   * of a custom string, a preset, or clear. Client hints metadata
+   * is derived from the exact UA string so navigator.userAgentData
+   * agrees with the header. Tab scope sets a per-tab override;
+   * global scope writes the Browser settings UA mode and clears
+   * per-tab overrides.
+   */
+  export interface HostBrowserSetUserAgentOptions {
+    /**
+     * Sets a custom UA, applies a preset, clears to default, or
+     * reports current state.
+     */
+    action: HostBrowserSetUserAgentOptionsAction;
+    /**
+     * Exact User-Agent header value for action set, 5 to 512
+     * characters, one printable line, no surrounding whitespace.
+     */
+    userAgent?: string;
+    /**
+     * Preset for action preset: desktop, mobile, or system.
+     */
+    preset?: HostBrowserSetUserAgentOptionsPreset;
+    /**
+     * Applies to the current tab or globally. Defaults to tab.
+     */
+    scope?: HostBrowserUserAgentScope;
+    /**
+     * Reloads affected tabs after the change. Defaults to the
+     * reload on user agent change Browser setting.
+     */
+    reload?: boolean;
   }
 
   /**
@@ -788,6 +874,10 @@ export namespace Net {
    */
   function browserConsoleMessages(options?: HostBrowserConsoleMessagesOptions): Promise<string>;
   /**
+   * Enable, disable, or report desktop mode with matching client hints.
+   */
+  function browserDesktopMode(options: HostBrowserDesktopModeOptions): Promise<string>;
+  /**
    * Inspect, accept, or dismiss an active dialog.
    */
   function browserDialog(options: HostBrowserDialogOptions): Promise<string>;
@@ -860,6 +950,10 @@ export namespace Net {
    * Select options in a dropdown by snapshot ref.
    */
   function browserSelectOption(options: HostBrowserSelectOptionOptions): Promise<string>;
+  /**
+   * Set, preset, clear, or report the user agent with matching client hints.
+   */
+  function browserSetUserAgent(options: HostBrowserSetUserAgentOptions): Promise<string>;
   /**
    * Capture a text snapshot of current page.
    */

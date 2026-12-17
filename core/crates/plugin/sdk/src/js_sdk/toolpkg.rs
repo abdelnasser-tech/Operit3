@@ -3703,6 +3703,8 @@ pub enum ToolPkgToolPermissionDecision {
     Deny,
     #[serde(rename = "allow_session")]
     AllowSession,
+    #[serde(rename = "allow_always")]
+    AllowAlways,
 }
 /// Exposes current approvals to enabled packages registering a permission hook.
 pub struct ToolPkgToolPermissionApi;

@@ -43,6 +43,10 @@ pub struct ChatTurnOptions {
     /// Records native dispatch of submitted independently from a caller's preflight check.
     #[serde(skip)]
     pub chatInputSubmittedHandled: bool,
+    /// Marks the one overflow recovery retry for this turn, so a
+    /// second context-length rejection surfaces instead of looping.
+    #[serde(skip)]
+    pub overflowRetryAttempted: bool,
 }
 
 impl Default for ChatTurnOptions {
@@ -60,6 +64,7 @@ impl Default for ChatTurnOptions {
             deferSummary: false,
             chatInputSubmitRequestedHandled: false,
             chatInputSubmittedHandled: false,
+            overflowRetryAttempted: false,
         }
     }
 }

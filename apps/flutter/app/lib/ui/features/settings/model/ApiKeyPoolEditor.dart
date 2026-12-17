@@ -12,18 +12,52 @@ import '../components/SettingsControlStyles.dart';
 ///
 /// Every provider that takes a key shows this list; a single key is one row. Requests rotate
 /// over the enabled accounts.
+/// Key rotation modes, stored on the provider profile. Sticky
+/// failover is the Operit 3 default, round robin is the Operit 1
+/// default. Every mode skips disabled, unavailable, and cooling
+/// down keys, and a failed key is replaced before any reply text.
+const List<(String, String, String)> keyRotationModes =
+    <(String, String, String)>[
+      (
+        'STICKY_FAILOVER',
+        'Sticky failover',
+        'Keep the current key, switch only when it fails. Default.',
+      ),
+      (
+        'ROUND_ROBIN',
+        'Round robin',
+        'Next usable key in order, every request. Operit 1 default.',
+      ),
+      ('RANDOM', 'Random', 'A usable key at random, every request.'),
+      (
+        'WEIGHTED',
+        'Weighted',
+        'Share requests by each key weight. Weight 3 carries about '
+            'three times the requests of weight 1.',
+      ),
+      (
+        'LEAST_USED',
+        'Least used',
+        'The usable key with the lowest usage count.',
+      ),
+    ];
+
 class ApiKeyPoolEditor extends StatefulWidget {
   /// Creates the account list and an optional explicit credential probe.
   const ApiKeyPoolEditor({
     super.key,
     required this.entries,
     required this.onChanged,
+    this.rotationMode = 'STICKY_FAILOVER',
+    this.onRotationModeChanged,
     this.onTestEntry,
     this.onTestingChanged,
     this.onResetHealth,
   });
   final List<core.ApiKeyInfo> entries;
   final ValueChanged<List<core.ApiKeyInfo>> onChanged;
+  final String rotationMode;
+  final ValueChanged<String>? onRotationModeChanged;
   final Future<core.ApiKeyInfo> Function(core.ApiKeyInfo)? onTestEntry;
   final ValueChanged<bool>? onTestingChanged;
   final Future<void> Function()? onResetHealth;
@@ -60,6 +94,7 @@ class _ApiKeyPoolEditorState extends State<ApiKeyPoolEditor> {
     usageCount: 0,
     lastUsed: 0,
     errorCount: 0,
+    weight: 1,
   );
 
   /// Replaces one draft entry by stable identity.
@@ -91,6 +126,7 @@ class _ApiKeyPoolEditorState extends State<ApiKeyPoolEditor> {
     final l10n = context.l10n;
     final name = TextEditingController(text: entry?.name);
     final keyText = TextEditingController(text: entry?.key);
+    final weight = TextEditingController(text: '${entry?.weight ?? 1}');
     final form = GlobalKey<FormState>();
     final route = DialogRoute<bool>(
       context: context,
@@ -113,6 +149,23 @@ class _ApiKeyPoolEditorState extends State<ApiKeyPoolEditor> {
                     decoration: InputDecoration(
                       labelText: l10n.settingsModelApiKeyName,
                     ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: weight,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Weight',
+                      helperText:
+                          'Weighted rotation share, 1 or more. '
+                          'Default 1, equal share.',
+                    ),
+                    validator: (text) {
+                      final parsed = int.tryParse(text?.trim() ?? '');
+                      return parsed == null || parsed < 1
+                          ? 'Enter 1 or more.'
+                          : null;
+                    },
                   ),
                   const SizedBox(height: 12),
                 ],
@@ -171,6 +224,7 @@ class _ApiKeyPoolEditorState extends State<ApiKeyPoolEditor> {
         _replace(
           _copy(entry, {
             'name': name.text.trim(),
+            'weight': int.tryParse(weight.text.trim()) ?? 1,
             'key': key,
             if (key != entry.key) ...{
               'availabilityStatus': 'UNTESTED',
@@ -187,6 +241,7 @@ class _ApiKeyPoolEditorState extends State<ApiKeyPoolEditor> {
     await route.completed;
     name.dispose();
     keyText.dispose();
+    weight.dispose();
   }
 
   /// Tests enabled, untested entries and pauses after any in-flight probe finishes.
@@ -291,6 +346,7 @@ class _ApiKeyPoolEditorState extends State<ApiKeyPoolEditor> {
               _status(l10n, entry.availabilityStatus),
               if (entry.usageCount > 0 || entry.errorCount > 0)
                 '${entry.usageCount} / ${entry.errorCount}',
+              if (entry.weight != 1) 'weight ${entry.weight}',
             ].map((value) => ' · $value').join(),
           ),
         ],
@@ -374,7 +430,47 @@ class _ApiKeyPoolEditorState extends State<ApiKeyPoolEditor> {
                 ),
               ],
             ),
-            if (widget.entries.isNotEmpty) const Divider(height: 8),
+            if (widget.entries.isNotEmpty) ...[
+              DropdownButtonFormField<String>(
+                initialValue: keyRotationModes.any(
+                      (mode) => mode.$1 == widget.rotationMode,
+                    )
+                    ? widget.rotationMode
+                    : 'STICKY_FAILOVER',
+                decoration: const InputDecoration(
+                  labelText: 'Key rotation mode',
+                  helperText:
+                      'No key limit. Disabled, unavailable, and '
+                      'cooling down keys are skipped. A key that '
+                      'fails with 401, 402, 403, or 429 is replaced '
+                      'by the next key before any reply text.',
+                ),
+                items: [
+                  for (final mode in keyRotationModes)
+                    DropdownMenuItem<String>(
+                      value: mode.$1,
+                      child: Text(mode.$2),
+                    ),
+                ],
+                onChanged: _testing
+                    ? null
+                    : (value) {
+                        if (value != null) {
+                          widget.onRotationModeChanged?.call(value);
+                        }
+                      },
+              ),
+              Text(
+                keyRotationModes
+                    .firstWhere(
+                      (mode) => mode.$1 == widget.rotationMode,
+                      orElse: () => keyRotationModes.first,
+                    )
+                    .$3,
+                style: theme.textTheme.bodySmall,
+              ),
+              const Divider(height: 8),
+            ],
             for (final entry in widget.entries) _row(l10n, entry),
             if (field.errorText case final error?)
               Text(

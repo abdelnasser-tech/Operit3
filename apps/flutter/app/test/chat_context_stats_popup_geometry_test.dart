@@ -110,7 +110,13 @@ void main() {
               final chatRect = tester.getRect(find.byKey(chatKey));
               expect(menuRect.left, greaterThanOrEqualTo(chatRect.left));
               expect(menuRect.right, lessThanOrEqualTo(chatRect.right));
-              expect(menuRect.width, closeTo(276, 0.1));
+              expect(
+                menuRect.width,
+                closeTo(
+                  chatRect.width - 24 < 336 ? chatRect.width - 24 : 336,
+                  0.1,
+                ),
+              );
               expect(find.text('添加设备'), findsNothing);
               final addDevice = find.byTooltip('添加设备');
               expect(addDevice, findsOneWidget);
@@ -162,6 +168,89 @@ void main() {
         },
       );
     }
+  }
+
+  // The user reported the card floating in the middle of the chat. It must
+  // hang directly under the top-bar pill, trailing edges aligned, inside
+  // the screen margins, in portrait and in short landscape windows.
+  for (final size in <Size>[const Size(412, 915), const Size(915, 412)]) {
+    testWidgets('context popup anchors under the pill at $size', (
+      tester,
+    ) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Column(
+              children: <Widget>[
+                SizedBox(
+                  height: 56,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: <Widget>[
+                      ChatContextStatsTopBarButton(
+                        viewModel: ChatViewModel(
+                          bridge: _PendingStatsBridge(),
+                        ),
+                        currentChatId: null,
+                      ),
+                      const SizedBox(width: 48),
+                    ],
+                  ),
+                ),
+                const Expanded(child: Text('Underlying chat')),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final pillRect = tester.getRect(find.byType(TopBarDynamicCapsule));
+      await tester.tap(find.byType(TopBarDynamicCapsule));
+      await tester.pumpAndSettle();
+      expect(find.text('Context usage'), findsOneWidget);
+      final menuRect = tester.getRect(
+        find
+            .ancestor(
+              of: find.text('Context usage'),
+              matching: find.byType(SingleChildScrollView),
+            )
+            .first,
+      );
+      // Below the app bar and directly under the pill, caret included.
+      expect(menuRect.top, greaterThanOrEqualTo(pillRect.bottom));
+      expect(menuRect.top, lessThanOrEqualTo(pillRect.bottom + 16));
+      // Trailing edge aligned with the pill, clamped to screen margins.
+      expect(menuRect.right, closeTo(pillRect.right, 1));
+      expect(menuRect.left, greaterThanOrEqualTo(12));
+      expect(menuRect.right, lessThanOrEqualTo(size.width - 12));
+      // Never covers the bottom of the screen, even in landscape.
+      expect(menuRect.bottom, lessThanOrEqualTo(size.height - 12));
+      expect(tester.takeException(), isNull);
+
+      // Outside tap dismisses.
+      await tester.tapAt(Offset(8, size.height - 8));
+      await tester.pumpAndSettle();
+      expect(find.text('Context usage'), findsNothing);
+
+      // Back dismisses too.
+      await tester.tap(find.byType(TopBarDynamicCapsule));
+      await tester.pumpAndSettle();
+      expect(find.text('Context usage'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Context usage'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 5));
+    });
   }
 }
 

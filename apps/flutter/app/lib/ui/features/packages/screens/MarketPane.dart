@@ -40,8 +40,6 @@ class MarketPane extends StatefulWidget {
 }
 
 class _MarketPaneState extends State<MarketPane> {
-  static const double _rowHeight = 80;
-  static const double _cardHeight = 224;
 
   late final MarketInstallStateStore _installState;
   late final GitHubAccountState _account = GitHubAccountState.of(_clients);
@@ -78,6 +76,8 @@ class _MarketPaneState extends State<MarketPane> {
   @override
   void initState() {
     super.initState();
+    StoreDensity.ensureLoaded(_clients);
+    StoreDensity.current.addListener(_onChanged);
     _installState = MarketInstallStateStore.of(_clients);
     _controller.addListener(_onCatalogChanged);
     _account.addListener(_onChanged);
@@ -100,6 +100,7 @@ class _MarketPaneState extends State<MarketPane> {
 
   @override
   void dispose() {
+    StoreDensity.current.removeListener(_onChanged);
     _controller.removeListener(_onCatalogChanged);
     _account.removeListener(_onChanged);
     super.dispose();
@@ -306,7 +307,12 @@ class _MarketPaneState extends State<MarketPane> {
             constraints.maxWidth - padding.horizontal <
                 600 * storeTextScale(context);
         return Padding(
-          padding: EdgeInsets.fromLTRB(padding.left, 8, padding.right, 8),
+          padding: EdgeInsets.fromLTRB(
+          padding.left,
+          StoreDensity.metrics.filterBarPaddingV,
+          padding.right,
+          StoreDensity.metrics.filterBarPaddingV,
+        ),
           child: Row(
             children: <Widget>[
               Expanded(
@@ -325,7 +331,7 @@ class _MarketPaneState extends State<MarketPane> {
                         onSelected: () => setState(() => _kind = null),
                       ),
                       for (final option in StoreKind.values) ...<Widget>[
-                        const SizedBox(width: 8),
+                        SizedBox(width: StoreDensity.metrics.gridMainSpacing + 4),
                         StoreFilterChip(
                           label: option.label,
                           icon: option.icon,
@@ -530,7 +536,12 @@ class _MarketPaneState extends State<MarketPane> {
     required Widget child,
   }) {
     return SliverPadding(
-      padding: EdgeInsets.fromLTRB(padding.left, 24, padding.right, 0),
+      padding: EdgeInsets.fromLTRB(
+        padding.left,
+        StoreDensity.metrics.sectionTop,
+        padding.right,
+        0,
+      ),
       sliver: SliverToBoxAdapter(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -550,10 +561,14 @@ class _MarketPaneState extends State<MarketPane> {
   }
 
   Widget _cardShelf(List<core_proxy.MarketEntrySummary> entries) {
+    final metrics = StoreDensity.metrics;
     return StoreShelf(
       itemCount: entries.length,
       itemWidth: 228,
-      height: _cardHeight * storeTextScale(context) + 16,
+      padding: metrics.shelfPadding,
+      height:
+          metrics.cardHeight * storeTextScale(context) +
+          metrics.shelfPadding.vertical,
       itemBuilder: (context, index) =>
           StoreMarketCard(entry: entries[index], installState: _installState),
     );
@@ -568,11 +583,13 @@ class _MarketPaneState extends State<MarketPane> {
     const rows = 3;
     final columns = (items.length + rows - 1) ~/ rows;
     final columnWidth = contentWidth < 720 ? contentWidth * 0.88 : 380.0;
-    final rowHeight = _rowHeight * storeTextScale(context);
+    final metrics = StoreDensity.metrics;
+    final rowHeight = metrics.rowExtent * storeTextScale(context);
     return StoreShelf(
       itemCount: columns,
       itemWidth: columnWidth,
-      height: rows * rowHeight + 16,
+      padding: metrics.shelfPadding,
+      height: rows * rowHeight + metrics.shelfPadding.vertical,
       itemBuilder: (context, column) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
@@ -644,9 +661,10 @@ class _MarketPaneState extends State<MarketPane> {
         );
         final grid = SliverGridDelegateWithMaxCrossAxisExtent(
           maxCrossAxisExtent: 520,
-          mainAxisExtent: 88 * storeTextScale(context),
-          crossAxisSpacing: 16,
-          mainAxisSpacing: 4,
+          mainAxisExtent:
+              StoreDensity.metrics.rowExtent * storeTextScale(context),
+          crossAxisSpacing: StoreDensity.metrics.gridCrossSpacing,
+          mainAxisSpacing: StoreDensity.metrics.gridMainSpacing,
         );
         return CustomScrollView(
           slivers: <Widget>[
@@ -732,7 +750,7 @@ class _MarketPaneState extends State<MarketPane> {
 
   Widget _searchHeader(EdgeInsets padding, String title, int? count) {
     return SliverPadding(
-      padding: EdgeInsets.fromLTRB(padding.left + 10, 16, padding.right, 6),
+      padding: EdgeInsets.fromLTRB(padding.left + 10, 14, padding.right, 6),
       sliver: SliverToBoxAdapter(
         child: Text(
           count == null ? title : '$title · $count',
@@ -974,7 +992,7 @@ class _CategoryTile extends StatelessWidget {
     final text = marketCategoryText(category, context.l10n);
     final description = text.description;
     return ConstrainedBox(
-      constraints: BoxConstraints(minHeight: 80 * storeTextScale(context)),
+      constraints: BoxConstraints(minHeight: 72 * storeTextScale(context)),
       child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: storeCardRadius,
@@ -1013,7 +1031,7 @@ class _CategoryTile extends StatelessWidget {
                     ),
                   ),
                   Padding(
-                    padding: const EdgeInsets.all(12),
+                    padding: EdgeInsets.all(StoreDensity.metrics.cardPadding),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,

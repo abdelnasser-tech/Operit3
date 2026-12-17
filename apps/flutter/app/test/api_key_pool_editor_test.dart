@@ -14,6 +14,7 @@ core.ApiKeyInfo _entry(String id) => core.ApiKeyInfo(
   usageCount: 7,
   lastUsed: 8,
   errorCount: 2,
+  weight: 1,
 );
 
 final _keyInput = find.byKey(const ValueKey('pool-key-input'));

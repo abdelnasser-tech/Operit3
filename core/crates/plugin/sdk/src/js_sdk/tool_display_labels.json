@@ -3,6 +3,10 @@
     "en": "Read",
     "zh": "读取"
   },
+  "ask": {
+    "en": "Ask",
+    "zh": "提问"
+  },
   "edit": {
     "en": "Edit",
     "zh": "编辑"

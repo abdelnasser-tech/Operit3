@@ -221,9 +221,21 @@ impl StandardSystemOperationTools {
         };
         let result = async {
             let source = self.vfs.file(&parameterValue(tool, "path"))?;
-            self.host().map_err(|error| error.message)?
-                .installApp(&source, operit_host_api::AppInstallTiming::Immediate).await
-                .map_err(|error| error.message)
+            let host = self.host().map_err(|error| error.message)?;
+            // Self-update installs carry verification and silent-install
+            // intent; every other APK keeps the ordinary installer flow.
+            if parameterValue(tool, "self_update") == "true" {
+                let expected = parameterValue(tool, "expected_sha256");
+                host.installApplicationUpdate(
+                    &source,
+                    operit_host_api::AppInstallTiming::Immediate,
+                    parameterValue(tool, "silent_install") == "true",
+                    (!expected.is_empty()).then_some(expected.as_str()),
+                ).await.map_err(|error| error.message)
+            } else {
+                host.installApp(&source, operit_host_api::AppInstallTiming::Immediate).await
+                    .map_err(|error| error.message)
+            }
         }.await;
         match result {
             Ok(data) => toolSuccessData(

@@ -23,10 +23,46 @@ struct KeyHealth {
     last_failure: i64,
 }
 
+/// How the next pool key is chosen. Stored on the provider profile as
+/// `keyRotationMode`. Unknown values behave as sticky failover, the
+/// long-standing default, never as an error.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyRotationMode {
+    /// Keep the current healthy key, switch only when it cannot be used.
+    StickyFailover,
+    /// Advance to the next usable key after the current one, wrapping.
+    /// This is the Operit 1 default.
+    RoundRobin,
+    /// Pick a usable key at random.
+    Random,
+    /// Pick the usable key with the lowest usage per weight share, so a
+    /// key with weight 3 carries about three times the requests of a
+    /// key with weight 1.
+    Weighted,
+    /// Pick the usable key with the lowest usage count, then the
+    /// longest idle.
+    LeastUsed,
+}
+
+impl KeyRotationMode {
+    /// Parses the stored mode name, case-insensitively.
+    pub fn parse(value: &str) -> Self {
+        match value.trim().to_ascii_uppercase().as_str() {
+            "ROUND_ROBIN" => Self::RoundRobin,
+            "RANDOM" => Self::Random,
+            "WEIGHTED" => Self::Weighted,
+            "LEAST_USED" => Self::LeastUsed,
+            _ => Self::StickyFailover,
+        }
+    }
+}
+
 /// Node-local health shared by every model and concurrent request in one runtime namespace.
 #[derive(Default)]
 pub struct ApiKeyPoolState {
     health: HashMap<(String, String), KeyHealth>,
+    /// Xorshift state for RANDOM rotation. Zero means unseeded.
+    rng: u64,
 }
 
 /// Hashes credentials for health identities without retaining them in registry keys.
@@ -35,7 +71,9 @@ pub fn credential_id(key: &str) -> String {
 }
 
 impl ApiKeyPoolState {
-    /// Keeps the current healthy key; selects another eligible key only when it cannot be used.
+    /// Chooses the next key by the provider rotation mode. Every mode
+    /// only considers usable keys: enabled, not marked unavailable, not
+    /// blocked, and past any cooldown. Reserve counts as one use.
     pub fn reserve(&mut self, provider: &mut ProviderProfile, now: i64) -> Result<String, String> {
         if !provider.useMultipleApiKeys {
             return Ok(provider.apiKey.trim().to_string());
@@ -46,32 +84,73 @@ impl ApiKeyPoolState {
                 .get(&(provider.id.clone(), credential_id(&entry.key)))
                 .map_or(true, |health| !health.blocked && health.retry_at <= now)
         };
-        let chosen = eligible
-            .iter()
-            .copied()
-            .filter(usable)
-            .find(|entry| {
-                provider
-                    .apiKeyPool
-                    .get(usize::try_from(provider.currentKeyIndex).unwrap_or(usize::MAX))
-                    .is_some_and(|current| current.id == entry.id)
-            })
-            .or_else(|| {
-                eligible.iter().copied().filter(usable).min_by_key(|entry| {
-                    (
-                        self.health
-                            .get(&(provider.id.clone(), credential_id(&entry.key)))
-                            .map_or(0, |h| h.failures),
-                        entry.availabilityStatus
-                            != operit_model::ApiKeyInfo::ApiKeyAvailabilityStatus::AVAILABLE,
-                        entry.errorCount,
-                    )
-                })
-            })
-            .ok_or_else(|| {
-                "API key pool has no usable keys; keys are disabled, unavailable, or cooling down"
-                    .to_string()
-            })?;
+        let pool: Vec<&operit_model::ApiKeyInfo::ApiKeyInfo> =
+            eligible.iter().copied().filter(usable).collect();
+        let current_id = provider
+            .apiKeyPool
+            .get(usize::try_from(provider.currentKeyIndex).unwrap_or(usize::MAX))
+            .map(|current| current.id.clone());
+        let chosen = match KeyRotationMode::parse(&provider.keyRotationMode) {
+            KeyRotationMode::StickyFailover => pool
+                .iter()
+                .copied()
+                .find(|entry| current_id.as_deref() == Some(entry.id.as_str()))
+                .or_else(|| {
+                    pool.iter().copied().min_by_key(|entry| {
+                        (
+                            self.health
+                                .get(&(provider.id.clone(), credential_id(&entry.key)))
+                                .map_or(0, |h| h.failures),
+                            entry.availabilityStatus
+                                != operit_model::ApiKeyInfo::ApiKeyAvailabilityStatus::AVAILABLE,
+                            entry.errorCount,
+                        )
+                    })
+                }),
+            KeyRotationMode::RoundRobin => {
+                // Pool order is the stored order. Start after the current
+                // key so consecutive reserves walk the whole pool.
+                let start = current_id
+                    .as_ref()
+                    .and_then(|id| pool.iter().position(|entry| &entry.id == id))
+                    .map(|position| position + 1)
+                    .unwrap_or(0);
+                (0..pool.len()).find_map(|offset| pool.get((start + offset) % pool.len()).copied())
+            }
+            KeyRotationMode::Random => {
+                if pool.is_empty() {
+                    None
+                } else {
+                    if self.rng == 0 {
+                        self.rng = (now as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+                    }
+                    // Xorshift64 star. Selection only, never security.
+                    let mut x = self.rng;
+                    x ^= x >> 12;
+                    x ^= x << 25;
+                    x ^= x >> 27;
+                    self.rng = x;
+                    let roll = x.wrapping_mul(0x2545_F491_4F6C_DD1D);
+                    pool.get((roll % pool.len() as u64) as usize).copied()
+                }
+            }
+            KeyRotationMode::Weighted => pool.iter().copied().min_by(|a, b| {
+                // Compare usage/weight without floats: a.usage * b.weight
+                // against b.usage * a.weight. Weights below 1 count as 1.
+                let left = a.usageCount.max(0) as i128 * b.weight.max(1) as i128;
+                let right = b.usageCount.max(0) as i128 * a.weight.max(1) as i128;
+                left.cmp(&right)
+                    .then(a.errorCount.cmp(&b.errorCount))
+                    .then(a.lastUsed.cmp(&b.lastUsed))
+            }),
+            KeyRotationMode::LeastUsed => pool.iter().copied().min_by_key(|entry| {
+                (entry.usageCount.max(0), entry.lastUsed, entry.errorCount)
+            }),
+        }
+        .ok_or_else(|| {
+            "API key pool has no usable keys; keys are disabled, unavailable, or cooling down"
+                .to_string()
+        })?;
         let position = provider
             .apiKeyPool
             .iter()
@@ -314,5 +393,86 @@ mod tests {
         state.report(&mut provider, "key-2", 3, ApiKeyOutcome::Transient, 4);
         assert_eq!(state.reserve(&mut provider, 5).unwrap(), "key-1");
         assert_eq!(state.reserve(&mut provider, 100_000).unwrap(), "key-1");
+    }
+
+    /// Round robin walks the pool in stored order and skips unusable keys.
+    #[test]
+    fn round_robin_walks_pool_and_skips_unusable() {
+        let (mut provider, mut state) = fixture();
+        provider.keyRotationMode = "ROUND_ROBIN".into();
+        let picks: Vec<String> = (1..=6)
+            .map(|now| state.reserve(&mut provider, now).unwrap())
+            .collect();
+        // The walk starts after the stored current index, then cycles.
+        assert_eq!(picks, ["key-1", "key-2", "key-0", "key-1", "key-2", "key-0"]);
+        provider.apiKeyPool[1].isEnabled = false;
+        assert_eq!(state.reserve(&mut provider, 7).unwrap(), "key-2");
+        assert_eq!(state.reserve(&mut provider, 8).unwrap(), "key-0");
+        state.report(&mut provider, "key-0", 7, ApiKeyOutcome::Authentication, 9);
+        assert_eq!(state.reserve(&mut provider, 10).unwrap(), "key-2");
+        assert_eq!(provider.apiKeyPool[0].usageCount, 3);
+        assert!(provider.apiKeyPool[0].lastUsed > 0);
+    }
+
+    /// Weighted rotation gives the heavier key about its share of picks.
+    #[test]
+    fn weighted_rotation_respects_weight_share() {
+        let (mut provider, mut state) = fixture();
+        provider.keyRotationMode = "WEIGHTED".into();
+        provider.apiKeyPool[0].weight = 3;
+        provider.apiKeyPool[1].weight = 1;
+        provider.apiKeyPool[2].isEnabled = false;
+        let mut counts = [0; 2];
+        for now in 1..=40 {
+            match state.reserve(&mut provider, now).unwrap().as_str() {
+                "key-0" => counts[0] += 1,
+                "key-1" => counts[1] += 1,
+                other => panic!("unexpected key {other}"),
+            }
+        }
+        assert_eq!(counts, [30, 10]);
+    }
+
+    /// Least used picks the lowest usage, then the longest idle.
+    #[test]
+    fn least_used_picks_lowest_usage() {
+        let (mut provider, mut state) = fixture();
+        provider.keyRotationMode = "LEAST_USED".into();
+        provider.apiKeyPool[0].usageCount = 5;
+        provider.apiKeyPool[1].usageCount = 2;
+        provider.apiKeyPool[2].usageCount = 2;
+        provider.apiKeyPool[1].lastUsed = 100;
+        provider.apiKeyPool[2].lastUsed = 50;
+        assert_eq!(state.reserve(&mut provider, 200).unwrap(), "key-2");
+        assert_eq!(state.reserve(&mut provider, 201).unwrap(), "key-1");
+    }
+
+    /// Random picks only usable keys and covers the pool over many picks.
+    #[test]
+    fn random_picks_only_usable_keys() {
+        let (mut provider, mut state) = fixture();
+        provider.keyRotationMode = "RANDOM".into();
+        provider.apiKeyPool[2].availabilityStatus = UNAVAILABLE;
+        let mut seen = std::collections::HashSet::new();
+        for now in 1..=60 {
+            let key = state.reserve(&mut provider, now).unwrap();
+            assert!(key == "key-0" || key == "key-1", "unexpected key {key}");
+            seen.insert(key);
+        }
+        assert_eq!(seen.len(), 2);
+    }
+
+    /// Unknown stored modes keep the sticky failover default behavior.
+    #[test]
+    fn unknown_mode_is_sticky_failover() {
+        assert_eq!(KeyRotationMode::parse(""), KeyRotationMode::StickyFailover);
+        assert_eq!(
+            KeyRotationMode::parse("round_robin"),
+            KeyRotationMode::RoundRobin
+        );
+        let (mut provider, mut state) = fixture();
+        provider.keyRotationMode = "SOMETHING_ELSE".into();
+        assert_eq!(state.reserve(&mut provider, 1).unwrap(), "key-0");
+        assert_eq!(state.reserve(&mut provider, 2).unwrap(), "key-0");
     }
 }

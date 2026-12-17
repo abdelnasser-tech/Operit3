@@ -49,6 +49,8 @@ class ChatContextStatsTopBarButton extends StatefulWidget {
 class _ChatContextStatsTopBarButtonState
     extends State<ChatContextStatsTopBarButton> {
   final GlobalKey _menuAnchorKey = GlobalKey();
+  final ScrollController _menuScrollController = ScrollController();
+  double _menuScrollOffset = 0;
   OverlayEntry? _menuEntry;
   Timer? _refreshTimer;
   Timer? _compactBannerTimer;
@@ -77,6 +79,8 @@ class _ChatContextStatsTopBarButtonState
   String? _recentSwitchedDeviceName;
   String? _switchError;
   int _requestEpoch = 0;
+  Map<String, Object?>? _pendingSummary;
+  TextEditingController? _pendingSummaryController;
 
   ContextVisualMode _contextVisualMode = ContextVisualMode.segmented;
   NodeLabelDisplayMode _nodeDisplayMode = NodeLabelDisplayMode.auto;
@@ -146,6 +150,8 @@ class _ChatContextStatsTopBarButtonState
     _menuEntry?.remove();
     _menuEntry?.dispose();
     _menuEntry = null;
+    _menuScrollController.dispose();
+    _pendingSummaryController?.dispose();
     _requestEpoch++;
     _detachSpace();
     widget.processingStateListenable?.removeListener(_onProcessingStateChanged);
@@ -277,7 +283,125 @@ class _ChatContextStatsTopBarButtonState
       _loadSummary(),
       _loadTopology(),
       _loadObservedSync(),
+      _loadPendingSummary(),
     ]);
+  }
+
+  /// Pending summary awaiting review, stored by Rust in preferences
+  /// when review-before-apply is on.
+  Future<void> _loadPendingSummary() async {
+    final chatId = widget.currentChatId;
+    if (chatId == null || chatId.trim().isEmpty) return;
+    try {
+      final stored = await widget.viewModel.clients
+          .preferencesPreferenceStorageManager
+          .getPreference(
+            fileName: 'extra_settings.preferences.json',
+            key: 'pending_summary_v1',
+          );
+      if (!mounted) return;
+      Map<String, Object?>? entry;
+      if (stored is Map && stored[chatId] is Map) {
+        entry = Map<String, Object?>.from(stored[chatId] as Map);
+      }
+      setState(() {
+        _pendingSummary = entry;
+        final text = entry?['text']?.toString() ?? '';
+        if (_pendingSummaryController == null ||
+            _pendingSummaryController!.text != text) {
+          _pendingSummaryController?.dispose();
+          _pendingSummaryController = TextEditingController(text: text);
+        }
+      });
+    } catch (_) {
+      // No pending summary surface on builds without the preference.
+    }
+  }
+
+  Future<void> _writePendingSummary(Map<String, Object?>? entry) async {
+    final chatId = widget.currentChatId;
+    if (chatId == null || chatId.trim().isEmpty) return;
+    final manager =
+        widget.viewModel.clients.preferencesPreferenceStorageManager;
+    final stored = await manager.getPreference(
+      fileName: 'extra_settings.preferences.json',
+      key: 'pending_summary_v1',
+    );
+    final pending = stored is Map
+        ? Map<String, Object?>.from(stored)
+        : <String, Object?>{};
+    if (entry == null) {
+      pending.remove(chatId);
+    } else {
+      pending[chatId] = entry;
+    }
+    await manager.setPreference(
+      fileName: 'extra_settings.preferences.json',
+      key: 'pending_summary_v1',
+      value: pending,
+    );
+  }
+
+  Future<void> _applyPendingSummary() async {
+    final entry = _pendingSummary;
+    if (entry == null) return;
+    await _writePendingSummary(<String, Object?>{
+      ...entry,
+      'text': _pendingSummaryController?.text ?? entry['text'],
+      'approved': true,
+    });
+    setState(() => _pendingSummary = null);
+    await _triggerCompaction();
+    await _loadPendingSummary();
+  }
+
+  Future<void> _discardPendingSummary() async {
+    await _writePendingSummary(null);
+    if (mounted) setState(() => _pendingSummary = null);
+  }
+
+  Widget _buildPendingSummarySection(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        const Divider(height: 12),
+        Text(
+          'Summary ready for review',
+          style: theme.textTheme.labelLarge,
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Edit if needed, then apply. Nothing is compacted until you apply.',
+          style: theme.textTheme.bodySmall,
+        ),
+        const SizedBox(height: 6),
+        TextField(
+          controller: _pendingSummaryController,
+          maxLines: 8,
+          minLines: 3,
+          decoration: const InputDecoration(
+            border: OutlineInputBorder(),
+            isDense: true,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: <Widget>[
+            TextButton(
+              onPressed: _discardPendingSummary,
+              child: const Text('Discard'),
+            ),
+            const SizedBox(width: 8),
+            FilledButton(
+              onPressed: _compacting ? null : _applyPendingSummary,
+              child: const Text('Apply summary'),
+            ),
+          ],
+        ),
+      ],
+    );
   }
 
   /// Bounds each poll and keeps the last snapshot alongside any refresh error.
@@ -493,13 +617,18 @@ class _ChatContextStatsTopBarButtonState
 
   /// Removes the modal layer and restores the underlying chat's semantics.
   void _closeMenu() {
+    if (_menuScrollController.hasClients) {
+      _menuScrollOffset = _menuScrollController.offset;
+    }
     _menuEntry?.remove();
     _menuEntry?.dispose();
     _menuEntry = null;
-    setState(() {
-      _isOpen = false;
-      _clearObservations();
-    });
+    if (mounted) {
+      setState(() {
+        _isOpen = false;
+        _clearObservations();
+      });
+    }
   }
 
   /// Attaches the menu independently of the anchor's covered semantics subtree.
@@ -511,91 +640,184 @@ class _ChatContextStatsTopBarButtonState
     _menuEntry = OverlayEntry(builder: _buildMenu);
     Overlay.of(context).insert(_menuEntry!);
     setState(() => _isOpen = true);
+    // Reopening restores where the user left the popup scrolled to.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_menuScrollController.hasClients) return;
+      final position = _menuScrollController.position;
+      final target = _menuScrollOffset.clamp(0.0, position.maxScrollExtent);
+      if ((position.pixels - target).abs() > 0.5) {
+        _menuScrollController.jumpTo(target);
+      }
+    });
     unawaited(_loadAllData());
   }
 
+  /// Resolves the pill rect, or null when it is not measurable right now.
+  ///
+  /// The popup must never crash or fall back to screen center because the
+  /// anchor was mid-rebuild, so any failure here means the layout delegate
+  /// uses its top-anchored fallback under the app bar instead.
+  Rect? _anchorRect(BuildContext context) {
+    try {
+      final anchorBox =
+          _menuAnchorKey.currentContext?.findRenderObject() as RenderBox?;
+      if (anchorBox == null) return null;
+      return overlayTargetRectOf(context, anchorBox);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Builds the live menu in its owning pane's overlay coordinate space.
+  ///
+  /// The card hangs directly under the top-bar pill, trailing edges aligned,
+  /// with a caret pointing back at the pill. It is wider than the pill, so
+  /// without that alignment and caret it reads as a card floating in the
+  /// middle of the chat, which is exactly what the user reported.
   Widget _buildMenu(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final mediaQuery = MediaQuery.of(context);
-    final anchorBox =
-        _menuAnchorKey.currentContext!.findRenderObject() as RenderBox;
-    final anchor = overlayTargetRectOf(context, anchorBox);
+    final anchor = _anchorRect(context);
+    final overlaySize = overlaySizeOf(context);
+    final direction = Directionality.of(context);
+    final safePadding = mediaQuery.padding;
+    const margin = _ContextStatsPopupLayout.margin;
+    final cardWidth = math.min(
+      336.0,
+      math.max(0.0, overlaySize.width - safePadding.horizontal - margin * 2),
+    );
+    // Height is bounded by the space actually below the pill, so a short
+    // landscape window scrolls inside the card instead of the clamp pulling
+    // the card up over the top bar or down over the composer.
+    final topLimit = (anchor?.bottom ?? safePadding.top + 64) +
+        _ContextStatsPopupLayout.gap;
+    final availableHeight = overlaySize.height -
+        topLimit -
+        safePadding.bottom -
+        mediaQuery.viewInsets.bottom -
+        margin;
+    final maxCardHeight = availableHeight.clamp(120.0, 480.0);
+    final cardLeft = _ContextStatsPopupLayout.cardLeft(
+      overlayWidth: overlaySize.width,
+      cardWidth: cardWidth,
+      anchor: anchor,
+      direction: direction,
+      safePadding: safePadding,
+    );
+    final caretCenter = anchor == null
+        ? cardWidth - 28
+        : (anchor.center.dx - cardLeft)
+            .clamp(20.0, math.max(20.0, cardWidth - 20));
     final canCompact =
         widget.currentChatId?.trim().isNotEmpty == true &&
         (_summary?.currentWindowSize ?? 0) > 0 &&
         _processingState.tag != 'Summarizing';
-    return OperitModalOverlay(
-      onDismiss: _closeMenu,
-      children: <Widget>[
-        CustomSingleChildLayout(
-          delegate: _ContextStatsPopupLayout(
-            anchor: anchor,
-            direction: Directionality.of(context),
-          ),
-          child: Material(
-            color: colorScheme.surfaceContainer,
-            elevation: 3,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-              side: BorderSide(
-                color: colorScheme.outlineVariant.withValues(alpha: 0.65),
-              ),
+    return BackButtonListener(
+      onBackButtonPressed: () async {
+        _closeMenu();
+        return true;
+      },
+      child: OperitModalOverlay(
+        onDismiss: _closeMenu,
+        children: <Widget>[
+          CustomSingleChildLayout(
+            delegate: _ContextStatsPopupLayout(
+              anchor: anchor,
+              direction: direction,
+              safePadding: safePadding,
+              bottomInset: mediaQuery.viewInsets.bottom,
             ),
-            clipBehavior: Clip.antiAlias,
-            child: SizedBox(
-              width: math.min(276.0, mediaQuery.size.width - 24),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: math.min(480.0, mediaQuery.size.height - 24),
-                ),
-                child: SingleChildScrollView(
-                  primary: false,
-                  padding: const EdgeInsets.all(10),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      ContextUsagePanel(
-                        summary: _summary,
-                        loading: _loading,
-                        loadFailed: _loadFailed,
-                        visualMode: _contextVisualMode,
-                        compacting: _compacting,
-                        canCompact: canCompact,
-                        compactError: _compactError,
-                        onVisualModeChanged: (mode) =>
-                            setState(() => _contextVisualMode = mode),
-                        onCompactPressed: _triggerCompaction,
-                        onRefreshPressed: _loadAllData,
-                        pollingSummary: _pollingSummary,
-                      ),
-                      const Divider(height: 12),
-                      DecentralizedFiberTopologyPanel(
-                        topology: _topology,
-                        topologyFailed: _topologyFailed,
-                        bindingStatus: _bindingStatus,
-                        routeFailed: _routeFailed,
-                        processingState: _processingState,
-                        switchingDeviceId: _switchingDeviceId,
-                        switchError: _switchError,
-                        ownerDeviceId: _ownerDeviceId,
-                        localSync: _space.syncProgress.toList(),
-                        observedSync: _observedSync,
-                        displayMode: _nodeDisplayMode,
-                        onDisplayModeCycle: _cycleNodeDisplayMode,
-                        canSelectDevice: _canSelectDevice,
-                        onSelectDevice: _switchExecutionDevice,
-                        onAddDevice: _openDeviceSpaceSettings,
-                      ),
-                    ],
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                SizedBox(
+                  height: 8,
+                  child: CustomPaint(
+                    painter: _PopupCaretPainter(
+                      centerX: caretCenter,
+                      color: colorScheme.surfaceContainer,
+                      borderColor:
+                          colorScheme.outlineVariant.withValues(alpha: 0.65),
+                    ),
                   ),
                 ),
-              ),
+                Material(
+                  color: colorScheme.surfaceContainer,
+                  elevation: 3,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    side: BorderSide(
+                      color:
+                          colorScheme.outlineVariant.withValues(alpha: 0.65),
+                    ),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: SizedBox(
+                    width: cardWidth,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxHeight: maxCardHeight),
+                      child: NotificationListener<ScrollNotification>(
+                        onNotification: (notification) {
+                          if (notification.depth == 0) {
+                            _menuScrollOffset = notification.metrics.pixels;
+                          }
+                          return false;
+                        },
+                        child: SingleChildScrollView(
+                          controller: _menuScrollController,
+                          primary: false,
+                          padding: const EdgeInsets.all(10),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: <Widget>[
+                              ContextUsagePanel(
+                                summary: _summary,
+                                loading: _loading,
+                                loadFailed: _loadFailed,
+                                visualMode: _contextVisualMode,
+                                compacting: _compacting,
+                                canCompact: canCompact,
+                                compactError: _compactError,
+                                onVisualModeChanged: (mode) =>
+                                    setState(() => _contextVisualMode = mode),
+                                onCompactPressed: _triggerCompaction,
+                                onRefreshPressed: _loadAllData,
+                                pollingSummary: _pollingSummary,
+                              ),
+                              if (_pendingSummary != null)
+                                _buildPendingSummarySection(context),
+                              const Divider(height: 12),
+                              DecentralizedFiberTopologyPanel(
+                                topology: _topology,
+                                topologyFailed: _topologyFailed,
+                                bindingStatus: _bindingStatus,
+                                routeFailed: _routeFailed,
+                                processingState: _processingState,
+                                switchingDeviceId: _switchingDeviceId,
+                                switchError: _switchError,
+                                ownerDeviceId: _ownerDeviceId,
+                                localSync: _space.syncProgress.toList(),
+                                observedSync: _observedSync,
+                                displayMode: _nodeDisplayMode,
+                                onDisplayModeCycle: _cycleNodeDisplayMode,
+                                canSelectDevice: _canSelectDevice,
+                                onSelectDevice: _switchExecutionDevice,
+                                onAddDevice: _openDeviceSpaceSettings,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -646,41 +868,133 @@ class _ChatContextStatsTopBarButtonState
   }
 }
 
-/// Keeps the context popup within the same overlay as its primary chat pane.
+/// Keeps the context popup under its pill, inside the owning overlay.
+///
+/// The trailing edge aligns with the pill and the top sits one small gap
+/// below it. Clamping respects safe areas (cutout, side nav bar) and the
+/// keyboard inset. A missing anchor falls back to top-anchored under the
+/// app bar, never to screen center.
 class _ContextStatsPopupLayout extends SingleChildLayoutDelegate {
-  /// Captures the anchor in overlay coordinates and its reading direction.
-  _ContextStatsPopupLayout({required this.anchor, required this.direction});
+  _ContextStatsPopupLayout({
+    required this.anchor,
+    required this.direction,
+    required this.safePadding,
+    required this.bottomInset,
+  });
 
-  final Rect anchor;
+  final Rect? anchor;
   final TextDirection direction;
+  final EdgeInsets safePadding;
+  final double bottomInset;
 
-  /// Reserves the existing menu margin on every side of the owning overlay.
+  static const double margin = 12;
+  static const double gap = 2;
+
+  /// Left edge for a card of [cardWidth], shared with the caret placement.
+  static double cardLeft({
+    required double overlayWidth,
+    required double cardWidth,
+    required Rect? anchor,
+    required TextDirection direction,
+    required EdgeInsets safePadding,
+  }) {
+    final desired = anchor == null
+        ? overlayWidth - safePadding.right - margin - cardWidth
+        : direction == TextDirection.ltr
+        ? anchor.right - cardWidth
+        : anchor.left;
+    final minLeft = safePadding.left + margin;
+    final maxLeft = math.max(
+      minLeft,
+      overlayWidth - safePadding.right - margin - cardWidth,
+    );
+    return desired.clamp(minLeft, maxLeft);
+  }
+
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
       BoxConstraints.loose(
         Size(
-          math.max(0, constraints.maxWidth - 16),
-          math.max(0, constraints.maxHeight - 16),
+          math.max(
+            0,
+            constraints.maxWidth - safePadding.horizontal - margin * 2,
+          ),
+          math.max(
+            0,
+            constraints.maxHeight -
+                safePadding.vertical -
+                bottomInset -
+                margin * 2,
+          ),
         ),
       );
 
-  /// Aligns to the trailing edge and keeps the popup inside the visible pane.
   @override
   Offset getPositionForChild(Size size, Size childSize) {
-    final left = direction == TextDirection.ltr
-        ? anchor.right - childSize.width
-        : anchor.left;
-    return Offset(
-      left.clamp(8.0, math.max(8.0, size.width - childSize.width - 8)),
-      (anchor.bottom + 4).clamp(
-        8.0,
-        math.max(8.0, size.height - childSize.height - 8),
-      ),
+    final left = cardLeft(
+      overlayWidth: size.width,
+      cardWidth: childSize.width,
+      anchor: anchor,
+      direction: direction,
+      safePadding: safePadding,
+    );
+    final desiredTop = anchor == null
+        ? safePadding.top + 64
+        : anchor!.bottom + gap;
+    final minTop = safePadding.top + margin;
+    final maxTop = math.max(
+      minTop,
+      size.height - safePadding.bottom - bottomInset - margin - childSize.height,
+    );
+    return Offset(left, desiredTop.clamp(minTop, maxTop));
+  }
+
+  @override
+  bool shouldRelayout(covariant _ContextStatsPopupLayout oldDelegate) =>
+      anchor != oldDelegate.anchor ||
+      direction != oldDelegate.direction ||
+      safePadding != oldDelegate.safePadding ||
+      bottomInset != oldDelegate.bottomInset;
+}
+
+/// Small triangle on the card top edge, pointing at the pill it came from.
+class _PopupCaretPainter extends CustomPainter {
+  const _PopupCaretPainter({
+    required this.centerX,
+    required this.color,
+    required this.borderColor,
+  });
+
+  final double centerX;
+  final Color color;
+  final Color borderColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const halfWidth = 8.0;
+    final path = Path()
+      ..moveTo(centerX - halfWidth, size.height)
+      ..lineTo(centerX, 0)
+      ..lineTo(centerX + halfWidth, size.height)
+      ..close();
+    canvas.drawPath(path, Paint()..color = color);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = borderColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1,
+    );
+    // Cover the card top border under the caret so the two read as one shape.
+    canvas.drawRect(
+      Rect.fromLTWH(centerX - halfWidth + 1, size.height - 1, halfWidth * 2 - 2, 2),
+      Paint()..color = color,
     );
   }
 
-  /// Repositions after the anchor moves or the reading direction changes.
   @override
-  bool shouldRelayout(covariant _ContextStatsPopupLayout oldDelegate) =>
-      anchor != oldDelegate.anchor || direction != oldDelegate.direction;
+  bool shouldRepaint(covariant _PopupCaretPainter oldDelegate) =>
+      centerX != oldDelegate.centerX ||
+      color != oldDelegate.color ||
+      borderColor != oldDelegate.borderColor;
 }

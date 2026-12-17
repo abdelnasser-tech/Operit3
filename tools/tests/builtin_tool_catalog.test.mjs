@@ -73,12 +73,14 @@ const browserTools = [
   'browser_status',
   'browser_extract',
   'browser_downloads',
+  'browser_desktop_mode',
+  'browser_set_user_agent',
 ];
-const showerTools = ['shower_status', 'shower_launch', 'shower_close'];
+const showerTools = ['shower_status', 'shower_launch', 'shower_close', 'shower_control'];
 
 /** Browser page controls must be wired through catalog, registration,
  * SDK types and both browser hosts, not only implemented in one host. */
-test('browser forward reload stop scroll status extract downloads are catalog wired', () => {
+test('browser forward reload stop scroll status extract downloads desktop mode user agent are catalog wired', () => {
   const toolTypes = repoFile('core/crates/plugin/sdk/src/js_sdk/tool_types.rs');
   const registration = repoFile('core/crates/tool/services/src/tools/ToolRegistration.rs');
   const bindings = repoFile('core/crates/plugin/sdk/src/js_sdk/runtime_bindings.rs');
@@ -98,6 +100,7 @@ test('browser forward reload stop scroll status extract downloads are catalog wi
   for (const variant of [
     'BrowserNavigateForward', 'BrowserReload', 'BrowserStop', 'BrowserScroll',
     'BrowserStatus', 'BrowserExtract', 'BrowserDownloads',
+    'BrowserDesktopMode', 'BrowserSetUserAgent',
   ]) {
     assert.ok(registration.includes(`BuiltinToolName::${variant}`), `registration missing ${variant}`);
     assert.ok(bindings.includes(`BuiltinToolName::${variant}`), `SDK binding missing ${variant}`);
@@ -129,11 +132,22 @@ test('shower virtual display tools are wired to the Android service', () => {
     assert.ok(plugin.includes(`"name": "${name}"`), `plugin metadata missing ${name}`);
     assert.ok(plugin.includes(`exports.${name}`), `plugin export missing ${name}`);
   }
-  for (const variant of ['ShowerStatus', 'ShowerLaunch', 'ShowerClose']) {
+  for (const variant of ['ShowerStatus', 'ShowerLaunch', 'ShowerClose', 'ShowerControl']) {
     assert.ok(registration.includes(`BuiltinToolName::${variant}`), `registration missing ${variant}`);
   }
   assert.ok(contract.includes('This host does not provide Shower virtual displays'));
   assert.ok(androidAutomation.includes('ShowerVirtualDisplayService'));
+  const controlPlane = repoFile(
+    'apps/flutter/app/android/app/src/main/kotlin/app/operit/ShowerControlPlane.kt',
+  );
+  for (const marker of ['look_only', 'one_time_code', 'observation', 'takeover',
+      'handoff', 'audit']) {
+    assert.ok(controlPlane.toLowerCase().includes(marker),
+      `control plane missing ${marker}`);
+  }
+  assert.ok(androidAutomation.includes('never sent to the main screen') ||
+    androidAutomation.includes('not sent to the main screen'),
+    'never-fall-back guarantee missing from automation gate');
   assert.ok(androidService.includes('.createVirtualDisplay(') === false,
     'Shower service must reuse the UI server virtual display, not create its own');
 });
@@ -151,4 +165,22 @@ test('avatar model renderer is wired into ChatAvatarImage', () => {
   assert.ok(chatAvatar.includes('GltfAvatarModel.parse'));
   assert.ok(chatAvatar.includes('DragonBonesAvatarModel.parse'));
   assert.ok(avatarRenderer.includes('kind != ChatAvatarKind.unknown'));
+});
+
+/** Coding Suite, Characters, Memory Base, Workflow, UI Automation, and
+ * Office documents stay enabled by default. They are independent packages
+ * with no proven conflict, and an explicit user disable is stored
+ * separately from the manifest default. */
+test('independent builtin packages are enabled by default', () => {
+  for (const name of [
+    'coding_suite', 'character_cards', 'memory_base', 'workflow',
+    'automatic_ui_base', 'docs_editor',
+  ]) {
+    const manifest = JSON.parse(repoFile(`plugins/packages/buildin/${name}/manifest.json`));
+    assert.equal(manifest.enabled_by_default, true, `${name} enabled_by_default`);
+    for (const subpackage of manifest.subpackages ?? []) {
+      assert.notEqual(subpackage.enabled_by_default, false,
+        `${name} subpackage ${subpackage.id} enabled_by_default`);
+    }
+  }
 });

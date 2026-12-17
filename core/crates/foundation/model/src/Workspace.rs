@@ -10,6 +10,222 @@ pub struct WorkspaceFolder {
     pub path: String,
 }
 
+/// How a workspace folder was added. The kind drives the add-workspace
+/// sheet, the workspace page, and honest capability text. SSH workspaces
+/// carry the grant model today; their transport is a separate item, so an
+/// SSH workspace must never claim a working shell until that lands.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WorkspaceKind {
+    /// Private app folder that always has a working shell.
+    #[default]
+    App,
+    /// Folder browsed on this device, full shell with storage or Shizuku.
+    DeviceFolder,
+    /// Shared storage folder that survives uninstall.
+    SharedFolder,
+    /// One folder granted through the system picker, no broad storage access.
+    SystemPicker,
+    /// Repository cloned from GitHub into a new workspace.
+    GitHubImport,
+    /// Folder on another machine reached through SSH.
+    SshRemote,
+}
+
+impl WorkspaceKind {
+    /// Stable serialized name used by settings and the add sheet.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::App => "App",
+            Self::DeviceFolder => "DeviceFolder",
+            Self::SharedFolder => "SharedFolder",
+            Self::SystemPicker => "SystemPicker",
+            Self::GitHubImport => "GitHubImport",
+            Self::SshRemote => "SshRemote",
+        }
+    }
+
+    /// Parses a stored kind name, unknown values fall back to App.
+    pub fn fromName(value: &str) -> Self {
+        match value {
+            "DeviceFolder" => Self::DeviceFolder,
+            "SharedFolder" => Self::SharedFolder,
+            "SystemPicker" => Self::SystemPicker,
+            "GitHubImport" => Self::GitHubImport,
+            "SshRemote" => Self::SshRemote,
+            _ => Self::App,
+        }
+    }
+
+    /// Whether the agent shell can run inside this workspace today.
+    /// SSH is grant-only until the SSH transport item lands.
+    pub fn hasWorkingShell(&self) -> bool {
+        !matches!(self, Self::SshRemote)
+    }
+}
+
+/// Access one chat holds on one granted workspace.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WorkspaceAccess {
+    /// The agent may read but writes need approval.
+    ReadOnly,
+    /// The agent may read and write inside the workspace boundary.
+    #[default]
+    Edit,
+}
+
+/// One workspace granted to one chat. Exactly one grant per chat is
+/// primary when any grant exists; new files go to the primary workspace.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatWorkspaceGrant {
+    pub workspaceId: String,
+    #[serde(default)]
+    pub access: WorkspaceAccess,
+    #[serde(default)]
+    pub primary: bool,
+}
+
+/// Normalizes a chat grant list: blank and duplicate workspace ids are
+/// dropped keeping the first entry, exactly one primary survives, and a
+/// read-only primary is promoted to edit because new files must be
+/// writable. An empty list stays empty, meaning no connected workspace.
+pub fn normalizeChatWorkspaceGrants(grants: Vec<ChatWorkspaceGrant>) -> Vec<ChatWorkspaceGrant> {
+    let mut seen = HashSet::new();
+    let mut normalized: Vec<ChatWorkspaceGrant> = Vec::new();
+    for grant in grants {
+        let workspaceId = grant.workspaceId.trim().to_string();
+        if workspaceId.is_empty() || !seen.insert(workspaceId.clone()) {
+            continue;
+        }
+        normalized.push(ChatWorkspaceGrant { workspaceId, ..grant });
+    }
+    if normalized.is_empty() {
+        return normalized;
+    }
+    let primaryIndex = normalized
+        .iter()
+        .position(|grant| grant.primary)
+        .unwrap_or(0);
+    for (index, grant) in normalized.iter_mut().enumerate() {
+        grant.primary = index == primaryIndex;
+        if grant.primary {
+            grant.access = WorkspaceAccess::Edit;
+        }
+    }
+    normalized
+}
+
+/// Why a shell command must never be saved as a remembered permission.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NeverRememberReason {
+    /// Installs change the machine, approval is per run.
+    Install,
+    /// Pushes publish work, approval is per run.
+    Push,
+    /// Pull requests publish work, approval is per run.
+    PullRequest,
+    /// Compound, piped, redirected, or substituted commands are open-ended.
+    OpenEnded,
+}
+
+impl NeverRememberReason {
+    /// User-facing explanation shown in settings and the approval card.
+    pub fn explanation(&self) -> &'static str {
+        match self {
+            Self::Install => "installs are never saved",
+            Self::Push => "pushes are never saved",
+            Self::PullRequest => "pull requests are never saved",
+            Self::OpenEnded => "open-ended commands are never saved",
+        }
+    }
+}
+
+/// Classifies a shell command that must never become a remembered
+/// permission. Matching is deliberately conservative: anything compound,
+/// piped, redirected, substituted, or wildcarded is open-ended, and
+/// install, push, and pull request verbs are refused wherever they lead
+/// a command segment. Returns None only for one plain exact command.
+pub fn neverRememberReason(command: &str) -> Option<NeverRememberReason> {
+    let command = command.trim();
+    if command.is_empty() {
+        return Some(NeverRememberReason::OpenEnded);
+    }
+    if command.contains([';', '|', '&', '>', '<', '`', '\n', '\r', '*', '?'])
+        || command.contains("$(")
+        || command.contains("&&")
+        || command.contains("||")
+    {
+        return Some(NeverRememberReason::OpenEnded);
+    }
+    let mut words = command.split_whitespace();
+    let mut first = words.next().unwrap_or_default();
+    // Skip leading environment assignments and privilege wrappers so
+    // "sudo apt install" and "FOO=1 pip install" are still installs.
+    loop {
+        if first.contains('=') && !first.starts_with('-') {
+            first = words.next().unwrap_or_default();
+            continue;
+        }
+        if matches!(first, "sudo" | "doas" | "env" | "command" | "xargs") {
+            first = words.next().unwrap_or_default();
+            continue;
+        }
+        break;
+    }
+    let rest: Vec<&str> = words.collect();
+    let second = rest.first().copied().unwrap_or_default();
+    let program = first.rsplit('/').next().unwrap_or(first);
+    match program {
+        "git" => match second {
+            "push" => Some(NeverRememberReason::Push),
+            "pull" if rest.iter().any(|word| *word == "--rebase") => None,
+            _ => None,
+        },
+        "gh" => {
+            if second == "pr" {
+                Some(NeverRememberReason::PullRequest)
+            } else {
+                None
+            }
+        }
+        "apt" | "apt-get" | "apk" | "brew" | "dnf" | "yum" | "pacman" | "zypper" | "pkg"
+        | "pip" | "pip3" | "npm" | "yarn" | "pnpm" | "bun" | "cargo" | "gem" | "go"
+        | "composer" | "nuget" | "dotnet" | "flutter" | "dart" | "uv" | "poetry" | "conda"
+        | "mamba" | "snap" | "flatpak" | "emerge" | "port" => {
+            if matches!(
+                second,
+                "install" | "add" | "i" | "ci" | "get" | "update" | "upgrade" | "sync"
+                    | "pub" | "global"
+            ) {
+                Some(NeverRememberReason::Install)
+            } else {
+                None
+            }
+        }
+        "pm" => {
+            if matches!(second, "install" | "install-existing" | "uninstall") {
+                Some(NeverRememberReason::Install)
+            } else {
+                None
+            }
+        }
+        "adb" => {
+            if second == "install" {
+                Some(NeverRememberReason::Install)
+            } else {
+                None
+            }
+        }
+        "make" | "cmake" | "ninja" | "gradle" | "gradlew" | "./gradlew" | "mvn" | "msbuild" => {
+            if rest.iter().any(|word| *word == "install") {
+                Some(NeverRememberReason::Install)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
 /// First-class named workspace that can mount multiple VFS folders.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Workspace {
@@ -18,6 +234,13 @@ pub struct Workspace {
     pub folders: Vec<WorkspaceFolder>,
     pub createdAt: i64,
     pub updatedAt: i64,
+    /// How this workspace was added, App for records written before kinds.
+    #[serde(default)]
+    pub kind: WorkspaceKind,
+    /// Origin for imported or remote workspaces, a GitHub URL or SSH
+    /// target. Never contains credentials.
+    #[serde(default)]
+    pub source: Option<String>,
 }
 
 impl Workspace {
@@ -37,6 +260,8 @@ impl Workspace {
             }],
             createdAt: timestamp,
             updatedAt: timestamp,
+            kind: WorkspaceKind::App,
+            source: None,
         }
     }
 
@@ -219,5 +444,54 @@ mod tests {
         ] {
             assert_eq!(Workspace::folderNameFromPath(path).unwrap(), expected);
         }
+    }
+
+    #[test]
+    fn grantsNormalizeToOneEditablePrimary() {
+        let grants = normalizeChatWorkspaceGrants(vec![
+            ChatWorkspaceGrant { workspaceId: " a ".into(), access: WorkspaceAccess::ReadOnly, primary: false },
+            ChatWorkspaceGrant { workspaceId: "b".into(), access: WorkspaceAccess::ReadOnly, primary: true },
+            ChatWorkspaceGrant { workspaceId: "b".into(), access: WorkspaceAccess::Edit, primary: true },
+            ChatWorkspaceGrant { workspaceId: " ".into(), access: WorkspaceAccess::Edit, primary: true },
+        ]);
+        assert_eq!(grants.len(), 2);
+        assert_eq!(grants[0].workspaceId, "a");
+        assert!(!grants[0].primary);
+        assert!(grants[1].primary);
+        assert_eq!(grants[1].access, WorkspaceAccess::Edit);
+        assert!(normalizeChatWorkspaceGrants(Vec::new()).is_empty());
+    }
+
+    #[test]
+    fn neverRememberCoversInstallsPushesPullRequestsAndOpenEnded() {
+        for (command, reason) in [
+            ("apt install git", NeverRememberReason::Install),
+            ("sudo pip3 install requests", NeverRememberReason::Install),
+            ("npm ci", NeverRememberReason::Install),
+            ("pm install app.apk", NeverRememberReason::Install),
+            ("git push origin main", NeverRememberReason::Push),
+            ("gh pr create --fill", NeverRememberReason::PullRequest),
+            ("git status; rm -rf /", NeverRememberReason::OpenEnded),
+            ("cat file | sh", NeverRememberReason::OpenEnded),
+            ("echo $(whoami)", NeverRememberReason::OpenEnded),
+            ("ls *.rs", NeverRememberReason::OpenEnded),
+        ] {
+            assert_eq!(neverRememberReason(command), Some(reason), "{command}");
+        }
+        for command in ["git status", "git diff --stat", "ls -la", "cargo test", "flutter analyze"] {
+            assert_eq!(neverRememberReason(command), None, "{command}");
+        }
+    }
+
+    #[test]
+    fn workspaceKindDefaultsForLegacyRecords() {
+        let workspace: Workspace = serde_json::from_value(serde_json::json!({
+            "id": "w1", "name": "demo", "folders": [{"name": "demo", "path": "/operitapp/workspaces/demo"}],
+            "createdAt": 1, "updatedAt": 2
+        })).unwrap();
+        assert_eq!(workspace.kind, WorkspaceKind::App);
+        assert_eq!(workspace.source, None);
+        assert!(WorkspaceKind::App.hasWorkingShell());
+        assert!(!WorkspaceKind::SshRemote.hasWorkingShell());
     }
 }

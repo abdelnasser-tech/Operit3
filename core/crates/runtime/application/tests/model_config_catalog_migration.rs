@@ -24,6 +24,8 @@ fn staleModel(id: &str) -> ModelProfile {
     model.pricingOverride = Some(ModelPricing::token(99.0, None, 99.0, PricingCurrency::USD));
     model.contextOverride = Some(ModelContextSpec {
         maxContextTokens: 8_000,
+        contextLengthTokens: 0,
+        enableMaxContextMode: false,
     });
     model.capabilitiesOverride = ModelCapabilityOverrides {
         directImage: Some(false),
@@ -36,6 +38,8 @@ fn staleModel(id: &str) -> ModelProfile {
     model.listed = Some(ModelListedSpec {
         context: Some(ModelContextSpec {
             maxContextTokens: 4_000,
+            contextLengthTokens: 0,
+            enableMaxContextMode: false,
         }),
         capabilities: Some(ModelCapabilities::default()),
         supportsStructuredTools: Some(false),
@@ -161,10 +165,10 @@ fn schema_eight_reidentifies_models_and_initializes_context_and_tools_once() {
             "provider credentials and settings must survive"
         );
         for (modelId, context, threshold, tools) in [
-            ("migration-large", 1_048_576, 0.28, true),
-            ("migration-small", 128_000, 0.85, true),
-            ("migration-no-tools", 400_000, 0.75, false),
-            ("migration-unknown", 200_000, 0.85, true),
+            ("migration-large", 1_048_576, 0.70, true),
+            ("migration-small", 128_000, 0.70, true),
+            ("migration-no-tools", 400_000, 0.70, false),
+            ("migration-unknown", 200_000, 0.70, true),
         ] {
             let profile = manager.getModelProfile(providerId, modelId).unwrap();
             assert!(profile.pricingOverride.is_none());

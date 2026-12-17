@@ -201,20 +201,25 @@ class _TabletLayoutState extends State<TabletLayout> {
           child: DesktopContentPanel(
             child: LayoutBuilder(
               builder: (context, constraints) {
+                final compact =
+                    MediaQuery.sizeOf(context).height <
+                    navigationCompactLandscapeMaxHeight;
                 final maximumWidth = math.min(
-                  navigationSidebarMaxWidth,
+                  compact
+                      ? navigationCompactSidebarMaxWidth
+                      : navigationSidebarMaxWidth,
                   math.max(
                     0.0,
                     constraints.maxWidth - navigationMinContentWidth,
                   ),
                 );
                 final hasRoom = maximumWidth >= navigationSidebarMinWidth;
-                final sidebarWidth = widget.sidebarState.width
-                    .clamp(
-                      navigationSidebarMinWidth,
-                      math.max(navigationSidebarMinWidth, maximumWidth),
-                    )
-                    .toDouble();
+                final sidebarWidth = resolveNavigationSidebarWidth(
+                  availableWidth: constraints.maxWidth,
+                  height: MediaQuery.sizeOf(context).height,
+                  storedWidth: widget.sidebarState.width,
+                  userResized: widget.sidebarState.userResized,
+                );
                 final showConversationPanel =
                     isChatRoute && _isSidebarWidthExpanded && hasRoom;
                 final targetWidth = showConversationPanel ? sidebarWidth : 0.0;
@@ -266,6 +271,7 @@ class _TabletLayoutState extends State<TabletLayout> {
                               onDragStart: (_) {
                                 setState(() {
                                   widget.sidebarState.width = visibleWidth;
+                                  widget.sidebarState.userResized = true;
                                   _resizing = true;
                                 });
                               },

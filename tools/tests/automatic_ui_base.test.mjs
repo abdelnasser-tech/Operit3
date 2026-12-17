@@ -43,15 +43,15 @@ function plain(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
-test('the ToolPkg preserves the existing namespace, default disabled state and tool display metadata', () => {
+test('the ToolPkg preserves the existing namespace, default enabled state and tool display metadata', () => {
   assert.equal(manifest.toolpkg_id, 'com.operit.ui_automation');
-  assert.equal(manifest.api_version, '2.0.0');
-  assert.equal(manifest.enabled_by_default, false);
+  assert.equal(manifest.api_version, '2.0.1');
+  assert.equal(manifest.enabled_by_default, true);
   assert.deepEqual(manifest.subpackages, [{ id: 'Automatic_ui_base', entry: 'dist/tools.js' }]);
   assert.throws(() => readFileSync(new URL('../automatic_ui_base.ts', root)), { code: 'ENOENT' });
   assert.equal(metadata.name, 'Automatic_ui_base');
   assert.equal(metadata.enabledByDefault, true);
-  assert.equal(metadata.tools.length, 17);
+  assert.equal(metadata.tools.length, 18);
   const { tools } = runtime();
   for (const tool of metadata.tools) {
     assert.ok(tool.display.label.zh.trim(), tool.name);
