@@ -37,6 +37,10 @@ export const Agents = {
   async close(parentChatId: string, agentId: string): Promise<AgentSummary> {
     return await call({ action: "close", parentChatId, agentId }) as AgentSummary;
   },
+  /** Overrides a required-check blocked handoff with the explicit user reason. */
+  async overrideHandoff(parentChatId: string, agentId: string, reason: string): Promise<AgentSummary> {
+    return await call({ action: "override_handoff", parentChatId, agentId, reason }) as AgentSummary;
+  },
   /** Initializes the owner once and subscribes to synchronized composer summaries. */
   async *watch(parentChatId: string, signal: AbortSignal): AsyncGenerator<ParentSnapshot> {
     const initial = await Agents.list(parentChatId);

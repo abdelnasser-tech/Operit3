@@ -29,6 +29,10 @@
 /// this build are not stored, so no toggle is dead.
 library;
 
+import 'WorkspaceDefaults.dart';
+
+export 'WorkspaceDefaults.dart';
+
 enum BrowserSearchEngine {
   bing,
   google,
@@ -2532,6 +2536,7 @@ class SystemSettings {
     this.planning = const PlanningSettings(),
     this.market = const MarketSettings(),
     this.scopedTheme = const ScopedThemeSettings(),
+    this.workspaceDefaults = const WorkspaceDefaultsSettings(),
   });
 
   factory SystemSettings.fromJson(Object? value) {
@@ -2561,6 +2566,9 @@ class SystemSettings {
       planning: PlanningSettings.fromJson(json['planning']),
       market: MarketSettings.fromJson(json['market']),
       scopedTheme: ScopedThemeSettings.fromJson(json['scopedTheme']),
+      workspaceDefaults: WorkspaceDefaultsSettings.fromJson(
+        json['workspaceDefaults'],
+      ),
     );
   }
 
@@ -2583,6 +2591,10 @@ class SystemSettings {
   final MarketSettings market;
   final ScopedThemeSettings scopedTheme;
 
+  /// Default workspace for new chats and project tools trust mode.
+  /// Consumed by new chat creation and the Rust tool preflight.
+  final WorkspaceDefaultsSettings workspaceDefaults;
+
   SystemSettings copyWith({
     BrowserSettings? browser,
     DisplaySettings? display,
@@ -2599,6 +2611,7 @@ class SystemSettings {
     PlanningSettings? planning,
     MarketSettings? market,
     ScopedThemeSettings? scopedTheme,
+    WorkspaceDefaultsSettings? workspaceDefaults,
   }) {
     return SystemSettings(
       browser: browser ?? this.browser,
@@ -2616,6 +2629,7 @@ class SystemSettings {
       planning: planning ?? this.planning,
       market: market ?? this.market,
       scopedTheme: scopedTheme ?? this.scopedTheme,
+      workspaceDefaults: workspaceDefaults ?? this.workspaceDefaults,
     );
   }
 
@@ -2635,6 +2649,7 @@ class SystemSettings {
     'planning': planning.toJson(),
     'market': market.toJson(),
     'scopedTheme': scopedTheme.toJson(),
+    'workspaceDefaults': workspaceDefaults.toJson(),
   };
 
   /// The object written to system_settings_v1: everything except the

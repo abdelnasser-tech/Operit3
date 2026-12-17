@@ -29,6 +29,8 @@ import 'ModelConnectionTestCapabilities.dart';
 import 'ModelParameters.dart';
 import 'ProviderLogo.dart';
 import 'ModelAutoSync.dart';
+import 'EnvQuickImport.dart';
+import 'FlagshipQuickSetup.dart';
 import 'ModelFilter.dart';
 
 export 'ModelFilter.dart';
@@ -206,6 +208,28 @@ class ModelSettingsPanelState extends State<ModelSettingsPanel>
     }
   }
 
+  /// Opens the .env quick importer against the current provider list.
+  Future<void> _importFromEnv(ModelSettingsData data) async {
+    final applied = await showEnvQuickImportDialog(
+      context: context,
+      clients: widget.clients,
+      providers: data.providers,
+    );
+    if (applied && mounted) _reload();
+  }
+
+  /// Opens flagship quick setup inside Functional Config.
+  Future<void> _flagshipQuickSetup(ModelSettingsData data) async {
+    final applied = await showFlagshipQuickSetupDialog(
+      context: context,
+      clients: widget.clients,
+      providers: data.providers,
+      summaries: data.summaries,
+      chatBinding: data.chatBinding,
+    );
+    if (applied && mounted) _reload();
+  }
+
   /// Opens one provider detail page using the latest loaded snapshot.
   Future<void> _openProviderDetail(core_proxy.ProviderProfile provider) async {
     final data = await _future!;
@@ -274,6 +298,25 @@ class ModelSettingsPanelState extends State<ModelSettingsPanel>
                 onPressed: _createProvider,
               ),
               children: <Widget>[
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: <Widget>[
+                      OutlinedButton.icon(
+                        onPressed: () => _importFromEnv(data),
+                        icon: const Icon(Icons.key_outlined, size: 18),
+                        label: const Text('Import from .env'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () => _flagshipQuickSetup(data),
+                        icon: const Icon(Icons.rocket_launch_outlined, size: 18),
+                        label: const Text('Flagship quick setup'),
+                      ),
+                    ],
+                  ),
+                ),
                 _ProviderCardList(
                   providers: data.providers,
                   summaries: data.summaries,
@@ -302,6 +345,17 @@ class ModelSettingsPanelState extends State<ModelSettingsPanel>
                 hovered: hovered,
               ),
               children: <Widget>[
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      onPressed: () => _flagshipQuickSetup(data),
+                      icon: const Icon(Icons.rocket_launch_outlined, size: 18),
+                      label: const Text('Flagship quick setup'),
+                    ),
+                  ),
+                ),
                 _FunctionMappingGroups(
                   data: data,
                   clients: widget.clients,
@@ -9383,7 +9437,7 @@ class _FunctionMappingRow extends StatelessWidget {
                           Flexible(
                             child: Text(
                               bindingText,
-                              maxLines: 1,
+                              maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: Theme.of(context).textTheme.bodySmall
                                   ?.copyWith(

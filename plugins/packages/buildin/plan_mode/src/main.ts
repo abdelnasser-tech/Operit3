@@ -4,6 +4,7 @@ export {
   onPromptEstimateFinalize,
   onPromptFinalize,
   onSystemPromptCompose,
+  onToolLifecycle,
   onToolPromptCompose,
   registerToolPkg,
 } from "./plugin/plan_mode_plugin.js";

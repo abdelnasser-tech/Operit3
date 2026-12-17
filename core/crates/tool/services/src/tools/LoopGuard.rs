@@ -282,6 +282,18 @@ pub fn error_signature(tool_name: &str, error: &str) -> String {
             } else {
                 out.push('/');
             }
+        } else if ch.is_ascii_hexdigit() && hex_id_len(ch, &chars) > 0 {
+            // Long hex ids collapse to one token no matter which
+            // character they start with, including hyphenated UUID
+            // form. Checking this before the plain number branch
+            // matters: an id starting with a digit used to lose its
+            // digits to that branch and keep its letter tail, so two
+            // ids for the same error produced different signatures.
+            let rest = hex_id_len(ch, &chars);
+            for _ in 0..rest {
+                chars.next();
+            }
+            out.push_str("#id");
         } else if ch.is_ascii_digit() {
             while chars.peek().is_some_and(|next| {
                 next.is_ascii_digit() || matches!(next, '.' | ':' | '-' | 't' | 'z')
@@ -292,17 +304,13 @@ pub fn error_signature(tool_name: &str, error: &str) -> String {
         } else if ch.is_ascii_hexdigit()
             && chars.peek().is_some_and(|next| next.is_ascii_hexdigit())
         {
-            // Long hex ids collapse, short words stay readable.
+            // Short hex words stay readable.
             let mut run = String::new();
             run.push(ch);
             while chars.peek().is_some_and(|next| next.is_ascii_hexdigit()) {
                 run.push(chars.next().unwrap());
             }
-            if run.len() >= 12 && run.chars().any(|c| c.is_ascii_digit()) {
-                out.push_str("#id");
-            } else {
-                out.push_str(&run);
-            }
+            out.push_str(&run);
         } else {
             out.push(ch);
         }
@@ -310,6 +318,41 @@ pub fn error_signature(tool_name: &str, error: &str) -> String {
     let collapsed = out.split_whitespace().collect::<Vec<_>>().join(" ");
     let truncated: String = collapsed.chars().take(160).collect();
     format!("{}:{}", tool_name.trim().to_lowercase(), truncated)
+}
+
+/// If the token starting with `first` is a long hex id, returns how
+/// many further characters it spans, hyphens between hex groups
+/// included, so UUID form counts. Zero when it is not an id: fewer
+/// than 12 hex characters, no digit, or no a to f letter, which
+/// keeps dates, plain numbers, and readable words out.
+fn hex_id_len(first: char, chars: &std::iter::Peekable<std::str::Chars>) -> usize {
+    let ahead: Vec<char> = chars.clone().take(80).collect();
+    let mut hex_len = 1usize;
+    let mut has_digit = first.is_ascii_digit();
+    let mut has_letter = first.is_ascii_alphabetic();
+    let mut consumed = 0usize;
+    while consumed < ahead.len() {
+        let next = ahead[consumed];
+        if next.is_ascii_hexdigit() {
+            hex_len += 1;
+            has_digit |= next.is_ascii_digit();
+            has_letter |= next.is_ascii_alphabetic();
+            consumed += 1;
+        } else if next == '-'
+            && ahead
+                .get(consumed + 1)
+                .is_some_and(|after| after.is_ascii_hexdigit())
+        {
+            consumed += 1;
+        } else {
+            break;
+        }
+    }
+    if hex_len >= 12 && has_digit && has_letter {
+        consumed
+    } else {
+        0
+    }
 }
 
 fn replace_quoted(text: &str) -> String {
@@ -918,6 +961,22 @@ mod tests {
             "sh: /data/adb/study-9876.sh: not found at 2026-12-17T14:21:00Z id 0123456789abcdef",
         );
         assert_eq!(a, b);
+        // Hyphenated UUID form collapses the same way, whichever
+        // character it starts with.
+        let c = error_signature(
+            "terminal",
+            "request 123e4567-e89b-12d3-a456-426614174000 failed",
+        );
+        let d = error_signature(
+            "terminal",
+            "request f47ac10b-58cc-4372-a567-0e02b2c3d479 failed",
+        );
+        assert_eq!(c, d);
+        // Short hex codes stay readable and distinct.
+        assert_ne!(
+            error_signature("terminal", "code abc123 rejected"),
+            error_signature("terminal", "code def456 rejected")
+        );
     }
 
     #[test]

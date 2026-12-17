@@ -20,6 +20,7 @@ import '../../../../core/logging/ClientLogger.dart';
 import '../../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
 import '../../../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../../../core/bridge/ProxyCoreRuntimeBridge.dart';
+import '../../../../data/preferences/NewChatWorkspace.dart';
 import '../../../../data/preferences/UserPreferencesManager.dart';
 import '../../../../data/preferences/VoiceInputPreferences.dart';
 import 'package:operit2/l10n/AppLocalization.dart';
@@ -979,9 +980,14 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
           // repeated `/new` does not stack blank conversations.
           final currentChatId = await chatCore.currentChatIdFlow().first;
           final histories = await chatCore.chatHistoryListItemsFlow().first;
+          // The default workspace for new chats decides where /new
+          // lands, and only an empty chat already there is reusable.
+          final resolution = await resolveNewChatWorkspace(
+            clients: _viewModel.clients,
+          );
           final reusableChatId = pickReusableEmptyChat(
             histories: histories.where(
-              (history) => history.workspaceId == null,
+              (history) => history.workspaceId == resolution.workspaceId,
             ),
           )?.id;
           if (reusableChatId != null) {
@@ -992,12 +998,9 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
             }
             return;
           }
-          await chatCore.createNewChat(
-            setAsCurrentChat: true,
-            sourceChatId: null,
-            parentChatId: null,
-            workspaceId: null,
-            input: null,
+          await createNewChatWithDefaults(
+            clients: _viewModel.clients,
+            explicitWorkspaceId: resolution.workspaceId,
           );
         } catch (error, stackTrace) {
           newChatIntroArmed.value = false;

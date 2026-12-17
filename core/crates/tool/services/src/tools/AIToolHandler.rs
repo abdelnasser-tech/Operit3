@@ -29,7 +29,8 @@ use operit_tools::tools::packTool::RuntimePackageManager::RuntimePackageManager;
 use operit_tools::tools::AIToolHook::{AIToolHook, AIToolHookDecision};
 use operit_tools::tools::PackageToolExecutor::PackageToolExecutor;
 use operit_tools::tools::ToolPermissionSystem::{
-    AiPermissionMode, ApprovalOutcome, ToolPermission, ToolPermissionSystem,
+    decideProjectToolTrust, isProjectTool, projectToolFingerprint, AiPermissionMode,
+    ApprovalOutcome, ProjectToolTrustDecision, ToolPermission, ToolPermissionSystem,
 };
 use operit_tools::tools::ToolRegistration::registerAllTools;
 use operit_tools::tools::ToolResultDataClasses::{stringResultData, ToolResultData};
@@ -862,15 +863,89 @@ impl AIToolHandler {
         // call passes through. Forbid never reaches the executor or the
         // approval requester; Allow skips the global approval prompt but
         // still respects the workspace file boundary; Ask always asks.
-        if let Some(overridePermission) = permissionSystem
+        let overridePermission = permissionSystem
             .toolPermissionOverride(&tool.name)
             .map_err(|error| ToolResult {
                 toolName: tool.name.clone(),
                 success: false,
                 result: stringResultData(""),
                 error: Some(error.to_string()),
-            })?
+            })?;
+        // Project tools trust gate: MCP server tools and package tools
+        // follow the global trust mode from settings, with a
+        // per-workspace override, so approval is remembered once
+        // globally instead of once per new chat. A per-tool Forbid
+        // still blocks first and is never weakened; a per-tool Ask
+        // still asks in its own path below. Never run blocks even a
+        // per-tool Allow, because it is the explicit global choice.
+        if isProjectTool(&tool.name)
+            && !matches!(overridePermission, Some(ToolPermission::Forbid))
         {
+            let workspaceId = self.primaryWorkspaceId();
+            let trustMode =
+                permissionSystem.projectToolsTrustMode(workspaceId.as_deref());
+            let fingerprint = projectToolFingerprint(tool);
+            let known = permissionSystem.knownProjectToolFingerprint(&tool.name);
+            // Full access mode bypasses approval prompts by its own
+            // settings contract, and a per-tool Allow is the user
+            // explicitly trusting that one tool, so both skip the
+            // trust prompt. Never run still blocks below.
+            let trustDecision = decideProjectToolTrust(trustMode, known.as_deref(), &fingerprint);
+            let trustDecision = if trustDecision == ProjectToolTrustDecision::Ask
+                && (mode == AiPermissionMode::Full
+                    || matches!(overridePermission, Some(ToolPermission::Allow)))
+            {
+                ProjectToolTrustDecision::Run
+            } else {
+                trustDecision
+            };
+            match trustDecision {
+                ProjectToolTrustDecision::Block => {
+                    let error = format!(
+                        "Project tool {} is blocked by the project tools trust setting (Never run them). Change it under Settings, Workspace, Project tools trust.",
+                        tool.name
+                    );
+                    self.notifyToolPermissionChecked(tool, false, Some(&error));
+                    return Err(ToolResult {
+                        toolName: tool.name.clone(),
+                        success: false,
+                        result: stringResultData(""),
+                        error: Some(error),
+                    });
+                }
+                ProjectToolTrustDecision::Ask => {
+                    let approved = self
+                        .requestToolApproval(tool, chatId.clone(), false)
+                        .await?;
+                    if !approved {
+                        let error = format!(
+                            "User did not trust project tool {}. It will ask again next time, or change the mode under Settings, Workspace, Project tools trust.",
+                            tool.name
+                        );
+                        self.notifyToolPermissionChecked(tool, false, Some(&error));
+                        return Err(ToolResult {
+                            toolName: tool.name.clone(),
+                            success: false,
+                            result: stringResultData(""),
+                            error: Some(error),
+                        });
+                    }
+                    permissionSystem.recordKnownProjectTool(&tool.name, &fingerprint);
+                    self.notifyToolPermissionChecked(
+                        tool,
+                        true,
+                        Some("Project tool trusted globally, remembered for every chat."),
+                    );
+                }
+                ProjectToolTrustDecision::Run => {
+                    if known.as_deref() != Some(fingerprint.as_str()) {
+                        permissionSystem
+                            .recordKnownProjectTool(&tool.name, &fingerprint);
+                    }
+                }
+            }
+        }
+        if let Some(overridePermission) = overridePermission {
             return self
                 .executePerToolOverrideAsync(tool, accessSpec, overridePermission, chatId)
                 .await;
@@ -3584,7 +3659,16 @@ mod tests {
                     ToolExecutionPolicy::Ai,
                 )).await.unwrap();
                 assert!(!result[0].success, "{}", request.name);
-                assert_eq!(result[0].error.as_deref(), Some("User denied the tool execution."));
+                // The first prompt for a project tool is the global
+                // trust prompt; denying it blocks the tool before the
+                // restricted mode write approval is reached.
+                let error = result[0].error.as_deref().unwrap_or_default();
+                assert!(
+                    error.contains("did not trust project tool")
+                        && error.contains(&request.name),
+                    "{}: {error}",
+                    request.name
+                );
                 assert_eq!(approvals.load(Ordering::SeqCst), index + 1, "{}", request.name);
             }
         }

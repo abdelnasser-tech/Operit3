@@ -47,6 +47,30 @@ export function verificationAndScopeSections(settings: CodingSettings): string[]
     return sections;
 }
 
+/**
+ * Git attribution and required check instructions. The git_commit tool
+ * enforces the trailer; terminal git commands are not intercepted, and
+ * this section says so instead of implying full coverage.
+ */
+export function gitSection(settings: CodingSettings): string {
+    const lines = ["Git attribution and required checks:"];
+    if (settings.gitAttributionEnabled) {
+        const trailer = settings.gitAttributionTrailer.split("{agent}").join(settings.gitAttributionAgentName);
+        lines.push(`- Create agent commits with the git_commit tool, not shell git commit. It appends this attribution trailer exactly once: ${trailer}`);
+        lines.push(`- Merge commits via git_merge ${settings.gitAttributionIncludeMerge ? "get" : "do not get"} the trailer per settings, amend ${settings.gitAttributionIncludeAmend ? "adds" : "does not add"} it per settings. Only pass include_trailer when the user explicitly chose it for that call. Never rewrite user commits to add attribution.`);
+    } else {
+        lines.push("- Git attribution trailers are off in Coding Suite settings. Use git_commit and git_merge anyway so the choice stays recorded, and do not add trailers by hand or pass include_trailer unless the user explicitly chose it for that call.");
+    }
+    lines.push("- Shell git commands in a terminal are not intercepted, so a shell commit would miss the trailer and the check record. Prefer git_commit.");
+    if (settings.requiredChecksEnabled) {
+        lines.push(`- Required commit checks are on. Before reporting delivery complete, and before a subagent handoff is treated as done, run run_delivery_checks. Timeout is ${settings.requiredCheckTimeoutSeconds === 0 ? "off, checks may run without a time limit" : settings.requiredCheckTimeoutSeconds + " seconds per command"}.`);
+        lines.push("- A blocked result means delivery is not complete: fix the failure and rerun. Only override when the user explicitly says to, passing user_override=true with their reason. Never claim checks passed when the result says blocked or not_configured, report the recorded state.");
+    } else {
+        lines.push("- Required commit checks are off in Coding Suite settings. run_delivery_checks records not_configured instead of silently skipping, report that state honestly if asked.");
+    }
+    return lines.join("\n");
+}
+
 /** Refreshes project context in the main runtime, including edits made since the last request. */
 export async function composeContext(request: { binding: Binding }): Promise<CodingContext> {
     const settings = await config();
@@ -56,6 +80,7 @@ export async function composeContext(request: { binding: Binding }): Promise<Cod
     const prompt = override !== undefined && override.trim() !== "" ? override : settings.prompt;
     if (prompt.trim() !== "") sections.push(prompt);
     sections.push(...verificationAndScopeSections(settings));
+    sections.push(gitSection(settings));
     if (settings.agentsMdEnabled && request.binding.workspace !== null) {
         const path = join(request.binding.workspace, settings.agentsMdPath);
         const file = await Tools.Files.exists(path);

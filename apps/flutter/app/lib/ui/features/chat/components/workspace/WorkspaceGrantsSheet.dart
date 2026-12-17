@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:operit_folder_access/operit_folder_access.dart';
 
 import '../../../../../core/bridge/ProxyCoreRuntimeBridge.dart';
+import '../../../../../data/preferences/NewChatWorkspace.dart';
 import '../../../../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../../../../core/proxy/generated/CoreProxyModels.g.dart'
     as core_proxy;
@@ -180,6 +181,10 @@ class _SwitchWorkspaceSheetState extends State<SwitchWorkspaceSheet> {
             ),
         ],
       );
+      final primary = selections.where((entry) => entry.primary);
+      if (primary.isNotEmpty) {
+        await recordLastUsedWorkspace(primary.first.workspaceId);
+      }
       widget.onSaved?.call();
       if (mounted) Navigator.of(context).pop(true);
     } catch (error) {

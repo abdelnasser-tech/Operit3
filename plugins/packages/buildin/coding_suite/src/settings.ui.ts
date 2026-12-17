@@ -34,6 +34,15 @@ interface CodingSettings {
     repoMapIncludeHidden: boolean;
     repoMapIgnoreDirs: string;
     repoMapExtraExtensions: string;
+    gitAttributionEnabled: boolean;
+    gitAttributionTrailer: string;
+    gitAttributionAgentName: string;
+    gitAttributionIncludeMerge: boolean;
+    gitAttributionIncludeAmend: boolean;
+    requiredChecksEnabled: boolean;
+    requiredChecksDefault: string;
+    requiredChecksPerWorkspace: Record<string, string>;
+    requiredCheckTimeoutSeconds: number;
 }
 
 interface RepoMapIndexSummary {
@@ -122,6 +131,15 @@ export default function Settings(ctx: ComposeDslContext): ComposeNode {
     const [repoMapIncludeHidden, setRepoMapIncludeHidden] = ctx.useState("repo-map-include-hidden", false);
     const [repoMapIgnoreDirs, setRepoMapIgnoreDirs] = ctx.useState("repo-map-ignore-dirs", "");
     const [repoMapExtraExtensions, setRepoMapExtraExtensions] = ctx.useState("repo-map-extra-extensions", "");
+    const [gitAttributionEnabled, setGitAttributionEnabled] = ctx.useState("git-attribution-enabled", true);
+    const [gitAttributionTrailer, setGitAttributionTrailer] = ctx.useState("git-attribution-trailer", "Co-Authored-By: {agent} <agent@operit.local>");
+    const [gitAttributionAgentName, setGitAttributionAgentName] = ctx.useState("git-attribution-agent", "Operit 3 Agent");
+    const [gitAttributionIncludeMerge, setGitAttributionIncludeMerge] = ctx.useState("git-attribution-merge", false);
+    const [gitAttributionIncludeAmend, setGitAttributionIncludeAmend] = ctx.useState("git-attribution-amend", false);
+    const [requiredChecksEnabled, setRequiredChecksEnabled] = ctx.useState("required-checks-enabled", false);
+    const [requiredChecksDefault, setRequiredChecksDefault] = ctx.useState("required-checks-default", "");
+    const [requiredChecksPerWorkspaceText, setRequiredChecksPerWorkspaceText] = ctx.useState("required-checks-per-workspace", "{}");
+    const [requiredCheckTimeoutSeconds, setRequiredCheckTimeoutSeconds] = ctx.useState("required-check-timeout", "300");
     const [instructions, setInstructions] = ctx.useState<ProjectInstructionsSnapshot | null>("project-instructions", null);
     const [instructionsWorkspace, setInstructionsWorkspace] = ctx.useState("project-instructions-workspace", "");
     const [instructionsDraft, setInstructionsDraft] = ctx.useState("project-instructions-draft", "");
@@ -163,6 +181,15 @@ export default function Settings(ctx: ComposeDslContext): ComposeNode {
         setRepoMapIncludeHidden(result.repoMapIncludeHidden);
         setRepoMapIgnoreDirs(result.repoMapIgnoreDirs);
         setRepoMapExtraExtensions(result.repoMapExtraExtensions);
+        setGitAttributionEnabled(result.gitAttributionEnabled);
+        setGitAttributionTrailer(result.gitAttributionTrailer);
+        setGitAttributionAgentName(result.gitAttributionAgentName);
+        setGitAttributionIncludeMerge(result.gitAttributionIncludeMerge);
+        setGitAttributionIncludeAmend(result.gitAttributionIncludeAmend);
+        setRequiredChecksEnabled(result.requiredChecksEnabled);
+        setRequiredChecksDefault(result.requiredChecksDefault);
+        setRequiredChecksPerWorkspaceText(JSON.stringify(result.requiredChecksPerWorkspace, null, 2));
+        setRequiredCheckTimeoutSeconds(String(result.requiredCheckTimeoutSeconds));
     }
 
     function buildSettings(): CodingSettings {
@@ -171,6 +198,13 @@ export default function Settings(ctx: ComposeDslContext): ComposeNode {
             overrides = JSON.parse(overridesText || "{}");
         } catch (error) {
             throw new Error("Project prompt overrides must be valid JSON: "
+                + (error instanceof Error ? error.message : String(error)));
+        }
+        let requiredChecksPerWorkspace: Record<string, string>;
+        try {
+            requiredChecksPerWorkspace = JSON.parse(requiredChecksPerWorkspaceText || "{}");
+        } catch (error) {
+            throw new Error("Required checks per workspace must be valid JSON: "
                 + (error instanceof Error ? error.message : String(error)));
         }
         const number = (label: string, value: string): number => {
@@ -212,6 +246,15 @@ export default function Settings(ctx: ComposeDslContext): ComposeNode {
             repoMapIncludeHidden,
             repoMapIgnoreDirs,
             repoMapExtraExtensions,
+            gitAttributionEnabled,
+            gitAttributionTrailer: gitAttributionTrailer.trim(),
+            gitAttributionAgentName: gitAttributionAgentName.trim(),
+            gitAttributionIncludeMerge,
+            gitAttributionIncludeAmend,
+            requiredChecksEnabled,
+            requiredChecksDefault,
+            requiredChecksPerWorkspace,
+            requiredCheckTimeoutSeconds: number("Required check timeout seconds", requiredCheckTimeoutSeconds),
         };
     }
 
@@ -472,6 +515,21 @@ export default function Settings(ctx: ComposeDslContext): ComposeNode {
                 switchRow("Diff review", "Require reviewing the diff for unrelated changes before reporting completion", diffReviewEnabled, setDiffReviewEnabled),
                 textField("allowlist", "File scope allowlist, one path or pattern per line", allowlist, setAllowlist, 2, 6),
                 textField("denylist", "File scope denylist, one path or pattern per line", denylist, setDenylist, 2, 6),
+            ]),
+            section("Git attribution and required checks", [
+                switchRow("Attribution trailer on agent commits", "Default on. The git_commit tool appends the trailer below exactly once", gitAttributionEnabled, setGitAttributionEnabled),
+                textField("git-attribution-trailer", "Trailer format, {agent} is replaced with the agent name", gitAttributionTrailer, setGitAttributionTrailer),
+                textField("git-attribution-agent", "Agent name for {agent}", gitAttributionAgentName, setGitAttributionAgentName),
+                hint("Defaults: trailer Co-Authored-By: {agent} <agent@operit.local>, agent name Operit 3 Agent. Only agent commits made through the git_commit tool get the trailer. User commits are never rewritten, and shell git commands in a terminal are not intercepted, so a shell commit would miss the trailer."),
+                switchRow("Trailer on merge commits", "Default off. When on, git_merge adds the trailer and forces a merge commit so it has a commit to live on", gitAttributionIncludeMerge, setGitAttributionIncludeMerge),
+                switchRow("Trailer on amend", "Default off. Amend keeps the original author either way", gitAttributionIncludeAmend, setGitAttributionIncludeAmend),
+                UI.Divider({ color: colors.outlineVariant }),
+                switchRow("Required commit checks", "Default off. When on, checks run before delivery and before a subagent handoff completes, and failure blocks both", requiredChecksEnabled, setRequiredChecksEnabled),
+                textField("required-checks-default", "Default check commands, one per line", requiredChecksDefault, setRequiredChecksDefault, 2, 6),
+                textField("required-checks-per-workspace", "Per-workspace check commands (JSON)", requiredChecksPerWorkspaceText, setRequiredChecksPerWorkspaceText, 3, 8),
+                hint("JSON object mapping an exact workspace path to its check commands, one per line, replacing the default list for that workspace. No limit on workspace count or command count. Example: {\"/workspace/app\": \"npm test\\nnpm run lint\"}. Every run records the exact command and exit status. A failure or timeout blocks delivery and subagent handoff until the checks pass or you explicitly override with a reason. When checks are off or none are configured, the recorded state says not_configured instead of silently skipping."),
+                textField("required-check-timeout", "Check timeout seconds per command (0 is no timeout)", requiredCheckTimeoutSeconds, setRequiredCheckTimeoutSeconds),
+                hint("Default 300 seconds. A timed out check blocks like a failure and is recorded as timed out. The host cannot kill the command, so it may keep running on the device."),
             ]),
             section("Project memory", [
                 switchRow("Project memory", "Append conversation summaries in the background", memory, setMemory),

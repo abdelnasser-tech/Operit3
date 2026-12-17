@@ -16,6 +16,7 @@ import '../../common/contributions/ChatSidebarTabHost.dart'
     show ChatSidebarPreparation, ChatSidebarPreparationScope;
 import '../../../core/notifications/NotificationActivationService.dart';
 import '../../../data/preferences/SystemSettings.dart';
+import '../../../data/preferences/NewChatWorkspace.dart';
 import '../../../data/preferences/SystemSettingsStore.dart';
 import 'ScreenRouteRegistry.dart';
 import '../../../core/host/IncomingAttachmentService.dart';
@@ -355,13 +356,7 @@ class _OperitMainScreenState extends State<OperitMainScreen>
         state.errorMessage == null) {
       _startWithNewChatDone = true;
       try {
-        await _clients.chatRuntimeHolderMain.createNewChat(
-          setAsCurrentChat: true,
-          sourceChatId: null,
-          parentChatId: null,
-          workspaceId: null,
-          input: null,
-        );
+        await createNewChatWithDefaults(clients: _clients);
         return;
       } catch (error, stackTrace) {
         debugPrint(
@@ -382,13 +377,7 @@ class _OperitMainScreenState extends State<OperitMainScreen>
       case StartupConversationResolution.create:
         newChatIntroArmed.value = true;
         try {
-          await _clients.chatRuntimeHolderMain.createNewChat(
-            setAsCurrentChat: true,
-            sourceChatId: null,
-            parentChatId: null,
-            workspaceId: null,
-            input: null,
-          );
+          await createNewChatWithDefaults(clients: _clients);
         } catch (error, stackTrace) {
           newChatIntroArmed.value = false;
           debugPrint(

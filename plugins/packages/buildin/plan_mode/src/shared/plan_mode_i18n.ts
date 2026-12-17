@@ -45,7 +45,7 @@ export type PlanModeI18n = {
 
 const EN_US: PlanModeI18n = {
   menuTitle: "Plan Mode",
-  menuDescriptionEnabled: "Enabled: writing tools are forbidden; output the final plan in <plantodo>.",
+  menuDescriptionEnabled: "Enabled: read-only default-deny guard blocks side-effecting tools at execution; output the final plan in <plantodo>.",
   menuDescriptionDisabled: "Disabled: if the current chat has a stored plan, the AI must read it first and clear it when done.",
   toastChatViewMissing: "No active chat view is available, so implementation cannot start.",
   toastPlanEmpty: "The plan is empty, so implementation cannot start.",
@@ -99,6 +99,7 @@ const EN_US: PlanModeI18n = {
     "- Do not call `plan_mode_tools:get_plan` or `plan_mode_tools:complete_plan`.",
     "- Do not create, write, modify, or delete any file yourself.",
     "- You must not call any tool that writes, edits, deletes, moves, renames, executes commands, sends messages, changes settings, or causes side effects.",
+    "- This is enforced at execution time with a default-deny guard, not only by this prompt: unknown tools and tools that are not proven read-only will be blocked with a reason. Do not retry a blocked tool under another name or through another package.",
     "- You may only analyze, read, search, reason, and confirm. Do not implement anything yet.",
     "- Once you are completely certain, do not restate the plan in plain text first. Output the complete <plantodo>...</plantodo> block directly.",
     "- Inside <plantodo>, output only the Markdown plan body. Do not add extra XML child tags such as <title>, <description>, or <step>.",

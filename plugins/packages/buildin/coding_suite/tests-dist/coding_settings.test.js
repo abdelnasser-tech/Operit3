@@ -194,7 +194,8 @@ const { DEFAULT_SETTINGS, normalizeSettings, validateSettings, isValidRelativePa
     const minimal = await promptModule.composeContext({
         binding: { base: "/ws", workspace: "/ws" },
     });
-    strict_1.default.equal(minimal.content, DEFAULT_SETTINGS.prompt);
+    strict_1.default.ok(minimal.content.startsWith(DEFAULT_SETTINGS.prompt));
+    strict_1.default.match(minimal.content, /Git attribution and required checks/);
     strict_1.default.equal(minimal.position, "prepend");
 });
 (0, node_test_1.test)("project instructions list, read, create, and truncation state", async () => {

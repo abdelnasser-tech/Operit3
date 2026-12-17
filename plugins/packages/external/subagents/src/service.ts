@@ -22,6 +22,9 @@ const chat: ChatPort = {
   async notifyParent(parentChatId, text) {
     await Tools.Chat.deliverPrepared({ chatId: parentChatId, text, timestamp: Date.now(), notify: true });
   },
+  async handoffCheck(parentChatId, agentChatId) {
+    return ToolPkg.ipc.call("coding.required_checks", { parentChatId, agentChatId }, { targetRuntime: "main" });
+  },
   async isProcessing(chatId) {
     const result = await Tools.Chat.agentStatus(chatId);
     if (result.chatId !== chatId || typeof result.isProcessing !== "boolean") throw new Error("Invalid native chat processing result");
@@ -73,6 +76,7 @@ export function decodeRequest(value: unknown): Request {
       if (typeof input.interrupt !== "boolean") throw new Error("interrupt must be boolean");
       return { action: "send", parentChatId, agentId: requireText(input.agentId, "agentId"), message: requireText(input.message, "message"), interrupt: input.interrupt, steer: input.steer === true };
     }
+    case "override_handoff": return { action: "override_handoff", parentChatId, agentId: requireText(input.agentId, "agentId"), reason: requireText(input.reason, "reason") };
     case "close":
     case "close_if_completed":
     case "release_idle_terminals": return { action: input.action, parentChatId, agentId: requireText(input.agentId, "agentId") };

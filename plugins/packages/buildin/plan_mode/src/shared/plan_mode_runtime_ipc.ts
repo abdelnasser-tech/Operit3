@@ -1,8 +1,11 @@
 import { claimPlanStart, forgetPlanStart, isPlanStarted, watchPlanStarted } from "./plan_mode_handoff.js";
 import {
+  allowPlanModeGuardTool,
+  denyPlanModeGuardTool,
   disablePlanMode,
   enablePlanModeForChat,
   isPlanModeEnabledForChat,
+  readPlanModeGuardExceptions,
 } from "./plan_mode_mode.js";
 import {
   hasPlanFile,
@@ -61,6 +64,24 @@ export class PlanModeShared {
   @ToolPkg.route({ binding: 0 })
   static async disable(chatId: string): Promise<void> {
     await disablePlanMode(chatId);
+  }
+
+  /** Reads exact tool names the user allowed for one planning chat. */
+  @ToolPkg.route({ binding: 0 })
+  static async guardExceptions(chatId: string): Promise<string[]> {
+    return readPlanModeGuardExceptions(chatId);
+  }
+
+  /** Stores one user-approved exact tool name for a planning chat. */
+  @ToolPkg.route({ binding: 0 })
+  static async allowGuardTool(chatId: string, toolName: string): Promise<string[]> {
+    return allowPlanModeGuardTool(chatId, toolName);
+  }
+
+  /** Removes one user-approved exact tool name from a planning chat. */
+  @ToolPkg.route({ binding: 0 })
+  static async denyGuardTool(chatId: string, toolName: string): Promise<string[]> {
+    return denyPlanModeGuardTool(chatId, toolName);
   }
 
   /** Reports whether a chat has a persisted plugin-owned plan. */

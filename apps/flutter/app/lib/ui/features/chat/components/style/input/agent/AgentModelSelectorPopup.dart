@@ -22,6 +22,7 @@ import '../../../../../../common/ModelDisplayName.dart';
 import '../../../../../../common/contributions/ChatModelSelection.dart';
 import '../../../../../../common/contributions/ToolPkgChatUiCatalog.dart';
 import '../../../../viewmodel/ChatViewModel.dart';
+import '../../../../../../../data/preferences/NewChatWorkspace.dart';
 import '../../../../../../../core/logging/ClientLogger.dart';
 import '../../../../../settings/model/ProviderLogo.dart';
 import '../../../../../settings/model/ModelAutoSync.dart';
@@ -3126,13 +3127,7 @@ Future<void> _setChatModel(
   final chat = viewModel.chatCore;
   final target =
       chatId ??
-      await chat.createNewChat(
-        setAsCurrentChat: true,
-        sourceChatId: null,
-        parentChatId: null,
-        workspaceId: null,
-        input: null,
-      );
+      (await createNewChatWithDefaults(clients: viewModel.clients)).chatId;
   await chat.setChatModelBinding(
     chatId: target,
     binding: core_proxy.FunctionModelBinding(

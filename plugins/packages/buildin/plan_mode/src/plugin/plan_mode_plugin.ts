@@ -35,9 +35,13 @@ import {
 } from "../shared/plan_mode_logging.js";
 import { onPlanaskXmlRender } from "./planask-xml-render-plugin.js";
 import { onPlantodoXmlRender } from "./plantodo-xml-render-plugin.js";
-import { filterPlanModeTools } from "../shared/plan_mode_tool_filter.js";
+import {
+  decidePlanModeToolCall,
+  filterPlanModeTools,
+} from "../shared/plan_mode_tool_filter.js";
 
 const PLAN_MODE_COMMAND_ID = "plan_mode_command";
+const PLAN_MODE_GUARD_HOOK_ID = "plan_mode_execution_guard";
 const PLAN_MODE_COMMAND_NAME = "plan";
 
 let planModeIpcRegistered = false;
@@ -80,13 +84,19 @@ export async function onPlanModeCommand(
       };
     }
     const enabled = await PlanModeShared.isEnabled(activeView.chatId);
+    const guardExceptions = await PlanModeShared.guardExceptions(activeView.chatId);
+    const statusText = enabled ? text.commandStatusEnabled : text.commandStatusDisabled;
     return {
-      stdout: enabled ? text.commandStatusEnabled : text.commandStatusDisabled,
+      stdout: guardExceptions.length === 0
+        ? statusText
+        : statusText + " User-allowed tools: " + guardExceptions.join(", "),
       json: {
         ok: true,
         action,
         enabled,
         chatId: activeView.chatId,
+        guard: "default-deny",
+        guardExceptions,
       },
     };
   }
@@ -103,6 +113,9 @@ export async function onPlanModeCommand(
       stdout: text.commandDisabled,
       json: { ok: true, action, enabled: false, chatId: activeView.chatId },
     };
+  }
+  if (args.length >= 1 && (args[0].toLowerCase() === "allow" || args[0].toLowerCase() === "deny")) {
+    return await updatePlanModeGuardException(text, args);
   }
   const message = args.length === 1 && action !== "on" ? args[0] : args.join(" ");
   if (args.length === 1 && action === "on") {
@@ -149,6 +162,50 @@ async function enablePlanModeFromCommand(text: PlanModeI18n): Promise<ToolPkg.Co
     stdout: text.commandEnabled,
     json: { ok: true, action: "on", enabled: true, chatId: activeView.chatId },
   };
+}
+
+/** Applies one user-approved exact tool exception for the active chat. */
+async function updatePlanModeGuardException(
+  text: PlanModeI18n,
+  args: string[]
+): Promise<ToolPkg.CoreCommandResult> {
+  const action = args[0].toLowerCase();
+  if (args.length !== 2) {
+    return {
+      stderr: "Usage: /plan " + action + " <exact-tool-name>",
+      json: { ok: false, error: "guard_tool_name_required", action },
+    };
+  }
+  const activeView = await PlanModeShared.getSingleActiveChatView();
+  if (!activeView) {
+    return {
+      stderr: text.commandChatViewMissing,
+      json: { ok: false, error: "chat_view_missing", action },
+    };
+  }
+  try {
+    const guardExceptions = action === "allow"
+      ? await PlanModeShared.allowGuardTool(activeView.chatId, args[1])
+      : await PlanModeShared.denyGuardTool(activeView.chatId, args[1]);
+    return {
+      stdout: action === "allow"
+        ? "Plan mode will allow exact tool " + args[1] + " in this chat."
+        : "Plan mode will no longer allow exact tool " + args[1] + " in this chat.",
+      json: {
+        ok: true,
+        action,
+        chatId: activeView.chatId,
+        toolName: args[1],
+        guardExceptions,
+      },
+    };
+  } catch (error) {
+    const errorText = error instanceof Error ? error.message : "error";
+    return {
+      stderr: errorText,
+      json: { ok: false, error: "guard_exception_invalid", action, toolName: args[1] },
+    };
+  }
 }
 
 /** Sends plan clarification answers through the chat view that rendered the UI. */
@@ -374,27 +431,26 @@ export async function onSystemPromptCompose(
   }
 }
 
-/** Filters side-effecting tools while a chat is planning. */
+/** Keeps only proven read-only tools visible while a chat is planning. */
 export async function onToolPromptCompose(
   event: ToolPkg.ToolPromptComposeHookEvent
 ): Promise<ToolPkg.PromptHookObjectResult | null> {
+  const payload = event.eventPayload;
+  const stage = payload.stage === undefined ? event.eventName : payload.stage;
+  if (stage !== "filter_tool_prompt_items" && stage !== "filter_tool_call_tools") {
+    return null;
+  }
+  const chatId = payload.chatId;
+  const availableTools = payload.availableTools;
+  if (chatId === undefined || availableTools === undefined) {
+    return null;
+  }
   try {
-    const payload = event.eventPayload;
-    const stage = payload.stage === undefined ? event.eventName : payload.stage;
-    if (stage !== "filter_tool_prompt_items" && stage !== "filter_tool_call_tools") {
-      return null;
-    }
-
-    const chatId = payload.chatId;
-    const availableTools = payload.availableTools;
-    if (chatId === undefined || availableTools === undefined || !usesChatPrompt(payload)) {
-      return null;
-    }
     if (!(await PlanModeShared.isEnabled(chatId))) {
       return null;
     }
-
-    const filteredTools = filterPlanModeTools(availableTools);
+    const guardExceptions = await PlanModeShared.guardExceptions(chatId);
+    const filteredTools = filterPlanModeTools(availableTools, guardExceptions);
     logPlanModeVerbose("onToolPromptCompose", {
       chatId,
       stage,
@@ -405,11 +461,49 @@ export async function onToolPromptCompose(
       availableTools: filteredTools,
     };
   } catch (error) {
+    // Fail closed to the proven read-only list. Returning null here would
+    // expose every tool in the prompt whenever the guard state is unreadable,
+    // and the execution guard would then have to block calls the model was
+    // told it could make.
     logPlanModeError("onToolPromptCompose.error", {
       message: error instanceof Error ? error.message : "error",
     });
-    return null;
+    return {
+      availableTools: filterPlanModeTools(availableTools),
+    };
   }
+}
+
+/**
+ * Blocks side-effecting tool calls at execution time while planning.
+ *
+ * This is the enforcement point, not the prompt and not the tool list: a
+ * model that guesses a hidden tool name, batches calls, or routes through
+ * package_proxy still reaches this hook with the resolved exact tool name
+ * before the host executes anything.
+ */
+export async function onToolLifecycle(
+  event: ToolPkg.ToolLifecycleHookEvent
+): Promise<ToolPkg.ToolLifecycleHookObjectResult | void> {
+  if (event.eventName !== "tool_call_intercept") {
+    return;
+  }
+  const payload = event.eventPayload;
+  const chatId = payload.runtimeContext?.chatId;
+  const decision = await decidePlanModeToolCall({
+    chatId,
+    toolName: payload.toolName,
+    readPlanEnabled: (id) => PlanModeShared.isEnabled(id),
+    readUserAllowedToolNames: (id) => PlanModeShared.guardExceptions(id),
+  });
+  if (decision.action === "block") {
+    logPlanModeVerbose("onToolLifecycle.blocked", {
+      chatId: chatId ?? "",
+      toolName: payload.toolName,
+    });
+    return { action: "block", reason: decision.reason };
+  }
+  return { action: "allow" };
 }
 
 /** Builds the final history update for a planning or implementation chat. */
@@ -490,7 +584,7 @@ export function registerToolPkg(): boolean {
     name: PLAN_MODE_COMMAND_NAME,
     title: { zh: "Plan Mode", en: "Plan Mode" },
     description: { zh: "Show or toggle plan mode for the active chat.", en: "Show or toggle plan mode for the active chat." },
-    usage: "/plan [message]",
+    usage: "/plan [on|off|status|allow <exact-tool-name>|deny <exact-tool-name>|message]",
     function: onPlanModeCommand,
   });
   ToolPkg.registerInputMenuTogglePlugin({
@@ -508,6 +602,10 @@ export function registerToolPkg(): boolean {
   ToolPkg.registerToolPromptComposeHook({
     id: TOOL_PROMPT_HOOK_ID,
     function: onToolPromptCompose,
+  });
+  ToolPkg.registerToolLifecycleHook({
+    id: PLAN_MODE_GUARD_HOOK_ID,
+    function: onToolLifecycle,
   });
   ToolPkg.registerPromptFinalizeHook({
     id: PROMPT_FINALIZE_HOOK_ID,

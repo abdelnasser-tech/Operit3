@@ -34,6 +34,14 @@ export function concurrencyLimit(value: unknown): number {
   return value as number;
 }
 
+/** Required commit check outcome recorded at subagent handoff. Blocked holds the handoff until an explicit user override. */
+export interface HandoffCheck {
+  status: "passed" | "blocked" | "not_configured" | "overridden" | "unavailable";
+  detail: string;
+  checkedAt: number;
+  overrideReason?: string | null;
+}
+
 export type AgentStatus = "starting" | "running" | "completed" | "cancelled" | "failed" | "closing" | "closed" | "interrupted" | "timed_out";
 
 /** Keeps the exact native outcome while excluding host result methods from durable records. */
@@ -76,6 +84,7 @@ export interface AgentSummary {
   finishedAt?: number | null;
   toolCount?: number;
   queuedSteering?: string[];
+  handoffCheck?: HandoffCheck | null;
 }
 
 /** Persists current execution details independently of the parent composer's small status record. */
@@ -102,7 +111,8 @@ export type Request =
   | { action: "list"; parentChatId: string }
   | { action: "wait"; parentChatId: string; agentIds: string[]; timeoutMs: number }
   | { action: "send"; parentChatId: string; agentId: string; message: string; interrupt: boolean; steer?: boolean }
-  | { action: "close" | "close_if_completed" | "release_idle_terminals"; parentChatId: string; agentId: string };
+  | { action: "close" | "close_if_completed" | "release_idle_terminals"; parentChatId: string; agentId: string }
+  | { action: "override_handoff"; parentChatId: string; agentId: string; reason: string };
 
 export type Response = AgentSummary | ParentSnapshot | WaitResult | TerminalCleanupResult;
 

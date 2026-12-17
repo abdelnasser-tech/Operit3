@@ -85,6 +85,106 @@ impl AiPermissionMode {
     }
 }
 
+/// Global trust mode for project tools: MCP server tools and package
+/// tools, meaning every non-built-in public tool. Stored by the Dart
+/// settings UI in system_settings_v1 under workspaceDefaults, enforced
+/// here in the tool execution preflight. This replaces the
+/// AndroidHarness behavior of asking to trust workspace tools again for
+/// every new chat: approval is remembered globally, once per tool.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ProjectToolsTrustMode {
+    /// Ask once per tool, and again when its shape changed. Default.
+    #[default]
+    AskNewAndChanged,
+    /// Ask the first time a tool runs, never again for changes.
+    AskNewOnly,
+    /// Never ask, including tools added later. Explicit user choice.
+    TrustEverything,
+    /// Project tools never run.
+    NeverRun,
+}
+
+impl ProjectToolsTrustMode {
+    /// Parses the Dart enum name stored in settings. Unknown or missing
+    /// values fall back to the default, ask about new and changed.
+    pub fn fromSettingsName(value: Option<&str>) -> Self {
+        match value {
+            Some("askNewOnly") => Self::AskNewOnly,
+            Some("trustEverything") => Self::TrustEverything,
+            Some("neverRun") => Self::NeverRun,
+            _ => Self::AskNewAndChanged,
+        }
+    }
+
+    /// Dart enum name stored in settings.
+    pub fn settingsName(&self) -> &'static str {
+        match self {
+            Self::AskNewAndChanged => "askNewAndChanged",
+            Self::AskNewOnly => "askNewOnly",
+            Self::TrustEverything => "trustEverything",
+            Self::NeverRun => "neverRun",
+        }
+    }
+}
+
+/// What the project tools trust gate decides for one tool call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProjectToolTrustDecision {
+    /// Run without a trust prompt.
+    Run,
+    /// Ask the user first, record the tool when approved.
+    Ask,
+    /// Block the tool without asking.
+    Block,
+}
+
+/// Decides the trust gate for one project tool. Mirrors the Dart
+/// decideProjectToolTrust exactly; this side is the enforcer.
+pub fn decideProjectToolTrust(
+    mode: ProjectToolsTrustMode,
+    knownFingerprint: Option<&str>,
+    fingerprint: &str,
+) -> ProjectToolTrustDecision {
+    match mode {
+        ProjectToolsTrustMode::NeverRun => ProjectToolTrustDecision::Block,
+        ProjectToolsTrustMode::TrustEverything => ProjectToolTrustDecision::Run,
+        ProjectToolsTrustMode::AskNewOnly => {
+            if knownFingerprint.is_none() {
+                ProjectToolTrustDecision::Ask
+            } else {
+                ProjectToolTrustDecision::Run
+            }
+        }
+        ProjectToolsTrustMode::AskNewAndChanged => {
+            if knownFingerprint == Some(fingerprint) {
+                ProjectToolTrustDecision::Run
+            } else {
+                ProjectToolTrustDecision::Ask
+            }
+        }
+    }
+}
+
+/// Stable shape fingerprint for one project tool call: the tool name
+/// plus its sorted parameter names. A tool that gains or loses a
+/// parameter after an update or a git pull reads as changed.
+pub fn projectToolFingerprint(tool: &AITool) -> String {
+    let mut names: Vec<&str> = tool
+        .parameters
+        .iter()
+        .map(|parameter| parameter.name.as_str())
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    format!("{}({})", tool.name, names.join(","))
+}
+
+/// Whether a tool name is a project tool for the trust gate. Built-in
+/// tools are never trust gated; MCP server tools and package tools are.
+pub fn isProjectTool(toolName: &str) -> bool {
+    BuiltinToolName::from_name(toolName).is_none()
+}
+
 /// Result returned by an interactive permission requester.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PermissionRequestResult {
@@ -130,6 +230,9 @@ type OperationDescriptionGenerator = Arc<dyn Fn(&AITool) -> String + Send + Sync
 #[derive(Clone)]
 pub struct ToolPermissionSystem {
     dataStore: PreferencesDataStore,
+    /// Extra settings file holding system_settings_v1, where the Dart
+    /// settings UI stores the project tools trust mode.
+    extraSettingsStore: PreferencesDataStore,
     operationDescriptionRegistry: Arc<Mutex<BTreeMap<String, OperationDescriptionGenerator>>>,
     asyncPermissionRequester: Arc<Mutex<Option<AsyncPermissionRequester>>>,
     sessionApprovedTools: Arc<Mutex<BTreeSet<String>>>,
@@ -148,7 +251,10 @@ impl ToolPermissionSystem {
         }
         let system = Self {
             dataStore: PreferencesDataStore::newWithStorage(
-                storage, operit_util::RuntimeStorageLayout::TOOL_PERMISSIONS_PREFERENCES_PATH,
+                storage.clone(), operit_util::RuntimeStorageLayout::TOOL_PERMISSIONS_PREFERENCES_PATH,
+            ),
+            extraSettingsStore: PreferencesDataStore::newWithStorage(
+                storage, operit_util::RuntimeStorageLayout::EXTRA_SETTINGS_PREFERENCES_PATH,
             ),
             operationDescriptionRegistry: Arc::new(Mutex::new(BTreeMap::new())),
             asyncPermissionRequester: Arc::new(Mutex::new(None)),
@@ -365,6 +471,90 @@ impl ToolPermissionSystem {
         AiPermissionMode::fromString(preferences.getTyped::<String>(&Self::AI_PERMISSION_MODE())?.as_deref())
     }
 
+    /// Reads the workspaceDefaults object from system_settings_v1.
+    /// Missing or malformed settings read as defaults, never an error,
+    /// so a corrupt settings file cannot block every project tool.
+    fn workspaceDefaultsSettings(&self) -> serde_json::Value {
+        self.extraSettingsStore
+            .data()
+            .ok()
+            .and_then(|preferences| {
+                preferences
+                    .get(&stringPreferencesKey("system_settings_v1"))
+                    .cloned()
+            })
+            .and_then(|root| root.get("workspaceDefaults").cloned())
+            .unwrap_or_else(|| serde_json::json!({}))
+    }
+
+    /// Effective trust mode for a chat primary workspace: the
+    /// per-workspace override when set, otherwise the global mode.
+    pub fn projectToolsTrustMode(
+        &self,
+        workspaceId: Option<&str>,
+    ) -> ProjectToolsTrustMode {
+        let settings = self.workspaceDefaultsSettings();
+        if let Some(workspaceId) = workspaceId {
+            if let Some(mode) = settings
+                .get("perWorkspaceTrust")
+                .and_then(|overrides| overrides.get(workspaceId))
+                .and_then(serde_json::Value::as_str)
+            {
+                return ProjectToolsTrustMode::fromSettingsName(Some(mode));
+            }
+        }
+        ProjectToolsTrustMode::fromSettingsName(
+            settings.get("trustMode").and_then(serde_json::Value::as_str),
+        )
+    }
+
+    /// Approved fingerprint recorded for one project tool, if any.
+    pub fn knownProjectToolFingerprint(&self, toolName: &str) -> Option<String> {
+        self.workspaceDefaultsSettings()
+            .get("knownProjectTools")
+            .and_then(|known| known.get(toolName))
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string)
+    }
+
+    /// Records one approved project tool fingerprint, preserving every
+    /// other setting in system_settings_v1. Recording is best effort:
+    /// a failed write means the user is asked again next time, which is
+    /// the safe direction.
+    pub fn recordKnownProjectTool(&self, toolName: &str, fingerprint: &str) {
+        let _ = self.extraSettingsStore.edit(|preferences| {
+            let key = stringPreferencesKey("system_settings_v1");
+            let mut root = preferences
+                .get(&key)
+                .and_then(serde_json::Value::as_object)
+                .cloned()
+                .unwrap_or_default();
+            let mut defaults = root
+                .get("workspaceDefaults")
+                .and_then(serde_json::Value::as_object)
+                .cloned()
+                .unwrap_or_default();
+            let mut known = defaults
+                .get("knownProjectTools")
+                .and_then(serde_json::Value::as_object)
+                .cloned()
+                .unwrap_or_default();
+            known.insert(
+                toolName.to_string(),
+                serde_json::Value::String(fingerprint.to_string()),
+            );
+            defaults.insert(
+                "knownProjectTools".to_string(),
+                serde_json::Value::Object(known),
+            );
+            root.insert(
+                "workspaceDefaults".to_string(),
+                serde_json::Value::Object(defaults),
+            );
+            preferences.set(&key, serde_json::Value::Object(root));
+        });
+    }
+
     /// Builds the description shown to the requester for a tool invocation.
     #[allow(non_snake_case)]
     pub fn getOperationDescription(&self, tool: &AITool) -> String {
@@ -556,6 +746,107 @@ mod owner_tests {
         assert_eq!(ToolPermission::Allow.name(), "Allow");
         assert_eq!(ToolPermission::Ask.name(), "Ask");
         assert_eq!(ToolPermission::Forbid.name(), "Forbid");
+    }
+}
+
+#[cfg(test)]
+mod project_tools_trust_tests {
+    use super::*;
+
+    fn tool(name: &str, params: &[&str]) -> AITool {
+        AITool {
+            name: name.to_string(),
+            parameters: params
+                .iter()
+                .map(|name| operit_tools::ToolExecutionManager::ToolParameter {
+                    name: name.to_string(),
+                    value: String::new(),
+                })
+                .collect(),
+        }
+    }
+
+    /// The decision matrix matches the Dart copy and the settings text:
+    /// ask about new and changed by default, trust everything and never
+    /// run are absolute, ask about new only ignores later changes.
+    #[test]
+    fn trust_decision_matrix() {
+        use ProjectToolTrustDecision::*;
+        use ProjectToolsTrustMode::*;
+        assert_eq!(decideProjectToolTrust(AskNewAndChanged, None, "t(a)"), Ask);
+        assert_eq!(decideProjectToolTrust(AskNewAndChanged, Some("t(a)"), "t(a)"), Run);
+        assert_eq!(decideProjectToolTrust(AskNewAndChanged, Some("t(a)"), "t(a,b)"), Ask);
+        assert_eq!(decideProjectToolTrust(AskNewOnly, None, "t(a)"), Ask);
+        assert_eq!(decideProjectToolTrust(AskNewOnly, Some("t(a)"), "t(a,b)"), Run);
+        assert_eq!(decideProjectToolTrust(TrustEverything, None, "t(a)"), Run);
+        assert_eq!(decideProjectToolTrust(NeverRun, Some("t(a)"), "t(a)"), Block);
+        assert_eq!(ProjectToolsTrustMode::default(), AskNewAndChanged);
+        assert_eq!(
+            ProjectToolsTrustMode::fromSettingsName(Some("trustEverything")),
+            TrustEverything
+        );
+        assert_eq!(
+            ProjectToolsTrustMode::fromSettingsName(Some("bogus")),
+            AskNewAndChanged
+        );
+        assert_eq!(ProjectToolsTrustMode::fromSettingsName(None), AskNewAndChanged);
+    }
+
+    /// Fingerprints are order independent and change with the parameter
+    /// shape; built-in tools are never project tools.
+    #[test]
+    fn fingerprint_and_project_tool_classification() {
+        assert_eq!(
+            projectToolFingerprint(&tool("mcp_tool", &["b", "a", "a"])),
+            "mcp_tool(a,b)"
+        );
+        assert_ne!(
+            projectToolFingerprint(&tool("mcp_tool", &["a"])),
+            projectToolFingerprint(&tool("mcp_tool", &["a", "b"]))
+        );
+        assert!(isProjectTool("mcp_tool"));
+        assert!(!isProjectTool("read_file"));
+        assert!(!isProjectTool("execute_cli_command"));
+    }
+
+    /// Trust settings read from system_settings_v1, per-workspace
+    /// overrides win over the global mode, and recording an approved
+    /// tool preserves every other setting.
+    #[test]
+    fn trust_settings_round_trip_through_system_settings() {
+        let root = std::env::temp_dir().join(format!("operit-project-trust-{}", uuid::Uuid::new_v4()));
+        let host: Arc<dyn operit_host_api::RuntimeStorageHost> = Arc::new(
+            operit_host_native_storage::NativeRuntimeStorageHost::new(root.join("runtime"), root.join("workspaces")),
+        );
+        let system = ToolPermissionSystem::withStorage(host);
+        // No settings yet: global default, nothing known.
+        assert_eq!(system.projectToolsTrustMode(None), ProjectToolsTrustMode::AskNewAndChanged);
+        assert_eq!(system.knownProjectToolFingerprint("mcp_tool"), None);
+
+        system.extraSettingsStore.edit(|preferences| {
+            preferences.set(&stringPreferencesKey("system_settings_v1"), serde_json::json!({
+                "display": {"startScreen": "chat"},
+                "workspaceDefaults": {
+                    "trustMode": "askNewOnly",
+                    "perWorkspaceTrust": {"ws-1": "neverRun"},
+                },
+            }));
+        }).unwrap();
+        assert_eq!(system.projectToolsTrustMode(None), ProjectToolsTrustMode::AskNewOnly);
+        assert_eq!(system.projectToolsTrustMode(Some("ws-1")), ProjectToolsTrustMode::NeverRun);
+        assert_eq!(system.projectToolsTrustMode(Some("ws-2")), ProjectToolsTrustMode::AskNewOnly);
+
+        system.recordKnownProjectTool("mcp_tool", "mcp_tool(path)");
+        assert_eq!(
+            system.knownProjectToolFingerprint("mcp_tool").as_deref(),
+            Some("mcp_tool(path)")
+        );
+        // Other settings and the trust mode survive the record write.
+        assert_eq!(system.projectToolsTrustMode(None), ProjectToolsTrustMode::AskNewOnly);
+        let root_value = system.extraSettingsStore.data().unwrap()
+            .get(&stringPreferencesKey("system_settings_v1")).cloned().unwrap();
+        assert_eq!(root_value["display"]["startScreen"], "chat");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
 

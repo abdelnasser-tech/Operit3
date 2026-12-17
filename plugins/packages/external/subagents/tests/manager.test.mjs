@@ -453,3 +453,46 @@ test("timeout cancels and records timed_out", async () => {
   assert.equal(listed.agents[0].status, "timed_out");
   assert.ok(h.chat.cancellations.includes(agent.id));
 });
+
+/** Required checks block handoff and held steering until explicit user override. */
+test("required checks block handoff, override releases steering with reason", async () => {
+  const h = harness(); const notes = [];
+  h.chat.notifyParent = async (chatId, text) => { notes.push({chatId, text}); };
+  h.chat.handoffCheck = async () => ({status: "blocked", detail: "Required checks failed: \"npm test\" exited with status 1"});
+  const agent = await h.spawn();
+  await h.request("send", {agentId: agent.id, message: "next round", interrupt: false, steer: true});
+  h.chat.complete(agent.id); await flush();
+  const listed = await h.request("list");
+  assert.equal(listed.agents[0].status, "completed");
+  assert.equal(listed.agents[0].handoffCheck.status, "blocked");
+  assert.equal(h.chat.sends.length, 1, "steering held while blocked");
+  assert.match(notes[0].text, /Required checks: blocked/);
+  assert.match(notes[0].text, /Handoff is blocked/);
+  await assert.rejects(h.request("override_handoff", {agentId: agent.id, reason: " "}), /reason/);
+  const overridden = await h.request("override_handoff", {agentId: agent.id, reason: "user said ship it"});
+  assert.equal(overridden.handoffCheck.status, "overridden");
+  assert.equal(overridden.handoffCheck.overrideReason, "user said ship it");
+  assert.equal(h.chat.sends.length, 2, "steering released after override");
+  assert.match(notes[1].text, /handoff override/);
+});
+
+/** Passed and unavailable check outcomes are recorded, never silently skipped. */
+test("handoff check outcomes recorded for passed and unavailable", async () => {
+  const h = harness(); const notes = [];
+  h.chat.notifyParent = async (chatId, text) => { notes.push(text); };
+  h.chat.handoffCheck = async () => ({status: "passed", detail: "Required checks passed"});
+  const agent = await h.spawn();
+  h.chat.complete(agent.id); await flush();
+  assert.equal((await h.request("list")).agents[0].handoffCheck.status, "passed");
+  assert.match(notes[0], /Required checks: passed/);
+
+  const h2 = harness(); const notes2 = [];
+  h2.chat.notifyParent = async (chatId, text) => { notes2.push(text); };
+  h2.chat.handoffCheck = async () => { throw new Error("coding suite disabled"); };
+  const agent2 = await h2.spawn();
+  h2.chat.complete(agent2.id); await flush();
+  const record = (await h2.request("list")).agents[0];
+  assert.equal(record.handoffCheck.status, "unavailable");
+  assert.match(record.handoffCheck.detail, /not silently skipped/);
+  assert.match(notes2[0], /Required checks: unavailable/);
+});

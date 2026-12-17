@@ -183,6 +183,9 @@ test("service validates discriminated operations and authored parameter types", 
   assert.equal(decodeRequest({ action: "list", parentChatId: "parent" }).parentChatId, "parent");
   assert.equal(decodeRequest({action:"close_if_completed", parentChatId:"parent", agentId:"child"}).action,"close_if_completed");
   assert.throws(() => decodeRequest({action:"close_if_completed", parentChatId:"parent", agentId:""}));
+  assert.equal(decodeRequest({action:"close", parentChatId:"parent", agentId:"child"}).action,"close");
+  assert.equal(decodeRequest({action:"override_handoff", parentChatId:"parent", agentId:"child", reason:"user said so"}).action,"override_handoff");
+  assert.throws(() => decodeRequest({action:"override_handoff", parentChatId:"parent", agentId:"child", reason:" "}));
 });
 
 /** Proves that corrupt native or persisted outcomes cannot become apparently successful agent state. */

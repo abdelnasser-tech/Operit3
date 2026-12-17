@@ -20,6 +20,8 @@ export interface ChatPort {
   closeIdleTerminal(sessionId: string, sessionName: string): Promise<void>;
   /** Delivers a completion note into the parent chat; optional for tests and older hosts. */
   notifyParent?(parentChatId: string, text: string): Promise<void>;
+  /** Runs required commit checks before handoff; optional when no check service exists. */
+  handoffCheck?(parentChatId: string, agentChatId: string): Promise<{ status: string; detail: string }>;
 }
 
 /** Defines removable timers so each wait releases its resources after either completion or timeout. */
@@ -147,6 +149,7 @@ export class AgentManager {
       case "close": return this.command(request.parentChatId, request.agentId, () => this.close(request.parentChatId, request.agentId));
       case "close_if_completed": return this.command(request.parentChatId, request.agentId, () => this.closeIfCompleted(request.parentChatId, request.agentId));
       case "release_idle_terminals": return this.command(request.parentChatId, request.agentId, () => this.releaseIdleTerminals(request.parentChatId, request.agentId));
+      case "override_handoff": return this.command(request.parentChatId, request.agentId, () => this.overrideHandoff(request.parentChatId, request.agentId, request.reason));
       default: throw new Error("Unknown subagent operation");
     }
   }
@@ -367,24 +370,82 @@ export class AgentManager {
     }
   }
 
-  /** Notifies the parent chat and delivers queued steering as the next round. */
+  /**
+   * Required commit checks run before handoff completes. A completed
+   * subagent is checked through the optional check service; the outcome
+   * is recorded on the agent, stated in the parent note, and a blocked
+   * outcome holds queued steering until an explicit user override. An
+   * unavailable check service is recorded as unavailable, never skipped
+   * silently, and does not block on its own.
+   */
   private async afterFinish(finished: Agent): Promise<void> {
     try {
-      const current = this.current(finished.id);
+      let current = this.current(finished.id);
+      if (current.status === "completed" && this.chat.handoffCheck !== undefined) {
+        let check: { status: string; detail: string };
+        try {
+          check = await this.chat.handoffCheck(current.parentChatId, current.chatId);
+        } catch (error) {
+          check = { status: "unavailable",
+            detail: "Required check service unavailable: " + errorText(error) + ". Recorded, not silently skipped." };
+        }
+        const known = ["passed", "blocked", "not_configured", "overridden", "unavailable"];
+        const status = known.includes(check.status) ? check.status as NonNullable<Agent["handoffCheck"]>["status"] : "unavailable";
+        current = { ...current, handoffCheck: { status, detail: check.detail, checkedAt: this.clock.now(), overrideReason: null },
+          updatedAt: this.clock.now() };
+        await this.save(current);
+        this.publish(current);
+      }
+      const blocked = current.handoffCheck?.status === "blocked";
       if (this.settings.notifyParent && this.chat.notifyParent !== undefined && current.status !== "closed") {
+        const checkNote = current.handoffCheck
+          ? " [Required checks: " + current.handoffCheck.status + ". " + current.handoffCheck.detail + "]"
+            + (blocked ? " Handoff is blocked: fix the checks and rerun, or the user can explicitly override with override_handoff_check and a reason. Queued steering is held." : "")
+          : "";
         const note = "[Subagent " + current.name + " " + current.status + "] " +
-          (current.result?.response ? current.result.response.slice(0, 2000) : (current.error ?? ""));
+          (current.result?.response ? current.result.response.slice(0, 2000) : (current.error ?? "")) + checkNote;
         await this.chat.notifyParent(current.parentChatId, note);
       }
-      const queued = current.queuedSteering ?? [];
-      if (queued.length > 0 && current.status !== "closed" && current.status !== "closing") {
-        const next: Agent = { ...current, status: "starting", runNumber: current.runNumber + 1,
-          lastInput: queued.join("\n\n"), queuedSteering: [], result: null, error: null, messages: [],
-          startedAt: this.clock.now(), finishedAt: null, updatedAt: this.clock.now() };
-        await this.save(next);
-        this.launch(next);
-      }
+      if (!blocked) await this.releaseSteering(current);
     } catch (error) { this.reportError(error); }
+  }
+
+  /** Delivers queued steering as the next round, unless handoff is blocked. */
+  private async releaseSteering(current: Agent): Promise<void> {
+    const queued = current.queuedSteering ?? [];
+    if (queued.length > 0 && current.status !== "closed" && current.status !== "closing") {
+      const next: Agent = { ...current, status: "starting", runNumber: current.runNumber + 1,
+        lastInput: queued.join("\n\n"), queuedSteering: [], result: null, error: null, messages: [],
+        handoffCheck: null,
+        startedAt: this.clock.now(), finishedAt: null, updatedAt: this.clock.now() };
+      await this.save(next);
+      this.launch(next);
+    }
+  }
+
+  /**
+   * Explicit user override of a blocked handoff. Requires a reason,
+   * records it on the agent, notifies the parent, and releases steering.
+   */
+  private async overrideHandoff(parentChatId: string, agentId: string, reason: string): Promise<AgentSummary> {
+    requireText(reason, "override reason");
+    const current = this.owned(parentChatId, agentId);
+    if (current.handoffCheck?.status !== "blocked") {
+      throw new Error("Subagent handoff is not blocked by required checks, nothing to override");
+    }
+    const overridden: Agent = { ...current,
+      handoffCheck: { ...current.handoffCheck, status: "overridden", overrideReason: reason.trim(),
+        detail: current.handoffCheck.detail + " Overridden by explicit user decision: " + reason.trim() },
+      updatedAt: this.clock.now() };
+    await this.save(overridden);
+    this.publish(overridden);
+    if (this.settings.notifyParent && this.chat.notifyParent !== undefined) {
+      await this.chat.notifyParent(parentChatId,
+        "[Subagent " + overridden.name + " handoff override] Required checks were overridden by explicit user decision: " + reason.trim());
+    }
+    const result = summary(overridden);
+    await this.releaseSteering(overridden);
+    return result;
   }
 
   /** Tool scope check for the intercept hook; narrower than parent by construction. */

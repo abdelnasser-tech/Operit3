@@ -86,6 +86,31 @@ class SystemSettingsStore {
   /// Applies [next] live, then writes it through. The live value is
   /// updated first so consumers react in the same frame.
   Future<void> save(SystemSettings next) async {
+    // The Rust tool preflight records approved project tools into the
+    // stored workspaceDefaults.knownProjectTools between Dart saves.
+    // Merge the stored map in so a settings save never wipes approvals
+    // and makes the trust prompt repeat.
+    try {
+      final stored = await _clients.preferencesPreferenceStorageManager
+          .getPreference(fileName: fileName, key: key);
+      if (stored is Map) {
+        final storedDefaults = WorkspaceDefaultsSettings.fromJson(
+          stored['workspaceDefaults'],
+        );
+        if (storedDefaults.knownProjectTools.isNotEmpty) {
+          next = next.copyWith(
+            workspaceDefaults: next.workspaceDefaults.copyWith(
+              knownProjectTools: <String, String>{
+                ...next.workspaceDefaults.knownProjectTools,
+                ...storedDefaults.knownProjectTools,
+              },
+            ),
+          );
+        }
+      }
+    } catch (_) {
+      // Core not ready: save what we have, approvals re-record on use.
+    }
     current.value = next;
     _loaded = true;
     await _clients.preferencesPreferenceStorageManager.setPreference(

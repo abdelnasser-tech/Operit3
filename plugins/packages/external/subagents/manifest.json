@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "toolpkg_id": "com.operit.subagents",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "api_version": "2.0.0",
   "main": "dist/main.js",
   "display_name": {
@@ -11,7 +11,7 @@
   },
   "description": {
     "zh": "AI 创建独立执行的子代理，在输入框上方查看任务，在工作区打开子会话，支持等待、打断对话和关闭。",
-    "en": "AI-created agents with composer status cards, reusable workspace conversations, depth and timeout limits, tool scoping, steering, parent completion notes, bounded waits, interruption and closure.",
+    "en": "AI-created agents with composer status cards, reusable workspace conversations, depth and timeout limits, tool scoping, steering, parent completion notes, bounded waits, interruption and closure. Required commit checks from Coding Suite can block a completed handoff until they pass or the user explicitly overrides.",
     "ru": "ИИ может создавать помощников для отдельных задач. Их состояние отображается над полем ввода; задачи можно прерывать и закрывать."
   },
   "enabled_by_default": false,

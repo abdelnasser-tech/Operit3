@@ -2,6 +2,7 @@
 
 import '../../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
+import '../../../data/preferences/NewChatWorkspace.dart';
 import '../../../data/preferences/UserPreferencesManager.dart';
 import 'ChatHistoryTree.dart';
 
@@ -41,13 +42,14 @@ Future<String> createSidebarConversation({
   required String? groupName,
 }) async {
   final core = clients.chatRuntimeHolderMain;
-  final id = await core.createNewChat(
+  // An explicit sidebar workspace wins; otherwise the default
+  // workspace for new chats setting decides.
+  final created = await createNewChatWithDefaults(
+    clients: clients,
     setAsCurrentChat: groupName == null,
-    sourceChatId: null,
-    parentChatId: null,
-    workspaceId: workspaceId,
-    input: null,
+    explicitWorkspaceId: workspaceId,
   );
+  final id = created.chatId;
   if (groupName != null) {
     await core.updateChatGroups(chatIds: [id], groupName: groupName);
     await core.switchChat(chatId: id);

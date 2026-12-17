@@ -132,3 +132,30 @@ text approximations), `repo_map`, `rebuild_repo_map`, and `clear_repo_map`.
 Full CodeGraph impact analysis and LSP are not included; they need an
 external indexer or language servers in the Linux environment and are a
 separate item.
+
+## Git attribution and required checks
+
+The Git Tools subpackage adds git_status, git_commit, git_merge,
+run_delivery_checks, and required_checks_status. Agent commits made
+through git_commit carry an attribution trailer, on by default, format
+editable in settings with {agent} replaced by the agent name setting
+(default Operit 3 Agent). The trailer is appended exactly once. User
+commits are never rewritten. Merge commits through git_merge and amend
+only add the trailer when the setting or an explicit per-call choice
+says so, both default off, and a trailered merge forces a merge commit.
+Shell git commands in a terminal are not intercepted. The workspace
+argument may be a workspace id, its primary folder path, or a repository
+path inside that folder, resolved against the host workspace list
+because host workspace exec takes an id.
+
+Required commit checks are off by default. When enabled, check commands
+configured per workspace (exact workspace entry replaces the default list,
+one command per line, no count limit) run before delivery through
+run_delivery_checks and before a subagent handoff completes. Every run
+records the exact command, exit status, timeout state, and full output.
+Failure or timeout blocks delivery and handoff, holds queued subagent
+steering, and can only be overridden explicitly by the user with a
+recorded reason. Timeout defaults to 300 seconds per command, 0 means no
+timeout; a timed out command may keep running because the host cannot
+kill it, and the record says so. When checks are off or none are
+configured, the recorded state is not_configured, never silently skipped.

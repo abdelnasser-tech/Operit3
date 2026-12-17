@@ -55,6 +55,15 @@ export interface CodingSettings {
     repoMapIncludeHidden: boolean;
     repoMapIgnoreDirs: string;
     repoMapExtraExtensions: string;
+    gitAttributionEnabled: boolean;
+    gitAttributionTrailer: string;
+    gitAttributionAgentName: string;
+    gitAttributionIncludeMerge: boolean;
+    gitAttributionIncludeAmend: boolean;
+    requiredChecksEnabled: boolean;
+    requiredChecksDefault: string;
+    requiredChecksPerWorkspace: Record<string, string>;
+    requiredCheckTimeoutSeconds: number;
 }
 
 export const DEFAULT_SETTINGS: CodingSettings = {
@@ -92,6 +101,15 @@ export const DEFAULT_SETTINGS: CodingSettings = {
         ".dart_tool", ".gradle", "vendor", "__pycache__", ".idea", ".vscode",
     ].join("\n"),
     repoMapExtraExtensions: "",
+    gitAttributionEnabled: true,
+    gitAttributionTrailer: "Co-Authored-By: {agent} <agent@operit.local>",
+    gitAttributionAgentName: "Operit 3 Agent",
+    gitAttributionIncludeMerge: false,
+    gitAttributionIncludeAmend: false,
+    requiredChecksEnabled: false,
+    requiredChecksDefault: "",
+    requiredChecksPerWorkspace: {},
+    requiredCheckTimeoutSeconds: 300,
 };
 
 /** Numeric ranges enforced on save and clamped on read. 0 means unlimited where noted. */
@@ -109,6 +127,7 @@ export const SETTING_RANGES = {
     repoMapMaxFiles: [0, Number.MAX_SAFE_INTEGER],
     repoMapMaxSymbolsPerFile: [1, Number.MAX_SAFE_INTEGER],
     repoMapMaxFileChars: [0, Number.MAX_SAFE_INTEGER],
+    requiredCheckTimeoutSeconds: [0, Number.MAX_SAFE_INTEGER],
 } as const;
 
 function clampNumber(value: unknown, fallback: number, range: readonly [number, number]): number {
@@ -186,6 +205,15 @@ export function normalizeSettings(raw: Partial<CodingSettings> | null | undefine
         repoMapIncludeHidden: boolOr(source.repoMapIncludeHidden, DEFAULT_SETTINGS.repoMapIncludeHidden),
         repoMapIgnoreDirs: stringOr(source.repoMapIgnoreDirs, DEFAULT_SETTINGS.repoMapIgnoreDirs),
         repoMapExtraExtensions: stringOr(source.repoMapExtraExtensions, DEFAULT_SETTINGS.repoMapExtraExtensions),
+        gitAttributionEnabled: boolOr(source.gitAttributionEnabled, DEFAULT_SETTINGS.gitAttributionEnabled),
+        gitAttributionTrailer: stringOr(source.gitAttributionTrailer, DEFAULT_SETTINGS.gitAttributionTrailer),
+        gitAttributionAgentName: stringOr(source.gitAttributionAgentName, DEFAULT_SETTINGS.gitAttributionAgentName),
+        gitAttributionIncludeMerge: boolOr(source.gitAttributionIncludeMerge, DEFAULT_SETTINGS.gitAttributionIncludeMerge),
+        gitAttributionIncludeAmend: boolOr(source.gitAttributionIncludeAmend, DEFAULT_SETTINGS.gitAttributionIncludeAmend),
+        requiredChecksEnabled: boolOr(source.requiredChecksEnabled, DEFAULT_SETTINGS.requiredChecksEnabled),
+        requiredChecksDefault: stringOr(source.requiredChecksDefault, DEFAULT_SETTINGS.requiredChecksDefault),
+        requiredChecksPerWorkspace: normalizeOverrides(source.requiredChecksPerWorkspace),
+        requiredCheckTimeoutSeconds: clampNumber(source.requiredCheckTimeoutSeconds, DEFAULT_SETTINGS.requiredCheckTimeoutSeconds, SETTING_RANGES.requiredCheckTimeoutSeconds),
     };
 }
 
@@ -199,11 +227,11 @@ export function validateSettings(input: unknown): CodingSettings {
         throw new Error("Invalid coding settings: expected an object");
     }
     const source = input as Record<string, unknown>;
-    const stringFields = ["prompt", "agentsMdPath", "checkCommand", "fileScopeAllowlist", "fileScopeDenylist", "memoryPathLeaf", "repoMapIgnoreDirs", "repoMapExtraExtensions"] as const;
+    const stringFields = ["prompt", "agentsMdPath", "checkCommand", "fileScopeAllowlist", "fileScopeDenylist", "memoryPathLeaf", "repoMapIgnoreDirs", "repoMapExtraExtensions", "gitAttributionTrailer", "gitAttributionAgentName", "requiredChecksDefault"] as const;
     for (const field of stringFields) {
         if (typeof source[field] !== "string") throw new Error(`Invalid coding settings: ${field} must be text`);
     }
-    const boolFields = ["memoryEnabled", "includeCurrentTime", "agentsMdEnabled", "verificationEnabled", "diffReviewEnabled", "memoryAutoLoad", "repoMapEnabled", "repoMapIncludeHidden"] as const;
+    const boolFields = ["memoryEnabled", "includeCurrentTime", "agentsMdEnabled", "verificationEnabled", "diffReviewEnabled", "memoryAutoLoad", "repoMapEnabled", "repoMapIncludeHidden", "gitAttributionEnabled", "gitAttributionIncludeMerge", "gitAttributionIncludeAmend", "requiredChecksEnabled"] as const;
     for (const field of boolFields) {
         if (typeof source[field] !== "boolean") throw new Error(`Invalid coding settings: ${field} must be on or off`);
     }
@@ -233,13 +261,28 @@ export function validateSettings(input: unknown): CodingSettings {
             throw new Error(`Invalid coding settings: project prompt override for ${key} must be text`);
         }
     }
+    const trailer = source.gitAttributionTrailer as string;
+    if (/[\r\n]/.test(trailer.trim()) || !/^[A-Za-z][A-Za-z0-9-]*:\s*\S/.test(trailer.trim())) {
+        throw new Error("Invalid coding settings: gitAttributionTrailer must be one Git trailer line, for example Co-Authored-By: {agent} <agent@operit.local>");
+    }
+    const perWorkspace = source.requiredChecksPerWorkspace;
+    if (!perWorkspace || typeof perWorkspace !== "object" || Array.isArray(perWorkspace)) {
+        throw new Error("Invalid coding settings: requiredChecksPerWorkspace must be an object mapping workspace paths to check commands, one per line");
+    }
+    for (const [key, commands] of Object.entries(perWorkspace as Record<string, unknown>)) {
+        if (key.trim() === "") throw new Error("Invalid coding settings: required check workspace keys must not be empty");
+        if (typeof commands !== "string") {
+            throw new Error(`Invalid coding settings: required checks for ${key} must be text, one command per line`);
+        }
+    }
     return normalizeSettings(source as Partial<CodingSettings>);
 }
 
 /** Opens the single main-runtime configuration and durable background queue. */
 export async function config() {
     const stored = await PluginConfig.use("settings", { ...DEFAULT_SETTINGS,
-        bindings: {} as Record<string, Binding>, jobs: [] as MemoryJob[] });
+        bindings: {} as Record<string, Binding>, jobs: [] as MemoryJob[],
+        checkRuns: {} as Record<string, unknown> });
     // Older stored config lacks newer keys. Normalizing on every read fills
     // defaults and clamps ranges without a migration write.
     Object.assign(stored, normalizeSettings(stored));

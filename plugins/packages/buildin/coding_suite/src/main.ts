@@ -4,6 +4,7 @@ import { composeContext, recordBinding, onCodingPrompt, onCodingBinding } from "
 import { enqueueMemory, runMemoryJob, retryMemoryJobs } from "./memory";
 import { clearIndexes, hostDeps, listIndexSummaries, refreshIndex, type IndexSummary } from "./repomap";
 import { projectInstructionsApi, projectInstructionsRequest } from "./project_instructions";
+import { handoffCheck } from "./git_service";
 
 export { onCodingPrompt, onCodingBinding } from "./prompt";
 
@@ -14,6 +15,7 @@ ToolPkg.ipc.on("coding.memory.tick", runMemoryJob);
 ToolPkg.ipc.on("coding.settings", settingsRequest);
 ToolPkg.ipc.on("coding.settings.flags", settingsFlags);
 ToolPkg.ipc.on("coding.project_instructions", projectInstructionsRequest);
+ToolPkg.ipc.on("coding.required_checks", handoffCheck);
 
 export interface CodingSettingsSnapshot extends CodingSettings {
     pending: number;

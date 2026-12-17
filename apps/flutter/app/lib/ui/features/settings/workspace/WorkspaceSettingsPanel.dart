@@ -16,6 +16,7 @@ import 'TerminalProfilesSettings.dart';
 import 'WorkspaceSettingsSection.dart';
 import 'WorkspaceConfigEditor.dart';
 import 'RememberedPermissionsSection.dart';
+import 'WorkspaceDefaultsSection.dart';
 
 class WorkspaceSettingsPanel extends StatefulWidget {
   const WorkspaceSettingsPanel({super.key, GeneratedCoreProxyClients? clients})
@@ -231,6 +232,7 @@ class _WorkspaceSettingsPanelState extends State<WorkspaceSettingsPanel> {
             return ListView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
               children: <Widget>[
+                WorkspaceDefaultsSection(clients: widget.clients),
                 RememberedPermissionsSection(clients: widget.clients),
                 TerminalProfilesSettings(clients: widget.clients),
                 WorkspaceConfigEditor(

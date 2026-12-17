@@ -224,7 +224,8 @@ test("composeContext applies override, truncation, auto-load, and position", asy
   const minimal = await promptModule.composeContext({
     binding: { base: "/ws", workspace: "/ws" },
   });
-  assert.equal(minimal.content, DEFAULT_SETTINGS.prompt);
+  assert.ok(minimal.content.startsWith(DEFAULT_SETTINGS.prompt));
+  assert.match(minimal.content, /Git attribution and required checks/);
   assert.equal(minimal.position, "prepend");
 });
 

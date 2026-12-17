@@ -50,6 +50,14 @@
       "parameters": [ { "name": "agent_id", "type": "string", "required": true, "description": "Subagent ID created in this chat" } ]
     },
     {
+      "name": "override_handoff_check",
+      "description": "Override a subagent handoff blocked by failing required commit checks. Only call this when the user explicitly said to override, with their reason. The failure record stays on the agent, the parent is notified, and held steering is released.",
+      "parameters": [
+        { "name": "agent_id", "type": "string", "required": true, "description": "Subagent ID created in this chat" },
+        { "name": "reason", "type": "string", "required": true, "description": "The user reason for overriding, recorded with the handoff" }
+      ]
+    },
+    {
       "name": "list_agents",
       "description": "List this chat subagents, rounds, running status and final results.",
       "parameters": []
@@ -94,6 +102,11 @@ export async function send_input(params: { agent_id: string; message: string; in
 /** Closes only an agent owned by the actual calling conversation. */
 export async function close_agent(params: { agent_id: string }): Promise<AgentSummary> {
   return Agents.close(parentChat(), params.agent_id);
+}
+
+/** Overrides a blocked handoff only with the explicit user reason. */
+export async function override_handoff_check(params: { agent_id: string; reason: string }): Promise<AgentSummary> {
+  return Agents.overrideHandoff(parentChat(), params.agent_id, params.reason);
 }
 
 /** Discovers children and terminal receipts without waiting for an active task. */

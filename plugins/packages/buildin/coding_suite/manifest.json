@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "toolpkg_id": "com.operit.coding_suite",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "api_version": "2.0.0",
   "main": "dist/main.js",
   "display_name": {
@@ -10,7 +10,7 @@
   },
   "description": {
     "zh": "Editable coding instructions, project instructions file, verification and file scope settings, a project timeline, and a workspace code index (repo map) with symbol search. Runs alongside character cards; both add instructions to the system prompt.",
-    "en": "Editable coding instructions, project instructions file, verification and file scope settings, a project timeline, and a workspace code index (repo map) with symbol search. Runs alongside character cards; both add instructions to the system prompt."
+    "en": "Editable coding instructions, project instructions file, verification and file scope settings, attributed Git tools with required commit checks, a project timeline, and a workspace code index (repo map) with symbol search. Runs alongside character cards; both add instructions to the system prompt."
   },
   "enabled_by_default": true,
   "logo": "package_logo",
@@ -25,6 +25,17 @@
       "enabled_by_default": true,
       "entry": "dist/packages/coding_tools.js",
       "id": "coding_tools"
+    },
+    {
+      "description": {
+        "en": "git_status, git_commit and git_merge with attribution trailer settings, run_delivery_checks and required_checks_status for required commit checks."
+      },
+      "display_name": {
+        "en": "Git Tools"
+      },
+      "enabled_by_default": true,
+      "entry": "dist/packages/git_tools.js",
+      "id": "git_tools"
     }
   ],
   "resources": [

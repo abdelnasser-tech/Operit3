@@ -198,6 +198,7 @@ extension _NativeWorkspaceGroups on _DrawerContentState {
       workspaceId: section.workspaceId,
       input: null,
     );
+    await recordLastUsedWorkspace(section.workspaceId);
     await _chatCoreProxy.updateChatGroups(chatIds: [id], groupName: name);
     newChatIntroArmed.value = true;
     await _activateChat(id);
