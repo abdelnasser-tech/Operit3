@@ -118,5 +118,9 @@
   "transcribe": {
     "en": "Transcribe",
     "zh": "转录"
+  },
+  "update": {
+    "en": "Update",
+    "zh": "更新"
   }
 }
