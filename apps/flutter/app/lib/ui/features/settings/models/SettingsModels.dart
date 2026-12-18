@@ -268,7 +268,7 @@ const Map<SettingsCategory, List<String>> settingsControlIndex =
         'Git attribution',
         'Attribution trailer',
         'Co-Authored-By',
-        'Agent name',
+        'Git agent name',
         'Trailer on merge commits',
         'Trailer on amend',
         'Required commit checks',
